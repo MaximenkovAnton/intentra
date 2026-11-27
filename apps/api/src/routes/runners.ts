@@ -7,8 +7,12 @@ import {
   RegisterRunnerInputSchema,
   RegisterRunnerResponseSchema,
   RegistrationTokenSchema,
+  RenameRunnerInputSchema,
   RotateRunnerTokenResponseSchema,
+  RunnerDetailSchema,
   RunnerListSchema,
+  RunnerSchema,
+  RunnerSummaryListSchema,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
@@ -17,6 +21,7 @@ import { HttpError } from '../errors.js';
 import { toRunnerDto } from '../dto.js';
 import { generateToken, hashToken } from '../auth/session.js';
 import { afterId, decodeIdCursor, encodeIdCursor, pageOf } from '../pagination.js';
+import { projectRunnerSummaries, runnerDetail } from '../read-models/runners.js';
 import {
   projectMembers,
   projectRunners,
@@ -184,6 +189,111 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: AppDeps, guards
         items: page.map((row) => toRunnerDto(row.runner)),
         nextCursor,
       };
+    },
+  );
+
+  typed.get(
+    '/api/runners/:id',
+    {
+      preHandler: [guards.requireUser],
+      schema: {
+        params: z.object({ id: z.string().uuid() }),
+        response: { 200: RunnerDetailSchema, 401: ApiErrorSchema, 403: ApiErrorSchema, 404: ApiErrorSchema },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const allowedProjectIds = await guards.allowedProjectIds(user);
+      const result = await runnerDetail(deps.db, request.params.id, allowedProjectIds, user.isAdmin, deps.now());
+      if (result.kind === 'not-found') throw new HttpError('NOT_FOUND', 'Runner not found');
+      if (result.kind === 'forbidden') throw new HttpError('FORBIDDEN', 'Forbidden');
+      return result.detail;
+    },
+  );
+
+  typed.patch(
+    '/api/runners/:id',
+    {
+      preHandler: [guards.requireUser],
+      schema: {
+        params: z.object({ id: z.string().uuid() }),
+        body: RenameRunnerInputSchema,
+        response: {
+          200: RunnerSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const [runner] = await deps.db
+        .select()
+        .from(runners)
+        .where(eq(runners.id, request.params.id))
+        .limit(1);
+      if (!runner) throw new HttpError('NOT_FOUND', 'Runner not found');
+      if (!canManageRunner(runner, user)) throw new HttpError('FORBIDDEN', 'Forbidden');
+      const [updated] = await deps.db
+        .update(runners)
+        .set({ name: request.body.name })
+        .where(eq(runners.id, runner.id))
+        .returning();
+      if (!updated) throw new HttpError('NOT_FOUND', 'Runner not found');
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: user.id,
+        action: 'runner.rename',
+        target: runner.id,
+        meta: { name: updated.name },
+      });
+      const bindings = await deps.db
+        .select({ projectId: projectRunners.projectId })
+        .from(projectRunners)
+        .where(eq(projectRunners.runnerId, runner.id));
+      for (const binding of bindings) {
+        deps.events.publish({
+          type: 'runner.updated',
+          projectId: binding.projectId,
+          data: { runnerId: runner.id, status: updated.status },
+        });
+      }
+      return toRunnerDto(updated);
+    },
+  );
+
+  typed.get(
+    '/api/projects/:key/runners',
+    {
+      preHandler: [guards.requireUser, guards.projectAccess('viewer')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        querystring: z.object({
+          cursor: z.string().min(1).max(200).optional(),
+          limit: z.coerce.number().int().min(1).max(50).default(50),
+        }),
+        response: {
+          200: RunnerSummaryListSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const project = currentProject(request);
+      const allowedProjectIds = await guards.allowedProjectIds(user);
+      const cursor = request.query.cursor === undefined ? null : decodeIdCursor(request.query.cursor);
+      return projectRunnerSummaries(
+        deps.db,
+        project.id,
+        allowedProjectIds,
+        cursor,
+        request.query.limit,
+      );
     },
   );
 

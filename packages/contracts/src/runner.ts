@@ -18,6 +18,11 @@ export const RunnerSchema = z.object({
 });
 export type Runner = z.infer<typeof RunnerSchema>;
 
+export const RenameRunnerInputSchema = z.object({
+  name: z.string().min(1).max(120),
+});
+export type RenameRunnerInput = z.infer<typeof RenameRunnerInputSchema>;
+
 export const RunnerListSchema = z.object({
   items: z.array(RunnerSchema),
   nextCursor: z.string().nullable(),

@@ -14,7 +14,7 @@ import type {
   SubmitVerdictInput,
 } from '@intentra/contracts';
 import { JobPayloadSchema, PlanSchema } from '@intentra/contracts';
-import type { Database } from '../db/client.js';
+import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
 import {
@@ -96,15 +96,16 @@ export async function transitionIntent(
   actor: Actor,
   intent: IntentRow,
   to: IntentStatus,
+  executor: QueryExecutor = deps.db,
 ): Promise<IntentRow> {
   assertCanTransition(intent.status, to);
-  const [updated] = await deps.db
+  const [updated] = await executor
     .update(intents)
     .set({ status: to, ...(to === 'accepted' ? { acceptedAt: deps.now() } : {}) })
     .where(eq(intents.id, intent.id))
     .returning();
   if (!updated) throw new HttpError('NOT_FOUND', 'Intent not found');
-  await recordAudit(deps.db, {
+  await recordAudit(executor, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
     action: 'intent.transition',

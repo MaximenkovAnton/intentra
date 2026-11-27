@@ -16,6 +16,23 @@ export const SpecSchema = z.object({
 });
 export type Spec = z.infer<typeof SpecSchema>;
 
+export const SpecVersionSchema = z.object({
+  id: IdSchema,
+  intentId: IdSchema,
+  version: z.number().int().min(1),
+  status: SpecStatusSchema,
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  createdAt: IsoDateSchema,
+  requirements: z.number().int().min(0),
+  dodRows: z.number().int().min(0),
+});
+export type SpecVersion = z.infer<typeof SpecVersionSchema>;
+
+export const SpecVersionListSchema = z.object({
+  items: z.array(SpecVersionSchema).max(50),
+});
+export type SpecVersionList = z.infer<typeof SpecVersionListSchema>;
+
 export const RequirementKindSchema = z.enum(['functional', 'nonfunctional']);
 export type RequirementKind = z.infer<typeof RequirementKindSchema>;
 

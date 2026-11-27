@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import { JobPayloadSchema, type JobPayload, type StageKind } from '@intentra/contracts';
-import type { Database } from '../db/client.js';
+import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
 import {
@@ -228,20 +228,32 @@ export async function finishJob(
   job: JobRow,
   status: 'succeeded' | 'failed' | 'cancelled' | 'expired',
   result?: Record<string, unknown>,
+  withinTransaction?: (executor: QueryExecutor) => Promise<void>,
 ): Promise<JobRow | null> {
-  const [updated] = await deps.db
-    .update(jobs)
-    .set({
-      status,
-      finishedAt: deps.now(),
-      leaseUntil: null,
-      ...(result === undefined
-        ? {}
-        : { result: sql`coalesce(${jobs.result}, '{}'::jsonb) || ${JSON.stringify(result)}::jsonb` }),
-    })
-    .where(and(eq(jobs.id, job.id), notInArray(jobs.status, ['succeeded', 'failed', 'cancelled', 'expired'])))
-    .returning();
-  if (!updated) return null;
+  const update = async (executor: QueryExecutor): Promise<JobRow | undefined> => {
+    const [row] = await executor
+      .update(jobs)
+      .set({
+        status,
+        finishedAt: deps.now(),
+        leaseUntil: null,
+        ...(result === undefined
+          ? {}
+          : { result: sql`coalesce(${jobs.result}, '{}'::jsonb) || ${JSON.stringify(result)}::jsonb` }),
+      })
+      .where(and(eq(jobs.id, job.id), notInArray(jobs.status, ['succeeded', 'failed', 'cancelled', 'expired'])))
+      .returning();
+    return row;
+  };
+  const updated =
+    withinTransaction === undefined
+      ? await update(deps.db)
+      : await deps.db.transaction(async (tx) => {
+          const row = await update(tx);
+          if (row !== undefined) await withinTransaction(tx);
+          return row;
+        });
+  if (updated === undefined) return null;
   const intent = await loadIntent(deps.db, updated.intentId);
   if (intent) publishJob(deps, intent, updated);
   return updated;

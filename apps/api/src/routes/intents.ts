@@ -12,9 +12,15 @@ import {
   IntentCardSchema,
   IntentDetailSchema,
   IntentListSchema,
+  IntentMessageListSchema,
   IntentMessageSchema,
+  IntentOverviewSchema,
   IntentSchema,
+  IntentStatusSchema,
+  IntentSummaryListSchema,
   JobListSchema,
+  SpecVersionListSchema,
+  StageKindSchema,
   PlanSchema,
   PostIntentMessageInputSchema,
   ReworkIntentInputSchema,
@@ -43,6 +49,12 @@ import {
 import { escalations, findings, intents, jobs } from '../db/schema.js';
 import { readArtifactMeta } from '../intents/artifacts.js';
 import {
+  intentOverview,
+  listIntents,
+  messageList,
+  specVersionList,
+} from '../read-models/intents.js';
+import {
   INTENT_CARD_ARTIFACT,
   createIntent,
   expireDueEscalations,
@@ -64,6 +76,45 @@ const SYSTEM_ACTOR: Actor = { kind: 'system', id: 'system:expiry' };
 export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   const intentDeps: IntentDeps = { db: deps.db, events: deps.events, memory: deps.memory, now: deps.now };
+
+  typed.get(
+    '/api/intents',
+    {
+      preHandler: [guards.requireUser, guards.projectAccessIfPresent('viewer')],
+      schema: {
+        querystring: z.object({
+          project: z.string().min(1).optional(),
+          status: IntentStatusSchema.optional(),
+          stage: StageKindSchema.optional(),
+          cursor: z.string().min(1).max(200).optional(),
+          limit: z.coerce.number().int().min(1).max(50).default(50),
+        }),
+        response: {
+          200: IntentSummaryListSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const project = request.query.project === undefined ? undefined : currentProject(request);
+      const cursor = request.query.cursor === undefined ? undefined : decodeCursor(request.query.cursor);
+      return listIntents(
+        deps.db,
+        {
+          viewer: { id: user.id, isAdmin: user.isAdmin },
+          projectId: project?.id,
+          status: request.query.status,
+          stage: request.query.stage,
+          cursor,
+          limit: request.query.limit,
+        },
+        deps.now(),
+      );
+    },
+  );
 
   typed.get(
     '/api/projects/:key/intents',
@@ -383,5 +434,55 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
       },
     },
     async (request) => app.orchestrator.evidence(currentIntent(request)),
+  );
+
+  typed.get(
+    '/api/intents/:id/overview',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('viewer')],
+      schema: {
+        params: IntentParams,
+        response: { 200: IntentOverviewSchema, 403: ApiErrorSchema, 404: ApiErrorSchema },
+      },
+    },
+    async (request) => intentOverview(deps.db, currentIntent(request), currentProject(request)),
+  );
+
+  typed.get(
+    '/api/intents/:id/messages',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('viewer')],
+      schema: {
+        params: IntentParams,
+        querystring: ListQuery,
+        response: {
+          200: IntentMessageListSchema,
+          400: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const cursor = request.query.cursor === undefined ? null : decodeCursor(request.query.cursor);
+      return messageList(deps.db, intent.id, cursor, request.query.limit);
+    },
+  );
+
+  typed.get(
+    '/api/intents/:id/spec/versions',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('viewer')],
+      schema: {
+        params: IntentParams,
+        response: {
+          200: SpecVersionListSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => specVersionList(deps.db, currentIntent(request).id),
   );
 }

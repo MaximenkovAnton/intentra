@@ -15,4 +15,5 @@ export interface AppDeps {
   readonly events: EventBus;
   readonly memory: MemoryApi;
   readonly now: () => Date;
+  readonly sseHeartbeatMs?: number;
 }

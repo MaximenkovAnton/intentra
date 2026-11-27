@@ -1,8 +1,11 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './common.js';
+import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 
 export const LocaleSchema = z.enum(['ru', 'en']);
 export type Locale = z.infer<typeof LocaleSchema>;
+
+export const ThemeSchema = z.enum(['light', 'dark', 'system']);
+export type Theme = z.infer<typeof ThemeSchema>;
 
 export const UserSchema = z.object({
   id: IdSchema,
@@ -14,8 +17,22 @@ export const UserSchema = z.object({
 });
 export type User = z.infer<typeof UserSchema>;
 
-export const MeSchema = UserSchema;
+export const MeSchema = UserSchema.extend({
+  theme: ThemeSchema,
+  timezone: z.string().nullable(),
+  activeProject: ProjectKeySchema.nullable(),
+});
 export type Me = z.infer<typeof MeSchema>;
+
+export const UpdateMeInputSchema = z
+  .object({
+    locale: LocaleSchema.optional(),
+    theme: ThemeSchema.optional(),
+    timezone: z.string().min(1).max(64).nullable().optional(),
+    activeProject: ProjectKeySchema.nullable().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, 'at least one field is required');
+export type UpdateMeInput = z.infer<typeof UpdateMeInputSchema>;
 
 export const SessionSchema = z.object({
   id: IdSchema,

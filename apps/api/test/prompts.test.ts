@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Buffer } from 'node:buffer';
+import { desc, eq } from 'drizzle-orm';
 import type { IntentCard } from '@intentra/contracts';
 import {
   assembleFrontOfficePrompt,
@@ -13,6 +14,18 @@ import {
   type ContextPack,
   type MemoryContext,
 } from '../src/prompts/context.js';
+import {
+  createHarness,
+  hasDatabase,
+  resetDatabase,
+  seedProject,
+  seedUser,
+  sha256,
+  type Harness,
+} from './harness.js';
+import { dodRows, intents, jobs, requirements, specs } from '../src/db/schema.js';
+import { startVerify } from '../src/orchestrator/flow.js';
+import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
 
 const CARD: IntentCard = {
   objective: 'Give a product owner a reviewed spec from a conversation.',
@@ -119,5 +132,91 @@ describe('prompt templates', () => {
     });
     expect(seen).toEqual(['project-1:intent-1:Turn intents into reviewed specs']);
     expect(prompt).toContain('### Decisions');
+  });
+});
+
+describe.skipIf(!hasDatabase)('verify prompt', () => {
+  let harness: Harness;
+
+  beforeAll(async () => {
+    harness = await createHarness({}, { now: () => new Date('2026-11-27T22:30:00.000Z') });
+  });
+  afterAll(async () => {
+    await harness.close();
+  });
+  beforeEach(async () => {
+    await resetDatabase(harness.db);
+  });
+
+  it('lists every DoD row in the verify prompt', async () => {
+    const owner = await seedUser(harness.db, { name: 'Owner' });
+    const project = await seedProject(harness.db, owner.id, 'acme');
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Verify prompt',
+        statement: 'Carry every DoD row into the verify prompt',
+        status: 'building',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (!intent) throw new Error('intent insert returned no row');
+    const bodyMd = '# Verify prompt spec\n';
+    const [spec] = await harness.db
+      .insert(specs)
+      .values({ intentId: intent.id, version: 1, bodyMd, status: 'approved', sha256: sha256(bodyMd) })
+      .returning();
+    if (!spec) throw new Error('spec insert returned no row');
+    const requirementRows = await harness.db
+      .insert(requirements)
+      .values([
+        { specId: spec.id, acId: 'AC-1', text: 'Creates an intent', kind: 'functional', status: 'open' },
+        { specId: spec.id, acId: 'AC-2', text: 'Typechecks', kind: 'nonfunctional', status: 'open' },
+      ])
+      .returning();
+    const [ac1, ac2] = requirementRows;
+    if (!ac1 || !ac2) throw new Error('requirement insert returned no row');
+    const dodRowRows = await harness.db
+      .insert(dodRows)
+      .values([
+        {
+          requirementId: ac1.id,
+          testRef: 'apps/api/test/intents-api.test.ts::creates an intent',
+          probe: null,
+        },
+        { requirementId: ac2.id, testRef: null, probe: 'pnpm -w typecheck' },
+      ])
+      .returning();
+    const [row1, row2] = dodRowRows;
+    if (!row1 || !row2) throw new Error('dod row insert returned no row');
+
+    const deps: OrchestratorDeps = {
+      db: harness.db,
+      events: harness.events,
+      memory: harness.memory,
+      now: harness.now,
+    };
+    await startVerify(deps, intent);
+
+    const [verifyJob] = await harness.db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.intentId, intent.id))
+      .orderBy(desc(jobs.createdAt))
+      .limit(1);
+    if (!verifyJob) throw new Error('verify job insert returned no row');
+    const payload = verifyJob.payload;
+    expect(payload.kind).toBe('verify');
+    const prompt = typeof payload.prompt === 'string' ? payload.prompt : '';
+    expect(prompt).toContain('## DoD rows');
+    expect(prompt).toContain('dodRowId');
+    expect(prompt).toContain(row1.id);
+    expect(prompt).toContain(row2.id);
+    expect(prompt).toContain('AC-1');
+    expect(prompt).toContain('AC-2');
+    expect(prompt).toContain('apps/api/test/intents-api.test.ts::creates an intent');
+    expect(prompt).toContain('status is pass, fail or skipped');
+    expect(prompt).toContain('never return command output, file contents or diffs');
   });
 });

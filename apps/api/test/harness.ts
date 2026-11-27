@@ -38,11 +38,14 @@ export interface Harness {
   readonly oidc: OidcService | null;
   readonly events: EventBus;
   readonly memory: MemoryApi;
+  readonly now: () => Date;
   close(): Promise<void>;
 }
 
 export interface HarnessOptions {
   readonly memory?: MemoryApi;
+  readonly now?: () => Date;
+  readonly sseHeartbeatMs?: number;
 }
 
 export async function createHarness(
@@ -53,7 +56,8 @@ export async function createHarness(
   const { db, pool } = createDatabase(config.databaseUrl);
   const oidc = config.oidc ? await createOidcService(config.oidc, config.publicUrl) : null;
   const events = new EventBus();
-  const owned = options.memory === undefined ? createMemory({ config, db, logger: createLogger('silent'), now: () => new Date() }) : null;
+  const now = options.now ?? ((): Date => new Date());
+  const owned = options.memory === undefined ? createMemory({ config, db, logger: createLogger('silent'), now }) : null;
   let memory: MemoryApi;
   if (options.memory !== undefined) memory = options.memory;
   else if (owned !== null) memory = owned;
@@ -66,7 +70,8 @@ export async function createHarness(
     oidc,
     events,
     memory,
-    now: () => new Date(),
+    now,
+    sseHeartbeatMs: options.sseHeartbeatMs,
   });
   return {
     app,
@@ -76,6 +81,7 @@ export async function createHarness(
     oidc,
     events,
     memory,
+    now,
     async close() {
       await app.close();
       if (owned !== null) await owned.stop();

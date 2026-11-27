@@ -48,4 +48,31 @@ describe('OpenAPI 3.1 document', () => {
     });
     expect(document.components?.schemas?.ApiError).toBeDefined();
   });
+
+  it('documents every read-model path', () => {
+    const paths = document.paths;
+
+    expect(paths?.['/api/me/context']?.get).toBeDefined();
+    expect(paths?.['/api/today']?.get).toBeDefined();
+    expect(paths?.['/api/intents']?.get).toBeDefined();
+    expect(paths?.['/api/intents/{id}/overview']?.get).toBeDefined();
+    expect(paths?.['/api/intents/{id}/messages']?.get).toBeDefined();
+    expect(paths?.['/api/intents/{id}/spec/versions']?.get).toBeDefined();
+    expect(paths?.['/api/projects/{key}/runners']?.get).toBeDefined();
+    expect(paths?.['/api/search']?.get).toBeDefined();
+
+    expect(paths?.['/api/auth/me']?.get).toBeDefined();
+    expect(paths?.['/api/auth/me']?.patch).toBeDefined();
+    expect(paths?.['/api/auth/me']?.patch?.requestBody).toBeDefined();
+
+    expect(paths?.['/api/runners/{id}']?.get).toBeDefined();
+    expect(paths?.['/api/runners/{id}']?.patch).toBeDefined();
+    expect(paths?.['/api/runners/{id}']?.delete).toBeDefined();
+
+    const eventParameters = paths?.['/api/events']?.get?.parameters ?? [];
+    const projectParameter = eventParameters.find(
+      (parameter) => 'name' in parameter && parameter.name === 'project',
+    );
+    expect(projectParameter).toMatchObject({ in: 'query', required: false });
+  });
 });
