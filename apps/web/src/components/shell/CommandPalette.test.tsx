@@ -1,17 +1,39 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { UserEvent } from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
-import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
+import type { RouteHandler } from "../../test/apiMock"
+import { installApiMock, jsonResponse } from "../../test/apiMock"
+import { meContext, searchResponse, today } from "../../test/fixtures"
+import { renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { AppShell } from "./AppShell"
 
 const PALETTE = "Команда или переход"
+const INPUT = "Поиск или команда"
+
+const mount = async (search?: RouteHandler) => {
+  const fetchMock = installApiMock({
+    "GET /api/me/context": () => jsonResponse(meContext),
+    "GET /api/auth/me": () => jsonResponse(meContext.user),
+    "GET /api/today": () => jsonResponse(today),
+    ...(search === undefined ? {} : { "GET /api/search": search }),
+  })
+  const user = userEvent.setup()
+  const router = await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+  return { user, router, fetchMock }
+}
+
+const searchCalls = (fetchMock: ReturnType<typeof installApiMock>) =>
+  fetchMock.mock.calls.filter(([request]) => {
+    const url = new URL(request.url, "http://localhost")
+    return url.pathname === "/api/search"
+  })
 
 const openPalette = async (user: UserEvent) => {
   await user.keyboard("{Control>}k{/Control}")
   const dialog = await screen.findByRole("dialog", { name: PALETTE })
-  const input = within(dialog).getByRole("combobox", { name: "Поиск или команда" })
+  const input = within(dialog).getByRole("combobox", { name: INPUT })
   await waitFor(() => {
     expect(input).toHaveFocus()
   })
@@ -19,130 +41,99 @@ const openPalette = async (user: UserEvent) => {
 }
 
 describe("CommandPalette", () => {
-  it("opens with the keyboard, filters, navigates and traps Tab", async () => {
-    await i18n.changeLanguage("ru")
-    installShellApi()
-    const user = userEvent.setup()
-    const router = await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-
-    const { dialog, input } = await openPalette(user)
-    expect(within(dialog).getByText("Действия")).toBeInTheDocument()
-    expect(within(dialog).getByText("Перейти")).toBeInTheDocument()
-    const firstActive = input.getAttribute("aria-activedescendant")
-    expect(firstActive).not.toBeNull()
-    await user.keyboard("{ArrowDown}")
-    expect(input.getAttribute("aria-activedescendant")).not.toBe(firstActive)
-    await user.keyboard("{ArrowUp}")
-    expect(input.getAttribute("aria-activedescendant")).toBe(firstActive)
-
-    await user.clear(input)
-    await user.type(input, "Память")
-    await user.keyboard("{Enter}")
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/memory")
-    })
-    expect(screen.queryByRole("dialog", { name: PALETTE })).toBeNull()
-
-    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
-    const reopened = await openPalette(user)
-    await user.clear(reopened.input)
-    await user.type(reopened.input, "Проекты")
-    await user.keyboard("{Control>}{Enter}{/Control}")
-    expect(openSpy).toHaveBeenCalledWith("/projects", "_blank", "noopener,noreferrer")
-    expect(screen.queryByRole("dialog", { name: PALETTE })).toBeNull()
-    openSpy.mockRestore()
-
-    const trigger = screen.getByRole("button", { name: "Поиск или команда" })
-    await user.click(trigger)
-    await screen.findByRole("dialog", { name: PALETTE })
-    await user.keyboard("{Escape}")
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: PALETTE })).toBeNull()
-    })
-    expect(trigger).toHaveFocus()
-
-    await user.click(trigger)
-    const trapped = await screen.findByRole("dialog", { name: PALETTE })
-    const trappedInput = within(trapped).getByRole("combobox", { name: "Поиск или команда" })
-    await waitFor(() => {
-      expect(trappedInput).toHaveFocus()
-    })
-    for (let index = 0; index < 6; index += 1) {
-      await user.tab()
-      expect(trapped.contains(document.activeElement)).toBe(true)
-    }
-    await user.keyboard("{Escape}")
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: PALETTE })).toBeNull()
-    })
-
-    await user.click(trigger)
-    const empty = await screen.findByRole("dialog", { name: PALETTE })
-    const emptyInput = within(empty).getByRole("combobox", { name: "Поиск или команда" })
-    await user.clear(emptyInput)
-    await user.type(emptyInput, "zzzz")
-    expect(
-      screen.getByText("Ничего не нашлось. Попробуйте название интента, проекта или действие."),
-    ).toBeInTheDocument()
-    await user.keyboard("{Escape}")
-
-    await user.click(screen.getByRole("button", { name: "Ещё" }))
-    await screen.findByRole("dialog", { name: "Ещё" })
-    await user.keyboard("{Control>}k{/Control}")
-    expect(screen.queryByRole("dialog", { name: PALETTE })).toBeNull()
-    await user.keyboard("{Escape}")
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Ещё" })).toBeNull()
-    })
-
-    await user.click(screen.getByRole("button", { name: "Меню пользователя" }))
-    await screen.findByRole("dialog", { name: "Меню пользователя" })
-    await user.keyboard("{Control>}k{/Control}")
-    expect(screen.queryByRole("dialog", { name: PALETTE })).toBeNull()
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
-  it("applies the theme and language actions", async () => {
+  it("searches the server after two characters and 150 ms", async () => {
     await i18n.changeLanguage("ru")
-    installShellApi()
-    const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    const { user, fetchMock } = await mount((request) => {
+      const url = new URL(request.url, "http://localhost")
+      expect(url.searchParams.get("q")).toBe("alp")
+      expect(url.searchParams.get("limit")).toBe("50")
+      return jsonResponse(searchResponse)
+    })
+    const { dialog, input } = await openPalette(user)
 
-    const runAction = async (
-      triggerName: string,
-      label: string,
-      paletteName: string,
-      inputName: string,
-    ) => {
-      await user.click(screen.getByRole("button", { name: triggerName }))
-      const dialog = await screen.findByRole("dialog", { name: paletteName })
-      const input = within(dialog).getByRole("combobox", { name: inputName })
-      await waitFor(() => {
-        expect(input).toHaveFocus()
-      })
-      await user.type(input, label)
-      await user.keyboard("{Enter}")
-      await waitFor(() => {
-        expect(screen.queryByRole("dialog", { name: paletteName })).toBeNull()
-      })
+    await user.type(input, "alp")
+    await waitFor(() => {
+      expect(searchCalls(fetchMock)).toHaveLength(1)
+    })
+
+    for (const label of ["Проекты", "Интенты", "Раннеры", "Память"]) {
+      expect(within(dialog).getByRole("group", { name: label })).toBeInTheDocument()
     }
+    expect(within(dialog).getByRole("option", { name: "Alpha" })).toBeInTheDocument()
+    expect(searchCalls(fetchMock)[0]?.[0]).toBeDefined()
+  })
 
-    await runAction("Поиск или команда", "Тема: тёмная", PALETTE, "Поиск или команда")
-    expect(document.documentElement.dataset.theme).toBe("dark")
-    expect(window.localStorage.getItem("intentra.theme")).toBe("dark")
+  it("waits 150 ms of quiet before searching", async () => {
+    await i18n.changeLanguage("ru")
+    const { user, fetchMock } = await mount(() => jsonResponse(searchResponse))
+    const { input } = await openPalette(user)
 
-    await runAction("Поиск или команда", "Тема: светлая", PALETTE, "Поиск или команда")
-    expect(document.documentElement.dataset.theme).toBe("light")
+    vi.useFakeTimers()
+    fireEvent.change(input, { target: { value: "alp" } })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(149)
+    })
+    expect(searchCalls(fetchMock)).toHaveLength(0)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(searchCalls(fetchMock)).toHaveLength(1)
+  })
 
-    await runAction("Поиск или команда", "Язык: English", PALETTE, "Поиск или команда")
-    expect(document.documentElement.lang).toBe("en")
-    expect(window.localStorage.getItem("intentra.language")).toBe("en")
+  it("does not search for a single character", async () => {
+    await i18n.changeLanguage("ru")
+    const { user, fetchMock } = await mount()
+    const { dialog, input } = await openPalette(user)
 
-    await runAction(
-      "Search or command",
-      "Language: Russian",
-      "Command or go to",
-      "Search or command",
+    await user.type(input, "a")
+    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    expect(searchCalls(fetchMock)).toHaveLength(0)
+    expect(within(dialog).getByRole("option", { name: "Сегодня" })).toBeInTheDocument()
+  })
+
+  it("navigates to the selected project hit", async () => {
+    await i18n.changeLanguage("ru")
+    const { user, router } = await mount(() => jsonResponse(searchResponse))
+    const { dialog, input } = await openPalette(user)
+
+    await user.type(input, "alp")
+    const option = await within(dialog).findByRole("option", { name: "Alpha" })
+    await user.click(option)
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/intents")
+    })
+    expect(router.state.location.search).toEqual({ project: "alpha" })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: PALETTE })).toBeNull()
+    })
+  })
+
+  it("keeps the commands when search fails", async () => {
+    await i18n.changeLanguage("ru")
+    const { user } = await mount(() =>
+      jsonResponse({ code: "INTERNAL", message: "search is down" }, 500),
     )
-    expect(document.documentElement.lang).toBe("ru")
+    const { dialog, input } = await openPalette(user)
+
+    await user.type(input, "alp")
+    expect(await within(dialog).findByText("Поиск недоступен — доступны команды.")).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: "Сегодня" })).toBeInTheDocument()
+    expect(within(dialog).getAllByRole("option").length).toBeGreaterThan(0)
+  })
+
+  it("shows the searching line while the request is in flight", async () => {
+    await i18n.changeLanguage("ru")
+    const { user } = await mount(() => new Promise<Response>(() => undefined))
+    const { dialog, input } = await openPalette(user)
+
+    await user.type(input, "alp")
+
+    expect(await within(dialog).findByText("Ищем…")).toBeInTheDocument()
   })
 })

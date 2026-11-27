@@ -40,9 +40,13 @@ tests:
 - `apps/web/src/router.test.tsx`
 - `apps/web/e2e/smoke.spec.ts`
 
-## Shortcuts and their owners
+## Switcher, palette and context
 
-The project switcher navigates to `/projects/:key` and the active project is not persisted until
-`pulse-read-models` ships `/me/context`; the palette has local navigation and actions only until
-`GET /api/search` exists; there is no bell, inbox or unread counter until
-`pulse-notifications-inapp` and the read models ship them.
+The project switcher shows the current project's name, the caller's role and the member/runner
+counts from `GET /api/me/context`; choosing a project persists it with
+`PATCH /api/auth/me` (`activeProject`) and re-reads the global surfaces without leaving
+`/today`, while project-owned surfaces keep navigating to `/projects/:key`. The command palette
+searches the server through `GET /api/search` (two characters minimum, 150 ms debounce, projects,
+intents, runners and memory) and keeps its local commands and actions selectable with an
+honest «search unavailable» line when the request fails. There is no bell, inbox or unread counter
+until `pulse-notifications-inapp` and the read models ship them.

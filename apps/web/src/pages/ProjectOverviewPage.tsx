@@ -1,104 +1,149 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useIntents, useMembers, useMyProjectRole, useProject } from "../api/queries"
+import { useProject } from "../api/queries"
+import { useIntentList } from "../api/readModels"
 import { formatDateTime } from "../i18n/format"
-import { StatusBadge } from "../components/StatusBadge"
 import { intentTone } from "../ui/status"
+import { Badge, Banner, Button, Skeleton } from "../ui/primitives"
+import { useProjectContext } from "./ProjectShellPage"
 
-const Count = ({ label, value }: { label: string; value: number }) => (
-  <div className="stat">
-    <span className="stat__value">{value}</span>
-    <span className="stat__label">{label}</span>
-  </div>
-)
+const httpUrl = (value: string | null): string | null => {
+  if (value === null) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null
+  } catch {
+    return null
+  }
+}
 
 export const ProjectOverviewPage = ({ projectKey }: { projectKey: string }) => {
   const { t, i18n } = useTranslation()
   const project = useProject(projectKey)
-  const members = useMembers(projectKey)
-  const intents = useIntents(projectKey)
-  const role = useMyProjectRole(projectKey)
+  const context = useProjectContext(projectKey)
+  const intents = useIntentList({ project: projectKey, limit: 5 })
   const apiErrorMessage = useApiErrorMessage()
   const locale = i18n.resolvedLanguage ?? "ru"
 
-  if (project.status === "pending") return <p role="status">{t("common.loading")}</p>
-  if (project.status === "error") {
+  const refresh = () => {
+    void project.refetch()
+    void context.query.refetch()
+    void intents.refetch()
+  }
+
+  if (project.isPending) {
     return (
-      <p className="field__error" role="alert">
-        {apiErrorMessage(project.error)}
-      </p>
+      <div className="p-screen__section" aria-busy="true">
+        <Skeleton lines={4} />
+      </div>
     )
   }
 
+  if (project.isError) {
+    return (
+      <div className="p-screen__section">
+        <Banner
+          severity="actionError"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => void project.refetch()}>
+              {t("projects.retry")}
+            </Button>
+          }
+        >
+          {t("projects.loadError")}
+        </Banner>
+      </div>
+    )
+  }
+
+  const roleLabel =
+    context.access === null ? t("common.notAvailable") : t(`projects.members.roles.${context.access}`)
+  const repoUrl = httpUrl(project.data.repoUrl)
+
   return (
-    <div className="page">
-      <section className="section" aria-labelledby="project-overview-title">
-        <h2 id="project-overview-title">{t("projects.overview.title")}</h2>
-        {project.data.description === null ? (
-          <p className="muted">{t("projects.overview.descriptionMissing")}</p>
-        ) : (
-          <p>{project.data.description}</p>
-        )}
-        <dl className="facts">
-          <dt>{t("projects.overview.repoLabel")}</dt>
-          <dd>
-            {project.data.repoUrl === null ? (
-              t("common.notAvailable")
-            ) : (
-              <a href={project.data.repoUrl} target="_blank" rel="noopener noreferrer">
-                {project.data.repoUrl}
-              </a>
-            )}
-          </dd>
-          <dt>{t("projects.overview.branchLabel")}</dt>
-          <dd>{project.data.defaultBranch}</dd>
-          <dt>{t("projects.overview.createdLabel")}</dt>
-          <dd>{formatDateTime(project.data.createdAt, locale)}</dd>
-          <dt>{t("projects.overview.roleLabel")}</dt>
-          <dd>
-            {role === null ? t("common.notAvailable") : t(`projects.members.roles.${role}`)}
-          </dd>
-        </dl>
-        <div className="stats">
-          <Count label={t("projects.overview.membersCount")} value={members.data?.items.length ?? 0} />
-          <Count label={t("projects.overview.intentsCount")} value={intents.data?.items.length ?? 0} />
-        </div>
-      </section>
-      <section className="section" aria-labelledby="project-recent-intents-title">
-        <div className="page__header">
-          <h2 id="project-recent-intents-title">{t("projects.overview.recentIntents")}</h2>
-          <Link className="button" to="/projects/$key/intents" params={{ key: projectKey }}>
-            {t("projects.tabs.intents")}
-          </Link>
-        </div>
-        {intents.status === "pending" ? <p role="status">{t("common.loading")}</p> : null}
-        {intents.status === "error" ? (
-          <p className="field__error" role="alert">
-            {apiErrorMessage(intents.error)}
+    <section className="p-screen__section" aria-labelledby="project-overview-title">
+      <header className="p-screen__header">
+        <div className="p-screen__heading">
+          <h2 id="project-overview-title">{t("projects.overview.title")}</h2>
+          <p className="p-screen__meta">
+            {t("projects.overviewMeta", {
+              members: context.project?.counts.members ?? 0,
+              intents: context.project?.counts.intents ?? 0,
+              runners: context.project?.counts.runners ?? 0,
+            })}
           </p>
-        ) : null}
-        {intents.status === "success" ? (
-          intents.data.items.length === 0 ? (
-            <p className="muted">{t("projects.overview.noIntents")}</p>
+        </div>
+        <div className="p-screen__toolbar">
+          <Button variant="secondary" size="sm" onClick={refresh}>
+            {t("projects.refresh")}
+          </Button>
+        </div>
+      </header>
+      <p className="p-screen__meta">
+        {project.data.description ?? t("projects.overview.descriptionMissing")}
+      </p>
+      <dl className="facts">
+        <dt>{t("projects.overview.repoLabel")}</dt>
+        <dd>
+          {repoUrl === null ? (
+            t("common.notAvailable")
           ) : (
-            <ul className="list">
-              {intents.data.items.slice(0, 5).map((intent) => (
-                <li key={intent.id} className="list__item">
-                  <Link to="/intents/$id" params={{ id: intent.id }}>
+            <a href={repoUrl} target="_blank" rel="noopener noreferrer">
+              {repoUrl}
+            </a>
+          )}
+        </dd>
+        <dt>{t("projects.overview.branchLabel")}</dt>
+        <dd>{project.data.defaultBranch}</dd>
+        <dt>{t("projects.overview.createdLabel")}</dt>
+        <dd>{formatDateTime(project.data.createdAt, locale)}</dd>
+        <dt>{t("projects.overview.roleLabel")}</dt>
+        <dd>{roleLabel}</dd>
+      </dl>
+      <section className="p-screen__section" aria-labelledby="project-recent-intents-title">
+        <h3 id="project-recent-intents-title" className="p-screen__section-title">
+          {t("projects.overview.recentIntents")}
+        </h3>
+        {intents.isPending ? <Skeleton lines={3} /> : null}
+        {intents.isError ? (
+          <Banner
+            severity="actionError"
+            action={
+              <Button variant="secondary" size="sm" onClick={() => void intents.refetch()}>
+                {t("projects.retry")}
+              </Button>
+            }
+          >
+            {apiErrorMessage(intents.error)}
+          </Banner>
+        ) : null}
+        {intents.isSuccess ? (
+          intents.data.items.length === 0 ? (
+            <p className="p-screen__meta">{t("projects.overview.noIntents")}</p>
+          ) : (
+            <ul className="p-screen__rows">
+              {intents.data.items.map((intent) => (
+                <li key={intent.id} className="p-list-row">
+                  <Link
+                    className="p-list-row__title"
+                    to="/intents/$id"
+                    params={{ id: intent.id }}
+                  >
                     {intent.title}
                   </Link>
-                  <StatusBadge
-                    label={t(`intents.statuses.${intent.status}`)}
-                    tone={intentTone(intent.status)}
-                  />
-                  <span className="muted">{formatDateTime(intent.createdAt, locale)}</span>
+                  <Badge tone={intentTone(intent.status)}>
+                    {t(`intents.statuses.${intent.status}`)}
+                  </Badge>
+                  <span className="p-list-row__meta">
+                    {formatDateTime(intent.createdAt, locale)}
+                  </span>
                 </li>
               ))}
             </ul>
           )
         ) : null}
       </section>
-    </div>
+    </section>
   )
 }

@@ -2,51 +2,40 @@ import { screen, within } from "@testing-library/react"
 import { createRef } from "react"
 import { describe, expect, it } from "vitest"
 import { i18n } from "../../i18n"
-import type { user as userFixture } from "../../test/fixtures"
+import { user } from "../../test/fixtures"
 import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { TopBar } from "./TopBar"
 
 const current = {
-  projects: [{ key: "alpha", name: "Alpha" }],
+  projects: [
+    { key: "alpha", name: "Alpha", role: "owner" as const, counts: { members: 2, runners: 3 } },
+  ],
   currentKey: "alpha",
   currentName: "Alpha",
   role: "owner" as const,
-}
-
-type FixtureUser = typeof userFixture
-
-const renderTopBar = async (user: FixtureUser) => {
-  const paletteTriggerRef = createRef<HTMLButtonElement>()
-  return renderMiniRouter(
-    "/projects/alpha",
-    () => (
-      <TopBar
-        {...current}
-        user={user}
-        paletteOpen={false}
-        paletteTriggerRef={paletteTriggerRef}
-        onOpenPalette={() => undefined}
-        userMenuOpen={false}
-        onUserMenuOpenChange={() => undefined}
-        onLogout={() => undefined}
-      />
-    ),
-    SHELL_ROUTES,
-  )
 }
 
 describe("TopBar", () => {
   it("carries the project switcher, the palette trigger and the avatar, without a bell", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    await renderTopBar({
-      id: "00000000-0000-4000-8000-000000000002",
-      email: "ada@example.com",
-      name: "Ada Lovelace",
-      avatarUrl: null,
-      locale: "ru",
-      isAdmin: false,
-    })
+    const paletteTriggerRef = createRef<HTMLButtonElement>()
+    await renderMiniRouter(
+      "/projects/alpha",
+      () => (
+        <TopBar
+          {...current}
+          user={user}
+          paletteOpen={false}
+          paletteTriggerRef={paletteTriggerRef}
+          onOpenPalette={() => undefined}
+          userMenuOpen={false}
+          onUserMenuOpenChange={() => undefined}
+          onLogout={() => undefined}
+        />
+      ),
+      SHELL_ROUTES,
+    )
 
     const header = document.querySelector(".p-topbar")
     expect(header).not.toBeNull()
@@ -57,5 +46,6 @@ describe("TopBar", () => {
     expect(scope.queryByText(/уведомлен/i)).toBeNull()
     expect(header?.querySelector('a[href="/notifications"]')).toBeNull()
     expect(screen.getByText("Владелец")).toBeInTheDocument()
+    expect(screen.getByText("Участники: 2 · Раннеры: 3")).toBeInTheDocument()
   })
 })

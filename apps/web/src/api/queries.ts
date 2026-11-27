@@ -5,7 +5,6 @@ import type {
   CreateProjectInput,
   IntentAnswerResult,
   IntentDetail,
-  IntentList,
   IntentMessage,
   JobList,
   AnswerIntentInput,
@@ -22,7 +21,6 @@ export const queryKeys = {
   members: (key: string) => ["projects", "members", key] as const,
   runners: ["runners"] as const,
   intents: ["intents"] as const,
-  intentList: (key: string) => ["intents", "list", key] as const,
   intent: (id: string) => ["intents", "detail", id] as const,
   messages: (id: string) => ["intents", "messages", id] as const,
   spec: (id: string) => ["intents", "spec", id] as const,
@@ -91,15 +89,6 @@ export const useIntentRole = (projectId: string | undefined) => {
   return { projectKey: projectKey ?? null, role }
 }
 
-export const useIntents = (projectKey: string) =>
-  useQuery({
-    queryKey: queryKeys.intentList(projectKey),
-    queryFn: () =>
-      unwrapResponse(
-        api.GET("/api/projects/{key}/intents", { params: { path: { key: projectKey } } }),
-      ),
-  })
-
 export const intentQueryOptions = (intentId: string) =>
   queryOptions({
     queryKey: queryKeys.intent(intentId),
@@ -161,6 +150,7 @@ export const useCreateProject = () => {
     mutationFn: (input: CreateProjectInput) => unwrapResponse(api.POST("/api/projects", { body: input })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
+      void queryClient.invalidateQueries({ queryKey: ["me", "context"] })
     },
   })
 }
@@ -300,6 +290,7 @@ export const useAnswerEscalation = (intentId: string) => {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+      void queryClient.invalidateQueries({ queryKey: ["today"] })
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.intent(intentId) })
@@ -317,6 +308,7 @@ export const useAcceptIntent = (intentId: string) => {
         current === undefined ? current : { ...current, intent },
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+      void queryClient.invalidateQueries({ queryKey: ["today"] })
     },
   })
 }
@@ -447,4 +439,4 @@ export const useLogout = () => {
   })
 }
 
-export type { IntentAnswerResult, IntentList, JobList }
+export type { IntentAnswerResult, JobList }

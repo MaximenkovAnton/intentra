@@ -41,6 +41,28 @@ test("opens the public landing, returns to the protected path and logs out", asy
       ? json(route, user)
       : json(route, { code: "AUTH_REQUIRED", message: "Authentication required" }, 401),
   )
+  await page.route("**/api/me/context*", (route) =>
+    json(route, {
+      user,
+      activeProject: { key: "alpha", name: "Alpha", role: "owner" },
+      projects: [
+        {
+          ...project,
+          role: "owner",
+          counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+        },
+      ],
+    }),
+  )
+  await page.route("**/api/today*", (route) =>
+    json(route, {
+      project: { key: "alpha", name: "Alpha", role: "owner" },
+      requiresYou: { escalations: [], awaitingAcceptance: [] },
+      inMotion: [],
+      runners: [],
+      week: { days: [], total: 0 },
+    }),
+  )
   await page.route("**/api/projects", (route) =>
     json(route, { items: [project], nextCursor: null }),
   )
@@ -103,6 +125,26 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
     name: `Project ${index}`,
   }))
   await page.route("**/api/auth/me", (route) => json(route, user))
+  await page.route("**/api/me/context*", (route) =>
+    json(route, {
+      user,
+      activeProject: { key: "project-0", name: "Project 0", role: "owner" },
+      projects: manyProjects.map((entry) => ({
+        ...entry,
+        role: "owner",
+        counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+      })),
+    }),
+  )
+  await page.route("**/api/today*", (route) =>
+    json(route, {
+      project: { key: "project-0", name: "Project 0", role: "owner" },
+      requiresYou: { escalations: [], awaitingAcceptance: [] },
+      inMotion: [],
+      runners: [],
+      week: { days: [], total: 0 },
+    }),
+  )
   await page.route("**/api/projects", (route) =>
     json(route, { items: manyProjects, nextCursor: null }),
   )

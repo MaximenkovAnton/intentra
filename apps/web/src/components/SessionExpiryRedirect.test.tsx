@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest"
 import { ApiRequestError } from "../api/errors"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { member, user } from "../test/fixtures"
+import { user } from "../test/fixtures"
 import { createTestQueryClient, renderApp } from "../test/render"
 import { ThemeProvider } from "../theme/ThemeProvider"
 import { MotionProvider } from "../motion/MotionProvider"
@@ -101,10 +101,8 @@ describe("SessionExpiryRedirect", () => {
     await i18n.changeLanguage("ru")
     installApiMock({
       "GET /api/auth/me": () => jsonResponse(user),
-      "GET /api/projects": () =>
+      "GET /api/me/context": () =>
         jsonResponse({ code: "AUTH_REQUIRED", message: "Authentication required" }, 401),
-      "GET /api/projects/alpha/members": () =>
-        jsonResponse({ items: [member("owner")], nextCursor: null }),
     })
     const history = createMemoryHistory({ initialEntries: ["/settings"] })
     const replace = history.replace

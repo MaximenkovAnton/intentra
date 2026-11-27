@@ -1,8 +1,9 @@
 import type { RefObject } from "react"
+import type { ProjectAccess } from "../../auth/permissions"
 import { useTranslation } from "react-i18next"
 import { SearchIcon } from "../../ui/icons"
 import { ProjectSwitcher } from "./ProjectSwitcher"
-import type { ProjectRole, ProjectSummary } from "./ProjectSwitcher"
+import type { ProjectSummary } from "./ProjectSwitcher"
 import { UserMenu } from "./UserMenu"
 import type { UserSummary } from "./UserMenu"
 
@@ -10,7 +11,7 @@ type TopBarProps = {
   projects: ProjectSummary[]
   currentKey?: string
   currentName?: string
-  role: ProjectRole
+  role: ProjectAccess | null
   user: UserSummary | undefined
   paletteOpen: boolean
   paletteTriggerRef: RefObject<HTMLButtonElement | null>

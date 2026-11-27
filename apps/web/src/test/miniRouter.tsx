@@ -11,7 +11,7 @@ import type { ReactNode } from "react"
 import { MotionProvider } from "../motion/MotionProvider"
 import { ThemeProvider } from "../theme/ThemeProvider"
 import { installApiMock, jsonResponse } from "./apiMock"
-import { member, project, user } from "./fixtures"
+import { meContext, today } from "./fixtures"
 import { createTestQueryClient } from "./render"
 
 export type MiniRoute = { path: string; element?: ReactNode }
@@ -26,13 +26,13 @@ export const SHELL_ROUTES: readonly MiniRoute[] = [
   { path: "/settings", element: <h1>Настройки</h1> },
 ]
 
-export const installShellApi = () =>
+export const installShellApi = (): void => {
   installApiMock({
-    "GET /api/auth/me": () => jsonResponse(user),
-    "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
-    "GET /api/projects/alpha/members": () =>
-      jsonResponse({ items: [member("owner")], nextCursor: null }),
+    "GET /api/me/context": () => jsonResponse(meContext),
+    "GET /api/auth/me": () => jsonResponse(meContext.user),
+    "GET /api/today": () => jsonResponse(today),
   })
+}
 
 export const renderMiniRouter = async (
   initialPath: string,

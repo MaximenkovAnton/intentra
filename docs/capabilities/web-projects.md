@@ -1,6 +1,6 @@
 # web-projects
 
-status: planned
+status: delivered
 owner: pulse-today-intents
 
 ## What it is
@@ -8,14 +8,22 @@ owner: pulse-today-intents
 The project list and creation surface: every project the user can access, project creation, and
 the current project's name, key and role.
 
-## Current state
+## Entry points
 
-`apps/web/src/pages/ProjectsPage.tsx` renders the list and the creation dialog, backed by
-`GET/POST /api/projects` through `src/api/queries.ts` and `src/router.tsx` routes `/` and
-`/projects`. The screen predates the Pulse primitives.
+entry points:
+- `apps/web/src/pages/ProjectsPage.tsx`
+- `apps/web/src/components/CreateProjectDialog.tsx`
+- `apps/web/src/components/shell/ProjectSwitcher.tsx`
+- `apps/web/src/api/readModels.ts`
+- `apps/web/src/router.tsx`
+tests:
+- `apps/web/src/pages/ProjectsPage.test.tsx`
+- `apps/web/src/components/shell/ProjectSwitcher.test.tsx`
+- `apps/web/src/router.test.tsx`
 
-## Done when
+## Data
 
-`pulse-today-intents` rewrites the projects surface on the design system (shell mounted, tokens,
-primitives, mobile parity), and the row becomes `status: delivered` with the entry points and
-tests that exist then.
+`GET /api/me/context` carries the accessible projects with the caller's role and counts
+(`members`, `runners`, `intents`, `openEscalations`); project creation uses `POST /api/projects`.
+The switcher persists the chosen project with `PATCH /api/auth/me` and global surfaces re-read
+their read models. The list never calls `GET /api/projects`, so there is no per-project N+1.

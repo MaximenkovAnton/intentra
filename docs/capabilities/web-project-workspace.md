@@ -1,6 +1,6 @@
 # web-project-workspace
 
-status: planned
+status: delivered
 owner: pulse-today-intents
 
 ## What it is
@@ -8,15 +8,22 @@ owner: pulse-today-intents
 The project workspace around one project: the shell with its tabs — overview, members,
 settings, runners and intents — with the routes under `/projects/:key`.
 
-## Current state
+## Entry points
 
-`apps/web/src/pages/ProjectShellPage.tsx` plus `ProjectOverviewPage`, `ProjectMembersPage`,
-`ProjectSettingsPage`, `ProjectRunnersPage` and `ProjectIntentsPage` implement the tabs;
-`src/router.tsx` registers `/projects/:key` with the `members`, `settings`, `runners`, `intents`
-and `memory` children. The screens predate the Pulse primitives.
+entry points:
+- `apps/web/src/pages/ProjectShellPage.tsx`
+- `apps/web/src/pages/ProjectOverviewPage.tsx`
+- `apps/web/src/pages/ProjectMembersPage.tsx`
+- `apps/web/src/pages/ProjectSettingsPage.tsx`
+- `apps/web/src/pages/ProjectRunnersPage.tsx`
+tests:
+- `apps/web/src/pages/ProjectWorkspace.test.tsx`
+- `apps/web/src/pages/ProjectRunnersPage.test.tsx`
 
-## Done when
+## Data
 
-`pulse-today-intents` rewrites the workspace on the design system (mounted shell, primitives,
-mobile parity), and the row becomes `status: delivered` with the entry points and tests that
-exist then.
+The shell reads `GET /api/me/context` for the role and counts, `GET /api/projects/:key` for the
+project and opens one project-scoped SSE stream. Overview uses `GET /api/intents?project=:key&limit=5`;
+members use `GET/POST /api/projects/:key/members`; settings use `PATCH /api/projects/:key` for the
+owner and are read-only for everybody else; the runners tab uses
+`GET /api/projects/:key/runners`.
