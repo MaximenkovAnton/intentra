@@ -95,14 +95,14 @@ export const useIntents = (projectKey: string) =>
       ),
   })
 
-export const useIntent = (intentId: string) =>
-  useQuery({
+export const intentQueryOptions = (intentId: string) =>
+  queryOptions({
     queryKey: queryKeys.intent(intentId),
     queryFn: () =>
-      unwrapResponse(
-        api.GET("/api/intents/{id}", { params: { path: { id: intentId } } }),
-      ),
+      unwrapResponse(api.GET("/api/intents/{id}", { params: { path: { id: intentId } } })),
   })
+
+export const useIntent = (intentId: string) => useQuery(intentQueryOptions(intentId))
 
 export const useSpec = (intentId: string) =>
   useQuery({

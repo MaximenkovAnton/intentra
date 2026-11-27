@@ -7,9 +7,11 @@ import "./styles/tokens.css"
 import "./styles/fonts.css"
 import "./styles/base.css"
 import "./styles/primitives.css"
+import "./styles/public.css"
 import "./styles/shell.css"
 import "./styles/app.css"
-import { router } from "./router"
+import { MotionProvider } from "./motion/MotionProvider"
+import { createAppRouter } from "./router"
 import { ThemeProvider } from "./theme/ThemeProvider"
 
 const queryClient = new QueryClient({
@@ -21,6 +23,8 @@ const queryClient = new QueryClient({
   },
 })
 
+const router = createAppRouter(queryClient)
+
 const container = document.getElementById("root")
 if (container === null) throw new Error("Root element not found")
 
@@ -28,7 +32,9 @@ createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <RouterProvider router={router} />
+        <MotionProvider>
+          <RouterProvider router={router} />
+        </MotionProvider>
       </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,

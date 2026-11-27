@@ -5,14 +5,12 @@ export const NotFoundPage = () => {
   const { t } = useTranslation()
 
   return (
-    <section className="page" aria-labelledby="not-found-title">
-      <h1 id="not-found-title">{t("notFound.title")}</h1>
-      <p className="muted">{t("notFound.text")}</p>
-      <div>
-        <Link className="button" to="/">
-          {t("notFound.back")}
-        </Link>
-      </div>
-    </section>
+    <div className="p-public__panel">
+      <h1>{t("notFound.title")}</h1>
+      <p className="p-public__lede">{t("notFound.text")}</p>
+      <Link className="p-public__link" to="/projects">
+        {t("notFound.back")}
+      </Link>
+    </div>
   )
 }

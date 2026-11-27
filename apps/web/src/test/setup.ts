@@ -46,4 +46,5 @@ afterEach(() => {
   resetApiMock()
   window.localStorage.clear()
   document.documentElement.removeAttribute("data-theme")
+  document.documentElement.removeAttribute("data-motion")
 })

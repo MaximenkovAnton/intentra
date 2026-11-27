@@ -59,3 +59,11 @@ body {
     outline: 2px solid CanvasText;
   }
 }
+
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

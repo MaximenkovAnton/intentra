@@ -1,25 +1,48 @@
 # web-app-shell
 
-status: planned
+status: delivered
 owner: pulse-entry-shell
 
 ## What it is
 
-The authenticated shell around every screen: 240 px sidebar at ≥1200 px, 72 px icon rail at
-768–1199 px, 64 px bottom bar plus `env(safe-area-inset-bottom)` below 768 px, the top bar with
-the project switcher, theme and language controls and logout, the skip link to
-`#main-content`, and exactly three permanent polite live regions.
+The authenticated shell around every screen: the 240 px sidebar at ≥1200 px, the 72 px icon rail
+at 768–1199 px, the 64 px bottom bar plus `env(safe-area-inset-bottom)` below 768 px, the top bar
+with the project switcher, the command palette trigger and the avatar menu, the six-section
+navigation, the «Ещё» sheet on the phone, the skip link to `#main-content`, and exactly three
+permanent polite live regions. Route titles, `h1` focus and scroll restoration are shell-wide.
 
-## Current state
+## Entry points
 
-`apps/web/src/components/shell/` holds the unmounted skeleton (`AppShell`, `Sidebar`, `Rail`,
-`BottomBar`, `TopBar`, `ProjectSwitcher`, `LiveRegions`) with its tests; the running app still
-renders `AuthenticatedLayout`. Mounting the shell in the router and wiring real navigation and
-read-model counters is owned by `pulse-entry-shell` (and `pulse-notifications-inapp` for the
-notification surfaces).
+entry points:
+- `apps/web/src/components/shell/AppShell.tsx`
+- `apps/web/src/components/shell/Sidebar.tsx`
+- `apps/web/src/components/shell/Rail.tsx`
+- `apps/web/src/components/shell/BottomBar.tsx`
+- `apps/web/src/components/shell/TopBar.tsx`
+- `apps/web/src/components/shell/ProjectSwitcher.tsx`
+- `apps/web/src/components/shell/CommandPalette.tsx`
+- `apps/web/src/components/shell/MoreSheet.tsx`
+- `apps/web/src/components/shell/UserMenu.tsx`
+- `apps/web/src/components/shell/PreferenceControls.tsx`
+- `apps/web/src/components/shell/navigation.ts`
+- `apps/web/src/components/shell/LiveRegions.tsx`
+- `apps/web/src/components/shell/activeProject.ts`
+- `apps/web/src/components/AuthenticatedShell.tsx`
+- `apps/web/src/components/RouteMetadata.tsx`
+- `apps/web/src/styles/shell.css`
+tests:
+- `apps/web/src/components/shell/AppShell.test.tsx`
+- `apps/web/src/components/shell/TopBar.test.tsx`
+- `apps/web/src/components/shell/CommandPalette.test.tsx`
+- `apps/web/src/components/shell/MoreSheet.test.tsx`
+- `apps/web/src/components/shell/UserMenu.test.tsx`
+- `apps/web/src/components/shell/ProjectSwitcher.test.tsx`
+- `apps/web/src/router.test.tsx`
+- `apps/web/e2e/smoke.spec.ts`
 
-## Done when
+## Shortcuts and their owners
 
-The shell is mounted for the authenticated routes, navigation points only at routes that exist,
-the live-region publisher is used by screens, and this row becomes `status: delivered` with the
-paths and tests that exist then.
+The project switcher navigates to `/projects/:key` and the active project is not persisted until
+`pulse-read-models` ships `/me/context`; the palette has local navigation and actions only until
+`GET /api/search` exists; there is no bell, inbox or unread counter until
+`pulse-notifications-inapp` and the read models ship them.
