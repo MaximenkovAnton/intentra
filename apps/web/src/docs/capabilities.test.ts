@@ -131,7 +131,7 @@ describe("capability map", () => {
     expect(capabilityFiles).toEqual(CAPABILITY_IDS.map((id) => `${id}.md`).sort())
 
     const statusById = new Map(rows.map((row) => [row.id, row.status]))
-    for (const id of ["web-auth-entry", "web-app-shell", "web-settings"]) {
+    for (const id of ["web-auth-entry", "web-app-shell", "web-settings", "web-memory"]) {
       expect(statusById.get(id), `${id} must be delivered by this change`).toBe("status: delivered")
     }
     for (const id of [
@@ -139,7 +139,6 @@ describe("capability map", () => {
       "web-project-workspace",
       "web-intent-workspace",
       "web-runners",
-      "web-memory",
     ]) {
       expect(statusById.get(id), `${id} must stay planned`).toBe("status: planned")
     }

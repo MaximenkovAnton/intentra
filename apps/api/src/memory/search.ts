@@ -33,7 +33,14 @@ interface FallbackRow extends Record<string, unknown> {
   readonly kind: string;
   readonly text: string;
   readonly score: number;
+  readonly createdAt: Date | string | null;
 }
+
+const isoDate = (value: Date | string | null): string | undefined => {
+  const date = value instanceof Date ? value : typeof value === 'string' ? new Date(value) : null;
+  if (date === null || Number.isNaN(date.getTime())) return undefined;
+  return date.toISOString();
+};
 
 const nodeText = (view: GraphNodeView): string => {
   for (const key of ['text', 'statement', 'title', 'answer', 'name', 'key'] as const) {
@@ -99,12 +106,14 @@ export class MemorySearch {
       const node = cache.get(hit.id);
       if (node === undefined) return hit;
       const text = nodeText(node);
-      const status = node.props.status;
+      const { status, verifiedAt, path } = node.props;
       return {
         ...hit,
         ...(text.length === 0 ? {} : { text }),
         meta: {
           ...(typeof status === 'string' ? { status } : {}),
+          ...(typeof verifiedAt === 'string' ? { verifiedAt } : {}),
+          ...(typeof path === 'string' ? { path } : {}),
           ...(hit.meta ?? {}),
         },
       };
@@ -126,12 +135,16 @@ export class MemorySearch {
     for (const row of rows) {
       const existing = hits.get(row.id);
       if (existing === undefined || existing.score < row.score) {
+        const createdAt = isoDate(row.createdAt);
         hits.set(row.id, {
           id: row.id,
           kind: row.kind,
           text: row.text,
           score: row.score,
-          meta: { source: 'trigram' },
+          meta: {
+            source: 'trigram',
+            ...(createdAt === undefined ? {} : { createdAt }),
+          },
         });
       }
     }
@@ -142,21 +155,21 @@ export class MemorySearch {
 
   private async trigram(input: SearchInput): Promise<readonly FallbackRow[]> {
     const result = await this.options.db.execute<FallbackRow>(sql`
-      SELECT id, kind, text, score FROM (
+      SELECT id, kind, text, score, created_at AS "createdAt" FROM (
         SELECT id::text AS id, 'intent' AS kind, title || ' ' || statement AS text,
-               similarity(title || ' ' || statement, ${input.q}) AS score
+               similarity(title || ' ' || statement, ${input.q}) AS score, created_at
         FROM intents
         WHERE project_id = ${input.projectId}
           AND (position(lower(${input.q}) in lower(title || ' ' || statement)) > 0
                OR similarity(title || ' ' || statement, ${input.q}) > 0.2)
         UNION ALL
-        SELECT id::text, 'decision', question || ' ' || answer, similarity(question || ' ' || answer, ${input.q})
+        SELECT id::text, 'decision', question || ' ' || answer, similarity(question || ' ' || answer, ${input.q}), created_at
         FROM decisions
         WHERE project_id = ${input.projectId}
           AND (position(lower(${input.q}) in lower(question || ' ' || answer)) > 0
                OR similarity(question || ' ' || answer, ${input.q}) > 0.2)
         UNION ALL
-        SELECT id::text, 'claim', statement || ' ' || expected, similarity(statement || ' ' || expected, ${input.q})
+        SELECT id::text, 'claim', statement || ' ' || expected, similarity(statement || ' ' || expected, ${input.q}), created_at
         FROM memory_claims
         WHERE project_id = ${input.projectId}
           AND (position(lower(${input.q}) in lower(statement || ' ' || expected)) > 0

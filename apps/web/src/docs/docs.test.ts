@@ -120,4 +120,24 @@ describe("repository documentation", () => {
       expect(adr, `ADR must contain ${literal}`).toContain(literal)
     }
   })
+
+  it('documents the memory surface and ADR-0004', () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adr = readDoc("docs/adr/0004-memory-read-surface.md")
+    const index = readDoc("docs/capabilities/index.md")
+
+    for (const literal of [
+      "/api/projects/:key/memory/bundle",
+      "/api/intents/:id/memory",
+      "/api/memory/health",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+    expect(index).toContain("| 8 | `web-memory` | status: delivered |")
+
+    expect(adr).toContain("Status: accepted")
+    for (const literal of ["MemoryBundle", "DegradedRegistry", "memory.updated", "rollback"]) {
+      expect(adr, `ADR-0004 must contain ${literal}`).toContain(literal)
+    }
+  })
 })

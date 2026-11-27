@@ -9,6 +9,7 @@ import {
   type OutboxRow,
   type OutboxStore,
 } from '../src/memory/outbox.js';
+import { toMemoryGraphNode } from '../src/memory/graph.js';
 import { QdrantClient, sparseVector } from '../src/memory/qdrant.js';
 import { byteLength, truncateBytes } from '../src/memory/text.js';
 import { MemoryUnavailableError } from '../src/memory/types.js';
@@ -257,5 +258,44 @@ describe('outbox worker', () => {
   it('rejects an unknown payload type at the schema boundary', () => {
     expect(OutboxPayloadSchema.safeParse({ type: 'graph.node', node: { kind: 'other' } }).success).toBe(false);
     expect(OutboxPayloadSchema.safeParse(nodePayload).success).toBe(true);
+  });
+});
+
+describe('graph node projection', () => {
+  it('projects only the whitelisted claim meta onto a graph node', () => {
+    const node = toMemoryGraphNode({
+      id: 'node-1',
+      kind: 'claim',
+      projectId: '6f9619ff-8b86-4111-b42d-00c04fc964ff',
+      props: {
+        statement: 'The probe passes',
+        status: 'fresh',
+        verifiedAt: '2026-11-26T10:00:00.000Z',
+        path: 'apps/api/src/memory/search.ts',
+        secret: 'do-not-leak',
+      },
+    });
+    expect(node.meta).toEqual({
+      status: 'fresh',
+      verifiedAt: '2026-11-26T10:00:00.000Z',
+      path: 'apps/api/src/memory/search.ts',
+    });
+    expect(JSON.stringify(node)).not.toContain('secret');
+
+    const decision = toMemoryGraphNode({
+      id: 'node-2',
+      kind: 'decision',
+      projectId: '6f9619ff-8b86-4111-b42d-00c04fc964ff',
+      props: { answer: 'Postgres', status: 'accepted' },
+    });
+    expect(decision.meta).toEqual({ status: 'accepted' });
+
+    const bare = toMemoryGraphNode({
+      id: 'node-3',
+      kind: 'intent',
+      projectId: '6f9619ff-8b86-4111-b42d-00c04fc964ff',
+      props: { title: 'Memory' },
+    });
+    expect(bare).not.toHaveProperty('meta');
   });
 });

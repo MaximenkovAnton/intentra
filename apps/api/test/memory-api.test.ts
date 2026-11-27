@@ -318,7 +318,11 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     const body = response.json();
     expect(body.degraded).toBe(true);
     expect(body.items).toEqual([
-      expect.objectContaining({ id: INTENT_ID, kind: 'intent', meta: { source: 'trigram' } }),
+      expect.objectContaining({
+        id: INTENT_ID,
+        kind: 'intent',
+        meta: expect.objectContaining({ source: 'trigram' }),
+      }),
     ]);
 
     const filtered = await harness.app.inject({

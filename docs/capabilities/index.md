@@ -25,7 +25,7 @@ Rules:
 | 5 | `web-project-workspace` | status: planned | `pulse-today-intents` | [`web-project-workspace.md`](web-project-workspace.md) |
 | 6 | `web-intent-workspace` | status: planned | `pulse-intent-workspace` | [`web-intent-workspace.md`](web-intent-workspace.md) |
 | 7 | `web-runners` | status: planned | `pulse-today-intents` | [`web-runners.md`](web-runners.md) |
-| 8 | `web-memory` | status: planned | `pulse-memory` | [`web-memory.md`](web-memory.md) |
+| 8 | `web-memory` | status: delivered | `pulse-memory` | [`web-memory.md`](web-memory.md) |
 | 9 | `web-settings` | status: delivered | `pulse-entry-shell` | [`web-settings.md`](web-settings.md) |
 
 Routes and data sources are documented in

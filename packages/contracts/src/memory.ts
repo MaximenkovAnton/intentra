@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IdSchema, IsoDateSchema } from './common.js';
+import { DecisionSchema } from './decision.js';
 
 export const MemoryNodeKindSchema = z.enum([
   'intent',
@@ -37,10 +38,18 @@ export const MemorySearchResultSchema = z.object({
 });
 export type MemorySearchResult = z.infer<typeof MemorySearchResultSchema>;
 
+export const MemoryGraphNodeMetaSchema = z.object({
+  status: z.string().optional(),
+  verifiedAt: IsoDateSchema.optional(),
+  path: z.string().optional(),
+});
+export type MemoryGraphNodeMeta = z.infer<typeof MemoryGraphNodeMetaSchema>;
+
 export const MemoryGraphNodeSchema = z.object({
   id: z.string(),
   kind: z.string(),
   label: z.string(),
+  meta: MemoryGraphNodeMetaSchema.optional(),
 });
 export type MemoryGraphNode = z.infer<typeof MemoryGraphNodeSchema>;
 
@@ -122,6 +131,36 @@ export const ClaimListSchema = z.object({
   items: z.array(ClaimSchema),
 });
 export type ClaimList = z.infer<typeof ClaimListSchema>;
+
+export const MemoryBundleQuerySchema = z.object({
+  status: ClaimStatusSchema.optional(),
+  intent: IdSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type MemoryBundleQuery = z.infer<typeof MemoryBundleQuerySchema>;
+
+export const MemoryBundleSchema = z.object({
+  claims: z.array(ClaimSchema).max(50),
+  decisions: z.array(DecisionSchema).max(20),
+});
+export type MemoryBundle = z.infer<typeof MemoryBundleSchema>;
+
+export const MemoryServiceNameSchema = z.enum(['falkordb', 'qdrant', 'ollama']);
+export type MemoryServiceName = z.infer<typeof MemoryServiceNameSchema>;
+
+export const MemoryServiceStateSchema = z.object({
+  service: MemoryServiceNameSchema,
+  ok: z.boolean(),
+  since: IsoDateSchema,
+  error: z.string().nullable(),
+});
+export type MemoryServiceState = z.infer<typeof MemoryServiceStateSchema>;
+
+export const MemoryHealthSchema = z.object({
+  degraded: z.boolean(),
+  services: z.array(MemoryServiceStateSchema).length(3),
+});
+export type MemoryHealth = z.infer<typeof MemoryHealthSchema>;
 
 export const MemoryStageSchema = z.enum([
   'intake',

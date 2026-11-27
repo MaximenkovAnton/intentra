@@ -1,21 +1,42 @@
 # web-memory
 
-status: planned
+status: delivered
 owner: pulse-memory
 
 ## What it is
 
 The memory surface: project memory and intent memory — hybrid search over claims, specs, ACs,
-decisions, escalations and episodes, plus the claim graph view and its degraded/stale states.
+decisions, escalations and episodes, the claim list with freshness/source/conflict, the bounded
+claim graph with node focus, and the intent Memory tab. The surface names a degraded service, keeps
+cached claims while offline, and reports viewer read-only.
 
-## Current state
+## Entry points
 
-`GET /api/projects/:key/memory/search` and `GET /api/projects/:key/memory/graph` exist in the
-API. `apps/web/src/pages/ProjectMemoryPage.tsx` already runs the search through
-`useMemorySearch`; `apps/web/src/pages/IntentMemoryTab.tsx` still shows the "unavailable" notice
-and the graph view is not wired in the SPA yet.
+entry points:
+- apps/web/src/pages/MemorySurfacePage.tsx
+- apps/web/src/pages/ProjectMemoryPage.tsx
+- apps/web/src/pages/IntentMemoryTab.tsx
+- apps/web/src/components/memory
+- apps/web/src/api/queries.ts
+- apps/web/src/styles/memory.css
+- apps/api/src/routes/memory.ts
+- apps/api/src/read-models/memory.ts
 
-## Done when
+## Tests
 
-`pulse-memory` ships the graph view and the intent memory tab on the design system, and the row
-becomes `status: delivered` with the entry points and tests that exist then.
+tests:
+- apps/api/test/memory-read.test.ts
+- apps/api/test/memory-unit.test.ts
+- apps/web/src/components/memory/*.test.tsx
+- apps/web/src/pages/MemorySurfacePage.test.tsx
+- apps/web/src/pages/IntentMemoryTab.test.tsx
+- apps/web/src/pages/ProjectMemoryPage.test.tsx
+- apps/web/e2e/memory.spec.ts
+
+## Contract
+
+`GET /api/projects/:key/memory/search` and `GET /api/projects/:key/memory/graph` are the derived
+reads; `GET /api/projects/:key/memory/bundle` and `GET /api/intents/:id/memory` read the Postgres
+truth (claims plus the newest decisions); `GET /api/memory/health` reports the per-service degraded
+state. Claims are written only through the internal runner API, and `memory.updated` invalidates
+the open memory queries.

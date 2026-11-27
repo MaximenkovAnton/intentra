@@ -43,7 +43,7 @@ export const IntentBuildRoute = () => {
 
 export const IntentMemoryRoute = () => {
   const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentMemoryTab />
+  return intentId === undefined ? null : <IntentMemoryTab intentId={intentId} />
 }
 
 export const IntentEvidenceRoute = () => {
