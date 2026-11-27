@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UX Design Validation — Intentra (Pulse)</title>
+<style>
+  :root {
+    --bg: #fafaf9;
+    --surface: #ffffff;
+    --border: #e7e5e4;
+    --text: #1c1917;
+    --muted: #78716c;
+
+    --verdict-strong: #16a34a;
+    --verdict-adequate: #65a30d;
+    --verdict-thin: #d97706;
+    --verdict-broken: #dc2626;
+
+    --sev-low: #64748b;
+    --sev-medium: #ca8a04;
+    --sev-high: #ea580c;
+    --sev-critical: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+
+  header.report-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+  .title h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .title .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  .synthesis {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--muted);
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin-bottom: 24px;
+    font-size: 15.5px;
+  }
+  .synthesis p { margin: 0 0 10px; }
+  .synthesis p:last-child { margin-bottom: 0; }
+
+  .dimension-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .dim-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .dim-card .dim-name { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .dim-card .dim-verdict { font-size: 14px; font-weight: 600; }
+
+  section.dimension, section.reviewer-section { margin-bottom: 14px; }
+  section.dimension details, section.reviewer-section details {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  section summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  section summary::-webkit-details-marker { display: none; }
+  section summary::before {
+    content: "▸";
+    display: inline-block;
+    color: var(--muted);
+    transition: transform 0.15s ease;
+  }
+  section details[open] summary::before { transform: rotate(90deg); }
+  section summary h2 {
+    display: inline;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    flex: 1;
+  }
+  .verdict-pill {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: white;
+  }
+  .verdict-strong { background: var(--verdict-strong); }
+  .verdict-adequate { background: var(--verdict-adequate); }
+  .verdict-thin { background: var(--verdict-thin); }
+  .verdict-broken { background: var(--verdict-broken); }
+
+  .dim-body { padding: 4px 20px 18px; }
+  .dim-judgment { color: var(--text); font-size: 14.5px; }
+  .dim-judgment p { margin: 0 0 10px; }
+
+  .findings-list { padding: 0 20px 4px; }
+  article.finding {
+    padding: 14px 0;
+    border-top: 1px solid var(--border);
+  }
+  article.finding:first-child { border-top: none; }
+  article.finding header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .badge {
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+  }
+  .badge-sev-low { background: rgba(100, 116, 139, 0.12); color: var(--sev-low); }
+  .badge-sev-medium { background: rgba(202, 138, 4, 0.14); color: var(--sev-medium); }
+  .badge-sev-high { background: rgba(234, 88, 12, 0.14); color: var(--sev-high); }
+  .badge-sev-critical { background: rgba(220, 38, 38, 0.14); color: var(--sev-critical); }
+  .finding-title { margin: 0; font-size: 15px; font-weight: 500; flex: 1; min-width: 200px; }
+  .finding-location { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+  .finding-note, .finding-fix { margin-top: 6px; font-size: 14px; }
+  .finding-fix strong { color: var(--muted); font-weight: 500; }
+
+  .reviewer-source {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  .mechanical {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-top: 24px;
+    font-size: 14px;
+  }
+  .mechanical h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .mechanical ul { margin: 0; padding-left: 20px; }
+  .mechanical li { margin-bottom: 4px; color: var(--text); }
+
+  footer.report-footer {
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  footer .meta { display: flex; gap: 24px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+  <div class="container">
+
+    <header class="report-header">
+      <div class="title">
+        <h1>UX Design Validation — Intentra (Pulse)</h1>
+        <div class="subtitle">DESIGN.md · EXPERIENCE.md · 2026-11-27T17:10:00+03:00</div>
+      </div>
+    </header>
+
+    <div class="synthesis">
+      <p>The Pulse direction is approved. After the resolution pass the pair is a clean, source-extractable contract: every <code>{token}</code> reference resolves, the documented contrast pairs recompute within ±0.03, the canonical DESIGN section order and the EXPERIENCE defaults are intact, and the journeys are real — now four, with a plan-board flow and E1–E5 on one escalation card. It remains a large product change, not a UI-only overhaul: Today, global intents, notifications over four channels, PWA/offline, palette search and first-class mobile each need contracts, migrations and API work.</p>
+      <p>The one critical scope contradiction — mobile full parity versus the v1 spec's read-only mobile and <code>AGENTS.md</code>'s “no mobile UI” — is resolved by the human decision of 2026-11-27. EXPERIENCE records the supersession in Foundation and pins the sources; the repository docs must be amended in increment 0, before mobile-shell code. WCAG 2.2 AA is no longer a bare claim: DESIGN carries a contrast annex and EXPERIENCE carries a 14-item AA acceptance plan, each item a test that fails on regression.</p>
+      <p>Every critical and high finding is fixed or fixed-in-contract, and the remaining deferred items are implementation-scoped: the AGENTS/spec amendment, the notification and PWA backend with its read models, raw shadow literals, the group-level refs / alias-token decision, and behaviour rows for purely visual primitives. Feasibility is conditional but positive: buildable on the existing React 19/TanStack stack in increments 0–8, with phase 1 (increments 0–3) recommended.</p>
+    </div>
+
+    <div class="dimension-summary">
+      <div class="dim-card">
+        <div class="dim-name">Flow coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Token completeness</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Component coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">State coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Visual reference coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Bloat &amp; overspecification</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Inheritance discipline</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Shape fit</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+    </div>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>Category verdicts</h2>
+          <span class="reviewer-source">post-resolution · eight rubric categories</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p><span class="verdict-pill verdict-adequate">adequate</span> <strong>Flow coverage</strong> — four journeys now cover the plan board and E1–E5; before the pass, §5.5 had no flow and only E5 had a beat.</p>
+            <p><span class="verdict-pill verdict-strong">strong</span> <strong>Token completeness</strong> — 424 body references (316 unique) resolve, colour tokens are 8-digit hex, theme resolution is explicit, one motion table and the load-bearing layout tokens are present.</p>
+            <p><span class="verdict-pill verdict-strong">strong</span> <strong>Component coverage</strong> — Switch, Checkbox/Radio, Menu, Tooltip, Popover, Avatar, Banner/Alert and WeekPulse now have anatomy, states and tokens; nine composites have a Compositions line mapping them to base components.</p>
+            <p><span class="verdict-pill verdict-adequate">adequate</span> <strong>State coverage</strong> — the 13-row matrix is concrete, and project sub-surfaces 15–17 plus overlays 22 and 24–27 now state inheritance or their own states; the degraded notifications cell was added.</p>
+            <p><span class="verdict-pill verdict-adequate">adequate</span> <strong>Visual reference coverage</strong> — all six mocks are referenced, none orphaned; frame 06 is corrected to notification settings and the inbox is spine-only.</p>
+            <p><span class="verdict-pill verdict-adequate">adequate</span> <strong>Bloat &amp; overspecification</strong> — the named token duplication is replaced by token references; the contrast rationale stays as the evidence log and a few illustrative constants remain.</p>
+            <p><span class="verdict-pill verdict-adequate">adequate</span> <strong>Inheritance discipline</strong> — sources and provenance are pinned to <code>f5006b9</code>, the glossary and component keys map across the pair, and an action × role matrix replaces the vague RBAC rows; the spec/AGENTS amendment itself is increment 0.</p>
+            <p><span class="verdict-pill verdict-strong">strong</span> <strong>Shape fit</strong> — the canonical DESIGN order and all eight EXPERIENCE defaults are intact; “Assumptions” and “Open questions” are retitled to “Decisions…” sections.</p>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>Critical findings</h2>
+          <span class="reviewer-source">1 finding · C1 merged from rubric, accessibility and feasibility</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Feasibility raised four further “critical” items — notifications, the Today/global-Intents read model, truthful acceptance status and a user-scoped realtime stream. They are implementation gaps, not UX-contract contradictions; their status is tracked in the Feasibility section and the deferred list, not duplicated here. Cross-review duplicates are merged into the higher-severity card: C1 from all three reviews, M1 into the toast High, M10 into the base-controls High.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">Critical</span>
+              <h3 class="finding-title">Mobile scope contradicts spec and AGENTS.md (C1)</h3>
+              <span class="reviewer-source">Rubric · Inheritance / Accessibility · Scope / Feasibility · Mobile</span>
+              <span class="finding-location">EXPERIENCE.md:25, 99–102, 420–426; DESIGN.md:131; .agile/spec.md:84,522; AGENTS.md:56–57</span>
+            </header>
+            <div class="finding-note">All 27 surfaces are available on М (19 at full parity, 8 one level deeper), with PWA install/push, while spec §10 says mobile is read-only and AGENTS says no mobile UI; the supersession lived only in the memlog. The same C1 finding was raised by all three reviews and is merged here.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed in the contract — the human decision of 2026-11-27 is recorded in EXPERIENCE Foundation (“Суперсессия”) and “Источники”. Source amendment deferred: <code>.agile/spec.md</code> §10 and <code>AGENTS.md:56–57</code> must be amended in increment 0, before mobile-shell code.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>High findings</h2>
+          <span class="reviewer-source">10 findings · 6 accessibility · 4 rubric</span>
+        </summary>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">Dark user chat bubble with transparency fails 4.5:1</h3>
+              <span class="reviewer-source">Accessibility · Contrast/composites</span>
+              <span class="finding-location">EXPERIENCE.md:123</span>
+            </header>
+            <div class="finding-note"><code>accent-contrast</code> on <code>accent</code> at 50/35/25/15 % over <code>surface</code> is 4.11 / 2.64 / 1.94 / 1.44 in dark; the approved mock uses a 7.5 % fill with light ink, so the contract text is the broken side of the contradiction.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — solid <code>accent</code> bubble with <code>accent-contrast</code> (5.72 / 13.27), tokens <code>bubble-user-background</code> / <code>bubble-user-foreground</code>, plus the contrast row.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">Active navigation accent fill with transparency has no passing alpha</h3>
+              <span class="reviewer-source">Accessibility · Contrast/composites</span>
+              <span class="finding-location">EXPERIENCE.md:97; DESIGN.md:552</span>
+            </header>
+            <div class="finding-note"><code>accent-strong</code> labels on <code>accent</code> at 8/12/18/25 % over <code>bg</code> = 4.57 / 4.37 / 4.09 / 3.79; the icon is 2.88–2.39 (needs 3:1). No alpha a designer would pick passes in light, and the mock is a third answer.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — active nav is <code>surface-muted</code> background + <code>text</code> label (16.17 / 14.83) + <code>accent-strong</code> icon/bar (4.70 / 8.34); the translucent accent fill is forbidden.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title"><code>/</code> and <code>?</code> global single-character shortcuts unmet (2.1.4)</h3>
+              <span class="reviewer-source">Accessibility · Keyboard</span>
+              <span class="finding-location">EXPERIENCE.md:299, 304, 313, 365</span>
+            </header>
+            <div class="finding-note">Suppressing shortcuts inside text fields is required but not sufficient: 2.1.4 needs an off/remap mechanism or focus-scoped activation, and the AA list omitted it.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — Settings → «Горячие клавиши» toggle (persisted) plus scoped activation; stated as AA evidence item 2.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">No language markup: no <code>&lt;html lang&gt;</code>, no per-block <code>lang</code></h3>
+              <span class="reviewer-source">Accessibility · Language/i18n</span>
+              <span class="finding-location">EXPERIENCE.md:44, 204, 500</span>
+            </header>
+            <div class="finding-note">3.1.1 needs the page language to follow the RU/EN switch; 3.1.2 needs <code>lang</code> on every untranslated user block. Neither spine mentioned <code>lang</code>, and accessible names were hardcoded Russian.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — <code>document.documentElement.lang</code> follows the locale; user-content containers carry <code>lang</code>; all aria-label/alt/live strings are i18n keys with RU plural forms; AA evidence item 3.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">Skeletons and stage-rail track invisible; blank under reduced motion</h3>
+              <span class="reviewer-source">Accessibility · Contrast/states</span>
+              <span class="finding-location">DESIGN.md:432–436, 310, 733; EXPERIENCE.md:350</span>
+            </header>
+            <div class="finding-note"><code>surface-muted</code> on <code>surface</code> is 1.13 / 1.08; on <code>bg</code> 1.06 / 1.16. With shimmer removed under reduced motion the region is empty, and forced-colors replaces the fill 1:1.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — 1 px <code>border-strong</code> outline on skeleton/track (<code>skeleton.border</code>, <code>stage-rail.track-border</code>, <code>progress-bar.track-border</code>) plus a forced-colors fallback; AA evidence item 9.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">Text Spacing (1.4.12) unaddressed; fixed heights clip labels</h3>
+              <span class="reviewer-source">Accessibility · Forms/zoom</span>
+              <span class="finding-location">DESIGN.md:342, 380–382, 178–189, 266–271; EXPERIENCE.md:360, 362</span>
+            </header>
+            <div class="finding-note">40 px input/tab heights, 32–52 px buttons and a 16 px count badge with 12 px mono text cannot contain two lines at 200 % or with user text-spacing overrides; no acceptance criterion existed.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — controls use <code>min-height</code>, label boxes have no <code>overflow:hidden</code>, text-spacing values are stated; AA evidence item 8 (Playwright at 390 px and 200 % zoom).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">Toast token contradicts all three prose statements (6000ms vs 4 s)</h3>
+              <span class="reviewer-source">Rubric · Token completeness / Accessibility · Feedback</span>
+              <span class="finding-location">DESIGN.md:428; prose 765, 815; EXPERIENCE.md:250; .memlog.md:27</span>
+            </header>
+            <div class="finding-note">The frontmatter said 6000 ms while the prose said 4 s in two places and the memlog decision was 4 s; a consumer reading the token implements 6 s. Accessibility M1 is merged here: the same three-way lifetime, plus the PWA update toast losing its only action when it auto-hides.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — <code>components.toast.duration: 4000ms</code>; action toasts and errors persist; success/info <code>status</code>, errors <code>alert</code>; the update action is also in Settings.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">Dark-twin resolution rule exists only as a YAML comment</h3>
+              <span class="reviewer-source">Rubric · Token completeness</span>
+              <span class="finding-location">DESIGN.md:8 vs 541</span>
+            </header>
+            <div class="finding-note">Base names hold light values and <code>-dark</code> twins are substitutions, but the rule lived in a comment; a mechanical extractor rendering the default dark theme got <code>#FFFFFF</code> surfaces and the light accent.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — Colors → Theme resolution: base = light, <code>-dark</code> substitution, dark default, System option; component tokens keep base names only.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">Base controls have no visual spec anywhere</h3>
+              <span class="reviewer-source">Rubric · Component coverage / Accessibility · Forms/touch</span>
+              <span class="finding-location">EXPERIENCE.md:253, 308, 231, 356, 254, 97; DESIGN.md:549</span>
+            </header>
+            <div class="finding-note">Switch, Checkbox, Radio, Menu, Tooltip, Popover, Avatar and Banner/Alert had no Components subsection or token, so story-dev had to invent them. Accessibility M10 is merged here: the checkbox/radio/switch subset also needed target size, focus, checked colour and group naming.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — new tokens and Components subsections for all eight, plus WeekPulse; the accessibility states (focus, hit area, checked colour pair, group naming) are included.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">High</span>
+              <h3 class="finding-title">Core composites have behaviour but no anatomy</h3>
+              <span class="reviewer-source">Rubric · Component coverage</span>
+              <span class="finding-location">EXPERIENCE.md:93–104, 110, 212–221, 234–239</span>
+            </header>
+            <div class="finding-note">Nav shell, breadcrumbs, project switcher, plan board, front-office chat, spec/AC list, memory results, escalation rows and the PWA prompt had behaviour but no base-component anatomy.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — Components → Compositions maps each composite to its base components, states and accessibility rules.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Medium findings</h2>
+          <span class="reviewer-source">25 findings · 14 rubric · 11 accessibility · 2 merged into High (M1 toast, M10 switch/checkbox)</span>
+        </summary>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">§5.5 (План) has no journey; E1–E4 have no beat</h3>
+              <span class="reviewer-source">Rubric · Flow coverage</span>
+              <span class="finding-location">.agile/spec.md §5.2, §5.5; EXPERIENCE.md:235, 410</span>
+            </header>
+            <div class="finding-note">No requirement line cited §5.5 and only E5 appeared in a flow; the plan board (≤10 tasks, <code>после #2</code> dependencies, drag forbidden) and E1–E4 had no narrative.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — new Flow 4 (owner reads the plan before work starts) and E1–E5 on one escalation card.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Six of 39 colour tokens are rgba(), not hex</h3>
+              <span class="reviewer-source">Rubric · Token completeness</span>
+              <span class="finding-location">DESIGN.md:17–18, 20, 23, 49–50; design-md-spec.md:15</span>
+            </header>
+            <div class="finding-note">A validating extractor types colour values as hex strings and rejects or drops <code>rgba()</code>.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — 8-digit hex: <code>#FFFFFFB8</code>, <code>#FFFFFF0D</code>, <code>#FFFFFF17</code>, <code>#FFFFFF5C</code>, <code>#0C16208C</code>, <code>#000000A6</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Load-bearing layout values absent; 84 px ambiguity; dialog 480 vs 560</h3>
+              <span class="reviewer-source">Rubric · Token completeness</span>
+              <span class="finding-location">DESIGN.md:666, 761, 409; EXPERIENCE.md:100, 120, 110, 231</span>
+            </header>
+            <div class="finding-note">Top bar 56, bottom bar 64/84 with no statement whether 84 includes the inset, front-office 420, switcher 320, dialog 560 vs token 480.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — <code>top-bar-height</code>, <code>bottom-bar-height</code> 64 + <code>bottom-bar-height-safe</code> 84 (includes the 20 px inset), <code>front-office-width</code> 420, <code>project-switcher-width</code> 320, <code>dialog-sm</code>/<code>dialog-md</code> 560.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Motion timings disagree three ways</h3>
+              <span class="reviewer-source">Rubric · Token completeness</span>
+              <span class="finding-location">DESIGN.md:702, 494, 777, 405; EXPERIENCE.md:337</span>
+            </header>
+            <div class="finding-note">Palette slow 320 vs token 200; EXPERIENCE 200/120 vs sheet token 320.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — one Motion table (fast 120, base 200, slow 320, shimmer 2400, pulses 3100–4400, orb 4400); EXPERIENCE cites it.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Component tokens uneven; button variants lack typography/loading/motion</h3>
+              <span class="reviewer-source">Rubric · Token completeness</span>
+              <span class="finding-location">DESIGN.md:191–200 vs 201–246</span>
+            </header>
+            <div class="finding-note">Only <code>button-primary</code> carried font-size, font-weight, loading and motion; the other four variants omitted them.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — <code>inherits: button-primary</code> on secondary/ghost/danger/memory; prose states the inheritance.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Visual/behavioural split leaks both ways</h3>
+              <span class="reviewer-source">Rubric · Component coverage</span>
+              <span class="finding-location">DESIGN.md:705–737; EXPERIENCE.md:97, 100, 123</span>
+            </header>
+            <div class="finding-note">DESIGN-only components had no behaviour rows; EXPERIENCE specified nav fill, slot pill and bubble fill. Panel glass was never named in EXPERIENCE.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Partly fixed — new components carry anatomy + states + a11y; Panel glass is named in Compositions; the intentional split is unchanged and pure-visual behaviour rows are deferred.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Error-toast semantics conflict (role=alert vs role=status)</h3>
+              <span class="reviewer-source">Rubric · Component coverage</span>
+              <span class="finding-location">DESIGN.md:765; EXPERIENCE.md:250, 358, 329</span>
+            </header>
+            <div class="finding-note">Same component, opposite screen-reader behaviour; assertive was limited to forms in EXPERIENCE.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — global errors <code>alert</code>, success/info <code>status</code>; tokens <code>role-error</code> / <code>role-success-info</code> and matching prose.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">State matrix missing rows for surfaces 15–17 and 24–27</h3>
+              <span class="reviewer-source">Rubric · State coverage</span>
+              <span class="finding-location">EXPERIENCE.md:260–274 vs 74–86</span>
+            </header>
+            <div class="finding-note">Participants, project settings, project runners, bell, «Ещё», confirmation and toasts had no rows; project sub-tabs did not state inheritance.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — State Patterns sentence: 15–17 inherit «Проект»; overlays 22 and 24–27 own loading/empty/error states.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Q16 degraded notification inbox has no degraded cell</h3>
+              <span class="reviewer-source">Rubric · State coverage</span>
+              <span class="finding-location">EXPERIENCE.md:502, 271</span>
+            </header>
+            <div class="finding-note">Q16 promised an inbox built from recent events and honestly labelled, but the row's Degraded cell was <code>—</code>.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — degraded cell with banner and copy; the degraded inbox is honest.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Token values duplicated between frontmatter and Components prose</h3>
+              <span class="reviewer-source">Rubric · Bloat &amp; overspecification</span>
+              <span class="finding-location">DESIGN.md:733 vs 306–340; 719–721 vs 178–200</span>
+            </header>
+            <div class="finding-note">Stage rail, Buttons, Tabs and Sheet restated token values; the duplication had already produced the toast drift.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed for the named offenders — Stage rail, Buttons, Tabs, Sheet, Dialog, Badge, Skeleton, List row, Data table, Input, Card, Progress bar, Empty state, Command palette and Bell reference <code>{components.*}</code> / <code>{spacing.*}</code>; a few illustrative constants remain.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Provenance chain not durable (gitignored spec, scratch .working)</h3>
+              <span class="reviewer-source">Rubric · Inheritance discipline</span>
+              <span class="finding-location">EXPERIENCE.md:17; .gitignore:6; 6–7</span>
+            </header>
+            <div class="finding-note">Sources resolved only in this workspace; <code>.agile/spec.md</code> is gitignored and <code>_bmad-output/</code> is untracked.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — EXPERIENCE “Источники” and the frontmatter note pin the spec at <code>f5006b9</code>; DESIGN provenance is pinned to the same commit. The spec itself is still gitignored, so the chain is documented, not self-contained.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Glossary diverges from the ticket's §17</h3>
+              <span class="reviewer-source">Rubric · Inheritance discipline</span>
+              <span class="finding-location">EXPERIENCE.md:179–180, 190</span>
+            </header>
+            <div class="finding-note">The interface splits Intent into unit vs statement and renames FO to «Фронт-офис» without mapping.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — terminology mapping (<code>FO</code> → «Фронт-офис», Intent → «Интент», intent statement → «Намерение») and “Сопоставление со спекой §17”.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Component names cannot be joined across the pair</h3>
+              <span class="reviewer-source">Rubric · Inheritance discipline</span>
+              <span class="finding-location">EXPERIENCE.md Component Patterns vs DESIGN.md Components</span>
+            </header>
+            <div class="finding-note">DESIGN headings are English, EXPERIENCE rows Russian; a name-matching extractor got 0/19.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — an <code>EN key</code> column in every Component Patterns table plus the DESIGN Component keys table.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">RBAC incomplete and partly contradictory</h3>
+              <span class="reviewer-source">Rubric · Inheritance discipline</span>
+              <span class="finding-location">EXPERIENCE.md:39, 40, 237; docs/development/web-ui.md</span>
+            </header>
+            <div class="finding-note">Admin user management and runner rename/delete/rotate/revoke were not covered; <code>web-ui.md</code> delegates user management to Pocket ID.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — roles table plus action × role matrix covering accept/rework, members/settings, runner tokens, rename/delete/rotate/revoke, with Pocket ID delegation recorded.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Offline/reconnect/degraded/stale transitions have no announcement</h3>
+              <span class="reviewer-source">Accessibility · Screen readers/4.1.3</span>
+              <span class="finding-location">EXPERIENCE.md:280, 281, 283, 269–271, 290, 266</span>
+            </header>
+            <div class="finding-note">These are 4.1.3 status messages; a screen-reader user keeps reading stale data with no notice.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — one polite connectivity/mode region with terse templates; banners <code>role=status</code>; AA evidence item 4.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">5 s aria-live throttle can swallow the escalation</h3>
+              <span class="reviewer-source">Accessibility · Screen readers</span>
+              <span class="finding-location">EXPERIENCE.md:329; DESIGN.md:729, 733</span>
+            </header>
+            <div class="finding-note">One throttled region lets a job tick suppress or coalesce “Нужен ответ: {вопрос}”.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — three regions: progress throttled ≤1/5 s, escalation unthrottled, connectivity separate; action failures <code>alert</code> in context.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Command palette Tab behaviour self-contradictory</h3>
+              <span class="reviewer-source">Accessibility · Keyboard</span>
+              <span class="finding-location">EXPERIENCE.md:116 vs DESIGN.md:777</span>
+            </header>
+            <div class="finding-note">One says Tab closes the palette, the other says focus trap; both cannot be true, and Tab would become destructive.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — Tab stays between input and footer and does not close; Esc closes and returns focus.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Row activation contradicts itself; one-link row vs per-row menu</h3>
+              <span class="reviewer-source">Accessibility · Keyboard/touch</span>
+              <span class="finding-location">DESIGN.md:753, 749, 721; EXPERIENCE.md:246, 228, 254</span>
+            </header>
+            <div class="finding-note">A row that is one link cannot contain a menu button without a nested interactive in a link or a stretched overlay swallowing pointer events.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — title link + stretched link + sibling 44×44 menu with a documented <code>pointer-events</code> exception; tables have no row click.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Mandatory sheet close button missing from «Ещё» and Sheet anatomy</h3>
+              <span class="reviewer-source">Accessibility · Touch/motor</span>
+              <span class="finding-location">EXPERIENCE.md:322, 220; DESIGN.md:757</span>
+            </header>
+            <div class="finding-note">On touch-only phones Esc does not exist; «Ещё» could only be closed by gesture, contrary to the contract's own rule and 2.5.7.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — 44×44 «Закрыть» icon button in every sheet header, including «Ещё» and the answer sheet; tokens <code>close-size</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Orb is decoration but is the front-office trigger</h3>
+              <span class="reviewer-source">Accessibility · Screen readers</span>
+              <span class="finding-location">EXPERIENCE.md:357, 82, 120, 115; DESIGN.md:709</span>
+            </header>
+            <div class="finding-note">A focusable control with <code>aria-hidden</code> content and no name is unreachable; if the orb is not a control, the rail has no visible trigger.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — decorative orb <code>aria-hidden</code>, always paired with text status; separate 44 px trigger with <code>aria-label="Открыть фронт-офис"</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Mobile counters degrade to colour-only dots</h3>
+              <span class="reviewer-source">Accessibility · Screen readers/1.4.1</span>
+              <span class="finding-location">EXPERIENCE.md:100 vs 93, 214</span>
+            </header>
+            <div class="finding-note">Slot labels are static, so new/unread is conveyed only by a 5–6 px dot; 1.4.1 and the dot+word rule are violated.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — accessible names include state/count; counters use one <code>99+</code> cap; changes are announced through the status region.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Badge contrast proven only on plain surface; tinted-card composite fails 4.44</h3>
+              <span class="reviewer-source">Accessibility · Contrast</span>
+              <span class="finding-location">DESIGN.md:725, 281–288, 256–257, 713</span>
+            </header>
+            <div class="finding-note"><code>warning</code> on a 7 % warning badge over an 8 % warning-tinted card = 4.44 light; mint over live tint = 4.51, a 0.01 margin.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — a badge inside a tinted card is neutral <code>text-muted</code> on <code>surface-muted</code> (5.48 / 8.13) plus a semantic dot; semantic text on tint is forbidden.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">Focus obscured by the 56 px sticky top bar not accounted for</h3>
+              <span class="reviewer-source">Accessibility · Keyboard/2.4.11</span>
+              <span class="finding-location">DESIGN.md:666; EXPERIENCE.md:355</span>
+            </header>
+            <div class="finding-note">Only <code>scroll-padding-bottom</code> was specified; Tab/End/anchor navigation can park the focus ring behind the sticky header.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — <code>scroll-padding-top</code> = header + <code>env(safe-area-inset-top)</code> + ring offset; AA evidence item 6.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title">PWA update flow has no focus/scroll restoration; guard covers only the answer form</h3>
+              <span class="reviewer-source">Accessibility · PWA</span>
+              <span class="finding-location">EXPERIENCE.md:284, 424, 336</span>
+            </header>
+            <div class="finding-note">After a service-worker reload focus resets and scroll is lost; dialogs, sheets, palette and unsaved settings could be destroyed.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — defer the update for any dirty form/modal; restore focus and scroll; persistent “Доступно обновление” in Settings; AA evidence item 13.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">Medium</span>
+              <h3 class="finding-title"><code>accent</code> on <code>surface-muted</code> is 2.97:1 for indicators</h3>
+              <span class="reviewer-source">Accessibility · Contrast</span>
+              <span class="finding-location">DESIGN.md:390, 520–524, 297–299, 614</span>
+            </header>
+            <div class="finding-note">The focus token was fixed for this surface, but the tab indicator, progress fill end and status dot were not re-checked.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — <code>accent-strong</code> for 2 px indicators/fills on muted surfaces; contrast rows <code>accent</code>/<code>surface-muted</code> (fail) and <code>accent-strong</code>/<code>surface-muted</code> added.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Low findings</h2>
+          <span class="reviewer-source">16 findings · 9 rubric · 7 accessibility</span>
+        </summary>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Flow 1 cites notifications to §10, which never mentions notifications</h3>
+              <span class="reviewer-source">Rubric · Flow coverage</span>
+              <span class="finding-location">EXPERIENCE.md:372</span>
+            </header>
+            <div class="finding-note">The channel decision is in the memlog, not spec §10.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — Flow 1 cites <code>memlog: notification channels</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Four EXPERIENCE refs target token groups, not leaves</h3>
+              <span class="reviewer-source">Rubric · Token completeness</span>
+              <span class="finding-location">EXPERIENCE.md:23, 100, 129, 200</span>
+            </header>
+            <div class="finding-note"><code>{typography.body-sm}</code>, <code>{typography.label}</code>, <code>{components.badge}</code>, <code>{typography.mono-sm}</code> resolve to objects.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — leaf paths (<code>.fontSize</code> etc.); the final EXPERIENCE has 0 group-level refs. The alias-token decision remains a low token-layer note.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Eight component tokens hold prose rather than values</h3>
+              <span class="reviewer-source">Rubric · Token completeness</span>
+              <span class="finding-location">DESIGN.md:429, 518, 407, 418, 305, 177, 435, 199</span>
+            </header>
+            <div class="finding-note">Values like “persistent until dismissed”, “object radius + 2px”, “static surface-muted, no shimmer” are not CSS values.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Partly fixed — toast values moved to timing values + <code>note:</code>; reduced-motion/focus-radius tokens remain descriptive by design; moving them to <code>note:</code> is mechanical follow-up.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Palette empty state has two different strings</h3>
+              <span class="reviewer-source">Rubric · Component coverage</span>
+              <span class="finding-location">DESIGN.md:777 vs EXPERIENCE.md:116</span>
+            </header>
+            <div class="finding-note">Two strings for the same state; microcopy should live in one place.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — one string, microcopy referenced to EXPERIENCE.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Notifications inbox mapped to frame 06, which is settings</h3>
+              <span class="reviewer-source">Rubric · Visual reference coverage</span>
+              <span class="finding-location">EXPERIENCE.md:452, 460</span>
+            </header>
+            <div class="finding-note">Frame 06 is notification settings (channels, quiet hours, push); the inbox is spine-only, and the frame was claimed twice.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — frame 06 = notification settings; <code>/notifications</code> inbox marked spine-only.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Mock references lumped; conflict rule stated twice</h3>
+              <span class="reviewer-source">Rubric · Visual reference coverage</span>
+              <span class="finding-location">DESIGN.md:537, 539; EXPERIENCE.md:27</span>
+            </header>
+            <div class="finding-note">DESIGN lists all six files in one sentence; the spines-win rule appears in both files.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Partly fixed — frame 06 corrected and the conflict rule is stated once (EXPERIENCE references DESIGN); per-section inline linking of all six mocks is editorial and not expanded.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Two appendix sections restate decisions / change history</h3>
+              <span class="reviewer-source">Rubric · Bloat &amp; overspecification</span>
+              <span class="finding-location">DESIGN.md:606–617, 808–823</span>
+            </header>
+            <div class="finding-note">The contrast rationale and Assumptions restate inline decisions; ~40 lines a consumer reads to learn nothing new.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Partly fixed — “Assumptions” renamed “Decisions &amp; open assumptions”; the contrast rationale stays as the AA evidence log, so it is no longer pure history.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Invented constants presented as sourced, untagged</h3>
+              <span class="reviewer-source">Rubric · Inheritance discipline</span>
+              <span class="finding-location">EXPERIENCE.md:230, 289, 122, 239, 115, 238, 426, 237</span>
+            </header>
+            <div class="finding-note">30-min expiry, 32 KB message limit, 150/250 ms debounce, 12/50 results, quiet hours 22:00–08:00 and 45 s offline were untagged.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — <code>[ASSUMPTION]</code> tags at debounce/limits, expiry, offline, quiet hours and palette 50; the 32 KB limit was replaced by 20 000 chars.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Two titles overpromise (Assumptions; Open questions)</h3>
+              <span class="reviewer-source">Rubric · Shape fit</span>
+              <span class="finding-location">DESIGN.md:808; EXPERIENCE.md:463–502</span>
+            </header>
+            <div class="finding-note">Assumptions were already inline; Open questions contained no open questions.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — “Decisions &amp; open assumptions” and “Decisions &amp; gaps”.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title"><code>text-faint</code> has no headroom; glass claim tests the wrong worst case</h3>
+              <span class="reviewer-source">Accessibility · Contrast</span>
+              <span class="finding-location">DESIGN.md:604, 582, 677</span>
+            </header>
+            <div class="finding-note"><code>text-faint</code> on <code>surface-muted</code> = 4.52 light; on dark glass over <code>surface-muted</code> = 4.36; the sticky top bar is glass over content, contradicting “never over cards”.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — glass only over <code>bg</code>/gradient, sticky bars opaque; <code>text-faint</code> on glass over muted forbidden; contrast rows added.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Accessibility floor requires a text alternative for an undefined chart</h3>
+              <span class="reviewer-source">Accessibility · States/SR</span>
+              <span class="finding-location">EXPERIENCE.md:359</span>
+            </header>
+            <div class="finding-note">A requirement with no referent is untestable and will be skipped.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — WeekPulse component with <code>role=img</code>, <code>aria-label</code>, sr-only table and “Показать таблицей”.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Component tokens use raw rgba()/cubic-bezier literals</h3>
+              <span class="reviewer-source">Accessibility · Conventions</span>
+              <span class="finding-location">DESIGN.md:562 vs 181–182, 263, 136–141; AGENTS.md:56</span>
+            </header>
+            <div class="finding-note">Button border, inner highlight and elevation shadows use literals, contradicting the color-mix derivation rule and the repo token convention.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Partly fixed — six colour tokens and button/panel alpha values are 8-digit hex; shadow strings and the orb gradient remain effect values, and promoting every shadow stop is deferred.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Counter caps disagree (9+ vs 99+); label-in-name edge</h3>
+              <span class="reviewer-source">Accessibility · i18n/SR</span>
+              <span class="finding-location">DESIGN.md:725, 781, 822; EXPERIENCE.md:93</span>
+            </header>
+            <div class="finding-note">Bell caps at 9+, nav at 99+, while the accessible name carries the exact number; two caps mean two pluralisation keys.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — one <code>99+</code> cap for nav and bell; content width; <code>aria-label</code> includes the visible string.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Pull-to-refresh path gesture has no visible single-pointer alternative</h3>
+              <span class="reviewer-source">Accessibility · Touch/2.5.1</span>
+              <span class="finding-location">EXPERIENCE.md:324, 264–272</span>
+            </header>
+            <div class="finding-note">Refresh is a convenience, not essential, so 2.5.1 requires a single-pointer alternative on stale lists.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — «Обновить» on stale/offline root lists; the gesture is an optional enhancement.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Indefinite ambient pulses have no in-product off switch</h3>
+              <span class="reviewer-source">Accessibility · Motion/2.2.2</span>
+              <span class="finding-location">DESIGN.md:702, 709, 729</span>
+            </header>
+            <div class="finding-note"><code>prefers-reduced-motion</code> is the only control; the landing orb is decorative and the status pulses are essential, but there was no page-level switch.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — Settings → «Анимация» (persisted); landing orb static unless enabled; status pulses stay as essential indicators with a static fallback.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">Low</span>
+              <h3 class="finding-title">Menus declare aria-haspopup but not aria-expanded; focus return unspecified</h3>
+              <span class="reviewer-source">Accessibility · SR/keyboard</span>
+              <span class="finding-location">EXPERIENCE.md:254, 110, 220</span>
+            </header>
+            <div class="finding-note">Without <code>aria-expanded</code> a screen-reader user cannot tell whether the menu is open; closing a popover could strand focus.</div>
+            <div class="finding-fix"><strong>Resolution:</strong> Fixed — <code>aria-expanded</code> + <code>aria-controls</code> on every disclosure/menu trigger; closing any popover returns focus to its trigger.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Rubric walker</h2>
+          <span class="reviewer-source">review-rubric.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Reviewed the pair as the contract for architecture and story-dev. Mechanical coverage: 424 body token references (316 unique) resolve, all stated contrast pairs recompute, the canonical DESIGN order and EXPERIENCE defaults are intact, and the journeys are real. Before fixes the pair was not cleanly source-extractable: the mobile scope contradicted three sources, the dark-twin rule lived in a YAML comment, and the shell, plan board and front office had no component-level visual spec.</p>
+            <p><strong>Counts:</strong> 1 critical, 4 high, 14 medium, 9 low. <strong>Original walk verdicts:</strong> Flow coverage adequate; Token completeness adequate; Component coverage thin; State coverage adequate; Visual reference coverage adequate; Bloat &amp; overspecification adequate; Inheritance discipline thin; Shape fit strong. <strong>Post-resolution:</strong> Token completeness strong, Component coverage strong, Inheritance discipline adequate — the remaining inheritance gap is the spec/AGENTS amendment in increment 0.</p>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Accessibility review</h2>
+          <span class="reviewer-source">review-accessibility.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p><strong>Verdict before fixes: not approvable as WCAG 2.2 AA — approve the direction, block the conformance claim.</strong> The token-level contrast work was strong: all 18 originally documented rows (36 theme pairs) recomputed within ±0.03 and the five fixes were real. What failed was everything the token table did not enumerate — composed surfaces (accent fills with alpha, tinted cards, glass, skeletons, the rail track), four unmentioned AA criteria (2.1.4, 3.1.2, 1.4.12, 2.4.11) and status announcements outside toasts and forms (4.1.3).</p>
+            <p><strong>Counts raised:</strong> 1 critical, 6 high, 13 medium, 7 low. In the consolidated list, M1 (toast) and M10 (switch/checkbox) are merged into the corresponding High findings — the same root cause at the higher severity — leaving 11 of the 13 mediums as standalone cards. After the resolution pass the claim is a plan: DESIGN carries the contrast annex and EXPERIENCE carries 14 testable AA acceptance items, each a test that fails on regression. The remaining accessibility work is implementation evidence, not contract text.</p>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Feasibility review</h2>
+          <span class="reviewer-source">review-feasibility.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p><strong>Verdict: conditionally feasible — buildable as a multi-increment product change, not one UI overhaul.</strong> The visual/behavioural shell fits the existing stack: React 19.3, TanStack Router 1.170, TanStack Query 5.108, react-i18next 18, CSS tokens, <code>openapi-fetch</code>, Vite 7; nested layouts, <code>validateSearch</code>, <code>HeadContent</code>, <code>scrollRestoration</code>, the optimistic escalation answer and SSE reconnect/backoff already exist. The contract as a whole is a product expansion — Today, global intents, notifications over four channels, PWA/offline, palette search and first-class mobile — and five domains do not exist in the API/DB today (Today/inbox aggregation, the notification read model and delivery, chat history + spec versions, AC/DoD completion status, and user/project settings).</p>
+            <p><strong>Counts:</strong> 5 critical, 8 high, 6 medium, 3 low. <strong>Recommendation:</strong> approve increments 0–3 (scope decision, shell/IA, read-model APIs, Today/Intents/Intent workspace); defer the later increments — memory, in-app notifications, channels/settings, PWA/offline and palette/hardening (4–8) — until the unresolved product decisions and the notification threat model settle. Phase 1 = increments 0–3 recommended; increments 0–8 total.</p>
+            <p>The five criticals: (1) the mobile scope contradiction — C1, merged into the Critical findings; (2) the notification subsystem missing end-to-end (no tables, contracts, routes, config or dependencies); (3) Today and the global Intents list have no read model; (4) the acceptance card cannot show truthful AC/DoD status because <code>requirements</code>/<code>dod_rows</code> are inserted but never updated; (5) realtime is project-scoped and ephemeral while the new shell is global. The last four are implementation gaps, tracked as increments 1–7, not UX-contract contradictions.</p>
+            <p>The eight highs: router/auth split absent; front-office history not persisted; PWA infrastructure absent with CSP conflicts; accessibility primitives and test harness absent; runner surfaces lack fields/scope; profile/settings read-only and the theme model contradicts the dark default; notification security/privacy unspecified; secondary read-model gaps (spec versions, memory claims, palette search, project settings). All are deferred to the implementation increments; none changes the approved direction.</p>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details open>
+        <summary>
+          <h2>Resolutions summary</h2>
+          <span class="reviewer-source">resolution-design.md · resolution-experience.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p><strong>Changed in the final docs.</strong> Theme resolution is explicit (base = light, <code>-dark</code> substitution, dark default, System option), and the six <code>rgba()</code> colour tokens are 8-digit hex. The toast is <code>4000ms</code>, action/error toasts persist, errors are <code>alert</code> and success/info are <code>status</code>. Active navigation is <code>surface-muted</code> + <code>text</code> + <code>accent-strong</code> bar/icon; the user bubble is solid <code>accent</code> + <code>accent-contrast</code>. New controls (Switch, Checkbox/Radio, Menu, Tooltip, Popover, Avatar, Banner/Alert, WeekPulse) and a Compositions table give the shell, plan board and front office anatomy. The live regions split into progress (≤1/5 s), escalation (unthrottled) and connectivity/mode; <code>lang</code> follows the locale and user content carries its own <code>lang</code>; the AA evidence is a 14-item plan plus DESIGN's contrast annex. Also landed: one motion table, the 56/64/84/420/320/560 layout tokens, the <code>99+</code> cap, a 44×44 close on every sheet, <code>scroll-padding-top</code>, neutral badges on tints, skeleton/track outlines, the glass rule, state inheritance, frame-06 correction, provenance/glossary/component keys/RBAC, the 20 000-character message limit and the static v1 landing.</p>
+            <p><strong>Deferred to implementation / residual.</strong> (1) The AGENTS/spec amendment — increment 0. (2) The notification/PWA backend and read models — increments 1–7. (3) Raw shadow literals and full token promotion (L3 partial). (4) Group-level refs / alias-token decision — the four EXPERIENCE references are now leaf paths, so the only residual is whether to introduce alias tokens (low). (5) Behaviour rows for purely visual primitives (Card, Panel glass, Buttons, Progress bar, Logo), kept in DESIGN/Compositions by design to avoid duplicating the split the rubric called out. The 32 KB→20 000-character alignment, spec versions, graph <code>?focus=</code>, the test/route rewrite and the mobile/PWA spikes are also implementation work.</p>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details open>
+        <summary>
+          <h2>Reviewer files</h2>
+          <span class="reviewer-source">six source paths</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p><code>review-rubric.md</code> — rubric walker, eight categories, 1 critical / 4 high / 14 medium / 9 low.</p>
+            <p><code>review-accessibility.md</code> — WCAG 2.2 AA lens, contrast tables and 14 acceptance additions, 1 critical / 6 high / 13 medium / 7 low.</p>
+            <p><code>review-feasibility.md</code> — implementation feasibility, API/DB/contracts gaps, increments 0–8, 5 critical / 8 high / 6 medium / 3 low.</p>
+            <p><code>resolution-design.md</code> — DESIGN-side fixes, contrast recomputation and deferred token work.</p>
+            <p><code>resolution-experience.md</code> — EXPERIENCE-side fixes, token validation and deferred behaviour work.</p>
+            <p><code>.memlog.md</code> — decision log; the 2026-11-27 human decision on mobile scope and the reconciled facts (1200, 56, 84, 4 s).</p>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <div class="mechanical">
+      <h3>Mechanical notes</h3>
+      <ul>
+        <li><strong>Consolidated counts:</strong> 1 critical / 10 high / 25 medium / 16 low. Reviewer counts are 1/4/14/9 (rubric), 1/6/13/7 (accessibility) and 5/8/6/3 (feasibility); C1 is merged from all three reviews, and M1/M10 are merged into their High cards.</li>
+        <li><strong>Token resolution:</strong> the final DESIGN has 424 body references / 316 unique / 0 unresolved; EXPERIENCE has 22 unique references (52 occurrences), 0 missing, 0 group-level after the leaf-path fix.</li>
+        <li><strong>Contrast:</strong> all 18 originally documented rows (36 theme pairs) recompute within ±0.03; the annex adds the new composites (active nav, the solid bubble, <code>accent-strong</code> on muted, skeleton/track, badge on tint and glass).</li>
+        <li><strong>Stale cross-refs removed:</strong> the <code>0.075/0.14</code> mock note, the non-existent “this table” pointer, <code>6000</code>, <code>1280</code>, <code>520 px</code>, <code>32 КБ</code> and <code>9+</code> (only <code>99+</code> remains).</li>
+        <li><strong>Internal consistency:</strong> radii use the token scale only, the wordmark has a 16 px compact token, and the project avatar uses <code>rounded.sm</code>.</li>
+        <li><strong>Frontmatter:</strong> YAML parses (39 colours, 25 spacing keys, 51 component groups); <code>updated</code> is a quoted string in both spines; <code>status: draft</code> is retained pending human approval.</li>
+        <li><strong>Component count:</strong> 33 keys = 31 components + 2 token groups; the 19 prose-spec'd components are joined by the eight base controls and WeekPulse.</li>
+        <li><strong>Sources:</strong> all 13 paths resolve today; <code>.agile/spec.md</code> is gitignored and <code>_bmad-output/</code> is untracked, so provenance is documented rather than self-contained.</li>
+        <li><strong>Mocks:</strong> all six files exist and are referenced, none orphaned; frame 06 is notification settings and the inbox is spine-only.</li>
+        <li><strong>No TBD/TODO/placeholder</strong> remains; assumptions are tagged <code>[ASSUMPTION]</code>, including the new debounce/expiry/offline/quiet-hours constants.</li>
+        <li><strong>AA evidence:</strong> 14 acceptance items in EXPERIENCE; DESIGN's contrast annex is the measurement half. The claim is a plan, not a badge.</li>
+      </ul>
+    </div>
+
+    <footer class="report-footer">
+      <div class="meta">
+        <span>DESIGN.md: /root/projects/intentra/_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/DESIGN.md</span>
+        <span>EXPERIENCE.md: /root/projects/intentra/_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/EXPERIENCE.md</span>
+        <span>Rubric: /root/projects/intentra/_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/review-rubric.md</span>
+        <span>Generated: 2026-11-27T17:10:00+03:00</span>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

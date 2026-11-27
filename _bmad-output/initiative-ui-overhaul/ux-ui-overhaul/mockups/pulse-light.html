@@ -1,0 +1,1013 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Pulse · 02 Дашборд «Сегодня» · светлая тема</title>
+<style>
+/* ==========================================================================
+   PULSE — «живая система» · СВЕТЛАЯ ТЕМА · кадр 02 «Сегодня»
+   --------------------------------------------------------------------------
+   Не инверсия тёмного: поверхности белые/off-white, иерархия — тон + hairline
+   + мягкая тень shadow-1. Мята — только заливка/кольцо/точка; тексто-безопасная
+   мята = accent-strong. Фиолетовый — память, янтарь — решение человека,
+   розовый — риск, голубой — данные. Тинты — color-mix от токенов, не неон.
+   Стекло — translucent white + blur, fallback = surface.
+   База — DESIGN.md (light tokens). Типографика: body 15 / body-sm 13 /
+   label 11 mono / mono-sm 12. Ничего ниже 11 px.
+   ========================================================================== */
+:root{
+  --bg:#F5F8FA;
+  --bg-elevated:#FFFFFF;
+  --surface:#FFFFFF;
+  --surface-muted:#EDF2F5;
+  --glass:rgba(255,255,255,.72);
+  --border:#D8E1E8;
+  --border-strong:#788997;
+  --text:#0C1620;
+  --text-muted:#55636F;
+  --text-faint:#62707B;
+  --accent:#0E9F7E;
+  --accent-strong:#0B7A5E;
+  --accent-contrast:#04120E;
+  --info:#0B6FA4;
+  --memory:#6A4FD1;
+  --warning:#9A5B00;
+  --danger:#B3261E;
+  --success:#12734A;
+  --focus:#0C9777;
+
+  --sh-1:0 1px 2px rgba(12,22,32,.06), 0 8px 24px -18px rgba(12,22,32,.28);
+  --sh-2:0 2px 4px rgba(12,22,32,.08), 0 24px 64px -24px rgba(12,22,32,.35);
+  --glow-live:0 0 40px -24px rgba(14,159,126,.35);
+
+  --r-xs:6px; --r-sm:10px; --r-md:14px; --r-lg:18px; --r-xl:24px;
+
+  --sans:Inter,"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono","DejaVu Sans Mono",monospace;
+
+  /* производные тинты — от токенов, не литералами */
+  --mint-bg:color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --mint-bg-12:color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --mint-line:color-mix(in srgb, var(--accent) 26%, transparent);
+  --violet-bg:color-mix(in srgb, var(--memory) 7%, var(--surface));
+  --violet-line:color-mix(in srgb, var(--memory) 24%, transparent);
+  --amber-bg:color-mix(in srgb, var(--warning) 8%, var(--surface));
+  --amber-line:color-mix(in srgb, var(--warning) 26%, transparent);
+  --info-bg:color-mix(in srgb, var(--info) 7%, var(--surface));
+  --info-line:color-mix(in srgb, var(--info) 24%, transparent);
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:1440px;height:1000px;overflow:hidden}
+html{background:var(--bg)}
+body{
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.55;
+  color:var(--text);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+h1,h2,h3,h4,p,figure,blockquote{margin:0}
+ul,ol{margin:0;padding:0;list-style:none}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+svg{display:block}
+::selection{background:color-mix(in srgb, var(--accent) 26%, transparent);color:var(--accent-contrast)}
+
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:0}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ic-sm{width:13px;height:13px}
+.ic-xs{width:11px;height:11px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.dotsep{color:var(--border-strong);opacity:.7;font-size:12px}
+
+a:focus-visible,button:focus-visible,label:has(input:focus-visible){
+  outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--r-sm);
+}
+
+/* ---------- Подпись кадра ---------- */
+.label-row{height:32px;display:flex;align-items:center;gap:10px;padding:0 26px;background:var(--bg)}
+.fl-num{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--accent-strong)}
+.fl-name{font-size:13px;font-weight:600;letter-spacing:.005em;color:var(--text)}
+.fl-sep{font-size:12px;color:var(--text-faint)}
+.fl-note{font-size:12px;color:var(--text-muted);letter-spacing:.005em}
+
+/* ---------- Браузерный кадр ---------- */
+.browser{
+  width:1440px;height:968px;display:flex;flex-direction:column;overflow:hidden;
+  border-radius:var(--r-lg) var(--r-lg) 0 0;
+  background:var(--bg-elevated);
+  box-shadow:inset 0 0 0 1px var(--border),0 30px 80px -60px rgba(12,22,32,.35);
+}
+.chrome{
+  height:46px;flex:none;display:flex;align-items:center;gap:14px;padding:0 20px;
+  background:linear-gradient(180deg,#FFFFFF,#FBFDFE);
+  border-bottom:1px solid var(--border);
+  position:relative;z-index:6;
+}
+.lights{display:flex;gap:8px;flex:none}
+.lights i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(12,22,32,.12)}
+.lights i:nth-child(1){background:#E2685F}
+.lights i:nth-child(2){background:#DFB44D}
+.lights i:nth-child(3){background:#57BF7A}
+.urlbar{
+  display:flex;align-items:center;gap:7px;height:28px;width:460px;margin-left:6px;padding:0 11px;
+  border-radius:var(--r-xs);background:var(--surface-muted);border:1px solid var(--border);
+  color:var(--text-muted);font-size:12px;overflow:hidden;white-space:nowrap;
+}
+.urlbar .ic-xs{color:var(--text-faint)}
+.urlbar .url{color:var(--text)}
+.urlbar .url-sep{opacity:.45}
+.urlbar .url-path{color:var(--text-muted);text-overflow:ellipsis;overflow:hidden}
+.chrome-right{margin-left:auto;display:flex;align-items:center;gap:14px;color:var(--text-faint)}
+.chrome-tag{font-family:var(--mono);font-size:11px;letter-spacing:.14em}
+.chrome-menu{display:flex;flex-direction:column;gap:3px}
+.chrome-menu i{width:14px;height:1.5px;background:currentColor;opacity:.6;border-radius:2px}
+
+/* ---------- Экран ---------- */
+.screen{position:relative;flex:1;min-height:0;overflow:hidden;isolation:isolate}
+.screen--app{
+  display:grid;grid-template-columns:240px minmax(0,1fr);
+  height:922px;
+  background:
+    radial-gradient(720px 420px at 16% -10%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
+    radial-gradient(780px 520px at 102% -6%, color-mix(in srgb, var(--memory) 6%, transparent), transparent 62%),
+    var(--bg);
+}
+.screen--app::before{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background-image:
+    linear-gradient(rgba(12,22,32,.032) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(12,22,32,.032) 1px,transparent 1px);
+  background-size:64px 64px;
+  -webkit-mask-image:radial-gradient(900px 520px at 40% 0%,#000 10%,transparent 74%);
+  mask-image:radial-gradient(900px 520px at 40% 0%,#000 10%,transparent 74%);
+}
+.screen > *{position:relative;z-index:1}
+
+/* ---------- Сайдбар ---------- */
+.sidebar{
+  background:var(--bg-elevated);
+  border-right:1px solid var(--border);
+  padding:24px 16px 16px;display:flex;flex-direction:column;gap:18px;min-width:0;
+}
+.sb-brand{display:flex;align-items:center;gap:9px;padding:0 8px;font-size:17px;font-weight:600;letter-spacing:-.03em;color:var(--text)}
+.brand-mark{width:22px;height:22px;color:var(--accent)}
+.brand-mark circle{vector-effect:non-scaling-stroke}
+
+.project-switch{
+  display:flex;flex-direction:column;gap:4px;width:100%;padding:10px;text-align:left;
+  border-radius:var(--r-md);background:var(--surface);
+  border:1px solid var(--border-strong);
+  transition:background .18s,border-color .18s,box-shadow .18s;
+}
+.project-switch:hover{background:var(--mint-bg);border-color:var(--accent);box-shadow:var(--sh-1)}
+.ps-head{display:flex;align-items:center;gap:9px}
+.proj-avatar{
+  width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none;
+  background:color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border:1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  color:var(--accent-strong);font-size:11px;font-weight:700;
+}
+.ps-name{font-size:13px;font-weight:600;color:var(--text)}
+.project-switch .chev{margin-left:auto;width:12px;height:12px;color:var(--text-faint);transform:rotate(90deg)}
+.ps-meta{font-size:12px;line-height:1.35;letter-spacing:-.01em;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:32px;padding:0 14px;border-radius:var(--r-sm);border:1px solid transparent;
+  font-family:var(--sans);font-size:13px;font-weight:600;white-space:nowrap;
+  transition:background .18s ease,border-color .18s ease,box-shadow .18s ease,filter .18s ease;
+}
+.btn--sm{height:32px;padding:0 13px;font-size:13px;gap:6px}
+.btn--block{width:100%}
+.btn .ic{width:15px;height:15px}
+.btn--ghost{background:transparent;color:var(--text);border-color:transparent}
+.btn--ghost:hover{background:var(--surface-muted)}
+.btn--ghost:active{background:color-mix(in srgb, var(--text) 8%, var(--surface))}
+.btn--mint{
+  background:var(--accent);color:var(--accent-contrast);
+  border-color:rgba(255,255,255,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 1px 2px rgba(12,22,32,.14);
+}
+.btn--mint:hover{filter:brightness(1.06);box-shadow:inset 0 1px 0 rgba(255,255,255,.34),0 2px 6px rgba(12,22,32,.16),var(--glow-live)}
+.btn--mint:active{filter:brightness(.94)}
+.btn--violet{
+  background:var(--memory);color:#F5F8FA;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(12,22,32,.14);
+}
+.btn--violet:hover{filter:brightness(1.06)}
+.btn--violet:active{filter:brightness(.94)}
+.sb-create{margin-top:-8px;justify-content:flex-start;color:var(--text-muted)}
+.sb-create:hover{color:var(--text)}
+
+.sb-nav{display:flex;flex-direction:column;gap:2px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;
+  border-radius:var(--r-sm);color:var(--text-muted);font-size:13px;font-weight:500;
+  transition:background .18s,color .18s;
+}
+.nav-item .ic{width:16px;height:16px;color:var(--text-faint)}
+.nav-item:hover{background:var(--surface-muted);color:var(--text)}
+.nav-item:hover .ic{color:var(--text-muted)}
+.nav-item.is-active{
+  color:var(--accent-strong);background:var(--mint-bg);font-weight:600;
+}
+.nav-item.is-active .ic{color:var(--accent-strong)}
+.nav-item.is-active::before{
+  content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;
+  background:var(--accent);
+}
+.nav-count{
+  margin-left:auto;font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;
+  color:var(--text-muted);background:var(--surface-muted);border:1px solid var(--border);
+  border-radius:var(--r-xs);min-width:18px;text-align:center;line-height:16px;padding:0 4px;
+}
+.nav-item.is-active .nav-count{
+  color:var(--accent-strong);background:var(--surface);
+  border-color:color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.sb-foot{margin-top:auto;display:flex;flex-direction:column;gap:12px}
+.sb-version{display:flex;align-items:center;gap:7px;padding:0 8px;font-family:var(--mono);font-size:11px;color:var(--text-faint);letter-spacing:.02em}
+.sb-user{display:flex;align-items:center;gap:8px;padding:8px;border-radius:var(--r-sm);background:var(--bg);border:1px solid var(--border)}
+.avatar{
+  width:28px;height:28px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  background:linear-gradient(135deg,#EAF6F2,#D9EDE7);
+  border:1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  color:var(--accent-strong);font-size:12px;font-weight:600;
+}
+.su-text{display:flex;flex-direction:column;gap:0;min-width:0;line-height:1.3}
+.su-text b{font-size:13px;font-weight:600}
+.su-text span{font-size:12px;line-height:1.3;color:var(--text-muted);white-space:nowrap}
+.icon-btn{
+  width:32px;height:32px;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;
+  color:var(--text-faint);transition:background .18s,color .18s;
+}
+.icon-btn:hover{background:var(--surface-muted);color:var(--text)}
+.icon-btn .ic{width:15px;height:15px}
+.sb-user .icon-btn{width:26px;height:26px;border-radius:var(--r-xs);margin-left:auto}
+
+/* ---------- Рабочая область ---------- */
+.main-col{padding:24px 40px 20px;min-width:0;display:flex;flex-direction:column}
+.topline{display:flex;align-items:center;gap:16px;margin-bottom:16px}
+.palette{
+  display:flex;align-items:center;gap:9px;height:36px;width:280px;padding:0 12px;
+  border-radius:var(--r-sm);background:var(--surface);
+  border:1px solid var(--border-strong);color:var(--text-muted);font-size:13px;
+  transition:border-color .18s,box-shadow .18s,background .18s;
+}
+.palette:hover{border-color:var(--accent);background:var(--mint-bg);box-shadow:var(--sh-1)}
+.palette .ic{width:15px;height:15px;color:var(--text-faint)}
+.palette:hover .ic{color:var(--accent-strong)}
+.palette .kbd{margin-left:auto}
+.kbd{
+  font-family:var(--mono);font-size:11px;padding:1px 5px;border-radius:var(--r-xs);
+  border:1px solid var(--border);background:var(--bg);color:var(--text-faint);
+}
+.topline-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.date-chip{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:12px;color:var(--text-muted);letter-spacing:.01em}
+.date-chip .ic{width:14px;height:14px;color:var(--text-faint)}
+.top-divider{width:1px;height:18px;background:var(--border)}
+
+.dash{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:26px;align-items:start}
+.dash-main{min-width:0}
+.greet h1{font-size:32px;font-weight:600;line-height:1.12;letter-spacing:-.025em;color:var(--text);text-wrap:balance}
+.greet p{margin-top:4px;font-size:15px;line-height:1.4;color:var(--text-muted)}
+.greet p b{color:var(--text);font-weight:600}
+.greet .sep{margin:0 8px;color:var(--text-faint)}
+
+.sec-head{display:flex;align-items:center;gap:10px;margin:24px 0 12px}
+.sec-title{
+  font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.04em;
+  text-transform:uppercase;color:var(--text-muted);white-space:nowrap;
+}
+.sec-count{
+  font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;line-height:18px;
+  color:var(--text-muted);background:var(--surface-muted);border:1px solid var(--border);
+  border-radius:var(--r-xs);padding:0 5px;
+}
+.sec-rule{flex:1;height:1px;background:linear-gradient(90deg,var(--border),color-mix(in srgb, var(--border) 12%, transparent));margin:0 2px}
+.sec-hint{font-size:12px;color:var(--text-faint);white-space:nowrap}
+.sec-link{font-size:12px;font-weight:500;color:var(--accent-strong);white-space:nowrap}
+.sec-link:hover{text-decoration:underline;text-underline-offset:2px}
+
+/* ---------- Карточки / «Требует вас» ---------- */
+.card{
+  position:relative;background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-lg);box-shadow:var(--sh-1);
+}
+.attn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.attn{display:flex;flex-direction:column;padding:24px;gap:8px}
+.card--amber{
+  background:var(--surface);
+  background:linear-gradient(155deg,color-mix(in srgb, var(--warning) 9%, var(--surface)) 0%,var(--surface) 70%);
+  border-color:color-mix(in srgb, var(--warning) 26%, var(--border));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),var(--sh-1);
+}
+.card--violet{
+  background:var(--surface);
+  background:linear-gradient(155deg,color-mix(in srgb, var(--memory) 8%, var(--surface)) 0%,var(--surface) 70%);
+  border-color:color-mix(in srgb, var(--memory) 24%, var(--border));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),var(--sh-1);
+}
+.card--amber:hover{border-color:color-mix(in srgb, var(--warning) 42%, var(--border))}
+.card--violet:hover{border-color:color-mix(in srgb, var(--memory) 40%, var(--border))}
+.attn-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.attn-time{font-family:var(--mono);font-size:12px;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.attn-q{font-size:16px;line-height:1.32;font-weight:600;letter-spacing:-.012em;text-wrap:balance;color:var(--text)}
+.attn-note{font-size:13px;line-height:1.5;color:var(--text-muted)}
+
+.tag{
+  display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:999px;
+  font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.04em;
+  text-transform:uppercase;white-space:nowrap;
+}
+.tag--amber{
+  color:var(--warning);background:var(--surface);
+  background:color-mix(in srgb, var(--warning) 8%, var(--surface));
+  border:1px solid var(--amber-line);
+}
+.tag--violet{
+  color:var(--memory);background:var(--surface);
+  background:color-mix(in srgb, var(--memory) 7%, var(--surface));
+  border:1px solid var(--violet-line);
+}
+
+.options{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.opt{
+  position:relative;display:flex;align-items:flex-start;gap:10px;padding:6px 10px;
+  border-radius:var(--r-sm);background:var(--surface);border:1px solid var(--border);
+  cursor:pointer;transition:background .18s,border-color .18s,box-shadow .18s;
+}
+.opt:hover{background:color-mix(in srgb, var(--text) 3%, var(--surface));border-color:var(--border-strong)}
+.opt.is-rec{
+  border-color:color-mix(in srgb, var(--warning) 36%, var(--border));
+  background:color-mix(in srgb, var(--warning) 6%, var(--surface));
+}
+.opt.is-rec:hover{border-color:color-mix(in srgb, var(--warning) 52%, var(--border))}
+.opt-input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.radio{
+  width:16px;height:16px;border-radius:50%;border:1.5px solid var(--border-strong);
+  margin-top:1px;flex:none;background:var(--surface);transition:border-color .18s,background .18s;
+}
+.opt:has(.opt-input:checked){
+  border-color:color-mix(in srgb, var(--accent) 55%, var(--border));
+  background:var(--mint-bg);box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.opt:has(.opt-input:checked) .radio{
+  border-color:var(--accent-strong);
+  background:radial-gradient(circle,var(--accent) 0 4.5px,var(--surface) 5px);
+}
+.opt-body{display:flex;flex-direction:column;gap:2px;min-width:0}
+.opt-title{font-size:13px;font-weight:500;color:var(--text);line-height:1.4;display:block}
+.opt-hint{font-family:var(--mono);font-size:11px;color:var(--text-muted);line-height:1.4;display:block;letter-spacing:0}
+.rec{
+  display:inline-flex;align-items:center;height:18px;padding:0 6px;margin-left:6px;border-radius:var(--r-xs);
+  vertical-align:1px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
+  color:var(--warning);background:color-mix(in srgb, var(--warning) 10%, var(--surface));
+  border:1px solid color-mix(in srgb, var(--warning) 28%, transparent);white-space:nowrap;
+}
+.attn-actions{margin-top:auto;display:flex;align-items:center;gap:8px;padding-top:6px}
+
+.facts{display:flex;flex-direction:column;margin-top:2px}
+.fact{
+  display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.45;color:var(--text);
+  padding:5px 0;border-bottom:1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+.fact:last-child{border-bottom:0}
+.fact .ic{width:13px;height:13px;color:var(--memory);flex:none}
+.fact time{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.facts-note{font-size:13px;line-height:1.4;color:var(--text-muted);margin-top:6px}
+
+/* ---------- «В движении» ---------- */
+.m-list{padding:0;overflow:hidden}
+.m-row{
+  display:grid;grid-template-columns:minmax(0,1fr) 168px 136px 16px;align-items:center;gap:16px;
+  min-height:56px;padding:8px 16px;border-top:1px solid var(--border);transition:background .18s;
+}
+.m-row:first-child{border-top:0}
+.m-row:hover{background:var(--surface-muted)}
+.m-row:hover .m-arrow{color:var(--accent-strong)}
+.m-main{min-width:0}
+.m-title{
+  display:block;font-size:15px;font-weight:500;line-height:1.3;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.m-meta{
+  display:flex;align-items:center;gap:6px;margin-top:1px;font-size:13px;line-height:1.35;
+  color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.m-meta .mono{font-size:12px;color:var(--text-muted)}
+.diff{font-family:var(--mono);font-size:12px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.diff b{color:var(--success);font-weight:500}
+.diff i{color:var(--danger);font-style:normal;font-weight:500}
+
+.m-rail{display:flex;align-items:center;width:100%;min-width:0}
+.m-node{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--border-strong);background:var(--surface);flex:none}
+.m-node.done{background:var(--accent);border-color:transparent}
+.m-node.now{
+  width:10px;height:10px;background:var(--surface);border:2px solid var(--accent);
+  box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent);
+  animation:nowhalo 2.6s ease-in-out infinite;
+}
+.m-node.now--amber{
+  border-color:var(--warning);
+  box-shadow:0 0 0 4px color-mix(in srgb, var(--warning) 10%, transparent);
+}
+.m-line{height:2px;flex:1;margin:0 3px;border-radius:2px;background:var(--surface-muted)}
+.m-line.done{background:color-mix(in srgb, var(--accent) 42%, var(--surface))}
+
+.m-state{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-width:0}
+.stage-chip{
+  display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:var(--r-xs);
+  font-size:12px;font-weight:600;line-height:1;white-space:nowrap;border:1px solid transparent;
+}
+.stage-chip--mint{color:var(--accent-strong);background:var(--surface);background:var(--mint-bg);border-color:var(--mint-line)}
+.stage-chip--violet{color:var(--memory);background:var(--violet-bg);border-color:var(--violet-line)}
+.stage-chip--cyan{color:var(--info);background:var(--info-bg);border-color:var(--info-line)}
+.stage-chip--amber{color:var(--warning);background:var(--amber-bg);border-color:var(--amber-line)}
+.m-detail{font-family:var(--mono);font-size:12px;color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-variant-numeric:tabular-nums}
+.m-arrow{color:var(--text-faint);justify-self:end;opacity:.85;transition:color .18s}
+.m-arrow .ic{width:14px;height:14px}
+
+.status-dot{
+  width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none;display:inline-block;
+  animation:dotpulse 3.1s ease-out infinite;
+}
+.status-dot--sm{width:5px;height:5px}
+.status-dot--idle{background:var(--text-faint);animation:none;box-shadow:none}
+.status-dot--wait{background:var(--warning);animation:dotpulse-amber 3.6s ease-out infinite}
+.status-dot--violet{background:var(--memory);animation:dotpulse-violet 3.8s ease-out infinite}
+.status-dot--cyan{background:var(--info);animation:none}
+
+/* ---------- Правая колонка ---------- */
+.rail-right{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card--rail{padding:12px 16px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.card-head h3{
+  font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.04em;
+  text-transform:uppercase;color:var(--text-muted);white-space:nowrap;
+}
+.card-head .mono{font-size:11px;color:var(--text-faint)}
+.mini-link{font-size:12px;color:var(--text-muted);white-space:nowrap}
+.mini-link:hover{color:var(--accent-strong);text-decoration:underline;text-underline-offset:2px}
+
+.presence-card{
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(14px) saturate(1.1);
+  backdrop-filter:blur(14px) saturate(1.1);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),var(--sh-1);
+}
+.presence-top{display:flex;gap:12px;align-items:center}
+.presence-text{min-width:0}
+.presence-name{font-size:14px;font-weight:600;line-height:1.3;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--text)}
+.presence-sub{font-size:13px;line-height:1.35;color:var(--text-muted);margin-top:0}
+.orb{
+  position:relative;width:26px;height:26px;border-radius:50%;flex:none;border:1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background:radial-gradient(circle at 34% 28%,#FFFFFF 0 6%,color-mix(in srgb, var(--accent) 40%, #FFFFFF) 32%,var(--accent) 72%,var(--accent-strong) 100%);
+  box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent),0 6px 14px -8px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.orb--md{width:32px;height:32px}
+.orb::after{
+  content:"";position:absolute;inset:-5px;border-radius:50%;
+  border:1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  animation:orbring 4.4s ease-out infinite;
+}
+.live-pill{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:999px;
+  font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
+  white-space:nowrap;color:var(--accent-strong);background:var(--mint-bg);border:1px solid var(--mint-line);
+}
+.presence-quote{
+  font-size:13px;line-height:1.4;color:var(--text-muted);margin:8px 0 0;padding-left:12px;
+  border-left:2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.presence-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-top:8px;padding-top:8px;border-top:1px solid var(--border);
+}
+.presence-foot .mono{font-size:11px;color:var(--text-faint)}
+.presence-foot a{font-size:12px;font-weight:500;color:var(--accent-strong)}
+.presence-foot a:hover{text-decoration:underline;text-underline-offset:2px}
+
+.runner-row{display:flex;align-items:center;gap:9px;padding:5px 0}
+.runner-row + .runner-row{border-top:1px solid var(--border)}
+.rr-main{min-width:0;flex:1}
+.rr-name{font-size:13px;font-weight:500;line-height:1.3;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rr-meta{font-size:13px;line-height:1.3;color:var(--text-muted);margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rr-meta .mono{font-size:12px}
+.rr-right{font-family:var(--mono);font-size:11px;color:var(--text-faint);margin-left:auto}
+.heart{display:flex;align-items:flex-end;gap:2px;height:14px;margin-left:auto;flex:none}
+.heart i{
+  width:3px;border-radius:1px;
+  background:linear-gradient(180deg,var(--accent),color-mix(in srgb, var(--accent) 30%, #FFFFFF));
+  transform-origin:bottom;animation:hb 2.1s ease-in-out infinite;opacity:.9;
+}
+.shimmer-bar{
+  width:56px;height:5px;border-radius:3px;margin-left:auto;flex:none;
+  background:linear-gradient(100deg,#E3EBF0 22%,#F7FAFB 44%,#E3EBF0 66%);
+  background-size:200% 100%;animation:shimmer 2.4s linear infinite;
+}
+.card-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:6px;padding-top:8px;border-top:1px solid var(--border);
+  font-size:12px;line-height:1.4;color:var(--text-muted);
+}
+.card-foot a{font-size:12px;font-weight:500;color:var(--accent-strong)}
+.card-foot a:hover{text-decoration:underline;text-underline-offset:2px}
+
+.mem-item{display:flex;align-items:center;gap:9px;padding:5px 0;border-top:1px solid var(--border);transition:background .18s}
+.mem-item:first-of-type{border-top:0;padding-top:1px}
+.mem-item:hover{background:var(--surface-muted)}
+.mem-glyph{
+  width:24px;height:24px;border-radius:var(--r-xs);display:inline-flex;align-items:center;justify-content:center;flex:none;
+  background:var(--violet-bg);border:1px solid var(--violet-line);color:var(--memory);
+}
+.mem-glyph .ic{width:11px;height:11px}
+.mem-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+.mem-title{display:block;font-size:13px;font-weight:500;line-height:1.3;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mem-meta{display:block;font-family:var(--mono);font-size:12px;line-height:1.35;color:var(--text-faint)}
+.mem-item > .ic{width:12px;height:12px;color:var(--text-faint);opacity:.75;flex:none}
+
+.week-hero{display:flex;align-items:baseline;gap:8px}
+.week-num{font-family:var(--mono);font-size:30px;line-height:1;letter-spacing:-.04em;color:var(--text);font-weight:500}
+.week-label{font-size:13px;color:var(--text-muted)}
+.bars{display:flex;align-items:flex-end;gap:6px;height:36px;margin:8px 0 6px}
+.bars i{
+  flex:1;min-height:4px;border-radius:2px 2px 0 0;
+  background:linear-gradient(180deg,color-mix(in srgb, var(--accent) 52%, #FFFFFF),color-mix(in srgb, var(--accent) 16%, #FFFFFF));
+}
+.bars i.today{background:linear-gradient(180deg,var(--accent),var(--accent-strong))}
+.week-row{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:13px;line-height:1.35;color:var(--text-muted);padding:4px 0;border-top:1px solid var(--border);
+}
+.week-row b{font-family:var(--mono);font-size:12px;color:var(--text);font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* ---------- Стекло: fallback ---------- */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .presence-card{background:var(--surface)}
+}
+@media (prefers-reduced-transparency:reduce){
+  .presence-card{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+
+/* ---------- Движение ---------- */
+@keyframes dotpulse{
+  0%{box-shadow:0 0 0 0 rgba(14,159,126,.40)}
+  70%{box-shadow:0 0 0 6px rgba(14,159,126,0)}
+  100%{box-shadow:0 0 0 0 rgba(14,159,126,0)}
+}
+@keyframes dotpulse-amber{
+  0%{box-shadow:0 0 0 0 rgba(154,91,0,.34)}
+  70%{box-shadow:0 0 0 6px rgba(154,91,0,0)}
+  100%{box-shadow:0 0 0 0 rgba(154,91,0,0)}
+}
+@keyframes dotpulse-violet{
+  0%{box-shadow:0 0 0 0 rgba(106,79,209,.32)}
+  70%{box-shadow:0 0 0 6px rgba(106,79,209,0)}
+  100%{box-shadow:0 0 0 0 rgba(106,79,209,0)}
+}
+@keyframes nowhalo{
+  0%,100%{box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent)}
+  50%{box-shadow:0 0 0 6px color-mix(in srgb, var(--accent) 7%, transparent)}
+}
+@keyframes orbring{
+  0%{transform:scale(.86);opacity:.5}
+  70%{transform:scale(1.22);opacity:0}
+  100%{transform:scale(1.22);opacity:0}
+}
+@keyframes shimmer{
+  0%{background-position:150% 0}
+  100%{background-position:-150% 0}
+}
+@keyframes hb{
+  0%,100%{transform:scaleY(.45)}
+  50%{transform:scaleY(1)}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+
+<div class="label-row">
+  <span class="fl-num">02</span>
+  <span class="fl-name">Дашборд «Сегодня»</span>
+  <span class="fl-sep">·</span>
+  <span class="fl-note">светлая тема</span>
+</div>
+
+<div class="browser">
+  <div class="chrome" aria-hidden="true">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="urlbar">
+      <svg class="ic ic-xs" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
+      <span class="url">intentra.app</span>
+      <span class="url-sep">/</span>
+      <span class="url-path">alpha / today</span>
+    </div>
+    <div class="chrome-right">
+      <span class="chrome-tag">RU</span>
+      <span class="chrome-menu"><i></i><i></i><i></i></span>
+    </div>
+  </div>
+
+  <div class="screen screen--app">
+    <aside class="sidebar" aria-label="Навигация проекта">
+      <a class="sb-brand" href="#" aria-label="Intentra">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-opacity=".32" stroke-width="1.3"/>
+          <circle cx="12" cy="12" r="5.2" stroke="currentColor" stroke-width="1.6"/>
+          <circle cx="12" cy="12" r="1.9" fill="currentColor"/>
+        </svg>
+        <span>intentra</span>
+      </a>
+
+      <button class="project-switch" type="button">
+        <span class="ps-head">
+          <span class="proj-avatar">A</span>
+          <span class="ps-name">Alpha</span>
+          <svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </span>
+        <span class="ps-meta">4 участника · 3 раннера</span>
+      </button>
+
+      <button class="btn btn--ghost btn--block sb-create" type="button">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Новый интент
+      </button>
+
+      <nav class="sb-nav" aria-label="Основная навигация">
+        <a class="nav-item is-active" href="#" aria-current="page">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>
+          Сегодня <span class="nav-count">2</span>
+        </a>
+        <a class="nav-item" href="#">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/></svg>
+          Интенты <span class="nav-count">4</span>
+        </a>
+        <a class="nav-item" href="#">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8a2.5 2.5 0 0 1 2.5-2.5h3.2l1.8 2h7a2.5 2.5 0 0 1 2.5 2.5V17a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 17z"/></svg>
+          Проекты
+        </a>
+        <a class="nav-item" href="#">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/><circle cx="8" cy="7.5" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="16.5" r=".9" fill="currentColor" stroke="none"/></svg>
+          Раннеры <span class="nav-count">3</span>
+        </a>
+        <a class="nav-item" href="#">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.2 4.1v9.4L12 20.8l-7.2-4.1V7.3z"/><circle cx="12" cy="12" r="2.6"/></svg>
+          Память
+        </a>
+        <a class="nav-item" href="#">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h9M17.5 7.5H20M4 16.5h3.5M11 16.5h9"/><circle cx="15" cy="7.5" r="2.2"/><circle cx="9" cy="16.5" r="2.2"/></svg>
+          Настройки
+        </a>
+      </nav>
+
+      <div class="sb-foot">
+        <div class="sb-version"><span class="status-dot status-dot--sm" aria-hidden="true"></span>self-hosted · v1.4</div>
+        <div class="sb-user">
+          <span class="avatar">А</span>
+          <span class="su-text"><b>Антон</b><span>Владелец проекта</span></span>
+          <button class="icon-btn" type="button" aria-label="Меню профиля">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <div class="topline">
+        <button class="palette" type="button" aria-label="Поиск или команда">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+          Поиск или команда
+          <span class="kbd">⌘K</span>
+        </button>
+        <div class="topline-right">
+          <span class="date-chip">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3.5v4M16 3.5v4"/></svg>
+            Пт, 27 ноября
+          </span>
+          <span class="top-divider" aria-hidden="true"></span>
+          <button class="icon-btn" type="button" aria-label="Уведомления">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 6-2 7-2 7h16s-2-1-2-7"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="dash">
+        <div class="dash-main">
+          <header class="greet">
+            <h1>Добрый вечер, Антон</h1>
+            <p><b>2</b> решения ждут вас<span class="sep">·</span><b>4</b> интента в движении</p>
+          </header>
+
+          <section aria-labelledby="requires-title">
+            <div class="sec-head">
+              <h2 class="sec-title" id="requires-title">Требует вас</h2>
+              <span class="sec-count">2</span>
+              <span class="sec-rule" aria-hidden="true"></span>
+              <span class="sec-hint">одно действие — и работа продолжится</span>
+            </div>
+
+            <div class="attn-grid">
+              <!-- Escalation -->
+              <article class="card card--amber attn">
+                <div class="attn-top">
+                  <span class="tag tag--amber">Эскалация · экспорт</span>
+                  <span class="attn-time mono">ждёт 6 мин</span>
+                </div>
+                <h3 class="attn-q">Куда сохранять экспорт Markdown?</h3>
+                <p class="attn-note">Сборка пишет в docs/exports/ — ответ закрепит это.</p>
+                <div class="options" role="radiogroup" aria-label="Куда сохранять экспорт Markdown">
+                  <label class="opt is-rec">
+                    <input class="opt-input" type="radio" name="export-dashboard" value="project">
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="opt-body">
+                      <span class="opt-title">В папку проекта <span class="rec">Рекомендация</span></span>
+                      <span class="opt-hint">docs/exports/ · попадёт в историю git</span>
+                    </span>
+                  </label>
+                  <label class="opt">
+                    <input class="opt-input" type="radio" name="export-dashboard" value="home">
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="opt-body">
+                      <span class="opt-title">В домашнюю папку</span>
+                      <span class="opt-hint">~/Intentra · вне репозитория</span>
+                    </span>
+                  </label>
+                  <label class="opt">
+                    <input class="opt-input" type="radio" name="export-dashboard" value="ask">
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="opt-body">
+                      <span class="opt-title">Спрашивать каждый раз</span>
+                      <span class="opt-hint">если папки отличаются в проектах</span>
+                    </span>
+                  </label>
+                </div>
+                <div class="attn-actions">
+                  <button class="btn btn--mint btn--sm" type="button">Ответить</button>
+                  <button class="btn btn--ghost btn--sm" type="button">Позже</button>
+                </div>
+              </article>
+
+              <!-- Acceptance -->
+              <article class="card card--violet attn">
+                <div class="attn-top">
+                  <span class="tag tag--violet">Приёмка · память</span>
+                  <span class="attn-time mono">14:20</span>
+                </div>
+                <h3 class="attn-q">Память проекта: 3 факта проверены — принять?</h3>
+                <ul class="facts">
+                  <li class="fact">
+                    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+                    Экспорт — Markdown + front-matter
+                    <time>14.11</time>
+                  </li>
+                  <li class="fact">
+                    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+                    Ветка на интент, не в main
+                    <time>12.11</time>
+                  </li>
+                  <li class="fact">
+                    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+                    Раннер не пушит — только отчёт
+                    <time>09.11</time>
+                  </li>
+                </ul>
+                <p class="facts-note">Если принять, фронт-офис будет опираться на эти факты без повторных вопросов. Изменить можно позже.</p>
+                <div class="attn-actions">
+                  <button class="btn btn--violet btn--sm" type="button">Принять</button>
+                  <button class="btn btn--ghost btn--sm" type="button">Открыть</button>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section aria-labelledby="moving-title">
+            <div class="sec-head">
+              <h2 class="sec-title" id="moving-title">В движении</h2>
+              <span class="sec-count">4</span>
+              <span class="sec-rule" aria-hidden="true"></span>
+              <a class="sec-link" href="#">Все интенты →</a>
+            </div>
+
+            <div class="card m-list">
+              <a class="m-row" href="#">
+                <span class="m-main">
+                  <span class="m-title">Экспорт интентов в Markdown</span>
+                  <span class="m-meta"><span>Alpha</span><span class="dotsep">·</span><span class="mono">macbook-antona</span><span class="dotsep">·</span><span class="diff"><b>+186</b><i>−24</i></span></span>
+                </span>
+                <span class="m-rail" aria-hidden="true">
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node now"></span><span class="m-line"></span>
+                  <span class="m-node"></span><span class="m-line"></span>
+                  <span class="m-node"></span>
+                </span>
+                <span class="m-state">
+                  <span class="stage-chip stage-chip--mint"><i class="status-dot status-dot--sm" aria-hidden="true"></i>Исполнение</span>
+                  <span class="m-detail">02:14 · 4 файла</span>
+                </span>
+                <span class="m-arrow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+              </a>
+
+              <a class="m-row" href="#">
+                <span class="m-main">
+                  <span class="m-title">Связь памяти с кодом</span>
+                  <span class="m-meta"><span>Alpha</span><span class="dotsep">·</span><span>Спека правится после находок</span></span>
+                </span>
+                <span class="m-rail" aria-hidden="true">
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node now"></span><span class="m-line"></span>
+                  <span class="m-node"></span><span class="m-line"></span>
+                  <span class="m-node"></span><span class="m-line"></span>
+                  <span class="m-node"></span><span class="m-line"></span>
+                  <span class="m-node"></span>
+                </span>
+                <span class="m-state">
+                  <span class="stage-chip stage-chip--violet"><i class="status-dot status-dot--violet status-dot--sm" aria-hidden="true"></i>Критик</span>
+                  <span class="m-detail">2 находки</span>
+                </span>
+                <span class="m-arrow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+              </a>
+
+              <a class="m-row" href="#">
+                <span class="m-main">
+                  <span class="m-title">Онбординг нового участника</span>
+                  <span class="m-meta"><span>Alpha</span><span class="dotsep">·</span><span>12 шагов · план готов к запуску</span></span>
+                </span>
+                <span class="m-rail" aria-hidden="true">
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node now"></span><span class="m-line"></span>
+                  <span class="m-node"></span><span class="m-line"></span>
+                  <span class="m-node"></span><span class="m-line"></span>
+                  <span class="m-node"></span>
+                </span>
+                <span class="m-state">
+                  <span class="stage-chip stage-chip--cyan"><i class="status-dot status-dot--sm status-dot--cyan" aria-hidden="true"></i>План</span>
+                  <span class="m-detail">12 шагов</span>
+                </span>
+                <span class="m-arrow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+              </a>
+
+              <a class="m-row" href="#">
+                <span class="m-main">
+                  <span class="m-title">Сравнение раннеров</span>
+                  <span class="m-meta"><span>Alpha</span><span class="dotsep">·</span><span>Отчёт готов · ваше решение</span></span>
+                </span>
+                <span class="m-rail" aria-hidden="true">
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node done"></span><span class="m-line done"></span>
+                  <span class="m-node now now--amber"></span>
+                </span>
+                <span class="m-state">
+                  <span class="stage-chip stage-chip--amber"><i class="status-dot status-dot--wait status-dot--sm" aria-hidden="true"></i>Приёмка</span>
+                  <span class="m-detail">ждёт вас</span>
+                </span>
+                <span class="m-arrow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+              </a>
+            </div>
+          </section>
+        </div>
+
+        <aside class="rail-right" aria-label="Состояние проекта">
+          <!-- Presence -->
+          <article class="card card--rail presence-card">
+            <div class="presence-top">
+              <span class="orb orb--md" aria-hidden="true"></span>
+              <div class="presence-text">
+                <div class="presence-name">Фронт-офис <span class="live-pill"><i class="status-dot" aria-hidden="true"></i>на связи</span></div>
+                <div class="presence-sub">следит за 4 интентами</div>
+              </div>
+            </div>
+            <p class="presence-quote">«Один вопрос ждёт вас — остальное идёт само.»</p>
+            <div class="presence-foot">
+              <span class="mono">обновлено 2 с назад</span>
+              <a href="#">Открыть чат →</a>
+            </div>
+          </article>
+
+          <!-- Runners -->
+          <article class="card card--rail">
+            <div class="card-head">
+              <h3>Раннеры</h3>
+              <a class="mini-link" href="#">Все 3</a>
+            </div>
+            <div class="runner-row">
+              <span class="status-dot status-dot--sm" aria-hidden="true"></span>
+              <div class="rr-main">
+                <div class="rr-name">macbook-antona</div>
+                <div class="rr-meta">build <span class="mono">#1842</span> · <span class="mono">02:14</span></div>
+              </div>
+              <div class="heart" aria-hidden="true">
+                <i style="height:5px;animation-delay:0s"></i>
+                <i style="height:9px;animation-delay:.2s"></i>
+                <i style="height:12px;animation-delay:.4s"></i>
+                <i style="height:8px;animation-delay:.6s"></i>
+                <i style="height:11px;animation-delay:.8s"></i>
+              </div>
+            </div>
+            <div class="runner-row">
+              <span class="status-dot status-dot--idle" aria-hidden="true"></span>
+              <div class="rr-main">
+                <div class="rr-name">homelab</div>
+                <div class="rr-meta">простаивает · heartbeat 2 с назад</div>
+              </div>
+              <span class="rr-right">idle</span>
+            </div>
+            <div class="runner-row">
+              <span class="status-dot status-dot--wait" aria-hidden="true"></span>
+              <div class="rr-main">
+                <div class="rr-name">thinkpad-lena</div>
+                <div class="rr-meta">подключение · ждём heartbeat</div>
+              </div>
+              <span class="shimmer-bar" aria-hidden="true"></span>
+            </div>
+            <div class="card-foot">
+              <span>2 в сети · 1 подключается</span>
+              <a href="#">Подключить</a>
+            </div>
+          </article>
+
+          <!-- Memory -->
+          <article class="card card--rail">
+            <div class="card-head">
+              <h3>Память</h3>
+              <a class="mini-link" href="#">Все решения</a>
+            </div>
+            <a class="mem-item" href="#">
+              <span class="mem-glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.2 4.1v9.4L12 20.8l-7.2-4.1V7.3z"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+              <span class="mem-main">
+                <span class="mem-title">Markdown + front-matter</span>
+                <span class="mem-meta">решение · 14.11</span>
+              </span>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </a>
+            <a class="mem-item" href="#">
+              <span class="mem-glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.2 4.1v9.4L12 20.8l-7.2-4.1V7.3z"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+              <span class="mem-main">
+                <span class="mem-title">Ветка на интент, не в main</span>
+                <span class="mem-meta">правило · 12.11</span>
+              </span>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </a>
+            <a class="mem-item" href="#">
+              <span class="mem-glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.2 4.1v9.4L12 20.8l-7.2-4.1V7.3z"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+              <span class="mem-main">
+                <span class="mem-title">Раннер не пушит сам</span>
+                <span class="mem-meta">правило · 09.11</span>
+              </span>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </a>
+            <div class="card-foot">
+              <span>3 факта ждут приёмки</span>
+              <a href="#">Открыть</a>
+            </div>
+          </article>
+
+          <!-- Week pulse -->
+          <article class="card card--rail">
+            <div class="card-head">
+              <h3>За неделю</h3>
+              <span class="mono">21–27 ноя</span>
+            </div>
+            <div class="week-hero">
+              <span class="week-num">12</span>
+              <span class="week-label">задач исполнено</span>
+            </div>
+            <div class="bars" aria-hidden="true">
+              <i style="height:36%"></i>
+              <i style="height:58%"></i>
+              <i style="height:44%"></i>
+              <i style="height:72%"></i>
+              <i style="height:52%"></i>
+              <i style="height:88%"></i>
+              <i class="today" style="height:66%"></i>
+            </div>
+            <div class="week-row"><span>среднее до приёмки</span><b>4 ч 20 мин</b></div>
+            <div class="week-row"><span>эскалаций закрыто</span><b>9 из 10</b></div>
+          </article>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
