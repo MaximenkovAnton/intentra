@@ -1,22 +1,31 @@
 # web-settings
 
-status: planned
+status: delivered
 owner: pulse-entry-shell
 
 ## What it is
 
-The settings surface: identity shown from `GET /api/auth/me`, language, the three-mode theme
-control (`light`, `dark`, `system`), and the delegates to Pocket ID for user and organisation
-management.
+The settings surface: identity shown from `GET /api/auth/me`, the language control, the
+three-mode theme control (`light`, `dark`, `system`) and the persisted «Анимация» preference
+(`localStorage["intentra.motion"]`, applied as `data-motion` on `<html>`). User and organisation
+management is delegated to Pocket ID.
 
-## Current state
+## Entry points
 
-`apps/web/src/pages/SettingsPage.tsx` renders identity, language and theme with the existing
-`LanguageSwitcher` and `ThemeToggle`; the user menu and the final theme control are owned by
-`pulse-entry-shell`. The screen predates the Pulse primitives.
+entry points:
+- `apps/web/src/pages/SettingsPage.tsx`
+- `apps/web/src/motion/motion.ts`
+- `apps/web/src/motion/MotionProvider.tsx`
+- `apps/web/src/components/shell/PreferenceControls.tsx`
+- `apps/web/src/components/shell/UserMenu.tsx`
+- `apps/web/src/components/shell/MoreSheet.tsx`
+tests:
+- `apps/web/src/pages/SettingsPage.test.tsx`
+- `apps/web/src/motion/motion.test.tsx`
+- `apps/web/src/components/shell/UserMenu.test.tsx`
 
-## Done when
+## Rules
 
-`pulse-entry-shell` rewrites settings on the design system, ships the final theme/user control
-and the persisted animation preference, and the row becomes `status: delivered` with the entry
-points and tests that exist then.
+Identity is read-only from the session API; the screen offers no password or user-management
+controls. The OS `prefers-reduced-motion` rules keep precedence over the stored animation
+preference.

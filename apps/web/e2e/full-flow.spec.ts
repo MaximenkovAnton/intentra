@@ -159,6 +159,7 @@ type ApiState = {
   answerBody: unknown
   intentStatus: string
   created: boolean
+  signedIn: boolean
 }
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -167,8 +168,14 @@ const json = (route: Route, body: unknown, status = 200) =>
 const installApi = async (
   page: Page,
   role: "owner" | "editor" | "viewer",
+  signedIn = false,
 ): Promise<ApiState> => {
-  const state: ApiState = { answerBody: null, intentStatus: "clarifying", created: false }
+  const state: ApiState = {
+    answerBody: null,
+    intentStatus: "clarifying",
+    created: false,
+    signedIn,
+  }
 
   await page.route("**/favicon.ico", (route) => route.fulfill({ status: 204, body: "" }))
   await page.route(/\/api\/events(\?.*)?$/, (route) =>
@@ -178,10 +185,15 @@ const installApi = async (
       body: ": ok\n\n",
     }),
   )
-  await page.route("**/api/auth/me", (route) => json(route, user))
-  await page.route("**/api/auth/login", (route) =>
-    route.fulfill({ status: 302, headers: { location: "/" } }),
+  await page.route("**/api/auth/me", (route) =>
+    state.signedIn
+      ? json(route, user)
+      : json(route, { code: "AUTH_REQUIRED", message: "Authentication required" }, 401),
   )
+  await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
+    state.signedIn = true
+    return route.fulfill({ status: 302, headers: { location: "/today" } })
+  })
   await page.route("**/api/projects/alpha/members", (route) =>
     json(route, { items: [member(role)], nextCursor: null }),
   )
@@ -261,18 +273,14 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   page,
 }) => {
   const consoleErrors = collectConsoleErrors(page)
-  const state = await installApi(page, "owner")
+  const state = await installApi(page, "owner", true)
 
   await page.goto("/login")
-  await page.getByRole("link", { name: "Войти через Pocket ID" }).click()
+  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
 
-  await expect(page.getByRole("heading", { name: "Проекты" })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Alpha" })).toBeVisible()
-  await page.getByRole("link", { name: "Обзор" }).click()
-  await expect(page.getByRole("heading", { name: "Alpha", level: 1 })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Обзор проекта" })).toBeVisible()
-
-  await page.getByRole("link", { name: "Интенты" }).first().click()
+  await page.goto("/projects/alpha/intents")
+  await expect(page).toHaveURL(/\/intents\?project=alpha/)
+  await expect(page.getByRole("heading", { name: "Интенты", level: 1 })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Новый интент" })).toBeVisible()
   await page.getByLabel("Название").fill("Хранить интенты")
   await page.getByLabel("Намерение").fill("Нужно хранить интенты и их историю.")
@@ -293,6 +301,10 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   await expect(page.getByText("Интент создаётся и хранится.")).toBeVisible()
   await expect(page.getByText("src/intents.test.ts")).toBeVisible()
 
+  await page.getByRole("link", { name: "Критик" }).click()
+  await expect(page.getByText("Находки критика")).toBeVisible()
+  await page.getByRole("link", { name: "Спека" }).click()
+
   await page.getByRole("link", { name: "Исполнение" }).click()
   await expect(page.getByText("apps/web/src/App.tsx")).toBeVisible()
   await expect(page.getByText("+12").first()).toBeVisible()
@@ -311,7 +323,7 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
 
 test("shows a viewer only read-only screens", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
-  await installApi(page, "viewer")
+  await installApi(page, "viewer", true)
 
   await page.goto(`/intents/${intentId}`)
   await expect(page.getByRole("heading", { name: "Хранить интенты" })).toBeVisible()
@@ -321,7 +333,7 @@ test("shows a viewer only read-only screens", async ({ page }) => {
   expect(await page.getByRole("button", { name: "Принять" }).count()).toBe(0)
   expect(await page.getByRole("button", { name: "Отменить интент" }).count()).toBe(0)
 
-  await page.goto("/projects/alpha/intents")
+  await page.goto("/intents?project=alpha")
   await expect(
     page.getByText("Создавать интенты может редактор или владелец проекта."),
   ).toBeVisible()

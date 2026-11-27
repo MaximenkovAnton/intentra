@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router"
 import { useEffect, useId, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -52,7 +53,7 @@ export const ProjectSwitcher = ({
         ref={triggerRef}
         type="button"
         className="p-project-switcher__trigger"
-        aria-haspopup="true"
+        aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={listId}
         data-role={role ?? undefined}
@@ -72,7 +73,14 @@ export const ProjectSwitcher = ({
         <ul id={listId} className="p-project-switcher__list">
           {projects.map((project) => (
             <li key={project.key} className="p-project-switcher__item">
-              <span className="p-project-switcher__item-name">{project.name}</span>
+              <Link
+                className="p-project-switcher__item-name"
+                to="/projects/$key"
+                params={{ key: project.key }}
+                onClick={() => setOpen(false)}
+              >
+                {project.name}
+              </Link>
               <span className="p-project-switcher__meta">{project.key}</span>
             </li>
           ))}

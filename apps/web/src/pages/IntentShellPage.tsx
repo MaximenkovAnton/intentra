@@ -218,7 +218,7 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
             {projectKey === null ? null : (
               <>
                 {" · "}
-                <Link to="/projects/$key/intents" params={{ key: projectKey }}>
+                <Link to="/intents" search={{ project: projectKey }}>
                   {t("intent.backToProject")}
                 </Link>
               </>

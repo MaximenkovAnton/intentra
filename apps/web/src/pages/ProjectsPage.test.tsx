@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react"
+import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { i18n } from "../i18n"
@@ -33,17 +33,24 @@ describe("ProjectsPage", () => {
       "GET /api/auth/me": () => jsonResponse(user),
       "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
     })
-    renderApp("/")
+    renderApp("/projects")
 
     expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
     expect(screen.getByText("alpha")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Обзор" })).toHaveAttribute("href", "/projects/alpha")
-    expect(screen.getByRole("link", { name: "Интенты" })).toHaveAttribute(
+    const actions = screen.getByRole("navigation", { name: "Действия для проекта Alpha" })
+    expect(within(actions).getByRole("link", { name: "Обзор" })).toHaveAttribute(
       "href",
-      "/projects/alpha/intents",
+      "/projects/alpha",
+    )
+    expect(within(actions).getByRole("link", { name: "Интенты" })).toHaveAttribute(
+      "href",
+      "/intents?project=alpha",
     )
     expect(screen.getByRole("heading", { name: "Проекты" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Проекты" })).toHaveAttribute("aria-current", "page")
+    expect(screen.getAllByRole("link", { name: "Проекты" })[0]).toHaveAttribute(
+      "aria-current",
+      "page",
+    )
     expect(screen.getByRole("link", { name: "Перейти к содержимому" })).toHaveAttribute(
       "href",
       "#main-content",
@@ -57,7 +64,7 @@ describe("ProjectsPage", () => {
       "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
     })
     const userEventApi = userEvent.setup()
-    renderApp("/")
+    renderApp("/projects")
 
     await screen.findByText("Проектов пока нет. Создайте первый проект.")
     await userEventApi.click(screen.getByRole("button", { name: "Создать проект" }))

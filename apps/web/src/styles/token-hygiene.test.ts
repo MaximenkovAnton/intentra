@@ -70,7 +70,12 @@ const legacyOnlyNames = [
 
 const expectedLegacyNames = [...legacyOnlyNames, "--font-family-sans", "--font-family-mono"].sort()
 
-const tokenLayerFiles = ["styles/base.css", "styles/primitives.css", "styles/shell.css"]
+const tokenLayerFiles = [
+  "styles/base.css",
+  "styles/primitives.css",
+  "styles/public.css",
+  "styles/shell.css",
+]
 
 const collectVarNames = (css: string): string[] => {
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, "")
@@ -106,6 +111,9 @@ describe("token hygiene", () => {
 
   it("has no raw colour or font-size px outside the token layer", () => {
     expect(scannedFiles.length).toBeGreaterThan(0)
+    expect(scannedFiles.map((file) => relative(webRoot, file))).toEqual(
+      expect.arrayContaining(["src/styles/public.css", "src/styles/shell.css"]),
+    )
     for (const file of scannedFiles) {
       const label = relative(webRoot, file)
       const content = readFileSync(file, "utf8")

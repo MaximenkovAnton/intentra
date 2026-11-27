@@ -10,6 +10,8 @@ export type PopoverProps = {
   closeLabel: string
   role?: "dialog" | "group"
   className?: string
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }
 
 type LabelledTrigger = ReactElement<{ "aria-label"?: string }>
@@ -21,8 +23,15 @@ export const Popover = ({
   closeLabel,
   role = "dialog",
   className,
+  open: controlledOpen,
+  onOpenChange,
 }: PopoverProps) => {
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
   const isDialog = role === "dialog"
   const labelledTrigger = cloneElement(trigger as LabelledTrigger, { "aria-label": label })
   return (

@@ -8,23 +8,9 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const readDoc = (relativePath: string): string =>
   readFileSync(join(repoRoot, relativePath), "utf8")
 
-const EXISTING_ROUTES = [
-  "`/`",
-  "`/projects`",
-  "`/projects/:key`",
-  "`/projects/:key/intents`",
-  "`/intents/:id`",
-  "`/runners`",
-  "`/memory`",
-  "`/settings`",
-  "`/login`",
-  "`/auth/error`",
-] as const
-
 describe("repository documentation", () => {
   it("documents the foundation contract and decisions", () => {
     const agents = readDoc("AGENTS.md")
-    const webUi = readDoc("docs/development/web-ui.md")
     const adr = readDoc("docs/adr/0001-pulse-design-foundation.md")
 
     for (const literal of ["mobile web", "PWA", "full parity"]) {
@@ -33,36 +19,6 @@ describe("repository documentation", () => {
     expect(agents).not.toContain("do not add a mobile UI")
     expect(agents).toContain("Conventions — TypeScript")
     expect(agents).toContain("cargo fmt --check")
-
-    for (const route of EXISTING_ROUTES) {
-      expect(webUi).toContain(route)
-    }
-    expect(webUi).toContain("/api/projects/:key/memory/search")
-    expect(webUi).toContain("/api/projects/:key/memory/graph")
-    expect(webUi).toContain("Planned (owner)")
-    for (const owner of [
-      "pulse-entry-shell",
-      "pulse-today-intents",
-      "pulse-read-models",
-      "pulse-notifications-inapp",
-    ]) {
-      expect(webUi).toContain(owner)
-    }
-    expect(webUi).not.toContain("do not exist")
-    expect(webUi).not.toContain("may not change the API/DB")
-
-    const plannedAt = webUi.indexOf("## Planned (owner)")
-    expect(plannedAt).toBeGreaterThan(-1)
-    const unplanned = webUi.slice(0, plannedAt)
-    const planned = webUi.slice(plannedAt)
-    expect(unplanned).not.toContain("/today")
-    expect(unplanned).not.toContain("/notifications")
-    expect(planned).toContain("`/today`")
-    expect(planned).toContain("`/intents`")
-    expect(planned).toContain("`/notifications`")
-    expect(planned).toContain("pulse-read-models")
-    expect(planned).toContain("pulse-today-intents")
-    expect(planned).toContain("pulse-notifications-inapp")
 
     expect(adr).toContain("Status: accepted")
     expect(adr).toContain("token layer")
@@ -80,5 +36,58 @@ describe("repository documentation", () => {
     expect(adr).toContain("legacy compatibility")
     expect(adr).toContain("dynamicImports")
     expect(adr).toContain("docs/capabilities/index.md")
+  })
+
+  it("documents the public entry, the redirects and ADR-0002", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0002-public-authenticated-routing.md"
+    const adr = readDoc(adrPath)
+
+    for (const route of [
+      "`/`",
+      "`/login`",
+      "`/auth/error`",
+      "`/today`",
+      "`/intents`",
+      "`/intents/:id`",
+      "`/intents/:id/spec`",
+      "`/projects`",
+      "`/projects/:key`",
+      "`/projects/:key/members`",
+      "`/projects/:key/settings`",
+      "`/projects/:key/runners`",
+      "`/projects/:key/intents`",
+      "`/projects/:key/memory`",
+      "`/runners`",
+      "`/memory`",
+      "`/memory?project=`",
+      "`/settings`",
+      "`/$`",
+    ]) {
+      expect(webUi, `web-ui.md must document ${route}`).toContain(route)
+    }
+    expect(webUi).toContain("/api/projects/:key/memory/search")
+    expect(webUi).toContain("Planned (owner)")
+    expect(webUi).not.toContain("not part of the current router")
+
+    const plannedAt = webUi.indexOf("## Planned (owner)")
+    expect(plannedAt).toBeGreaterThan(-1)
+    const plannedEnd = webUi.indexOf("\n## ", plannedAt + 1)
+    const planned = webUi.slice(plannedAt, plannedEnd === -1 ? undefined : plannedEnd)
+    expect(planned).toContain("`/notifications`")
+    expect(planned).not.toContain("`/today`")
+    expect(planned).not.toContain("`/intents`")
+    expect(planned).toContain("pulse-notifications-inapp")
+
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("returnTo")
+    expect(adr).toContain("unsafe-inline")
+    expect(adr).toContain("pulse-intent-workspace")
+    expect(adr).toContain("beforeLoad")
+    expect(adr).toContain("two layout")
+    expect(adr).toContain("sha256")
+    expect(adr).toContain("lazyRouteComponent")
+    expect(adr).toContain("public 404")
+    expect(adr).toContain("740d8668")
   })
 })

@@ -1,40 +1,41 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { MemoryIcon, ProjectIcon, RunnerIcon, SettingsIcon } from "../../ui/icons"
+import { MenuIcon } from "../../ui/icons"
+import { MOBILE_SECTIONS } from "./navigation"
 
-export const BottomBar = () => {
+type BottomBarProps = {
+  onOpenMore: () => void
+}
+
+export const BottomBar = ({ onOpenMore }: BottomBarProps) => {
   const { t } = useTranslation()
 
   return (
     <nav className="p-shell__bottom" aria-label={t("nav.primary")}>
       <ul className="p-bottom-nav">
+        {MOBILE_SECTIONS.map((section) => (
+          <li key={section.to}>
+            <Link
+              to={section.to}
+              className="p-bottom-nav__link"
+              activeProps={{ "aria-current": "page" }}
+            >
+              <section.Icon />
+              <span>{t(section.labelKey)}</span>
+            </Link>
+          </li>
+        ))}
         <li>
-          <Link
-            to="/projects"
+          <button
+            type="button"
             className="p-bottom-nav__link"
-            activeProps={{ "aria-current": "page" }}
+            aria-label={t("more.open")}
+            aria-haspopup="dialog"
+            onClick={onOpenMore}
           >
-            <ProjectIcon />
-            <span>{t("nav.projects")}</span>
-          </Link>
-        </li>
-        <li>
-          <Link to="/runners" className="p-bottom-nav__link" activeProps={{ "aria-current": "page" }}>
-            <RunnerIcon />
-            <span>{t("nav.runners")}</span>
-          </Link>
-        </li>
-        <li>
-          <Link to="/memory" className="p-bottom-nav__link" activeProps={{ "aria-current": "page" }}>
-            <MemoryIcon />
-            <span>{t("nav.memory")}</span>
-          </Link>
-        </li>
-        <li>
-          <Link to="/settings" className="p-bottom-nav__link" activeProps={{ "aria-current": "page" }}>
-            <SettingsIcon />
-            <span>{t("nav.settings")}</span>
-          </Link>
+            <MenuIcon />
+            <span>{t("nav.more")}</span>
+          </button>
         </li>
       </ul>
     </nav>

@@ -71,22 +71,6 @@ export const ProjectShellPage = ({ projectKey }: { projectKey: string }) => {
         >
           {t("projects.tabs.runners")}
         </Link>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          to="/projects/$key/intents"
-          params={{ key: projectKey }}
-        >
-          {t("projects.tabs.intents")}
-        </Link>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          to="/projects/$key/memory"
-          params={{ key: projectKey }}
-        >
-          {t("projects.tabs.memory")}
-        </Link>
       </nav>
       <Outlet />
     </section>

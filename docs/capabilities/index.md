@@ -19,14 +19,14 @@ Rules:
 | # | Capability | Status | Owner | File |
 |---|---|---|---|---|
 | 1 | `web-design-system` | status: delivered | `pulse-foundation` | [`web-design-system.md`](web-design-system.md) |
-| 2 | `web-auth-entry` | status: planned | `pulse-entry-shell` | [`web-auth-entry.md`](web-auth-entry.md) |
-| 3 | `web-app-shell` | status: planned | `pulse-entry-shell` | [`web-app-shell.md`](web-app-shell.md) |
+| 2 | `web-auth-entry` | status: delivered | `pulse-entry-shell` | [`web-auth-entry.md`](web-auth-entry.md) |
+| 3 | `web-app-shell` | status: delivered | `pulse-entry-shell` | [`web-app-shell.md`](web-app-shell.md) |
 | 4 | `web-projects` | status: planned | `pulse-today-intents` | [`web-projects.md`](web-projects.md) |
 | 5 | `web-project-workspace` | status: planned | `pulse-today-intents` | [`web-project-workspace.md`](web-project-workspace.md) |
 | 6 | `web-intent-workspace` | status: planned | `pulse-intent-workspace` | [`web-intent-workspace.md`](web-intent-workspace.md) |
 | 7 | `web-runners` | status: planned | `pulse-today-intents` | [`web-runners.md`](web-runners.md) |
 | 8 | `web-memory` | status: planned | `pulse-memory` | [`web-memory.md`](web-memory.md) |
-| 9 | `web-settings` | status: planned | `pulse-entry-shell` | [`web-settings.md`](web-settings.md) |
+| 9 | `web-settings` | status: delivered | `pulse-entry-shell` | [`web-settings.md`](web-settings.md) |
 
 Routes and data sources are documented in
 [`docs/development/web-ui.md`](../development/web-ui.md); the design contract and its decisions

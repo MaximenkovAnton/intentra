@@ -34,8 +34,8 @@ export const MemoryPage = () => {
                   <div className="card__actions">
                     <Link
                       className="button"
-                      to="/projects/$key/memory"
-                      params={{ key: project.key }}
+                      to="/memory"
+                      search={{ project: project.key }}
                     >
                       {t("memory.openProject")}
                     </Link>

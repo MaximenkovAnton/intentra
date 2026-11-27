@@ -42,7 +42,7 @@ export const ProjectsPage = () => {
                   <Link className="button" to="/projects/$key" params={{ key: project.key }}>
                     {t("projects.tabs.overview")}
                   </Link>
-                  <Link className="button" to="/projects/$key/intents" params={{ key: project.key }}>
+                  <Link className="button" to="/intents" search={{ project: project.key }}>
                     {t("projects.intents")}
                   </Link>
                   <Link className="button" to="/projects/$key/runners" params={{ key: project.key }}>

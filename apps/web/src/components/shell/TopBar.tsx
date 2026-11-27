@@ -1,19 +1,38 @@
+import type { RefObject } from "react"
 import { useTranslation } from "react-i18next"
-import { Button } from "../../ui/primitives/Button"
-import { LanguageSwitcher } from "../LanguageSwitcher"
-import { ThemeToggle } from "../ThemeToggle"
+import { SearchIcon } from "../../ui/icons"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 import type { ProjectRole, ProjectSummary } from "./ProjectSwitcher"
+import { UserMenu } from "./UserMenu"
+import type { UserSummary } from "./UserMenu"
 
 type TopBarProps = {
   projects: ProjectSummary[]
   currentKey?: string
   currentName?: string
   role: ProjectRole
+  user: UserSummary | undefined
+  paletteOpen: boolean
+  paletteTriggerRef: RefObject<HTMLButtonElement | null>
+  onOpenPalette: () => void
+  userMenuOpen: boolean
+  onUserMenuOpenChange: (open: boolean) => void
   onLogout: () => void
 }
 
-export const TopBar = ({ projects, currentKey, currentName, role, onLogout }: TopBarProps) => {
+export const TopBar = ({
+  projects,
+  currentKey,
+  currentName,
+  role,
+  user,
+  paletteOpen,
+  paletteTriggerRef,
+  onOpenPalette,
+  userMenuOpen,
+  onUserMenuOpenChange,
+  onLogout,
+}: TopBarProps) => {
   const { t } = useTranslation()
 
   return (
@@ -27,13 +46,25 @@ export const TopBar = ({ projects, currentKey, currentName, role, onLogout }: To
         />
       </div>
       <div className="p-topbar__tools">
-        <LanguageSwitcher />
-        <div className="p-topbar__theme" role="group" aria-label={t("theme.label")}>
-          <ThemeToggle />
-        </div>
-        <Button variant="ghost" size="sm" className="p-topbar__logout" onClick={onLogout}>
-          {t("auth.logout")}
-        </Button>
+        <button
+          ref={paletteTriggerRef}
+          type="button"
+          className="p-palette-trigger"
+          aria-haspopup="dialog"
+          aria-expanded={paletteOpen}
+          onClick={onOpenPalette}
+        >
+          <SearchIcon />
+          <span>{t("palette.trigger")}</span>
+        </button>
+        {user === undefined ? null : (
+          <UserMenu
+            user={user}
+            open={userMenuOpen}
+            onOpenChange={onUserMenuOpenChange}
+            onLogout={onLogout}
+          />
+        )}
       </div>
     </header>
   )
