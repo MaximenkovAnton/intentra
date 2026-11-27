@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { RECONNECT_BASE_MS, useProjectEvents } from "./events"
+import { RECONNECT_BASE_MS, RECONNECT_MAX_MS, useProjectEvents, useUserEvents } from "./events"
 
 type Listener = (event: MessageEvent<string>) => void
 
@@ -146,5 +146,91 @@ describe("useProjectEvents", () => {
     const source = FakeEventSource.instances[0]
     view.unmount()
     expect(source?.closed).toBe(true)
+  })
+})
+
+describe("useUserEvents", () => {
+  beforeEach(() => {
+    FakeEventSource.instances = []
+    vi.stubGlobal("EventSource", FakeEventSource)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it("reconnects the user stream with the last event id", () => {
+    vi.useFakeTimers()
+    const UserHook = () => {
+      useUserEvents()
+      return null
+    }
+    render(
+      <QueryClientProvider client={createClient()}>
+        <UserHook />
+      </QueryClientProvider>,
+    )
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(FakeEventSource.instances[0]?.url).toBe("/api/events")
+
+    const first = FakeEventSource.instances[0]
+    if (first === undefined) throw new Error("expected an EventSource")
+    act(() => {
+      first.emit(
+        "intent.updated",
+        { id: "evt-4", type: "intent.updated", projectId: "p-1", at: "2026-01-01T00:00:00.000Z" },
+        "evt-4",
+      )
+    })
+    act(() => {
+      first.fireError()
+    })
+    act(() => {
+      vi.advanceTimersByTime(RECONNECT_BASE_MS)
+    })
+
+    expect(FakeEventSource.instances).toHaveLength(2)
+    expect(FakeEventSource.instances[1]?.url).toBe("/api/events?lastEventId=evt-4")
+    expect(FakeEventSource.instances[1]?.url).not.toContain("project=")
+  })
+
+  it("caps the reconnect backoff at RECONNECT_MAX_MS", () => {
+    vi.useFakeTimers()
+    const UserHook = () => {
+      useUserEvents()
+      return null
+    }
+    render(
+      <QueryClientProvider client={createClient()}>
+        <UserHook />
+      </QueryClientProvider>,
+    )
+
+    for (const delay of [
+      RECONNECT_BASE_MS,
+      RECONNECT_BASE_MS * 2,
+      RECONNECT_BASE_MS * 4,
+      RECONNECT_BASE_MS * 8,
+      RECONNECT_BASE_MS * 16,
+      RECONNECT_MAX_MS,
+      RECONNECT_MAX_MS,
+    ]) {
+      const latest = FakeEventSource.instances[FakeEventSource.instances.length - 1]
+      if (latest === undefined) throw new Error("expected an EventSource")
+      act(() => {
+        latest.fireError()
+      })
+      const before = FakeEventSource.instances.length
+      act(() => {
+        vi.advanceTimersByTime(delay - 1)
+      })
+      expect(FakeEventSource.instances, `reconnects before ${delay} ms`).toHaveLength(before)
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(FakeEventSource.instances, `reconnects at ${delay} ms`).toHaveLength(before + 1)
+    }
+    expect(RECONNECT_MAX_MS).toBe(30_000)
   })
 })

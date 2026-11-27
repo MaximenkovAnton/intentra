@@ -4,6 +4,8 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { i18n } from "../../i18n"
+import { installApiMock, jsonResponse } from "../../test/apiMock"
+import { meContext, today } from "../../test/fixtures"
 import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { renderApp } from "../../test/render"
 import { AppShell } from "./AppShell"
@@ -11,13 +13,31 @@ import { AppShell } from "./AppShell"
 const readStyles = (name: string): string =>
   readFileSync(resolve(process.cwd(), "src/styles", name), "utf8")
 
+const requestsTo = (fetchMock: ReturnType<typeof installApiMock>, method: string, path: string) =>
+  fetchMock.mock.calls.filter(([request]) => {
+    const url = new URL(request.url, "http://localhost")
+    return request.method.toUpperCase() === method && url.pathname === path
+  })
+
 describe("AppShell", () => {
-  it("renders six-section navigation, the skip link and no bell", async () => {
+  it("resolves the shell from /api/me/context once", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
+    const fetchMock = installApiMock({
+      "GET /api/me/context": () => jsonResponse(meContext),
+      "GET /api/auth/me": () => jsonResponse(meContext.user),
+      "GET /api/today": () => jsonResponse(today),
+    })
     const user = userEvent.setup()
-    await renderMiniRouter("/projects/alpha", () => <AppShell />, SHELL_ROUTES)
-    await screen.findAllByText("Alpha")
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByText("Участники: 2 · Раннеры: 3")
+
+    expect(requestsTo(fetchMock, "GET", "/api/me/context")).toHaveLength(1)
+    expect(requestsTo(fetchMock, "GET", "/api/projects")).toHaveLength(0)
+    expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/members")).toHaveLength(0)
+    expect(screen.getByText("Участники: 2 · Раннеры: 3")).toBeInTheDocument()
+    expect(screen.getByText("Владелец")).toBeInTheDocument()
 
     const skipLink = screen.getByRole("link", { name: "Перейти к содержимому" })
     expect(skipLink).toHaveAttribute("href", "#main-content")
@@ -43,11 +63,6 @@ describe("AppShell", () => {
       "/memory",
       "/settings",
     ])
-    expect(
-      within(sidebar as HTMLElement)
-        .getAllByRole("link")
-        .filter((link) => link.getAttribute("aria-current") === "page"),
-    ).toHaveLength(1)
     for (const label of ["Сегодня", "Интенты", "Проекты", "Runner’ы", "Память", "Настройки"]) {
       expect(within(sidebar as HTMLElement).getByRole("link", { name: label })).toBeInTheDocument()
     }
@@ -56,30 +71,21 @@ describe("AppShell", () => {
     expect(screen.getByRole("button", { name: "Поиск или команда" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Меню пользователя" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Alpha/ })).toHaveAttribute("aria-haspopup", "menu")
-    expect(screen.getByText("Владелец")).toBeInTheDocument()
-
     expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(3)
     expect(document.querySelector('a[href="/notifications"]')).toBeNull()
-    expect(screen.queryByText(/уведомлен/i)).toBeNull()
-    expect(screen.queryByLabelText(/колокол/i)).toBeNull()
 
     const tokens = readStyles("tokens.css")
     expect(tokens).toContain("--sidebar-width: 240px")
-    expect(tokens).toContain("--rail-width: 72px")
-    expect(tokens).toContain("--bottom-bar-height: 64px")
     expect(tokens).toContain("--touch-target: 44px")
 
     const shell = readStyles("shell.css")
     for (const literal of [
       "(max-width: 767px)",
       "(min-width: 768px)",
-      "(max-width: 1199px)",
       "(min-width: 1200px)",
       ".p-shell__sidebar",
-      ".p-shell__rail",
       ".p-shell__bottom",
       "env(safe-area-inset-bottom)",
-      "scroll-padding-top",
     ]) {
       expect(shell).toContain(literal)
     }

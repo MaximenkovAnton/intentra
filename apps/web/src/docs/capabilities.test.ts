@@ -130,17 +130,25 @@ describe("capability map", () => {
       .sort()
     expect(capabilityFiles).toEqual(CAPABILITY_IDS.map((id) => `${id}.md`).sort())
 
+    const shell = read("docs/capabilities/web-app-shell.md")
+    expect(shell).not.toContain("local navigation")
+    expect(shell).not.toContain("not persisted")
+    expect(shell).not.toContain("only until")
+    expect(shell).not.toContain("Shortcuts and their owners")
+    expect(shell).toContain("activeProject")
+
     const statusById = new Map(rows.map((row) => [row.id, row.status]))
-    for (const id of ["web-auth-entry", "web-app-shell", "web-settings"]) {
-      expect(statusById.get(id), `${id} must be delivered by this change`).toBe("status: delivered")
-    }
     for (const id of [
+      "web-auth-entry",
+      "web-app-shell",
+      "web-settings",
       "web-projects",
       "web-project-workspace",
-      "web-intent-workspace",
       "web-runners",
-      "web-memory",
     ]) {
+      expect(statusById.get(id), `${id} must be delivered by this change`).toBe("status: delivered")
+    }
+    for (const id of ["web-intent-workspace", "web-memory"]) {
       expect(statusById.get(id), `${id} must stay planned`).toBe("status: planned")
     }
 

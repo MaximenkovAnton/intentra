@@ -120,4 +120,27 @@ describe("repository documentation", () => {
       expect(adr, `ADR must contain ${literal}`).toContain(literal)
     }
   })
+
+  it("documents the Pulse screen data flow and ADR-0004", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0004-pulse-screen-data-flow.md"
+    const adr = readDoc(adrPath)
+
+    expect(webUi).toContain("/api/today")
+    expect(webUi).toContain("user-scoped SSE")
+    expect(webUi).toContain("activeProject")
+    expect(webUi).not.toContain("honest placeholder")
+    expect(webUi).not.toContain("one call per accessible project")
+
+    for (const literal of [
+      "Status: accepted",
+      "read-model",
+      "per-surface",
+      "activeProject",
+      "rollback",
+      adrPath,
+    ]) {
+      expect(adr, `ADR-0004 must contain ${literal}`).toContain(literal)
+    }
+  })
 })

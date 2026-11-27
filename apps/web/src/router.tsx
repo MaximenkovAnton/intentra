@@ -11,6 +11,8 @@ import {
 import { useTranslation } from "react-i18next"
 import { isAuthRequiredError } from "./api/errors"
 import { meQueryOptions } from "./api/queries"
+import { INTENT_STATUSES, STAGE_KINDS } from "./api/types"
+import type { IntentStatus, StageKindValue } from "./api/types"
 import { sanitizeReturnTo } from "./auth/returnTo"
 import { AuthErrorPage } from "./pages/AuthErrorPage"
 import { LandingPage } from "./pages/LandingPage"
@@ -162,19 +164,39 @@ const projectSearch = (search: Record<string, unknown>): ProjectSearch => ({
   project: typeof search.project === "string" ? search.project : undefined,
 })
 
+type IntentsSearch = {
+  project?: string
+  status?: IntentStatus
+  stage?: StageKindValue
+}
+
+const intentsSearch = (search: Record<string, unknown>): IntentsSearch => ({
+  project: typeof search.project === "string" ? search.project : undefined,
+  status:
+    typeof search.status === "string" &&
+    (INTENT_STATUSES as readonly string[]).includes(search.status)
+      ? (search.status as IntentStatus)
+      : undefined,
+  stage:
+    typeof search.stage === "string" && (STAGE_KINDS as readonly string[]).includes(search.stage)
+      ? (search.stage as StageKindValue)
+      : undefined,
+})
+
 const todayRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/today",
+  validateSearch: projectSearch,
   staticData: { titleKey: "titles.today" },
-  component: lazyRouteComponent(() => import("./pages/TodayPlaceholderPage"), "TodayPlaceholderPage"),
+  component: lazyRouteComponent(() => import("./pages/TodayPage"), "TodayPage"),
 })
 
 const intentsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/intents",
-  validateSearch: projectSearch,
+  validateSearch: intentsSearch,
   staticData: { titleKey: "titles.intents" },
-  component: lazyRouteComponent(() => import("./pages/IntentsSurfacePage"), "IntentsSurfacePage"),
+  component: lazyRouteComponent(() => import("./pages/IntentsPage"), "IntentsPage"),
 })
 
 const intentRoute = createRoute({

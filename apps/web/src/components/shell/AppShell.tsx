@@ -2,7 +2,9 @@ import { Outlet, useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import type { MouseEvent, ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { useLogout, useMe, useMyProjectRole, useProjects } from "../../api/queries"
+import { useLogout } from "../../api/queries"
+import { useMeContext } from "../../api/readModels"
+import type { ProjectAccess } from "../../auth/permissions"
 import { BottomBar } from "./BottomBar"
 import { CommandPalette } from "./CommandPalette"
 import { LiveRegions } from "./LiveRegions"
@@ -20,17 +22,23 @@ export const AppShell = ({ children }: AppShellProps) => {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const activeKey = useActiveProjectKey()
-  const projects = useProjects()
-  const role = useMyProjectRole(activeKey)
-  const me = useMe()
+  const context = useMeContext()
   const logout = useLogout()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const paletteTriggerRef = useRef<HTMLButtonElement>(null)
 
-  const items = projects.data?.items ?? []
-  const currentName = items.find((project) => project.key === activeKey)?.name
+  const projects = context.data?.projects ?? []
+  const currentKey = activeKey ?? context.data?.activeProject?.key
+  const current = projects.find((project) => project.key === currentKey)
+  const role: ProjectAccess | null = context.data?.user.isAdmin === true ? "admin" : current?.role ?? null
+  const summaries = projects.map((project) => ({
+    key: project.key,
+    name: project.name,
+    role: context.data?.user.isAdmin === true ? ("admin" as const) : project.role,
+    counts: project.counts,
+  }))
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -76,11 +84,11 @@ export const AppShell = ({ children }: AppShellProps) => {
       </a>
       <LiveRegions />
       <TopBar
-        projects={items}
-        currentKey={activeKey}
-        currentName={currentName}
+        projects={summaries}
+        currentKey={currentKey}
+        currentName={current?.name}
         role={role}
-        user={me.data}
+        user={context.data?.user}
         paletteOpen={paletteOpen}
         paletteTriggerRef={paletteTriggerRef}
         onOpenPalette={openPalette}

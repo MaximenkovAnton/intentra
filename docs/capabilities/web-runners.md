@@ -1,6 +1,6 @@
 # web-runners
 
-status: planned
+status: delivered
 owner: pulse-today-intents
 
 ## What it is
@@ -8,13 +8,24 @@ owner: pulse-today-intents
 The runners surface: every runner the user can see, registration tokens, token rotation and
 revocation, and live runner status.
 
-## Current state
+## Entry points
 
-`apps/web/src/pages/RunnersPage.tsx` and `ProjectRunnersPage.tsx` render the list and the
-owner/admin actions, backed by `GET /api/runners`, the registration-token endpoint and the
-rotate/revoke endpoints through `src/api/queries.ts`. The screens predate the Pulse primitives.
+entry points:
+- `apps/web/src/pages/RunnersPage.tsx`
+- `apps/web/src/pages/ProjectRunnersPage.tsx`
+- `apps/web/src/components/RunnerCard.tsx`
+- `apps/web/src/components/RunnerDetailSheet.tsx`
+- `apps/web/src/components/ConnectRunnerDialog.tsx`
+- `apps/web/src/api/readModels.ts`
+tests:
+- `apps/web/src/pages/RunnersPage.test.tsx`
+- `apps/web/src/pages/ProjectRunnersPage.test.tsx`
 
-## Done when
+## Data and RBAC
 
-`pulse-today-intents` rewrites the runners surface on the design system and the row becomes
-`status: delivered` with the entry points and tests that exist then.
+The global page reads exactly one `GET /api/runners` list and loads `GET /api/runners/:id` only
+when the detail sheet opens; the project tab reads one `GET /api/projects/:key/runners` summary
+list that carries `activeJob`. Rename, token rotation and revocation follow
+`manageRunner` (runner owner or organisation admin), which is stricter than the project role;
+registration tokens require the project `owner` role and use
+`POST /api/projects/:key/runners/registration-token`.

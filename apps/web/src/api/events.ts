@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import type { QueryClient } from "@tanstack/react-query"
 import type { SseEvent } from "./types"
 
@@ -17,14 +17,16 @@ const SSE_EVENT_TYPES = [
 export const RECONNECT_BASE_MS = 1_000
 export const RECONNECT_MAX_MS = 30_000
 
+export type EventStreamStatus = "connecting" | "open" | "error"
+
 const INVALIDATION_PREFIXES: Record<SseEvent["type"], readonly (readonly string[])[]> = {
-  "intent.updated": [["intents"]],
-  "stage.updated": [["intents"]],
-  "job.updated": [["intents"]],
-  "escalation.created": [["intents"]],
-  "escalation.answered": [["intents"]],
-  "finding.created": [["intents"]],
-  "runner.updated": [["runners"]],
+  "intent.updated": [["intents"], ["today"]],
+  "stage.updated": [["intents"], ["today"]],
+  "job.updated": [["intents"], ["today"]],
+  "escalation.created": [["intents"], ["today"]],
+  "escalation.answered": [["intents"], ["today"]],
+  "finding.created": [["intents"], ["today"]],
+  "runner.updated": [["runners"], ["projects", "runners"], ["today"]],
   "memory.updated": [["memory"]],
 }
 
@@ -37,11 +39,20 @@ const reload = (queryClient: QueryClient, type: SseEvent["type"]): void => {
 const isSseType = (value: string): value is SseEvent["type"] =>
   SSE_EVENT_TYPES.some((type) => type === value)
 
-export const useProjectEvents = (projectKey: string | null): void => {
+const streamUrl = (projectKey: string | null, lastEventId: string | null): string => {
+  const params = new URLSearchParams()
+  if (projectKey !== null && projectKey.length > 0) params.set("project", projectKey)
+  if (lastEventId !== null) params.set("lastEventId", lastEventId)
+  const query = params.toString()
+  return query === "" ? "/api/events" : `/api/events?${query}`
+}
+
+const useEventStream = (projectKey: string | null, enabled: boolean): EventStreamStatus => {
   const queryClient = useQueryClient()
+  const [status, setStatus] = useState<EventStreamStatus>("connecting")
 
   useEffect(() => {
-    if (projectKey === null || projectKey.length === 0 || typeof EventSource === "undefined") return
+    if (!enabled || typeof EventSource === "undefined") return
     let source: EventSource | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
@@ -57,16 +68,16 @@ export const useProjectEvents = (projectKey: string | null): void => {
 
     const connect = (): void => {
       if (stopped) return
-      const params = new URLSearchParams({ project: projectKey })
-      if (lastEventId !== null) params.set("lastEventId", lastEventId)
-      const current = new EventSource(`/api/events?${params.toString()}`)
+      const current = new EventSource(streamUrl(projectKey, lastEventId))
       source = current
       current.onopen = () => {
         attempt = 0
+        setStatus("open")
       }
       current.onerror = () => {
         current.close()
         if (source === current) source = null
+        setStatus("error")
         scheduleReconnect()
       }
       for (const type of SSE_EVENT_TYPES) {
@@ -90,6 +101,7 @@ export const useProjectEvents = (projectKey: string | null): void => {
       }
     }
 
+    setStatus("connecting")
     connect()
 
     return () => {
@@ -97,5 +109,12 @@ export const useProjectEvents = (projectKey: string | null): void => {
       if (timer !== undefined) clearTimeout(timer)
       source?.close()
     }
-  }, [projectKey, queryClient])
+  }, [projectKey, enabled, queryClient])
+
+  return status
 }
+
+export const useProjectEvents = (projectKey: string | null): EventStreamStatus =>
+  useEventStream(projectKey, projectKey !== null && projectKey.length > 0)
+
+export const useUserEvents = (): EventStreamStatus => useEventStream(null, true)

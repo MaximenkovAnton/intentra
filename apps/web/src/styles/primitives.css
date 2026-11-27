@@ -951,6 +951,10 @@
     display: block;
     border-block-end: 0;
   }
+
+  .p-table [data-priority="secondary"] {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

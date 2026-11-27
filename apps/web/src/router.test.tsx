@@ -6,9 +6,12 @@ import {
   buildEvidence,
   intentDetail,
   intentId,
+  intentSummary,
   member,
+  meContext,
   project,
   specBundle,
+  today,
   user,
 } from "./test/fixtures"
 import { renderApp } from "./test/render"
@@ -27,13 +30,26 @@ const planFixture = {
   ],
 }
 
+const contextFor = (role: "owner" | "editor" | "viewer") => ({
+  ...meContext,
+  activeProject: { ...meContext.activeProject, role },
+  projects: meContext.projects.map((entry) =>
+    entry.key === "alpha" ? { ...entry, role } : entry,
+  ),
+})
+
 const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/auth/me": () => jsonResponse(user),
+  "GET /api/me/context": () => jsonResponse(contextFor(role)),
+  "GET /api/today": () => jsonResponse(today),
+  "GET /api/intents": () => jsonResponse({ items: [intentSummary], nextCursor: null }),
   "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
   "GET /api/projects/alpha/intents": () =>
     jsonResponse({ items: [intentDetail.intent], nextCursor: null }),
+  "GET /api/projects/alpha/runners": () =>
+    jsonResponse({ items: [], nextCursor: null }),
   "GET /api/runners": () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}`]: () => jsonResponse(intentDetail),
   [`GET /api/intents/${intentId}/spec`]: () => jsonResponse(specBundle),

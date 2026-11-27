@@ -43,3 +43,61 @@ export type EvidenceMetrics = Evidence["metrics"]
 export type GateStatus = components["schemas"]["GateStatus"]
 export type Stage = components["schemas"]["Stage"]
 export type SseEvent = components["schemas"]["SseEvent"]
+export type MeContext = components["schemas"]["MeContext"]
+export type MeContextProject = components["schemas"]["MeContextProject"]
+export type Today = components["schemas"]["Today"]
+export type TodayEscalation = components["schemas"]["TodayEscalation"]
+export type IntentSummary = components["schemas"]["IntentSummary"]
+export type IntentSummaryList = components["schemas"]["IntentSummaryList"]
+export type RunnerSummary = components["schemas"]["RunnerSummary"]
+export type RunnerSummaryList = components["schemas"]["RunnerSummaryList"]
+export type RunnerDetail = components["schemas"]["RunnerDetail"]
+export type SearchResponse = components["schemas"]["SearchResponse"]
+export type SearchHit = components["schemas"]["SearchHit"]
+export type UpdateMeInput = components["schemas"]["UpdateMeInput"]
+export type RenameRunnerInput = components["schemas"]["RenameRunnerInput"]
+export type IntentStatus =
+  | "draft"
+  | "clarifying"
+  | "specified"
+  | "critiqued"
+  | "planned"
+  | "building"
+  | "verifying"
+  | "awaiting_acceptance"
+  | "accepted"
+  | "rejected"
+  | "cancelled"
+export const INTENT_STATUSES: readonly IntentStatus[] = [
+  "draft",
+  "clarifying",
+  "specified",
+  "critiqued",
+  "planned",
+  "building",
+  "verifying",
+  "awaiting_acceptance",
+  "accepted",
+  "rejected",
+  "cancelled",
+]
+export type StageKindValue =
+  | "intake"
+  | "spec"
+  | "spec_critic"
+  | "plan"
+  | "build"
+  | "review"
+  | "verify"
+  | "accept"
+export const STAGE_KINDS: readonly StageKindValue[] = [
+  "intake",
+  "spec",
+  "spec_critic",
+  "plan",
+  "build",
+  "review",
+  "verify",
+  "accept",
+]
+export type ActiveJobRef = components["schemas"]["ActiveJobRef"]

@@ -10,7 +10,15 @@ export const user = {
   avatarUrl: null,
   locale: "ru",
   isAdmin: false,
+  theme: "dark",
+  timezone: "UTC",
+  activeProject: "alpha",
 }
+
+export const runnerId = "00000000-0000-4000-8000-000000000007"
+export const jobId = "00000000-0000-4000-8000-000000000006"
+export const isoNow = "2026-01-01T00:00:00.000Z"
+export const twoMinutesAgo = (): string => new Date(Date.now() - 120_000).toISOString()
 
 export const project = {
   id: projectId,
@@ -201,4 +209,170 @@ export const specBundle = {
       status: "pass",
     },
   ],
+}
+
+const activeJob = {
+  id: jobId,
+  intentId,
+  intentTitle: "Хранить интенты",
+  stage: "build",
+  status: "running",
+  startedAt: isoNow,
+}
+
+export const alphaContextProject = {
+  id: projectId,
+  key: "alpha",
+  name: "Alpha",
+  role: "owner",
+  counts: { intents: 1, members: 2, runners: 3, openEscalations: 1 },
+}
+
+export const betaContextProject = {
+  id: "00000000-0000-4000-8000-000000000012",
+  key: "beta",
+  name: "Beta",
+  role: "editor",
+  counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+}
+
+export const meContext = {
+  user,
+  activeProject: { key: "alpha", name: "Alpha", role: "owner" },
+  projects: [alphaContextProject, betaContextProject],
+}
+
+export const runner = {
+  id: runnerId,
+  name: "build-box",
+  ownerUserId: userId,
+  os: "linux",
+  arch: "x64",
+  version: "1.4.0",
+  capabilities: [],
+  status: "online",
+  lastSeenAt: twoMinutesAgo(),
+  revokedAt: null,
+}
+
+export const runnerSummary = {
+  ...runner,
+  lastSeenAt: twoMinutesAgo(),
+  projectKeys: ["alpha"],
+  activeJob,
+}
+
+export const runnerList = { items: [runner], nextCursor: null }
+
+export const runnerSummaryList = { items: [runnerSummary], nextCursor: null }
+
+export const runnerDetail = {
+  runner,
+  projectKeys: ["alpha"],
+  activeJob,
+  lastJob: null,
+  heartbeat: { lastSeenAt: twoMinutesAgo(), ageMs: 120_000 },
+  branch: null,
+  commit: null,
+  prUrl: null,
+  diff: { files: 0, additions: 0, deletions: 0 },
+}
+
+export const intentSummary = {
+  id: intentId,
+  project: { key: "alpha", name: "Alpha" },
+  title: "Хранить интенты",
+  status: "building",
+  stage: { kind: "build", status: "running" },
+  runner: { id: runnerId, name: "build-box" },
+  activeSince: isoNow,
+  elapsedMs: 120_000,
+  findings: { open: 0, blocking: 0 },
+  diff: { files: 0, additions: 0, deletions: 0 },
+  branch: null,
+  commit: null,
+  prUrl: null,
+  createdAt: isoNow,
+  acceptedAt: null,
+}
+
+export const awaitingIntentSummary = {
+  ...intentSummary,
+  status: "awaiting_acceptance",
+  stage: null,
+}
+
+export const intentSummaryList = { items: [intentSummary], nextCursor: null }
+
+const weekValues = [1, 0, 0, 1, 0, 1, 0]
+
+export const todayEscalation = { ...escalation, intentTitle: "Хранить интенты" }
+
+export const today = {
+  project: { key: "alpha", name: "Alpha", role: "owner" },
+  requiresYou: { escalations: [todayEscalation], awaitingAcceptance: [] },
+  inMotion: [intentSummary],
+  runners: [runnerSummary],
+  week: {
+    days: weekValues.map((accepted, index) => ({
+      date: `2026-01-0${String(index + 1)}`,
+      accepted,
+    })),
+    total: 3,
+  },
+}
+
+export const todayAwaitingAcceptance = {
+  ...today,
+  requiresYou: { escalations: [], awaitingAcceptance: [awaitingIntentSummary] },
+  inMotion: [],
+}
+
+export const registrationToken = {
+  token: "reg-token-123",
+  expiresAt: "2026-01-02T00:00:00.000Z",
+}
+
+export const searchHit = {
+  project: {
+    id: projectId,
+    kind: "project" as const,
+    title: "Alpha",
+    subtitle: null,
+    projectKey: "alpha",
+    score: 0.9,
+  },
+  intent: {
+    id: intentId,
+    kind: "intent" as const,
+    title: "Хранить интенты",
+    subtitle: "build",
+    projectKey: "alpha",
+    score: 0.8,
+  },
+  runner: {
+    id: runnerId,
+    kind: "runner" as const,
+    title: "build-box",
+    subtitle: "linux / x64",
+    projectKey: null,
+    score: 0.7,
+  },
+  memory: {
+    id: "00000000-0000-4000-8000-000000000013",
+    kind: "memory" as const,
+    title: "Память проекта",
+    subtitle: "решение",
+    projectKey: "alpha",
+    score: 0.6,
+  },
+}
+
+export const searchResponse = {
+  query: "alp",
+  projects: [searchHit.project],
+  intents: [searchHit.intent],
+  runners: [searchHit.runner],
+  memory: [searchHit.memory],
+  total: 4,
 }

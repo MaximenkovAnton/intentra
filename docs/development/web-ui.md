@@ -35,17 +35,17 @@ These are the routes registered in `src/router.tsx`:
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
-| `/today` | daily pulse placeholder (owner `pulse-today-intents`) | today read model (see `## Read-model APIs`) |
-| `/intents` (`?project=`) | global intents surface; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=` narrows) |
+| `/today` (`?project=`) | daily pulse: greeting, «Требует вас», «В движении», «Раннеры», a memory entry card and the week pulse | today read model, user-scoped SSE |
+| `/intents` (`?project=`, `?status=`, `?stage=`) | global intents surface with URL filters and table→cards; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=` narrows), `POST /api/projects/:key/intents` |
 | `/intents/:id` (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent workspace, seven tabs | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
-| `/projects` | project list and creation | `GET/POST /api/projects` |
+| `/projects` | project list and creation from the shared context, with role and counts | `GET /api/me/context`, `POST /api/projects` |
 | `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
 | `/projects/:key/settings` | project settings tab | `GET/PATCH /api/projects/:key` |
 | `/projects/:key/runners` | project runners tab | `GET /api/projects/:key/runners`, registration-token mutation |
 | `/projects/:key/intents` | redirects to `/intents?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
-| `/runners` | all runners available to the user | `GET /api/projects/:key/runners` (one call per accessible project) |
+| `/runners` | all runners available to the user; detail loads on demand | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
 | `/settings` | profile, language, theme and the animation preference | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 
@@ -87,6 +87,16 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
 | `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |
 
+The screens consume only these read-model DTOs (never the legacy project-scoped screen endpoints),
+and each render makes one call per read model: Today is `GET /api/today`, the intent list is one
+`GET /api/intents` per filter/page, the project overview adds one `GET /api/intents?limit=5`,
+the global runners page is one `GET /api/runners` and the project tab is one
+`GET /api/projects/:key/runners`. The active project is stored in the profile **and** carried in
+`?project=` on list routes: a URL value wins over the stored `activeProject`, and choosing a
+project PATCHes `/api/auth/me` and re-reads the global surfaces without navigating away. The shell
+resolves the user, every accessible project, the caller's role and the counts from exactly one
+`GET /api/me/context`.
+
 Query budgets (inclusive statements per request, measured in the API tests): `/api/intents` 1..6,
 `/api/today` 1..10, `/api/me/context` 1..4, `/api/runners/:id` 1..6, `/api/search` 1..7. The budget
 is a statement count, not a latency SLO, and a per-row loop fails it.
@@ -124,11 +134,15 @@ authorisation.
 
 ## Realtime
 
-`src/api/events.ts` opens `EventSource("/api/events?project=<key>")`, listens to every contract
-event type, invalidates the affected query prefixes (`intents*`, `runners`, `memory`) and
-reconnects with exponential backoff from 1 s to 30 s, passing the last event id. The stream is
-opened once per project-scoped surface: the project shell, the intent workspace and
-`/intents?project=`.
+`src/api/events.ts` opens one `EventSource` per surface and never two. Global surfaces — Today,
+`/intents` without `?project=` and `/runners` — open the user-scoped stream `GET /api/events` (no
+`project` query); project-owned surfaces open `/api/events?project=<key>`. Both listen to every
+contract event type, invalidate the affected query prefixes (`intents*`, `today`, `runners`,
+`memory`) and reconnect with exponential backoff from 1 s to 30 s, passing the last event id.
+The hook returns the connection status, so a surface renders the honest «live updates paused»
+banner and writes the same line into `#live-connectivity` (the connectivity live region); the
+offline banner comes from `window` `online`/`offline` events. The stream is not cached across a
+project change.
 
 ## Diff summary and privacy
 
@@ -141,7 +155,8 @@ only those fields.
 
 Some screens stay reachable and explain the state where the control plane has no endpoint yet:
 
-- **Today.** `/today` is an honest placeholder until `pulse-today-intents` ships the read model.
+- **Today.** `/today` renders the read-model sections; the `Today` contract carries no memory
+  items, so the memory card links to `/memory?project=` instead of inventing data.
 - **Intent overview.** The `/intents/:id` index keeps the current card, escalations and session chat;
   the overview case file and `?office=1` drawer belong to `pulse-intent-workspace`.
 - **Settings.** User and organisation management is delegated to Pocket ID; settings shows

@@ -257,6 +257,54 @@ const installApi = async (
       openEscalations: state.answerBody === null ? [escalation] : [],
     }),
   )
+  await page.route("**/api/me/context*", (route) =>
+    json(route, {
+      user,
+      activeProject: { key: "alpha", name: "Alpha", role },
+      projects: [
+        {
+          ...project,
+          role,
+          counts: { intents: 1, members: 1, runners: 0, openEscalations: 1 },
+        },
+      ],
+    }),
+  )
+  await page.route("**/api/today*", (route) =>
+    json(route, {
+      project: { key: "alpha", name: "Alpha", role },
+      requiresYou: { escalations: [], awaitingAcceptance: [] },
+      inMotion: [],
+      runners: [],
+      week: { days: [], total: 0 },
+    }),
+  )
+  await page.route("**/api/intents*", (route) =>
+    json(route, {
+      items: state.created
+        ? [
+            {
+              id: intent.id,
+              project: { key: "alpha", name: "Alpha" },
+              title: intent.title,
+              status: state.intentStatus,
+              stage: null,
+              runner: null,
+              activeSince: intent.createdAt,
+              elapsedMs: 0,
+              findings: { open: 0, blocking: 0 },
+              diff: { files: 0, additions: 0, deletions: 0 },
+              branch: null,
+              commit: null,
+              prUrl: null,
+              createdAt: intent.createdAt,
+              acceptedAt: null,
+            },
+          ]
+        : [],
+      nextCursor: null,
+    }),
+  )
   return state
 }
 
