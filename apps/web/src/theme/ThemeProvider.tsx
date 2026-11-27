@@ -1,28 +1,40 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import type { ReactNode } from "react"
-import { applyTheme, resolveInitialTheme, THEME_STORAGE_KEY } from "./theme"
-import type { Theme } from "./theme"
+import {
+  applyTheme,
+  DEFAULT_THEME_MODE,
+  prefersDark,
+  readStoredMode,
+  subscribeToSystemTheme,
+  THEME_STORAGE_KEY,
+} from "./theme"
+import type { ResolvedTheme, ThemeMode } from "./theme"
 
 type ThemeContextValue = {
-  theme: Theme
-  setTheme: (theme: Theme) => void
+  mode: ThemeMode
+  resolvedTheme: ResolvedTheme
+  setMode: (mode: ThemeMode) => void
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
-  const [theme, setThemeState] = useState<Theme>(resolveInitialTheme)
+  const [mode, setModeState] = useState<ThemeMode>(() => readStoredMode() ?? DEFAULT_THEME_MODE)
+  const [systemDark, setSystemDark] = useState<boolean>(() => prefersDark())
+  const resolvedTheme: ResolvedTheme = mode === "system" ? (systemDark ? "dark" : "light") : mode
 
   useEffect(() => {
-    applyTheme(theme)
-  }, [theme])
+    applyTheme(resolvedTheme)
+  }, [resolvedTheme])
 
-  const setTheme = useCallback((next: Theme) => {
+  useEffect(() => subscribeToSystemTheme(() => setSystemDark(prefersDark())), [])
+
+  const setMode = useCallback((next: ThemeMode) => {
     window.localStorage.setItem(THEME_STORAGE_KEY, next)
-    setThemeState(next)
+    setModeState(next)
   }, [])
 
-  const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme])
+  const value = useMemo(() => ({ mode, resolvedTheme, setMode }), [mode, resolvedTheme, setMode])
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }

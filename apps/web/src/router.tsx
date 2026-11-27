@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router"
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from "@tanstack/react-router"
 import { AuthenticatedLayout } from "./components/AuthenticatedLayout"
 import { AuthErrorPage } from "./pages/AuthErrorPage"
 import { IntentShellPage } from "./pages/IntentShellPage"
@@ -33,6 +33,17 @@ const loginRoute = createRoute({
   path: "/login",
   component: LoginPage,
 })
+
+const designRoute = import.meta.env.DEV
+  ? createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/design",
+      component: lazyRouteComponent(
+        () => import("./pages/DesignGalleryPage"),
+        "DesignGalleryPage",
+      ),
+    })
+  : undefined
 
 type AuthErrorSearch = {
   error?: string
@@ -257,6 +268,7 @@ const notFoundRoute = createRoute({
 export const routeTree = rootRoute.addChildren([
   loginRoute,
   authErrorRoute,
+  ...(designRoute === undefined ? [] : [designRoute]),
   authenticatedRoute.addChildren([
     projectsRoute,
     projectsAliasRoute,

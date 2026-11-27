@@ -25,6 +25,10 @@ export const en: typeof ru = {
     en: "English",
   },
   theme: {
+    label: "Theme",
+    light: "Light",
+    dark: "Dark",
+    system: "System",
     toggle: "Toggle theme",
     switchToDark: "Dark theme",
     switchToLight: "Light theme",

@@ -23,6 +23,10 @@ const resource = {
     en: "English",
   },
   theme: {
+    label: "Тема",
+    light: "Светлая",
+    dark: "Тёмная",
+    system: "Системная",
     toggle: "Переключить тему",
     switchToDark: "Тёмная тема",
     switchToLight: "Светлая тема",
