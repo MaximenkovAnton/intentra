@@ -90,4 +90,34 @@ describe("repository documentation", () => {
     expect(adr).toContain("public 404")
     expect(adr).toContain("740d8668")
   })
+
+  it("documents the read-model contracts", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adr = readDoc("docs/adr/0003-read-model-contracts.md")
+
+    for (const literal of [
+      "/api/intents/:id/spec/versions",
+      "/api/intents/:id/messages",
+      "/api/search",
+      "/api/me/context",
+      "/api/today",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+    expect(webUi.indexOf("/api/today")).toBeGreaterThan(
+      webUi.indexOf("## Planned (owner)"),
+    )
+    expect(webUi).not.toContain("GET is missing")
+    expect(webUi).not.toContain("returns the latest spec only")
+
+    for (const literal of [
+      "Status: accepted",
+      "user-scoped SSE",
+      "trgm",
+      "query budget",
+      "rollback",
+    ]) {
+      expect(adr, `ADR must contain ${literal}`).toContain(literal)
+    }
+  })
 })

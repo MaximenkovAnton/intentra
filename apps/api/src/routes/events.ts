@@ -6,12 +6,10 @@ import { ApiErrorSchema } from '@intentra/contracts';
 import { and, eq } from 'drizzle-orm';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
-import { currentProject } from '../auth/rbac.js';
-import { findSession, SESSION_COOKIE } from '../auth/session.js';
+import { currentProject, currentUser } from '../auth/rbac.js';
+import { findSession, SESSION_COOKIE, toAuthUser } from '../auth/session.js';
 import { HttpError } from '../errors.js';
 import { projectMembers } from '../db/schema.js';
-
-const HEARTBEAT_MS = 20_000;
 
 const formatEvent = (event: SseEvent): string =>
   `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
@@ -22,24 +20,35 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
   typed.get(
     '/api/events',
     {
-      preHandler: [guards.requireUser, guards.projectAccess('viewer')],
+      preHandler: [guards.requireUser],
       schema: {
         querystring: z.object({
-          project: z.string().min(1),
+          project: z.string().min(1).optional(),
           lastEventId: z.string().min(1).optional(),
         }),
         response: { 401: ApiErrorSchema, 403: ApiErrorSchema },
       },
     },
     async (request, reply) => {
-      const project = currentProject(request);
+      if (request.query.project !== undefined) await guards.projectAccess('viewer')(request);
+      const user = currentUser(request);
       const token = request.cookies[SESSION_COOKIE];
       if (!token) throw new HttpError('AUTH_REQUIRED', 'Authentication required');
       const lastEventId =
         request.query.lastEventId ??
         (typeof request.headers['last-event-id'] === 'string' ? request.headers['last-event-id'] : undefined);
+      const project = request.query.project === undefined ? null : currentProject(request);
+      let allowed = project === null ? new Set(await guards.allowedProjectIds(user)) : new Set<string>();
 
-      const stillAuthorized = async (): Promise<boolean> => {
+      const reloadAllowed = async (): Promise<Set<string> | null> => {
+        const authenticated = await findSession(deps.db, token, deps.now());
+        if (!authenticated) return null;
+        const current = toAuthUser(authenticated.user, authenticated.activeProjectKey);
+        return new Set(await guards.allowedProjectIds(current));
+      };
+
+      const stillAuthorizedProject = async (): Promise<boolean> => {
+        if (project === null) return true;
         const authenticated = await findSession(deps.db, token, deps.now());
         if (!authenticated) return false;
         if (authenticated.user.isAdmin) return true;
@@ -47,7 +56,10 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
           .select({ userId: projectMembers.userId })
           .from(projectMembers)
           .where(
-            and(eq(projectMembers.projectId, project.id), eq(projectMembers.userId, authenticated.user.id)),
+            and(
+              eq(projectMembers.projectId, project.id),
+              eq(projectMembers.userId, authenticated.user.id),
+            ),
           )
           .limit(1);
         return membership !== undefined;
@@ -62,7 +74,11 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
       });
       reply.raw.flushHeaders();
       for (const event of deps.events.replay(lastEventId)) {
-        if (event.projectId === project.id) reply.raw.write(formatEvent(event));
+        if (project !== null) {
+          if (event.projectId === project.id) reply.raw.write(formatEvent(event));
+        } else if (allowed.has(event.projectId)) {
+          reply.raw.write(formatEvent(event));
+        }
       }
 
       let closed = false;
@@ -81,13 +97,25 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
         queue = queue.then(task).catch(() => close());
       };
       const send = (event: SseEvent): void => {
-        if (closed || event.projectId !== project.id) return;
+        if (closed) return;
+        if (project !== null && event.projectId !== project.id) return;
         enqueue(async () => {
           if (closed) return;
-          if (!(await stillAuthorized())) {
+          if (project !== null) {
+            if (!(await stillAuthorizedProject())) {
+              close();
+              return;
+            }
+            reply.raw.write(formatEvent(event));
+            return;
+          }
+          const current = await reloadAllowed();
+          if (current === null) {
             close();
             return;
           }
+          allowed = current;
+          if (!allowed.has(event.projectId)) return;
           reply.raw.write(formatEvent(event));
         });
       };
@@ -96,13 +124,20 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
       const heartbeat = setInterval(() => {
         enqueue(async () => {
           if (closed) return;
-          if (!(await stillAuthorized())) {
+          if (project === null) {
+            const current = await reloadAllowed();
+            if (current === null) {
+              close();
+              return;
+            }
+            allowed = current;
+          } else if (!(await stillAuthorizedProject())) {
             close();
             return;
           }
           reply.raw.write(': heartbeat\n\n');
         });
-      }, HEARTBEAT_MS);
+      }, deps.sseHeartbeatMs ?? 20_000);
       request.raw.on('close', cleanup);
       return reply;
     },

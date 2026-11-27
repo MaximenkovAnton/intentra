@@ -5,16 +5,27 @@ import {
   ApiErrorSchema,
   LogoutResponseSchema,
   MeSchema,
+  UpdateMeInputSchema,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
 import { currentUser } from '../auth/rbac.js';
 import { HttpError } from '../errors.js';
-import { createSession, deleteSession, OIDC_STATE_COOKIE, oidcStateCookieOptions, SESSION_COOKIE, sessionCookieOptions } from '../auth/session.js';
+import {
+  createSession,
+  deleteSession,
+  OIDC_STATE_COOKIE,
+  oidcStateCookieOptions,
+  SESSION_COOKIE,
+  sessionCookieOptions,
+  toAuthUser,
+} from '../auth/session.js';
 import { openOidcState, safeRedirectPath, sealOidcState } from '../auth/state.js';
 import { provisionUser } from '../auth/provisioning.js';
 import { provisionDevUser } from '../auth/dev.js';
 import { recordAudit } from '../services/audit.js';
+import { and, eq } from 'drizzle-orm';
+import { projectMembers, projects, users } from '../db/schema.js';
 
 const requestMeta = (request: { ip: string; headers: Record<string, string | string[] | undefined> }) => {
   const agent = request.headers['user-agent'];
@@ -138,5 +149,75 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
       },
     },
     async (request) => currentUser(request),
+  );
+
+  typed.patch(
+    '/api/auth/me',
+    {
+      preHandler: [guards.requireUser],
+      schema: {
+        body: UpdateMeInputSchema,
+        response: {
+          200: MeSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const body = request.body;
+      if (body.timezone !== undefined && body.timezone !== null) {
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: body.timezone });
+        } catch {
+          throw new HttpError('VALIDATION', 'Invalid timezone');
+        }
+      }
+      let activeProjectId: string | null | undefined;
+      let activeProjectKey: string | null | undefined;
+      if (body.activeProject !== undefined) {
+        if (body.activeProject === null) {
+          activeProjectId = null;
+          activeProjectKey = null;
+        } else {
+          const [project] = await deps.db
+            .select()
+            .from(projects)
+            .where(eq(projects.key, body.activeProject))
+            .limit(1);
+          if (!project || project.archivedAt !== null) throw new HttpError('FORBIDDEN', 'Forbidden');
+          if (!user.isAdmin) {
+            const [membership] = await deps.db
+              .select({ userId: projectMembers.userId })
+              .from(projectMembers)
+              .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.userId, user.id)))
+              .limit(1);
+            if (membership === undefined) throw new HttpError('FORBIDDEN', 'Forbidden');
+          }
+          activeProjectId = project.id;
+          activeProjectKey = project.key;
+        }
+      }
+      const [updated] = await deps.db
+        .update(users)
+        .set({
+          ...(body.locale === undefined ? {} : { locale: body.locale }),
+          ...(body.theme === undefined ? {} : { theme: body.theme }),
+          ...(body.timezone === undefined ? {} : { timezone: body.timezone }),
+          ...(activeProjectId === undefined ? {} : { activeProjectId }),
+        })
+        .where(eq(users.id, user.id))
+        .returning();
+      if (!updated) throw new HttpError('AUTH_REQUIRED', 'Authentication required');
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: user.id,
+        action: 'user.profile.update',
+        meta: { fields: Object.keys(body) },
+      });
+      return toAuthUser(updated, activeProjectKey === undefined ? user.activeProject : activeProjectKey);
+    },
   );
 }

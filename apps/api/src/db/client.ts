@@ -4,6 +4,8 @@ import * as schema from './schema.js';
 
 export type Database = NodePgDatabase<typeof schema>;
 
+export type QueryExecutor = Pick<Database, 'select' | 'insert' | 'update' | 'delete'>;
+
 export interface DatabaseClient {
   readonly db: Database;
   readonly pool: Pool;

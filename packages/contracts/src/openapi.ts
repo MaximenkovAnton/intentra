@@ -2,7 +2,7 @@ import './zod-openapi.js';
 import { OpenApiGeneratorV31, OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 import { ApiErrorSchema } from './errors.js';
-import { LogoutResponseSchema, MeSchema } from './auth.js';
+import { LogoutResponseSchema, MeSchema, ThemeSchema, UpdateMeInputSchema } from './auth.js';
 import {
   CreateProjectInputSchema,
   ProjectListSchema,
@@ -15,11 +15,13 @@ import {
   RegisterRunnerInputSchema,
   RegisterRunnerResponseSchema,
   RegistrationTokenSchema,
+  RenameRunnerInputSchema,
   RotateRunnerTokenResponseSchema,
   RunnerListSchema,
+  RunnerSchema,
 } from './runner.js';
 import { CursorSchema, IdSchema, LimitSchema, ProjectKeySchema } from './common.js';
-import { SseEventSchema } from './events.js';
+import { SseEventSchema, SseQuerySchema } from './events.js';
 import {
   AnswerIntentInputSchema,
   CreateIntentInputSchema,
@@ -27,26 +29,56 @@ import {
   IntentCardSchema,
   IntentDetailSchema,
   IntentListSchema,
+  IntentMessageListSchema,
   IntentMessageSchema,
   IntentSchema,
+  IntentStatusSchema,
   PostIntentMessageInputSchema,
   ReworkIntentInputSchema,
 } from './intent.js';
-import { SpecBundleSchema } from './spec.js';
+import { SpecBundleSchema, SpecVersionListSchema, SpecVersionSchema } from './spec.js';
 import { FindingListSchema, FindingSchema } from './finding.js';
 import { PlanSchema, PlanTaskSchema } from './plan.js';
-import { JobListSchema, JobSchema, StageSchema } from './job.js';
-import { ClaimCheckSchema, GateStatusSchema, VerifyReportSchema } from './verify.js';
+import { JobListSchema, JobSchema, StageKindSchema, StageSchema } from './job.js';
+import { ClaimCheckSchema, DodResultSchema, GateStatusSchema, VerifyReportSchema } from './verify.js';
 import { DecisionSchema } from './decision.js';
-import { EvidenceSchema } from './evidence.js';
+import { AcceptanceDodRowSchema, AcceptanceSchema, EvidenceSchema } from './evidence.js';
 import { EscalationSchema } from './escalation.js';
 import { MemoryGraphSchema, MemorySearchQuerySchema, MemorySearchResultSchema } from './memory.js';
+import {
+  ActiveJobRefSchema,
+  ContextRoleSchema,
+  DiffSummarySchema,
+  IntentOverviewSchema,
+  IntentSummaryListSchema,
+  IntentSummarySchema,
+  LastEventSchema,
+  MeContextProjectSchema,
+  MeContextSchema,
+  ProjectRefSchema,
+  RunnerDetailSchema,
+  RunnerSummaryListSchema,
+  RunnerSummarySchema,
+  SearchHitSchema,
+  SearchQuerySchema,
+  SearchResponseSchema,
+  TodayEscalationSchema,
+  TodaySchema,
+  WeekPointSchema,
+} from './read-models.js';
 
 const ProjectParams = z.object({ key: ProjectKeySchema });
 const RunnerParams = z.object({ id: IdSchema });
 const MemberParams = z.object({ key: ProjectKeySchema, userId: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
 const CursorQuery = z.object({ cursor: CursorSchema, limit: LimitSchema });
+const IntentSummaryQuery = z.object({
+  project: ProjectKeySchema.optional(),
+  status: IntentStatusSchema.optional(),
+  stage: StageKindSchema.optional(),
+  cursor: CursorSchema,
+  limit: LimitSchema,
+});
 
 const errorResponse = (description: string) => ({
   description,
@@ -106,6 +138,33 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('GateStatus', GateStatusSchema);
   registry.register('ClaimCheck', ClaimCheckSchema);
   registry.register('VerifyReport', VerifyReportSchema);
+  registry.register('Theme', ThemeSchema);
+  registry.register('UpdateMeInput', UpdateMeInputSchema);
+  registry.register('DodResult', DodResultSchema);
+  registry.register('AcceptanceDodRow', AcceptanceDodRowSchema);
+  registry.register('Acceptance', AcceptanceSchema);
+  registry.register('SpecVersion', SpecVersionSchema);
+  registry.register('SpecVersionList', SpecVersionListSchema);
+  registry.register('RenameRunnerInput', RenameRunnerInputSchema);
+  registry.register('ProjectRef', ProjectRefSchema);
+  registry.register('ContextRole', ContextRoleSchema);
+  registry.register('MeContextProject', MeContextProjectSchema);
+  registry.register('MeContext', MeContextSchema);
+  registry.register('DiffSummary', DiffSummarySchema);
+  registry.register('ActiveJobRef', ActiveJobRefSchema);
+  registry.register('IntentSummary', IntentSummarySchema);
+  registry.register('IntentSummaryList', IntentSummaryListSchema);
+  registry.register('RunnerSummary', RunnerSummarySchema);
+  registry.register('RunnerSummaryList', RunnerSummaryListSchema);
+  registry.register('RunnerDetail', RunnerDetailSchema);
+  registry.register('TodayEscalation', TodayEscalationSchema);
+  registry.register('WeekPoint', WeekPointSchema);
+  registry.register('Today', TodaySchema);
+  registry.register('LastEvent', LastEventSchema);
+  registry.register('IntentOverview', IntentOverviewSchema);
+  registry.register('SearchHit', SearchHitSchema);
+  registry.register('SearchResponse', SearchResponseSchema);
+  registry.register('SearchQuery', SearchQuerySchema);
 
   registry.registerPath({
     method: 'get',
@@ -153,6 +212,46 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     responses: {
       200: { description: 'Current user', content: { 'application/json': { schema: MeSchema } } },
       401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/auth/me',
+    tags: ['auth'],
+    summary: 'Update the profile preferences of the current user',
+    security: [{ session: [] }],
+    request: { body: { content: { 'application/json': { schema: UpdateMeInputSchema } } } },
+    responses: {
+      200: { description: 'Updated current user', content: { 'application/json': { schema: MeSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('The active project is not accessible'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/me/context',
+    tags: ['read-models'],
+    summary: 'Current user with the accessible projects, roles and per-project counts',
+    security: [{ session: [] }],
+    responses: {
+      200: { description: 'User and project context', content: { 'application/json': { schema: MeContextSchema } } },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/today',
+    tags: ['read-models'],
+    summary: 'Today: what requires the user, work in motion, runners and the accepted-intent week',
+    security: [{ session: [] }],
+    request: { query: z.object({ project: ProjectKeySchema.optional() }) },
+    responses: {
+      200: { description: 'Today payload', content: { 'application/json': { schema: TodaySchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
     },
   });
 
@@ -275,6 +374,22 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
   registry.registerPath({
+    method: 'get',
+    path: '/api/projects/{key}/runners',
+    tags: ['runners'],
+    security: [{ session: [] }],
+    summary: 'Runners bound to one project with their visible active job',
+    request: { params: ProjectParams, query: CursorQuery },
+    responses: {
+      200: {
+        description: 'Runner summary page',
+        content: { 'application/json': { schema: RunnerSummaryListSchema } },
+      },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
     method: 'post',
     path: '/api/projects/{key}/runners/registration-token',
     tags: ['runners'],
@@ -307,6 +422,36 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     request: { params: RunnerParams },
     responses: {
       200: { description: 'New runner token, shown once', content: { 'application/json': { schema: RotateRunnerTokenResponseSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/runners/{id}',
+    tags: ['runners'],
+    security: [{ session: [] }],
+    summary: 'Runner detail with the caller-visible active job, artifacts and heartbeat',
+    request: { params: RunnerParams },
+    responses: {
+      200: { description: 'Runner detail', content: { 'application/json': { schema: RunnerDetailSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/runners/{id}',
+    tags: ['runners'],
+    security: [{ session: [] }],
+    summary: 'Rename a runner; the owner or an admin only',
+    request: {
+      params: RunnerParams,
+      body: { content: { 'application/json': { schema: RenameRunnerInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Renamed runner', content: { 'application/json': { schema: RunnerSchema } } },
+      400: errorResponse('Validation failed'),
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
     },
@@ -355,6 +500,23 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
+    path: '/api/intents',
+    tags: ['intents'],
+    security: [{ session: [] }],
+    summary: 'Intent summaries across the accessible projects',
+    request: { query: IntentSummaryQuery },
+    responses: {
+      200: {
+        description: 'Intent summary page',
+        content: { 'application/json': { schema: IntentSummaryListSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/api/intents/{id}',
     tags: ['intents'],
     security: [{ session: [] }],
@@ -362,6 +524,32 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     request: { params: IntentParams },
     responses: {
       200: { description: 'Intent detail', content: { 'application/json': { schema: IntentDetailSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/intents/{id}/overview',
+    tags: ['intents'],
+    security: [{ session: [] }],
+    summary: 'Intent overview: stages, active job, last event and the next stage',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Intent overview', content: { 'application/json': { schema: IntentOverviewSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/intents/{id}/messages',
+    tags: ['intents'],
+    security: [{ session: [] }],
+    summary: 'Stored message history of the front-office conversation, newest first',
+    request: { params: IntentParams, query: CursorQuery },
+    responses: {
+      200: { description: 'Message page', content: { 'application/json': { schema: IntentMessageListSchema } } },
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
     },
@@ -464,6 +652,19 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
+    path: '/api/intents/{id}/spec/versions',
+    tags: ['spec'],
+    security: [{ session: [] }],
+    summary: 'Spec version metadata, newest first, without bodies',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Spec versions', content: { 'application/json': { schema: SpecVersionListSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/api/intents/{id}/findings',
     tags: ['spec'],
     security: [{ session: [] }],
@@ -538,8 +739,8 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/events',
     tags: ['events'],
     security: [{ session: [] }],
-    summary: 'Server-sent events for one project',
-    request: { query: z.object({ project: z.string().min(1), lastEventId: z.string().optional() }) },
+    summary: 'Server-sent events for the user; optionally narrowed to one project',
+    request: { query: SseQuerySchema },
     responses: {
       200: { description: 'Server-sent event stream', content: { 'text/event-stream': { schema: z.string() } } },
       401: errorResponse('Authentication required'),
@@ -581,6 +782,20 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
 
   registry.registerPath({
     method: 'get',
+    path: '/api/search',
+    tags: ['search'],
+    security: [{ session: [] }],
+    summary: 'Search accessible projects, intents, runners and memory claims',
+    request: { query: SearchQuerySchema },
+    responses: {
+      200: { description: 'Grouped search hits', content: { 'application/json': { schema: SearchResponseSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/healthz',
     tags: ['ops'],
     responses: { 200: { description: 'Process is alive' } },
@@ -610,6 +825,8 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'runners' },
       { name: 'events' },
       { name: 'memory' },
+      { name: 'read-models' },
+      { name: 'search' },
       { name: 'ops' },
     ],
   });

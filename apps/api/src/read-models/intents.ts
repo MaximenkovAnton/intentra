@@ -1,0 +1,538 @@
+import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import type {
+  ActiveJobRef,
+  DiffSummary,
+  IntentMessageList,
+  IntentOverview,
+  IntentStatus,
+  IntentSummary,
+  LastEvent,
+  SpecVersionList,
+  StageKind,
+} from '@intentra/contracts';
+import type { Database } from '../db/client.js';
+import { afterCreatedAt, createdAtText, encodeCursor, pageOf } from '../pagination.js';
+import { toIntentDto, toIntentMessageDto } from '../dto.js';
+import {
+  activeJobOrder,
+  compareDatesDesc,
+  isActiveJob,
+  latestJobOrder,
+  latestStageOrder,
+} from './ordering.js';
+import {
+  artifacts,
+  dodRows,
+  escalations,
+  findings,
+  intentMessages,
+  intents,
+  jobs,
+  projectMembers,
+  projects,
+  requirements,
+  runners,
+  specs,
+  stages,
+  type ArtifactRow,
+  type IntentRow,
+  type JobRow,
+  type ProjectRow,
+  type StageRow,
+} from '../db/schema.js';
+
+const STAGE_KINDS: readonly StageKind[] = [
+  'intake',
+  'spec',
+  'spec_critic',
+  'plan',
+  'build',
+  'review',
+  'verify',
+  'accept',
+];
+
+const iso = (value: Date): string => value.toISOString();
+const isoOrNull = (value: Date | null): string | null => (value === null ? null : value.toISOString());
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const stringOf = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+const numberField = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 0;
+
+export interface IntentSummaryCursor {
+  readonly createdAt: string;
+  readonly id: string;
+}
+
+export interface IntentSummaryViewer {
+  readonly id: string;
+  readonly isAdmin: boolean;
+}
+
+export interface IntentSummaryFilter {
+  readonly viewer: IntentSummaryViewer;
+  readonly projectId?: string;
+  readonly status?: IntentStatus;
+  readonly stage?: StageKind;
+  readonly cursor?: IntentSummaryCursor;
+  readonly limit: number;
+}
+
+export interface IntentSummaryPage {
+  readonly items: IntentSummary[];
+  readonly nextCursor: string | null;
+}
+
+export interface IntentRowWithProject {
+  readonly intent: IntentRow;
+  readonly projectKey: string;
+  readonly projectName: string;
+}
+
+export interface ArtifactWithJob {
+  readonly artifact: ArtifactRow;
+  readonly finishedAt: Date | null;
+  readonly jobCreatedAt: Date | null;
+}
+
+export interface JobWithRunner {
+  readonly job: JobRow;
+  readonly runnerName: string | null;
+}
+
+const fileEntries = (meta: Record<string, unknown> | null): readonly Record<string, unknown>[] => {
+  if (meta === null) return [];
+  const files = meta.files;
+  if (!Array.isArray(files)) return [];
+  return files.flatMap((entry) => (isRecord(entry) ? [entry] : []));
+};
+
+const isLaterArtifact = (a: ArtifactWithJob, b: ArtifactWithJob): boolean => {
+  const finished = compareDatesDesc(a.finishedAt, b.finishedAt);
+  if (finished !== 0) return finished < 0;
+  const created = compareDatesDesc(a.jobCreatedAt, b.jobCreatedAt);
+  if (created !== 0) return created < 0;
+  return a.artifact.id > b.artifact.id;
+};
+
+const latestPerTask = (
+  artifactsForIntent: readonly ArtifactWithJob[],
+  prefix: string,
+): readonly ArtifactWithJob[] => {
+  const byTask = new Map<string, ArtifactWithJob>();
+  for (const entry of artifactsForIntent) {
+    if (!entry.artifact.kind.startsWith(prefix)) continue;
+    const taskId = entry.artifact.kind.slice(prefix.length);
+    const previous = byTask.get(taskId);
+    if (previous === undefined || isLaterArtifact(entry, previous)) byTask.set(taskId, entry);
+  }
+  return [...byTask.values()];
+};
+
+export const diffOf = (artifactsForIntent: readonly ArtifactWithJob[]): DiffSummary => {
+  const latest = latestPerTask(artifactsForIntent, 'diff_summary:');
+  return latest.reduce<DiffSummary>(
+    (total, entry) => {
+      const files = fileEntries(entry.artifact.meta);
+      return {
+        files: total.files + files.length,
+        additions: total.additions + files.reduce((sum, file) => sum + numberField(file.additions), 0),
+        deletions: total.deletions + files.reduce((sum, file) => sum + numberField(file.deletions), 0),
+      };
+    },
+    { files: 0, additions: 0, deletions: 0 },
+  );
+};
+
+export const linkOf = (artifactsForIntent: readonly ArtifactWithJob[]): {
+  branch: string | null;
+  commit: string | null;
+  prUrl: string | null;
+} => {
+  const latest = latestPerTask(artifactsForIntent, 'link:').reduce<ArtifactWithJob | null>(
+    (best, entry) => (best === null || isLaterArtifact(entry, best) ? entry : best),
+    null,
+  );
+  if (latest === null) return { branch: null, commit: null, prUrl: null };
+  const meta = isRecord(latest.artifact.meta) ? latest.artifact.meta : null;
+  if (meta === null) return { branch: null, commit: null, prUrl: null };
+  const rawPrUrl = stringOf(meta.prUrl);
+  return {
+    branch: stringOf(meta.branch),
+    commit: stringOf(meta.commit),
+    prUrl: rawPrUrl !== null && /^https?:\/\//.test(rawPrUrl) ? rawPrUrl : null,
+  };
+};
+
+const summaryOf = (
+  row: IntentRowWithProject,
+  now: Date,
+  latestStage: StageRow | null,
+  intentJobs: readonly JobWithRunner[],
+  counts: { readonly open: number; readonly blocking: number } | undefined,
+  intentArtifacts: readonly ArtifactWithJob[],
+): IntentSummary => {
+  const latestJob = intentJobs.reduce<JobRow | null>(
+    (best, entry) => (best === null || latestJobOrder(entry.job, best) < 0 ? entry.job : best),
+    null,
+  );
+  const activeJob = intentJobs
+    .map((entry) => entry.job)
+    .filter(isActiveJob)
+    .reduce<JobRow | null>(
+      (best, job) => (best === null || activeJobOrder(job, best) < 0 ? job : best),
+      null,
+    );
+  const runnerJob = activeJob ?? latestJob;
+  const runnerEntry =
+    runnerJob === null
+      ? undefined
+      : intentJobs.find((entry) => entry.job.id === runnerJob.id);
+  const activeSince =
+    activeJob !== null
+      ? activeJob.startedAt ?? activeJob.createdAt
+      : latestStage?.startedAt ?? row.intent.createdAt;
+  const link = linkOf(intentArtifacts);
+  return {
+    id: row.intent.id,
+    project: { key: row.projectKey, name: row.projectName },
+    title: row.intent.title,
+    status: row.intent.status,
+    stage: latestStage === null ? null : { kind: latestStage.kind, status: latestStage.status },
+    runner:
+      runnerJob === null || runnerJob.runnerId === null || runnerEntry?.runnerName == null
+        ? null
+        : { id: runnerJob.runnerId, name: runnerEntry.runnerName },
+    activeSince: iso(activeSince),
+    elapsedMs: Math.max(0, now.getTime() - activeSince.getTime()),
+    findings: { open: counts?.open ?? 0, blocking: counts?.blocking ?? 0 },
+    diff: diffOf(intentArtifacts),
+    branch: link.branch,
+    commit: link.commit,
+    prUrl: link.prUrl,
+    createdAt: iso(row.intent.createdAt),
+    acceptedAt: isoOrNull(row.intent.acceptedAt),
+  };
+};
+
+export async function projectIntentSummaries(
+  db: Database,
+  rows: readonly IntentRowWithProject[],
+  now: Date,
+): Promise<readonly IntentSummary[]> {
+  const ids = rows.map((row) => row.intent.id);
+  if (ids.length === 0) return [];
+  const [stageRows, jobRows, findingRows, artifactRows] = await Promise.all([
+    db.select().from(stages).where(inArray(stages.intentId, ids)),
+    db
+      .select({ job: jobs, runnerName: runners.name })
+      .from(jobs)
+      .leftJoin(runners, eq(jobs.runnerId, runners.id))
+      .where(inArray(jobs.intentId, ids)),
+    db
+      .select({
+        intentId: findings.intentId,
+        open: sql<number>`count(*)::int`,
+        blocking: sql<number>`count(*) filter (where ${findings.severity} = 'blocking')::int`,
+      })
+      .from(findings)
+      .where(and(inArray(findings.intentId, ids), inArray(findings.status, ['open', 'carried'])))
+      .groupBy(findings.intentId),
+    db
+      .select({ artifact: artifacts, finishedAt: jobs.finishedAt, jobCreatedAt: jobs.createdAt })
+      .from(artifacts)
+      .leftJoin(jobs, eq(artifacts.jobId, jobs.id))
+      .where(
+        and(
+          inArray(artifacts.intentId, ids),
+          or(like(artifacts.kind, 'diff_summary:%'), like(artifacts.kind, 'link:%')),
+        ),
+      ),
+  ]);
+
+  const stagesByIntent = new Map<string, StageRow[]>();
+  for (const stage of stageRows) {
+    const list = stagesByIntent.get(stage.intentId) ?? [];
+    list.push(stage);
+    stagesByIntent.set(stage.intentId, list);
+  }
+  const jobsByIntent = new Map<string, JobWithRunner[]>();
+  for (const entry of jobRows) {
+    const list = jobsByIntent.get(entry.job.intentId) ?? [];
+    list.push(entry);
+    jobsByIntent.set(entry.job.intentId, list);
+  }
+  const countsByIntent = new Map(findingRows.map((row) => [row.intentId, row]));
+  const artifactsByIntent = new Map<string, ArtifactWithJob[]>();
+  for (const entry of artifactRows) {
+    const list = artifactsByIntent.get(entry.artifact.intentId) ?? [];
+    list.push(entry);
+    artifactsByIntent.set(entry.artifact.intentId, list);
+  }
+
+  return rows.map((row) => {
+    const intentStages = stagesByIntent.get(row.intent.id) ?? [];
+    const latestStage = intentStages.reduce<StageRow | null>(
+      (best, stage) => (best === null || latestStageOrder(stage, best) < 0 ? stage : best),
+      null,
+    );
+    return summaryOf(
+      row,
+      now,
+      latestStage,
+      jobsByIntent.get(row.intent.id) ?? [],
+      countsByIntent.get(row.intent.id),
+      artifactsByIntent.get(row.intent.id) ?? [],
+    );
+  });
+}
+
+export async function listIntents(
+  db: Database,
+  filter: IntentSummaryFilter,
+  now: Date,
+): Promise<IntentSummaryPage> {
+  const conditions = [
+    isNull(projects.archivedAt),
+    filter.viewer.isAdmin ? sql`true` : sql`${projectMembers.userId} is not null`,
+  ];
+  if (filter.projectId !== undefined) conditions.push(eq(intents.projectId, filter.projectId));
+  if (filter.status !== undefined) conditions.push(eq(intents.status, filter.status));
+  if (filter.stage !== undefined) {
+    conditions.push(
+      sql`(select s.kind from ${stages} s where s.intent_id = ${intents.id} order by s.started_at desc nulls last, s.id desc limit 1) = ${filter.stage}`,
+    );
+  }
+  if (filter.cursor !== undefined) {
+    conditions.push(afterCreatedAt(intents.createdAt, intents.id, filter.cursor));
+  }
+  const rows = await db
+    .select({
+      intent: intents,
+      projectKey: projects.key,
+      projectName: projects.name,
+      cursorAt: createdAtText(intents.createdAt),
+    })
+    .from(intents)
+    .innerJoin(projects, eq(intents.projectId, projects.id))
+    .leftJoin(
+      projectMembers,
+      and(eq(projectMembers.projectId, intents.projectId), eq(projectMembers.userId, filter.viewer.id)),
+    )
+    .where(and(...conditions))
+    .orderBy(desc(intents.createdAt), desc(intents.id))
+    .limit(filter.limit + 1);
+  const { page, nextCursor } = pageOf(rows, filter.limit, (row) =>
+    encodeCursor({ createdAt: row.cursorAt, id: row.intent.id }),
+  );
+  return { items: [...(await projectIntentSummaries(db, page, now))], nextCursor };
+}
+
+const nextKindAfter = (latest: StageKind | null): StageKind | null => {
+  if (latest === null) return 'intake';
+  const index = STAGE_KINDS.indexOf(latest);
+  return index < 0 || index + 1 >= STAGE_KINDS.length ? null : STAGE_KINDS[index + 1] ?? null;
+};
+
+const lastEventOf = (
+  intentJobs: readonly (readonly [JobRow, StageKind | null])[],
+  stageRows: readonly StageRow[],
+  escalationRows: readonly (typeof escalations.$inferSelect)[],
+): LastEvent | null => {
+  interface Candidate {
+    readonly event: LastEvent;
+    readonly priority: number;
+    readonly at: Date;
+  }
+  const candidates: Candidate[] = [];
+  for (const [job, stageKind] of intentJobs) {
+    const at = job.finishedAt ?? job.startedAt ?? job.createdAt;
+    candidates.push({
+      at,
+      priority: 0,
+      event: {
+        type: 'job.updated',
+        at: iso(at),
+        id: job.id,
+        stage: stageKind,
+        status: job.status,
+      },
+    });
+  }
+  for (const stage of stageRows) {
+    const at = stage.finishedAt ?? stage.startedAt;
+    if (at === null) continue;
+    candidates.push({
+      at,
+      priority: 1,
+      event: { type: 'stage.updated', at: iso(at), id: stage.id, stage: stage.kind, status: stage.status },
+    });
+  }
+  for (const escalation of escalationRows) {
+    const answered = escalation.answeredAt !== null;
+    const at = escalation.answeredAt ?? escalation.createdAt;
+    candidates.push({
+      at,
+      priority: answered ? 2 : 3,
+      event: {
+        type: answered ? 'escalation.answered' : 'escalation.created',
+        at: iso(at),
+        id: escalation.id,
+        stage: null,
+        status: escalation.status,
+      },
+    });
+  }
+  if (candidates.length === 0) return null;
+  const best = candidates.reduce((current, candidate) => {
+    const time = candidate.at.getTime() - current.at.getTime();
+    if (time !== 0) return time > 0 ? candidate : current;
+    if (candidate.priority !== current.priority) return candidate.priority < current.priority ? candidate : current;
+    return candidate.event.id > current.event.id ? candidate : current;
+  });
+  return best.event;
+};
+
+export async function intentOverview(
+  db: Database,
+  intent: IntentRow,
+  project: ProjectRow,
+): Promise<IntentOverview> {
+  const [stageRows, jobRows, escalationRows] = await Promise.all([
+    db.select().from(stages).where(eq(stages.intentId, intent.id)),
+    db
+      .select({ job: jobs, stageKind: stages.kind })
+      .from(jobs)
+      .leftJoin(stages, eq(jobs.stageId, stages.id))
+      .where(eq(jobs.intentId, intent.id)),
+    db.select().from(escalations).where(eq(escalations.intentId, intent.id)),
+  ]);
+  const orderedStages = [...stageRows].sort((a, b) => {
+    if (a.startedAt === null && b.startedAt === null) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    if (a.startedAt === null) return 1;
+    if (b.startedAt === null) return -1;
+    return a.startedAt.getTime() - b.startedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+  const latestStage = stageRows.reduce<StageRow | null>(
+    (best, stage) => (best === null || latestStageOrder(stage, best) < 0 ? stage : best),
+    null,
+  );
+  const activeJob = jobRows
+    .map((entry) => entry.job)
+    .filter(isActiveJob)
+    .reduce<JobRow | null>(
+      (best, job) => (best === null || activeJobOrder(job, best) < 0 ? job : best),
+      null,
+    );
+  const activeJobRef: ActiveJobRef | null =
+    activeJob === null
+      ? null
+      : {
+          id: activeJob.id,
+          intentId: activeJob.intentId,
+          intentTitle: intent.title,
+          stage:
+            activeJob.stageId === null
+              ? null
+              : jobRows.find((entry) => entry.job.id === activeJob.id)?.stageKind ?? null,
+          status: activeJob.status,
+          startedAt: isoOrNull(activeJob.startedAt),
+        };
+  const nextKind =
+    intent.status === 'awaiting_acceptance'
+      ? 'accept'
+      : intent.status === 'accepted' || intent.status === 'rejected' || intent.status === 'cancelled'
+        ? null
+        : nextKindAfter(latestStage === null ? null : latestStage.kind);
+  return {
+    intent: toIntentDto(intent),
+    project: { key: project.key, name: project.name },
+    stages: orderedStages.map((stage) => ({
+      id: stage.id,
+      intentId: stage.intentId,
+      kind: stage.kind,
+      status: stage.status,
+      attempt: stage.attempt,
+      startedAt: isoOrNull(stage.startedAt),
+      finishedAt: isoOrNull(stage.finishedAt),
+      error: stage.error,
+    })),
+    activeJob: activeJobRef,
+    lastEvent: lastEventOf(
+      jobRows.map((entry) => [entry.job, entry.stageKind] as const),
+      stageRows,
+      escalationRows,
+    ),
+    next: nextKind === null ? null : { kind: nextKind },
+  };
+}
+
+export async function messageList(
+  db: Database,
+  intentId: string,
+  cursor: IntentSummaryCursor | null,
+  limit: number,
+): Promise<IntentMessageList> {
+  const conditions = [eq(intentMessages.intentId, intentId)];
+  if (cursor !== null) conditions.push(afterCreatedAt(intentMessages.createdAt, intentMessages.id, cursor));
+  const rows = await db
+    .select({ message: intentMessages, cursorAt: createdAtText(intentMessages.createdAt) })
+    .from(intentMessages)
+    .where(and(...conditions))
+    .orderBy(desc(intentMessages.createdAt), desc(intentMessages.id))
+    .limit(limit + 1);
+  const { page, nextCursor } = pageOf(rows, limit, (row) =>
+    encodeCursor({ createdAt: row.cursorAt, id: row.message.id }),
+  );
+  return { items: page.map((row) => toIntentMessageDto(row.message)), nextCursor };
+}
+
+interface SpecCountRow {
+  readonly specId: string;
+  readonly count: number;
+}
+
+export async function specVersionList(db: Database, intentId: string): Promise<SpecVersionList> {
+  const specRows = await db
+    .select()
+    .from(specs)
+    .where(eq(specs.intentId, intentId))
+    .orderBy(desc(specs.version))
+    .limit(50);
+  const specIds = specRows.map((spec) => spec.id);
+  let requirementCounts: readonly SpecCountRow[] = [];
+  let dodCounts: readonly SpecCountRow[] = [];
+  if (specIds.length > 0) {
+    [requirementCounts, dodCounts] = await Promise.all([
+      db
+        .select({ specId: requirements.specId, count: sql<number>`count(*)::int` })
+        .from(requirements)
+        .where(inArray(requirements.specId, specIds))
+        .groupBy(requirements.specId),
+      db
+        .select({ specId: requirements.specId, count: sql<number>`count(*)::int` })
+        .from(requirements)
+        .innerJoin(dodRows, eq(dodRows.requirementId, requirements.id))
+        .where(inArray(requirements.specId, specIds))
+        .groupBy(requirements.specId),
+    ]);
+  }
+  const requirementBySpec = new Map(requirementCounts.map((row) => [row.specId, row.count]));
+  const dodBySpec = new Map(dodCounts.map((row) => [row.specId, row.count]));
+  return {
+    items: specRows.map((spec) => ({
+      id: spec.id,
+      intentId: spec.intentId,
+      version: spec.version,
+      status: spec.status,
+      sha256: spec.sha256,
+      createdAt: iso(spec.createdAt),
+      requirements: requirementBySpec.get(spec.id) ?? 0,
+      dodRows: dodBySpec.get(spec.id) ?? 0,
+    })),
+  };
+}

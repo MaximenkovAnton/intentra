@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -28,6 +29,7 @@ import type {
   SpecStatus,
   StageKind,
   StageStatus,
+  Theme,
   VerdictDecision,
 } from '@intentra/contracts';
 
@@ -44,6 +46,11 @@ export const users = pgTable(
     avatarUrl: text('avatar_url'),
     groups: jsonb('groups').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     locale: text('locale').$type<'ru' | 'en'>().notNull().default('ru'),
+    theme: text('theme').$type<Theme>().notNull().default('dark'),
+    timezone: text('timezone'),
+    activeProjectId: uuid('active_project_id').references((): AnyPgColumn => projects.id, {
+      onDelete: 'set null',
+    }),
     isAdmin: boolean('is_admin').notNull().default(false),
     status: text('status').notNull().default('active'),
     createdAt: createdAt(),
@@ -51,6 +58,8 @@ export const users = pgTable(
   (table) => [
     uniqueIndex('users_idp_subject_uq').on(table.idpSubject),
     uniqueIndex('users_email_uq').on(table.email),
+    check('users_theme_check', sql`${table.theme} in ('light', 'dark', 'system')`),
+    index('users_active_project_idx').on(table.activeProjectId),
   ],
 );
 
@@ -93,6 +102,7 @@ export const projects = pgTable(
     uniqueIndex('projects_key_uq').on(table.key),
     index('projects_created_at_idx').on(table.createdAt),
     index('projects_created_by_idx').on(table.createdBy),
+    index('projects_name_trgm_idx').using('gin', table.name.op('gin_trgm_ops')),
   ],
 );
 
@@ -135,6 +145,7 @@ export const runners = pgTable(
   (table) => [
     uniqueIndex('runners_token_hash_uq').on(table.tokenHash),
     index('runners_owner_idx').on(table.ownerUserId),
+    index('runners_name_trgm_idx').using('gin', table.name.op('gin_trgm_ops')),
   ],
 );
 
@@ -197,6 +208,10 @@ export const intents = pgTable(
     index('intents_project_status_created_idx').on(table.projectId, table.status, table.createdAt),
     index('intents_created_at_idx').on(table.createdAt),
     index('intents_created_by_idx').on(table.createdBy),
+    index('intents_status_created_idx').on(table.status, table.createdAt),
+    index('intents_project_accepted_idx').on(table.projectId, table.acceptedAt),
+    index('intents_title_trgm_idx').using('gin', table.title.op('gin_trgm_ops')),
+    index('intents_statement_trgm_idx').using('gin', table.statement.op('gin_trgm_ops')),
   ],
 );
 
@@ -313,6 +328,7 @@ export const escalations = pgTable(
     index('escalations_intent_status_idx').on(table.intentId, table.status),
     index('escalations_answered_by_idx').on(table.answeredBy),
     index('escalations_decision_idx').on(table.decisionId),
+    index('escalations_status_created_idx').on(table.status, table.createdAt),
   ],
 );
 
@@ -330,7 +346,10 @@ export const stages = pgTable(
     finishedAt: at('finished_at'),
     error: text('error'),
   },
-  (table) => [index('stages_intent_status_idx').on(table.intentId, table.status)],
+  (table) => [
+    index('stages_intent_status_idx').on(table.intentId, table.status),
+    index('stages_intent_started_idx').on(table.intentId, table.startedAt),
+  ],
 );
 
 export const jobs = pgTable(
@@ -484,6 +503,8 @@ export const memoryClaims = pgTable(
     uniqueIndex('memory_claims_project_key_uq').on(table.projectId, table.key),
     index('memory_claims_project_status_idx').on(table.projectId, table.status),
     index('memory_claims_intent_idx').on(table.intentId),
+    index('memory_claims_key_trgm_idx').using('gin', table.key.op('gin_trgm_ops')),
+    index('memory_claims_statement_trgm_idx').using('gin', table.statement.op('gin_trgm_ops')),
   ],
 );
 

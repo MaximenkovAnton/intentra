@@ -12,62 +12,7 @@ import {
 } from './harness.js';
 import { projectMembers } from '../src/db/schema.js';
 import { EventBus } from '../src/events/bus.js';
-
-interface EventStream {
-  readUntil(predicate: (buffer: string) => boolean): Promise<string>;
-  waitForEnd(): Promise<string>;
-  abort(): void;
-}
-
-type ReadResult = Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']>>;
-
-const readWithTimeout = async (reader: ReadableStreamDefaultReader<Uint8Array>): Promise<ReadResult> => {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      reader.read(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('SSE read timed out')), 5_000);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-};
-
-async function openEventStream(address: string, cookie: string): Promise<EventStream> {
-  const controller = new AbortController();
-  const response = await fetch(`${address}/api/events?project=acme`, {
-    headers: { cookie },
-    signal: controller.signal,
-  });
-  if (response.status !== 200 || !response.body) throw new Error(`SSE handshake failed: ${response.status}`);
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const pump = async (): Promise<ReadResult> => {
-    const result = await readWithTimeout(reader);
-    if (!result.done) buffer += decoder.decode(result.value, { stream: true });
-    return result;
-  };
-  return {
-    async readUntil(predicate) {
-      while (!predicate(buffer)) {
-        if ((await pump()).done) throw new Error(`SSE stream ended before the expected frame: ${buffer}`);
-      }
-      return buffer;
-    },
-    async waitForEnd() {
-      while (!(await pump()).done) {
-        continue;
-      }
-      return buffer;
-    },
-    abort() {
-      controller.abort();
-    },
-  };
-}
+import { openEventStream } from './sse.js';
 
 describe.skipIf(!hasDatabase)('ops and error envelope', () => {
   let harness: Harness;

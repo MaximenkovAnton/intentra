@@ -1,0 +1,15 @@
+SET lock_timeout = '10s';
+DROP INDEX IF EXISTS intents_status_created_idx;
+DROP INDEX IF EXISTS stages_intent_started_idx;
+DROP INDEX IF EXISTS escalations_status_created_idx;
+DROP INDEX IF EXISTS intents_project_accepted_idx;
+DROP INDEX IF EXISTS users_active_project_idx;
+DROP INDEX IF EXISTS projects_name_trgm_idx;
+DROP INDEX IF EXISTS intents_title_trgm_idx;
+DROP INDEX IF EXISTS intents_statement_trgm_idx;
+DROP INDEX IF EXISTS runners_name_trgm_idx;
+DROP INDEX IF EXISTS memory_claims_key_trgm_idx;
+DROP INDEX IF EXISTS memory_claims_statement_trgm_idx;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_theme_check;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_active_project_id_projects_id_fk;
+ALTER TABLE users DROP COLUMN IF EXISTS active_project_id, DROP COLUMN IF EXISTS timezone, DROP COLUMN IF EXISTS theme;

@@ -35,19 +35,19 @@ These are the routes registered in `src/router.tsx`:
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
-| `/today` | daily pulse placeholder (owner `pulse-today-intents`) | — |
-| `/intents` (`?project=`) | global intents surface; `?project=` scopes it to one project | `GET /api/projects/:key/intents` |
-| `/intents/:id` (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent workspace, seven tabs | intent detail, spec, findings, plan, jobs, evidence |
+| `/today` | daily pulse placeholder (owner `pulse-today-intents`) | today read model (see `## Read-model APIs`) |
+| `/intents` (`?project=`) | global intents surface; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=` narrows) |
+| `/intents/:id` (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent workspace, seven tabs | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
 | `/projects` | project list and creation | `GET/POST /api/projects` |
 | `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
 | `/projects/:key/settings` | project settings tab | `GET/PATCH /api/projects/:key` |
-| `/projects/:key/runners` | project runners tab | `GET /api/runners`, registration-token mutation |
+| `/projects/:key/runners` | project runners tab | `GET /api/projects/:key/runners`, registration-token mutation |
 | `/projects/:key/intents` | redirects to `/intents?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
-| `/runners` | all runners available to the user | `GET /api/runners` |
+| `/runners` | all runners available to the user | `GET /api/projects/:key/runners` (one call per accessible project) |
 | `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
-| `/settings` | profile, language, theme and the animation preference | `GET /api/auth/me` |
+| `/settings` | profile, language, theme and the animation preference | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
@@ -66,6 +66,30 @@ These routes are not registered yet; each row names the board task that owns it:
 
 The intent overview case file and the `?office=1` drawer remain with `pulse-intent-workspace`; the
 index of `/intents/:id` keeps the current intent body until that task ships.
+
+## Read-model APIs
+
+The screen data above is served by the read-model API contract (board task
+`pulse-read-models`). Every response is scoped to the caller's accessible projects, an
+inaccessible project or intent is a `403`, and archived projects never appear.
+
+| Endpoint | Returns / use |
+|---|---|
+| `GET /api/me/context` | the user, every accessible project with the caller's role and counts, and one resolved `activeProject` |
+| `GET /api/today` | the scoped project, `requiresYou`, `inMotion`, `runners` and a rolling 7-day accepted-intent week |
+| `GET /api/intents` | intent summaries across all accessible projects; `?project=` narrows, `?status=`/`?stage=` filter, cursor paging |
+| `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
+| `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
+| `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
+| `GET /api/runners/:id` | runner detail scoped to the caller's projects; `PATCH /api/runners/:id` renames it for the owner or an admin |
+| `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
+| `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
+| `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
+| `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |
+
+Query budgets (inclusive statements per request, measured in the API tests): `/api/intents` 1..6,
+`/api/today` 1..10, `/api/me/context` 1..4, `/api/runners/:id` 1..6, `/api/search` 1..7. The budget
+is a statement count, not a latency SLO, and a per-row loop fails it.
 
 ## Shell and preferences
 
@@ -120,9 +144,6 @@ Some screens stay reachable and explain the state where the control plane has no
 - **Today.** `/today` is an honest placeholder until `pulse-today-intents` ships the read model.
 - **Intent overview.** The `/intents/:id` index keeps the current card, escalations and session chat;
   the overview case file and `?office=1` drawer belong to `pulse-intent-workspace`.
-- **Chat history.** `POST /api/intents/:id/messages` exists, `GET` is missing: the Office tab shows
-  messages sent in the current session and says so.
-- **Spec versions.** `GET /api/intents/:id/spec` returns the latest spec only.
 - **Settings.** User and organisation management is delegated to Pocket ID; settings shows
   identity, language, theme and animation only.
 - **Artifacts.** There is no artifacts endpoint; diff summary and links are read from `job.result`.

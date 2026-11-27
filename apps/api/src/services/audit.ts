@@ -1,6 +1,7 @@
 import { auditLog } from '../db/schema.js';
 import type { Database } from '../db/client.js';
 
+export type AuditExecutor = Pick<Database, 'insert'>;
 export type AuditAction =
   | 'auth.login'
   | 'auth.logout'
@@ -28,7 +29,9 @@ export type AuditAction =
   | 'intent.transition'
   | 'intent.accept'
   | 'intent.rework'
-  | 'intent.cancel';
+  | 'intent.cancel'
+  | 'runner.rename'
+  | 'user.profile.update';
 
 export interface AuditEntry {
   readonly actorKind: 'user' | 'runner' | 'system';
@@ -38,7 +41,7 @@ export interface AuditEntry {
   readonly meta?: Record<string, unknown> | null;
 }
 
-export async function recordAudit(db: Database, entry: AuditEntry): Promise<void> {
+export async function recordAudit(db: AuditExecutor, entry: AuditEntry): Promise<void> {
   await db.insert(auditLog).values({
     actorKind: entry.actorKind,
     actorId: entry.actorId,

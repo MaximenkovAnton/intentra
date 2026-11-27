@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt } from 'drizzle-orm';
 import type { CookieSerializeOptions } from '@fastify/cookie';
+import type { Theme } from '@intentra/contracts';
 import type { AppConfig } from '../config.js';
 import type { Database } from '../db/client.js';
-import { sessions, users, type SessionRow, type UserRow } from '../db/schema.js';
+import { projects, sessions, users, type SessionRow, type UserRow } from '../db/schema.js';
 
 export const SESSION_COOKIE = 'intentra_session';
 export const OIDC_STATE_COOKIE = 'intentra_oidc';
@@ -17,6 +18,9 @@ export interface AuthUser {
   readonly avatarUrl: string | null;
   readonly locale: 'ru' | 'en';
   readonly isAdmin: boolean;
+  readonly theme: Theme;
+  readonly timezone: string | null;
+  readonly activeProject: string | null;
 }
 
 export interface AuthSession {
@@ -28,9 +32,10 @@ export interface AuthSession {
 export interface AuthenticatedSession {
   readonly user: UserRow;
   readonly session: SessionRow;
+  readonly activeProjectKey: string | null;
 }
 
-export function toAuthUser(row: UserRow): AuthUser {
+export function toAuthUser(row: UserRow, activeProjectKey: string | null): AuthUser {
   return {
     id: row.id,
     email: row.email,
@@ -38,6 +43,9 @@ export function toAuthUser(row: UserRow): AuthUser {
     avatarUrl: row.avatarUrl,
     locale: row.locale,
     isAdmin: row.isAdmin,
+    theme: row.theme,
+    timezone: row.timezone,
+    activeProject: activeProjectKey,
   };
 }
 
@@ -72,12 +80,14 @@ export async function createSession(
 
 export async function findSession(db: Database, token: string, now: Date): Promise<AuthenticatedSession | null> {
   const rows = await db
-    .select({ user: users, session: sessions })
+    .select({ user: users, session: sessions, projectKey: projects.key })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
+    .leftJoin(projects, eq(users.activeProjectId, projects.id))
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, now)))
     .limit(1);
-  return rows[0] ?? null;
+  const row = rows[0];
+  return row === undefined ? null : { user: row.user, session: row.session, activeProjectKey: row.projectKey };
 }
 
 export async function touchSession(db: Database, session: SessionRow, now: Date): Promise<SessionRow> {

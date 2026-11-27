@@ -18,6 +18,7 @@ import {
   type IntentRow,
 } from '../db/schema.js';
 import { toDecisionDto, toFindingDto, toJobDto, toStageDto, toVerdictDto } from '../dto.js';
+import { acceptanceOf } from '../intents/acceptance.js';
 import { humanWaitMs } from './verify.js';
 
 const FINDING_CLASSES: readonly FindingClass[] = [
@@ -39,7 +40,7 @@ const gatesOf = (result: Record<string, unknown> | null): readonly GateStatus[] 
 };
 
 export async function buildEvidence(db: Database, intent: IntentRow, now: Date): Promise<Evidence> {
-  const [decisionRows, findingRows, verdictRows, stageRows, jobRows, wait] = await Promise.all([
+  const [decisionRows, findingRows, verdictRows, stageRows, jobRows, wait, acceptance] = await Promise.all([
     db
       .select()
       .from(decisions)
@@ -53,6 +54,7 @@ export async function buildEvidence(db: Database, intent: IntentRow, now: Date):
     db.select().from(stages).where(eq(stages.intentId, intent.id)).orderBy(asc(stages.startedAt)),
     db.select().from(jobs).where(eq(jobs.intentId, intent.id)),
     humanWaitMs(db, intent.id),
+    acceptanceOf(db, intent.id),
   ]);
 
   const gates = jobRows.flatMap((job) => gatesOf(job.result));
@@ -87,6 +89,7 @@ export async function buildEvidence(db: Database, intent: IntentRow, now: Date):
     jobs: jobRows.map(toJobDto),
     gates,
     metrics,
+    acceptance,
   };
 }
 

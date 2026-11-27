@@ -16,6 +16,7 @@ import { registerOpenApiRoute } from './routes/openapi.js';
 import { registerProjectRoutes } from './routes/projects.js';
 import { registerRunnerRoutes } from './routes/runners.js';
 import { registerMetricsRoute } from './routes/metrics.js';
+import { registerReadModelRoutes } from './routes/read-models.js';
 import { createOrchestrator } from './orchestrator/service.js';
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -77,6 +78,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerMetricsRoute(app);
   registerOpenApiRoute(app);
   registerAuthRoutes(app, deps, guards);
+  registerReadModelRoutes(app, deps, guards);
   registerProjectRoutes(app, deps, guards);
   registerMemberRoutes(app, deps, guards);
   registerMemoryRoutes(app, deps, guards);
