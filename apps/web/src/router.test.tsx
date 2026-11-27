@@ -41,6 +41,45 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planFixture),
   [`GET /api/intents/${intentId}/jobs`]: () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(buildEvidence),
+  [`GET /api/intents/${intentId}/memory`]: () =>
+    jsonResponse({
+      claims: [
+        {
+          id: "claim-1",
+          projectId: project.id,
+          intentId,
+          key: "which-store",
+          statement: "Intent claim statement",
+          probe: { type: "test", spec: "test/memory-read.test.ts" },
+          expected: "the probe passes",
+          status: "fresh",
+          codeRef: { path: "apps/api/src/memory/search.ts", symbol: "search", blobSha: "sha-fresh" },
+          verifiedBy: "runner-1",
+          verifiedAt: "2026-11-26T10:00:00.000Z",
+          commit: "commit-a",
+          blobSha: "sha-fresh",
+          createdAt: "2026-11-26T10:00:00.000Z",
+          updatedAt: "2026-11-26T10:00:00.000Z",
+        },
+      ],
+      decisions: [
+        {
+          id: "decision-1",
+          projectId: project.id,
+          intentId,
+          question: "Which store?",
+          answer: "Postgres cache",
+          rationale: null,
+          alternatives: [],
+          status: "accepted",
+          supersedesId: null,
+          authorKind: "human",
+          authorId: user.id,
+          evidence: null,
+          createdAt: "2026-11-26T10:00:00.000Z",
+        },
+      ],
+    }),
 })
 
 const AUTH_REQUIRED = () =>
@@ -235,7 +274,7 @@ describe("authenticated routes", () => {
       { path: `/intents/${intentId}/critic`, text: "Находки критика" },
       { path: `/intents/${intentId}/plan`, text: "План сборки" },
       { path: `/intents/${intentId}/build`, text: "Стадии" },
-      { path: `/intents/${intentId}/memory`, text: "Память недоступна в этом инкременте." },
+      { path: `/intents/${intentId}/memory`, text: "Intent claim statement" },
       { path: `/intents/${intentId}/evidence`, text: "Метрики" },
     ]
 
@@ -243,6 +282,10 @@ describe("authenticated routes", () => {
       installApiMock(appRoutes())
       const view = renderApp(tab.path)
       expect(await screen.findByText(tab.text), tab.path).toBeInTheDocument()
+      if (tab.path.endsWith("/memory")) {
+        expect(screen.getByText("Which store?")).toBeInTheDocument()
+        expect(screen.queryByText("Память недоступна в этом инкременте.")).toBeNull()
+      }
       expect(view.router.state.location.pathname).toBe(tab.path)
       expect(screen.queryByRole("heading", { name: "Вход в Intentra" })).toBeNull()
       view.unmount()

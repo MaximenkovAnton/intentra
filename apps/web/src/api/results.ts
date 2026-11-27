@@ -1,4 +1,4 @@
-import type { Job } from "./types"
+import type { Job, MemoryHit } from "./types"
 
 export type DiffFile = {
   path: string
@@ -90,4 +90,24 @@ export const latestJobPerTask = (jobs: readonly Job[]): ReadonlyMap<string, Job>
     if (current === undefined || job.createdAt > current.createdAt) latest.set(taskId, job)
   }
   return latest
+}
+
+export type MemoryHitMeta = {
+  status: string | null
+  createdAt: string | null
+  path: string | null
+  verifiedAt: string | null
+}
+
+const readMetaString = (meta: Record<string, unknown>, key: string): string | null =>
+  typeof meta[key] === "string" && (meta[key] as string).length > 0 ? (meta[key] as string) : null
+
+export const readMemoryHitMeta = (hit: MemoryHit): MemoryHitMeta => {
+  const meta = hit.meta ?? {}
+  return {
+    status: readMetaString(meta, "status"),
+    createdAt: readMetaString(meta, "createdAt"),
+    path: readMetaString(meta, "path"),
+    verifiedAt: readMetaString(meta, "verifiedAt"),
+  }
 }

@@ -109,6 +109,16 @@ const memorySpy: { episodes: EpisodeRecord[]; decisions: DecisionRecord[] } = {
 };
 
 const fakeMemory = (): MemoryApi => ({
+  degraded: {
+    snapshot: () => ({
+      degraded: false,
+      services: {
+        falkordb: { ok: true, since: '2026-11-26T00:00:00.000Z', error: null },
+        qdrant: { ok: true, since: '2026-11-26T00:00:00.000Z', error: null },
+        ollama: { ok: true, since: '2026-11-26T00:00:00.000Z', error: null },
+      },
+    }),
+  },
   graph: { snapshot: async () => ({ nodes: [], edges: [] }) },
   claims: {
     create: async () => {

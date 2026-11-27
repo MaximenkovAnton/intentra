@@ -1,0 +1,295 @@
+.p-memory {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.p-memory__section-title {
+  margin: 0;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-h3-size);
+  font-weight: var(--font-h3-weight);
+  line-height: var(--font-h3-line);
+  color: var(--color-text);
+}
+
+.p-memory__section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.p-memory__readonly {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+}
+
+.p-memory__hint,
+.p-memory__muted,
+.p-memory__cap {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+  overflow-wrap: anywhere;
+}
+
+.p-memory__loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.p-memory__error {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.p-memory-search,
+.p-memory-claims-section,
+.p-memory-decisions-section,
+.p-memory-graph-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.p-memory-search__controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 14rem);
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.p-memory-search__controls .p-input,
+.p-memory-search__controls .p-select,
+.p-memory-claims-section .p-select {
+  min-height: 44px;
+}
+
+.p-memory-results,
+.p-memory-claims,
+.p-memory-decisions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.p-memory-result,
+.p-memory-claim,
+.p-memory-decision {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.p-memory-result__badges,
+.p-memory-claim__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.p-memory-result__text,
+.p-memory-claim__statement,
+.p-memory-decision__question,
+.p-memory-decision__answer {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-body-size);
+  overflow-wrap: anywhere;
+}
+
+.p-memory-result__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+}
+
+.p-memory-result__source,
+.p-memory-claim__source {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-mono-sm-size);
+  overflow-wrap: anywhere;
+}
+
+.p-memory-result__why {
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-accent-strong);
+  font: inherit;
+  cursor: pointer;
+}
+
+.p-memory-result__why:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.p-memory-result__details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+}
+
+.p-memory-result__details p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.p-memory-claim__detail {
+  display: grid;
+  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+
+.p-memory-claim__detail dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-label-size);
+  font-weight: var(--font-label-weight);
+  letter-spacing: var(--font-label-tracking);
+  text-transform: uppercase;
+}
+
+.p-memory-claim__detail dd {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-body-sm-size);
+  overflow-wrap: anywhere;
+}
+
+.p-memory-graph__canvas {
+  width: 100%;
+  height: auto;
+  max-height: 22rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.p-memory-graph__edge {
+  stroke: var(--color-border-strong);
+  stroke-width: 0.3;
+}
+
+.p-memory-graph__dot {
+  fill: var(--color-memory);
+  opacity: 0.6;
+}
+
+.p-memory-graph__dot--active {
+  fill: var(--color-accent);
+  opacity: 1;
+}
+
+.p-memory-graph__nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.p-memory-graph__node {
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.p-memory-graph__node[aria-pressed="true"] {
+  border-color: var(--color-memory);
+  box-shadow: var(--shadow-focus);
+}
+
+.p-memory-graph__node:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.p-memory-graph__detail {
+  display: grid;
+  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.p-memory-graph__detail dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-label-size);
+  font-weight: var(--font-label-weight);
+  letter-spacing: var(--font-label-tracking);
+  text-transform: uppercase;
+}
+
+.p-memory-graph__detail dd {
+  margin: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.p-memory-intent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .p-memory-search__controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .p-memory__section-header {
+    align-items: stretch;
+  }
+
+  .p-memory-claim__detail,
+  .p-memory-graph__detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

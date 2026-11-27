@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildOpenApiDocument } from '../src/index.js';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (relativePath: string): string => readFileSync(join(repoRoot, relativePath), 'utf8');
 
 describe('OpenAPI 3.1 document', () => {
   const document = buildOpenApiDocument();
@@ -74,5 +80,34 @@ describe('OpenAPI 3.1 document', () => {
       (parameter) => 'name' in parameter && parameter.name === 'project',
     );
     expect(projectParameter).toMatchObject({ in: 'query', required: false });
+  });
+
+  it('registers the memory read paths and the committed contract matches', () => {
+    for (const path of [
+      '/api/projects/{key}/memory/bundle',
+      '/api/intents/{id}/memory',
+      '/api/memory/health',
+    ]) {
+      expect(document.paths?.[path]?.get).toBeDefined();
+    }
+    expect(document.components?.schemas?.MemoryBundle).toBeDefined();
+    expect(document.components?.schemas?.MemoryHealth).toBeDefined();
+
+    const committed = JSON.parse(read('packages/contracts/openapi.json')) as typeof document;
+    expect(Object.keys(committed.paths ?? {})).toEqual(expect.arrayContaining([
+      '/api/projects/{key}/memory/bundle',
+      '/api/intents/{id}/memory',
+      '/api/memory/health',
+    ]));
+    expect(Object.keys(committed.components?.schemas ?? {})).toEqual(
+      expect.arrayContaining(['MemoryBundle', 'MemoryHealth']),
+    );
+
+    const webTypes = read('apps/web/src/api/schema.d.ts');
+    expect(webTypes).toContain('"/api/projects/{key}/memory/bundle"');
+    expect(webTypes).toContain('"/api/intents/{id}/memory"');
+    expect(webTypes).toContain('"/api/memory/health"');
+    expect(webTypes).toContain('MemoryBundle: {');
+    expect(webTypes).toContain('MemoryHealth: {');
   });
 });

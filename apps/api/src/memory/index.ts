@@ -15,6 +15,7 @@ import { MemorySearch } from './search.js';
 import { MemoryUnavailableError } from './types.js';
 
 export interface MemoryApi {
+  readonly degraded: Pick<DegradedRegistry, 'snapshot'>;
   readonly graph: Pick<MemoryGraphStore, 'snapshot'>;
   readonly claims: Pick<ClaimService, 'create' | 'validate' | 'get' | 'list' | 'contradictedIds'>;
   readonly search: Pick<MemorySearch, 'search'>;

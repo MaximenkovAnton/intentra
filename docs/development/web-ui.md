@@ -86,6 +86,9 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
 | `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |
+| `GET /api/projects/:key/memory/bundle` | the project claims (newest first, `?status=`/`?intent=` narrow) and the newest decisions |
+| `GET /api/intents/:id/memory` | the claims and decisions attached to one intent |
+| `GET /api/memory/health` | per-service `falkordb`/`qdrant`/`ollama` state behind `degraded` |
 
 Query budgets (inclusive statements per request, measured in the API tests): `/api/intents` 1..6,
 `/api/today` 1..10, `/api/me/context` 1..4, `/api/runners/:id` 1..6, `/api/search` 1..7. The budget
@@ -107,10 +110,15 @@ The OS `prefers-reduced-motion` rules take precedence over the preference.
 
 ## Memory
 
-The memory endpoints exist and are wired: the project memory surface calls
-`GET /api/projects/:key/memory/search`, and `GET /api/projects/:key/memory/graph` serves the graph
-snapshot. The intent Memory tab and the graph view are owned by `pulse-memory`, which replaces the
-current notice with the finished surface.
+`/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
+filter), the claim list from `GET /api/projects/:key/memory/bundle` (freshness, source, conflict, a
+detail sheet with the probe, expected result, verifier, commit and code reference), and the bounded
+graph from `GET /api/projects/:key/memory/graph` with node focus, a semantic list and the snapshot
+cap. `GET /api/memory/health` names the down service in a persistent banner while the Postgres
+reads stay usable; offline keeps the TanStack Query cache and offers «Обновить», viewers see «Только
+чтение и поиск». `/intents/:id/memory` renders the same claim list for one intent through
+`IntentMemoryBlock`. Claims are written only by the runner through the internal API, and
+`memory.updated` invalidates the `["memory"]` queries over the SSE stream.
 
 ## Roles
 

@@ -44,7 +44,15 @@ import { ClaimCheckSchema, DodResultSchema, GateStatusSchema, VerifyReportSchema
 import { DecisionSchema } from './decision.js';
 import { AcceptanceDodRowSchema, AcceptanceSchema, EvidenceSchema } from './evidence.js';
 import { EscalationSchema } from './escalation.js';
-import { MemoryGraphSchema, MemorySearchQuerySchema, MemorySearchResultSchema } from './memory.js';
+import {
+  ClaimSchema,
+  MemoryBundleQuerySchema,
+  MemoryBundleSchema,
+  MemoryGraphSchema,
+  MemoryHealthSchema,
+  MemorySearchQuerySchema,
+  MemorySearchResultSchema,
+} from './memory.js';
 import {
   ActiveJobRefSchema,
   ContextRoleSchema,
@@ -113,6 +121,10 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('SseEvent', SseEventSchema);
   registry.register('MemorySearchResult', MemorySearchResultSchema);
   registry.register('MemoryGraph', MemoryGraphSchema);
+  registry.register('Claim', ClaimSchema);
+  registry.register('MemoryBundle', MemoryBundleSchema);
+  registry.register('MemoryHealth', MemoryHealthSchema);
+  registry.register('MemoryBundleQuery', MemoryBundleQuerySchema);
   registry.register('ApiError', ApiErrorSchema);
   registry.register('Intent', IntentSchema);
   registry.register('IntentList', IntentListSchema);
@@ -777,6 +789,46 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       401: errorResponse('Authentication required'),
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/projects/{key}/memory/bundle',
+    tags: ['memory'],
+    security: [{ session: [] }],
+    summary: 'Project claims with the most recent decisions',
+    request: { params: ProjectParams, query: MemoryBundleQuerySchema },
+    responses: {
+      200: { description: 'Memory bundle', content: { 'application/json': { schema: MemoryBundleSchema } } },
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/intents/{id}/memory',
+    tags: ['memory'],
+    security: [{ session: [] }],
+    summary: 'Claims and decisions attached to one intent',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Intent memory bundle', content: { 'application/json': { schema: MemoryBundleSchema } } },
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/memory/health',
+    tags: ['memory'],
+    security: [{ session: [] }],
+    summary: 'Per-service degraded state of the memory backends',
+    responses: {
+      200: { description: 'Memory service health', content: { 'application/json': { schema: MemoryHealthSchema } } },
+      401: errorResponse('Authentication required'),
     },
   });
 

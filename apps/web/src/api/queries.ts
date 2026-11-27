@@ -30,7 +30,12 @@ export const queryKeys = {
   plan: (id: string) => ["intents", "plan", id] as const,
   jobs: (id: string) => ["intents", "jobs", id] as const,
   evidence: (id: string) => ["intents", "evidence", id] as const,
-  memorySearch: (key: string, q: string) => ["memory", "search", key, q] as const,
+  memorySearch: (key: string, q: string, kind: string) =>
+    ["memory", "search", key, q, kind] as const,
+  memoryBundle: (key: string, status: string) => ["memory", "bundle", key, status] as const,
+  memoryGraph: (key: string) => ["memory", "graph", key] as const,
+  memoryHealth: ["memory", "health"] as const,
+  intentMemory: (id: string) => ["memory", "intent", id] as const,
 }
 
 export const meQueryOptions = queryOptions({
@@ -377,16 +382,59 @@ export const useCreateRegistrationToken = (projectKey: string) =>
       ),
   })
 
-export const useMemorySearch = (projectKey: string, q: string) =>
+export const useMemorySearch = (projectKey: string, q: string, kind: string) =>
   useQuery({
-    queryKey: queryKeys.memorySearch(projectKey, q),
+    queryKey: queryKeys.memorySearch(projectKey, q, kind),
     queryFn: () =>
       unwrapResponse(
         api.GET("/api/projects/{key}/memory/search", {
-          params: { path: { key: projectKey }, query: { q } },
+          params: {
+            path: { key: projectKey },
+            query: { q, ...(kind === "" ? {} : { kind: kind as never }) },
+          },
         }),
       ),
     enabled: q.length > 0,
+  })
+
+export const useMemoryBundle = (projectKey: string, status: string) =>
+  useQuery({
+    queryKey: queryKeys.memoryBundle(projectKey, status),
+    networkMode: "always",
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/projects/{key}/memory/bundle", {
+          params: {
+            path: { key: projectKey },
+            query: status === "" ? {} : { status: status as never },
+          },
+        }),
+      ),
+  })
+
+export const useMemoryGraph = (projectKey: string) =>
+  useQuery({
+    queryKey: queryKeys.memoryGraph(projectKey),
+    networkMode: "always",
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/projects/{key}/memory/graph", { params: { path: { key: projectKey } } }),
+      ),
+  })
+
+export const useMemoryHealth = () =>
+  useQuery({
+    queryKey: queryKeys.memoryHealth,
+    networkMode: "always",
+    queryFn: () => unwrapResponse(api.GET("/api/memory/health")),
+    staleTime: 30_000,
+  })
+
+export const useIntentMemory = (intentId: string) =>
+  useQuery({
+    queryKey: queryKeys.intentMemory(intentId),
+    queryFn: () =>
+      unwrapResponse(api.GET("/api/intents/{id}/memory", { params: { path: { id: intentId } } })),
   })
 
 export const useLogout = () => {

@@ -1,92 +1,130 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { useApiErrorMessage } from "../api/errorMessages"
-import { useMemorySearch } from "../api/queries"
-import type { MemoryHit } from "../api/types"
-import { StatusBadge } from "../components/StatusBadge"
-import { claimTone } from "../ui/status"
+import { useMemoryBundle, useMemoryGraph, useMemoryHealth, useMyProjectRole } from "../api/queries"
+import { ClaimList, DecisionList } from "../components/memory/ClaimList"
+import { MemoryGraph } from "../components/memory/MemoryGraph"
+import { MemorySearch } from "../components/memory/MemorySearch"
+import { useOnline } from "../components/memory/useOnline"
+import { announce } from "../components/shell/LiveRegions"
+import { Banner, Button, Select, Skeleton } from "../ui/primitives"
 
-const statusOf = (hit: MemoryHit): string | null => {
-  const status = hit.meta?.["status"]
-  return typeof status === "string" ? status : null
-}
+const STATUS_FILTERS = ["fresh", "stale", "contradicted", "unverified"] as const
+const SERVICES = ["falkordb", "qdrant", "ollama"] as const
 
 export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
   const { t } = useTranslation()
-  const apiErrorMessage = useApiErrorMessage()
-  const [draft, setDraft] = useState("")
-  const [query, setQuery] = useState("")
-  const search = useMemorySearch(projectKey, query)
+  const online = useOnline()
+  const role = useMyProjectRole(projectKey)
+  const [status, setStatus] = useState("")
+  const bundle = useMemoryBundle(projectKey, status)
+  const graph = useMemoryGraph(projectKey)
+  const health = useMemoryHealth()
+
+  useEffect(() => {
+    if (!online) announce("connectivity", t("memory.offline"))
+  }, [online, t])
+
+  const refresh = (): void => {
+    void bundle.refetch()
+    void graph.refetch()
+    void health.refetch()
+  }
+
+  const healthData = health.data
+  const downServices =
+    healthData === undefined
+      ? []
+      : SERVICES.filter((service) => !(healthData.services.find((item) => item.service === service)?.ok ?? true))
 
   return (
-    <div className="page">
-      <section className="section" aria-labelledby="memory-search-title">
-        <h2 id="memory-search-title">{t("memory.searchTitle")}</h2>
-        <form
-          className="field"
-          onSubmit={(event) => {
-            event.preventDefault()
-            setQuery(draft.trim())
-          }}
+    <div className="p-memory">
+      {healthData !== undefined && healthData.degraded ? (
+        <Banner severity="warning">
+          {t("memory.degraded", {
+            services: downServices.map((service) => t(`memory.service.${service}`)).join(", "),
+          })}
+        </Banner>
+      ) : null}
+      {!online ? (
+        <Banner
+          severity="info"
+          action={
+            <Button variant="secondary" size="sm" onClick={refresh}>
+              {t("memory.refresh")}
+            </Button>
+          }
         >
-          <label className="field__label" htmlFor="memory-query">
-            {t("memory.queryLabel")}
-          </label>
-          <input
-            id="memory-query"
-            className="field__input"
-            value={draft}
-            maxLength={200}
-            placeholder={t("memory.queryPlaceholder")}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <button type="submit" className="button" disabled={draft.trim().length === 0}>
-            {t("memory.search")}
-          </button>
-        </form>
-        {query.length === 0 ? <p className="hint">{t("memory.searchHint")}</p> : null}
-        {search.status === "pending" ? <p role="status">{t("common.loading")}</p> : null}
-        {search.status === "error" ? (
-          <p className="field__error" role="alert">
-            {apiErrorMessage(search.error)}
-          </p>
+          {t("memory.offline")}
+        </Banner>
+      ) : null}
+      {role === "viewer" ? <p className="p-memory__readonly">{t("memory.readOnly")}</p> : null}
+
+      <MemorySearch projectKey={projectKey} />
+
+      <section className="p-memory-claims-section" aria-labelledby="memory-claims-title">
+        <header className="p-memory__section-header">
+          <h2 id="memory-claims-title" className="p-memory__section-title">
+            {t("memory.claimsTitle")}
+          </h2>
+          <Select
+            label={t("memory.freshnessLabel")}
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="">{t("memory.allFreshness")}</option>
+            {STATUS_FILTERS.map((value) => (
+              <option key={value} value={value}>
+                {t(`memory.statuses.${value}`)}
+              </option>
+            ))}
+          </Select>
+        </header>
+        {bundle.isPending ? (
+          <div role="status" className="p-memory__loading">
+            <span className="p-memory__muted">{t("common.loading")}</span>
+            <Skeleton lines={3} />
+          </div>
         ) : null}
-        {search.status === "success" ? (
-          <>
-            {search.data.degraded === true ? <p className="notice">{t("memory.degraded")}</p> : null}
-            {search.data.items.length === 0 ? (
-              <p className="muted">{t("memory.empty")}</p>
-            ) : (
-              <>
-                <p className="muted">
-                  {t("memory.resultCount", { count: search.data.items.length })}
-                </p>
-                <ul className="list">
-                  {search.data.items.map((hit) => {
-                    const status = statusOf(hit)
-                    return (
-                      <li key={hit.id} className="list__item list__item--stacked">
-                        <span className="badge-row">
-                          <span className="badge">{hit.kind}</span>
-                          {status === null ? null : (
-                            <StatusBadge
-                              label={t(`memory.statuses.${status}`, { defaultValue: status })}
-                              tone={claimTone(status)}
-                            />
-                          )}
-                          <span className="muted">
-                            {t("memory.score")} {hit.score.toFixed(3)}
-                          </span>
-                        </span>
-                        <span>{hit.text}</span>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </>
-            )}
-          </>
+        {bundle.isError ? (
+          <div className="p-memory__error" role="alert">
+            <p>{t("memory.loadError")}</p>
+            <Button variant="secondary" onClick={() => void bundle.refetch()}>
+              {t("memory.retry")}
+            </Button>
+          </div>
         ) : null}
+        {bundle.data === undefined ? null : <ClaimList claims={bundle.data.claims} />}
+        {bundle.data !== undefined && bundle.data.decisions.length > 0 ? (
+          <section aria-labelledby="memory-decisions-title" className="p-memory-decisions-section">
+            <h2 id="memory-decisions-title" className="p-memory__section-title">
+              {t("memory.decisionsTitle")}
+            </h2>
+            <DecisionList decisions={bundle.data.decisions} />
+          </section>
+        ) : null}
+      </section>
+
+      <section className="p-memory-graph-section" aria-labelledby="memory-graph-title">
+        <h2 id="memory-graph-title" className="p-memory__section-title">
+          {t("memory.graph.title")}
+        </h2>
+        {graph.isPending ? (
+          <div role="status" className="p-memory__loading">
+            <span className="p-memory__muted">{t("common.loading")}</span>
+            <Skeleton lines={2} />
+          </div>
+        ) : null}
+        {graph.isError ? (
+          <div className="p-memory__error" role="alert">
+            <p>{t("memory.graphError")}</p>
+            <Button variant="secondary" onClick={() => void graph.refetch()}>
+              {t("memory.retry")}
+            </Button>
+          </div>
+        ) : null}
+        {graph.data === undefined ? null : (
+          <MemoryGraph nodes={graph.data.nodes} edges={graph.data.edges} />
+        )}
       </section>
     </div>
   )
