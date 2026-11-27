@@ -1,65 +1,156 @@
-:root {
+:root,
+[data-theme="light"] {
   color-scheme: light;
-  --font-family-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-family-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, monospace;
+
+  --color-bg: #F5F8FA;
+  --color-bg-elevated: #FFFFFF;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #EDF2F5;
+  --color-surface-glass: #FFFFFFB8;
+  --color-border: #D8E1E8;
+  --color-border-strong: #788997;
+  --color-text: #0C1620;
+  --color-text-muted: #55636F;
+  --color-text-faint: #62707B;
+  --color-accent: #0E9F7E;
+  --color-accent-strong: #0B7A5E;
+  --color-accent-contrast: #04120E;
+  --color-info: #0B6FA4;
+  --color-memory: #6A4FD1;
+  --color-warning: #9A5B00;
+  --color-danger: #B3261E;
+  --color-success: #12734A;
+  --color-focus: #0C9777;
+  --color-overlay: #0C16208C;
+  --color-orb-highlight: #FFFFFFF2;
+
+  --font-family-sans: Inter, "Segoe UI", system-ui, sans-serif;
+  --font-family-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --font-display-size: 48px;
+  --font-display-weight: 700;
+  --font-display-line: 1.05;
+  --font-display-tracking: -0.03em;
+  --font-h1-size: 32px;
+  --font-h1-weight: 600;
+  --font-h1-line: 1.15;
+  --font-h1-tracking: -0.025em;
+  --font-h2-size: 24px;
+  --font-h2-weight: 600;
+  --font-h2-line: 1.25;
+  --font-h2-tracking: -0.02em;
+  --font-h3-size: 18px;
+  --font-h3-weight: 600;
+  --font-h3-line: 1.35;
+  --font-h3-tracking: -0.01em;
+  --font-body-size: 15px;
+  --font-body-weight: 400;
+  --font-body-line: 1.55;
+  --font-body-tracking: 0;
+  --font-body-sm-size: 13px;
+  --font-body-sm-weight: 400;
+  --font-body-sm-line: 1.5;
+  --font-body-sm-tracking: 0;
+  --font-label-size: 11px;
+  --font-label-weight: 600;
+  --font-label-line: 1.3;
+  --font-label-tracking: 0.04em;
+  --font-mono-sm-size: 12px;
+  --font-mono-sm-weight: 400;
+  --font-mono-sm-line: 1.4;
+  --font-mono-sm-tracking: 0;
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-full: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  --sidebar-width: 240px;
+  --rail-width: 72px;
+  --project-switcher-width: 320px;
+  --top-bar-height: 56px;
+  --bottom-bar-height: 64px;
+  --bottom-bar-height-safe: 84px;
+  --bottom-bar-safe-inset: 20px;
+  --bottom-bar-safe: env(safe-area-inset-bottom, 20px);
+  --touch-target: 44px;
+
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --duration-shimmer: 2400ms;
+  --duration-pulse-live: 3100ms;
+  --duration-pulse-wait: 3600ms;
+  --duration-pulse-memory: 3800ms;
+  --duration-orb: 4400ms;
+  --duration-current: 3100ms;
+  --ease-standard: cubic-bezier(.2,.7,.3,1);
+  --ease-enter: cubic-bezier(.16,1,.3,1);
+  --ease-linear: linear;
+
+  --shadow-1: 0 1px 2px rgba(12,22,32,.06), 0 8px 24px -18px rgba(12,22,32,.28);
+  --shadow-2: 0 2px 4px rgba(12,22,32,.08), 0 24px 64px -24px rgba(12,22,32,.35);
+  --glow-live: 0 0 40px -24px rgba(14,159,126,.35);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg: #05070A;
+  --color-bg-elevated: #090D12;
+  --color-surface: #0E131A;
+  --color-surface-muted: #141B24;
+  --color-surface-glass: #FFFFFF0D;
+  --color-border: #FFFFFF17;
+  --color-border-strong: #FFFFFF5C;
+  --color-text: #E8EEF5;
+  --color-text-muted: #A6B3C2;
+  --color-text-faint: #7C8B9C;
+  --color-accent: #4FF0C2;
+  --color-accent-strong: #1FCBA0;
+  --color-info: #56D8F2;
+  --color-memory: #A995FF;
+  --color-warning: #F2B35E;
+  --color-danger: #FF7C90;
+  --color-success: #4FF0C2;
+  --color-focus: #4FF0C2;
+  --color-overlay: #000000A6;
+
+  --shadow-1: inset 0 1px 0 rgba(255,255,255,.04), 0 24px 48px -44px rgba(0,0,0,.9);
+  --shadow-2: 0 40px 120px -32px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.06);
+  --glow-live: 0 0 60px -30px rgba(79,240,194,.45);
+}
+
+/* legacy compatibility */
+:root,
+[data-theme="light"] {
+  --color-accent-hover: var(--color-accent-strong);
+  --color-danger-hover: var(--color-danger);
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
   --font-size-lg: 1.25rem;
   --font-size-xl: 1.5rem;
   --font-size-2xl: 2rem;
+  --font-family-sans: Inter, "Segoe UI", system-ui, sans-serif;
+  --font-family-mono: "JetBrains Mono", ui-monospace, monospace;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-bold: 700;
   --line-height-tight: 1.25;
   --line-height-normal: 1.6;
-  --color-bg: #f6f7f9;
-  --color-surface: #ffffff;
-  --color-surface-muted: #eef1f5;
-  --color-border: #d5dbe3;
-  --color-border-strong: #9aa5b4;
-  --color-text: #17202b;
-  --color-text-muted: #5a6778;
-  --color-accent: #2f5bd6;
-  --color-accent-contrast: #ffffff;
-  --color-accent-hover: #2449b3;
-  --color-danger: #b3261e;
-  --color-danger-hover: #8c1d17;
-  --color-success: #1e6b3a;
-  --color-focus: #2f5bd6;
-  --color-overlay: rgba(23, 32, 43, 0.55);
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
-  --space-7: 3rem;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-full: 999px;
-  --shadow-card: 0 1px 2px rgba(23, 32, 43, 0.08), 0 4px 16px rgba(23, 32, 43, 0.06);
-  --shadow-focus: 0 0 0 3px rgba(47, 91, 214, 0.45);
-  --transition-fast: 120ms ease;
-}
-
-[data-theme="dark"] {
-  color-scheme: dark;
-  --color-bg: #10151c;
-  --color-surface: #171e27;
-  --color-surface-muted: #1f2833;
-  --color-border: #2c3846;
-  --color-border-strong: #4a5a6d;
-  --color-text: #e8edf3;
-  --color-text-muted: #a2afbf;
-  --color-accent: #7aa2ff;
-  --color-accent-contrast: #10151c;
-  --color-accent-hover: #9ab8ff;
-  --color-danger: #ff8a80;
-  --color-danger-hover: #ffb4ac;
-  --color-success: #7bd99b;
-  --color-focus: #9ab8ff;
-  --color-overlay: rgba(0, 0, 0, 0.65);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.3);
-  --shadow-focus: 0 0 0 3px rgba(154, 184, 255, 0.45);
+  --shadow-card: var(--shadow-1);
+  --shadow-focus: 0 0 0 3px color-mix(in srgb, var(--color-focus) 45%, transparent);
+  --transition-fast: var(--duration-fast) ease;
 }

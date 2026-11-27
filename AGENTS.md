@@ -54,8 +54,10 @@ documented in `docs/development/commands.md`; use those names instead of inventi
 - Authentication is OIDC only (Pocket ID). Do not add passwords, registration, password reset or
   stored identity-provider credentials.
 - Web UI: use CSS tokens for colors, typography and spacing (no raw hex or px for colors/fonts),
-  keep RU/EN strings in i18n resources, preserve accessibility, and do not add a mobile UI (out of
-  scope for v1).
+  keep RU/EN strings in i18n resources, and preserve accessibility. The mobile web and the PWA
+  are first-class targets: every screen ships with full parity between desktop and phone — one
+  responsive React app, not a desktop-only app with a separate mobile build, and a screen is not
+  done until it works on a phone and in the installed PWA.
 - Tests: Vitest; colocate package tests under `test/` (`apps/api/test`,
   `packages/contracts/test`) and Playwright e2e under `apps/web/e2e`. API tests use
   `fastify.inject`; Postgres integration tests use `TEST_DATABASE_URL` and skip when it is unset.

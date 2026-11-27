@@ -1,6 +1,6 @@
 import type { Finding, GateStatus, Job, Stage } from "../api/types"
 
-export type Tone = "neutral" | "success" | "danger" | "warning"
+export type Tone = "neutral" | "success" | "danger" | "warning" | "info" | "memory"
 
 export const jobTone = (status: Job["status"]): Tone => {
   switch (status) {

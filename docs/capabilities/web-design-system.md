@@ -1,0 +1,49 @@
+# web-design-system
+
+status: delivered
+owner: pulse-foundation
+
+## What it is
+
+The Pulse design foundation every web screen consumes: the 39-entry colour token layer with
+type/radius/spacing/motion/elevation scales and the derived orb highlight, self-hosted variable
+fonts, the 25-icon set with the logo mark and presence orb, 26 presentational primitives with
+keyboard and accessibility contracts, the AppShell skeleton with three polite live regions, and
+the DEV-only `/design` gallery. The approved design contract stays tracked at
+`_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/DESIGN.md` and `EXPERIENCE.md`; this map and
+[ADR-0001](../adr/0001-pulse-design-foundation.md) record how the foundation implements it.
+
+## Entry points
+
+entry points:
+- apps/web/src/styles/tokens.css
+- apps/web/src/styles/fonts.css
+- apps/web/src/styles/base.css
+- apps/web/src/styles/primitives.css
+- apps/web/src/styles/shell.css
+- apps/web/src/ui/primitives
+- apps/web/src/ui/icons
+- apps/web/src/ui/brand
+- apps/web/src/components/shell
+- apps/web/src/pages/DesignGalleryPage.tsx
+
+`apps/web/src/ui/primitives` holds the 26 primitives, `apps/web/src/components/shell` the
+unmounted shell skeleton, and `apps/web/src/pages/DesignGalleryPage.tsx` is reachable only in
+DEV through the `import.meta.env.DEV` guard in `src/router.tsx`.
+
+## Tests
+
+tests:
+- apps/web/src/styles/*.test.ts
+- apps/web/src/ui/primitives/*.test.tsx
+- apps/web/src/ui/icons/icons.test.tsx
+- apps/web/src/ui/brand/brand.test.tsx
+- apps/web/src/components/shell/*.test.tsx
+- apps/web/src/pages/DesignGalleryPage.test.tsx
+- apps/web/src/theme/*.test.ts
+
+The bundle budget that belongs to the same foundation is measured by
+`apps/web/scripts/check-budget.mjs` (`pnpm --filter @intentra/web budget`, after `build`) and
+proved on fixtures by `apps/web/scripts/budget.test.mjs`. The truth of this capability map and
+of the development docs is checked by `apps/web/src/docs/docs.test.ts` and
+`apps/web/src/docs/capabilities.test.ts`.
