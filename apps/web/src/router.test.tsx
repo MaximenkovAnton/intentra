@@ -6,11 +6,14 @@ import {
   buildEvidence,
   intentDetail,
   intentId,
+  intentMessageList,
+  intentOverview,
   intentSummary,
   member,
   meContext,
   project,
   specBundle,
+  specVersionList,
   today,
   user,
 } from "./test/fixtures"
@@ -57,6 +60,9 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planFixture),
   [`GET /api/intents/${intentId}/jobs`]: () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(buildEvidence),
+  [`GET /api/intents/${intentId}/overview`]: () => jsonResponse(intentOverview),
+  [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
+  [`GET /api/intents/${intentId}/spec/versions`]: () => jsonResponse(specVersionList),
   [`GET /api/intents/${intentId}/memory`]: () =>
     jsonResponse({
       claims: [
@@ -281,12 +287,12 @@ describe("authenticated routes", () => {
     expect(screen.queryByRole("heading", { name: "Alpha" })).toBeNull()
   })
 
-  it("keeps every intent deep link on its own tab", async () => {
+  it("keeps every intent deep link on its own tab and selects exactly one tab", async () => {
     await i18n.changeLanguage("ru")
 
     const tabs: ReadonlyArray<{ path: string; text: string }> = [
-      { path: `/intents/${intentId}`, text: "Карточка интента" },
-      { path: `/intents/${intentId}/spec`, text: "Спека" },
+      { path: `/intents/${intentId}`, text: "Дальше: Проверка" },
+      { path: `/intents/${intentId}/spec`, text: "Текст последней версии (v2)" },
       { path: `/intents/${intentId}/critic`, text: "Находки критика" },
       { path: `/intents/${intentId}/plan`, text: "План сборки" },
       { path: `/intents/${intentId}/build`, text: "Стадии" },
@@ -303,6 +309,10 @@ describe("authenticated routes", () => {
         expect(screen.queryByText("Память недоступна в этом инкременте.")).toBeNull()
       }
       expect(view.router.state.location.pathname).toBe(tab.path)
+      const selected = document.querySelectorAll('[role="tab"][aria-selected="true"]')
+      expect(selected, tab.path).toHaveLength(1)
+      const panel = document.querySelector('[role="tabpanel"]')
+      expect(panel?.getAttribute("aria-labelledby"), tab.path).toBe(selected[0]?.id)
       expect(screen.queryByRole("heading", { name: "Вход в Intentra" })).toBeNull()
       view.unmount()
     }

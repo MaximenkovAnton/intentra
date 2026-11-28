@@ -85,3 +85,20 @@ export const claimTone = (status: string): Tone => {
       return "neutral"
   }
 }
+
+export type AcceptanceStatus = "passed" | "failed" | "pending" | "waived" | "not-verified"
+
+export const acceptanceTone = (status: AcceptanceStatus): Tone => {
+  switch (status) {
+    case "passed":
+      return "success"
+    case "failed":
+      return "danger"
+    case "pending":
+      return "warning"
+    case "waived":
+      return "info"
+    case "not-verified":
+      return "neutral"
+  }
+}

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useEvidence, useFindings, useRunners } from "../api/queries"
+import { useEvidence, useFindings } from "../api/queries"
+import { useRunnerList } from "../api/readModels"
 import { readDiffSummary, readJobKind, readJobLinks, readJobTaskId } from "../api/results"
 import type { Job } from "../api/types"
 import { StatusBadge } from "../components/StatusBadge"
@@ -59,7 +60,7 @@ export const IntentBuildTab = ({ intentId }: { intentId: string }) => {
   const { t, i18n } = useTranslation()
   const evidence = useEvidence(intentId)
   const findings = useFindings(intentId)
-  const runners = useRunners()
+  const runners = useRunnerList()
   const apiErrorMessage = useApiErrorMessage()
   const locale = i18n.resolvedLanguage ?? "ru"
 

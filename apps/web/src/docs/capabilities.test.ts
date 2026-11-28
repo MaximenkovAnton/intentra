@@ -149,7 +149,7 @@ describe("capability map", () => {
     ]) {
       expect(statusById.get(id), `${id} must be delivered by this change`).toBe("status: delivered")
     }
-    expect(statusById.get("web-intent-workspace")).toBe("status: planned")
+    expect(statusById.get("web-intent-workspace")).toBe("status: delivered")
 
     const designSystem = rows.find((row) => row.id === "web-design-system")
     expect(designSystem?.status).toBe("status: delivered")

@@ -10,6 +10,7 @@ export type SheetProps = {
   children: ReactNode
   closeLabel: string
   footer?: ReactNode
+  side?: "right"
 }
 
 const DIALOG_MIN_WIDTH = 768
@@ -22,6 +23,7 @@ export const Sheet = ({
   children,
   closeLabel,
   footer,
+  side,
 }: SheetProps) => {
   const [isBottomSheet, setIsBottomSheet] = useState(false)
   const openerRef = useRef<HTMLElement | null>(null)
@@ -55,7 +57,15 @@ export const Sheet = ({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="p-dialog__overlay" />
-        <div className={isBottomSheet ? "p-sheet p-sheet--bottom" : "p-sheet"}>
+        <div
+          className={
+            isBottomSheet
+              ? "p-sheet p-sheet--bottom"
+              : side === "right"
+                ? "p-sheet p-sheet--side"
+                : "p-sheet"
+          }
+        >
           <DialogPrimitive.Content className="p-dialog__content" aria-modal={true}>
             <div className="p-dialog__header">
               <DialogPrimitive.Title className="p-dialog__title">{title}</DialogPrimitive.Title>

@@ -3,14 +3,22 @@ import { screen, waitFor } from "@testing-library/react"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
+  acceptanceEvidence,
   alphaContextProject,
   betaContextProject,
+  intentDetail,
+  intentId,
+  intentMemory,
+  intentMessageList,
+  intentOverview,
   intentSummary,
   meContext,
   member,
   project,
   runnerList,
   runnerSummaryList,
+  specBundle,
+  specVersionList,
   today,
   user,
 } from "../test/fixtures"
@@ -30,6 +38,15 @@ const appRoutes = {
     jsonResponse({ items: [member("owner")], nextCursor: null }),
   "GET /api/runners": () => jsonResponse(runnerList),
   "GET /api/projects/alpha/runners": () => jsonResponse(runnerSummaryList),
+  [`GET /api/intents/${intentId}`]: () => jsonResponse(intentDetail),
+  [`GET /api/intents/${intentId}/overview`]: () => jsonResponse(intentOverview),
+  [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
+  [`GET /api/intents/${intentId}/spec`]: () => jsonResponse(specBundle),
+  [`GET /api/intents/${intentId}/spec/versions`]: () => jsonResponse(specVersionList),
+  [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(acceptanceEvidence),
+  [`GET /api/intents/${intentId}/memory`]: () => jsonResponse(intentMemory),
+  [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
+  [`GET /api/intents/${intentId}/plan`]: () => jsonResponse({ tasks: [] }),
   "GET /api/search": () =>
     jsonResponse({
       query: "alp",
@@ -76,6 +93,13 @@ const routes = [
   { path: "/projects/alpha/settings", heading: "Alpha" },
   { path: "/projects/alpha/runners", heading: "Alpha" },
   { path: "/runners", heading: "Runner’ы" },
+  { path: `/intents/${intentId}`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/spec`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/critic`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/plan`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/build`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/memory`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/evidence`, heading: "Хранить интенты" },
 ] as const
 
 describe("owned surfaces", () => {

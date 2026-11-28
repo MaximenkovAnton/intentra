@@ -141,6 +141,29 @@ describe("repository documentation", () => {
     }
   })
 
+  it("documents the intent workspace overview and its drawer", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+
+    expect(webUi).toContain("?office=1")
+    expect(webUi).not.toContain("remain with `pulse-intent-workspace`")
+    expect(webUi).not.toContain("belong to `pulse-intent-workspace`")
+    const limitsAt = webUi.indexOf("## Limits of this increment")
+    expect(limitsAt).toBeGreaterThan(-1)
+    const limitsEnd = webUi.indexOf("\n## ", limitsAt + 1)
+    const limits = webUi.slice(limitsAt, limitsEnd === -1 ? undefined : limitsEnd)
+    expect(limits).not.toContain("Intent overview")
+    for (const literal of [
+      "/intents/:id/spec",
+      "/intents/:id/critic",
+      "/intents/:id/plan",
+      "/intents/:id/build",
+      "/intents/:id/memory",
+      "/intents/:id/evidence",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+  })
+
   it("documents the Pulse screen data flow and ADR-0005", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     const adrPath = "docs/adr/0005-pulse-screen-data-flow.md"

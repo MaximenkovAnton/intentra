@@ -1,22 +1,57 @@
 # web-intent-workspace
 
-status: planned
+status: delivered
 owner: pulse-intent-workspace
 
 ## What it is
 
-The workspace around one intent: the seven tabs — overview/shell, spec, critic, plan, build
-(diff summary and gates), memory and evidence — with the StageRail, progress and escalation
-surfaces that the design system provides.
+The Pulse case file for one intent: header with the project and status, statement, stage rail with
+the truthful position, «Сейчас», «Требует вас», spec summary, memory preview, changed files, the
+truthful acceptance card and «Дальше», composed from the read models with per-block states, plus
+the seven deep-linked tabs — overview, spec, critic, plan, build, memory and evidence — the
+`?office=1` front-office drawer, the escalation answer sheet and the mobile sticky action.
 
-## Current state
+## Entry points
 
-`apps/web/src/pages/IntentShellPage.tsx` and the tab pages implement the seven tabs;
-`src/router.tsx` registers `/intents/:id` with the `spec`, `critic`, `plan`, `build`, `memory`
-and `evidence` children. The screens predate the Pulse primitives.
+entry points:
+- `apps/web/src/pages/IntentOverviewPage.tsx`
+- `apps/web/src/pages/IntentShellPage.tsx`
+- `apps/web/src/pages/intentWorkspace.ts`
+- `apps/web/src/pages/IntentSpecTab.tsx`
+- `apps/web/src/pages/IntentCriticTab.tsx`
+- `apps/web/src/pages/IntentPlanTab.tsx`
+- `apps/web/src/pages/IntentBuildTab.tsx`
+- `apps/web/src/pages/IntentMemoryTab.tsx`
+- `apps/web/src/pages/IntentEvidenceTab.tsx`
+- `apps/web/src/components/intent`
+- `apps/web/src/api/readModels.ts`
+- `apps/web/src/styles/screens.css`
 
-## Done when
+## Tests
 
-`pulse-intent-workspace` rewrites the workspace on the design system (StageRail, WeekPulse,
-primitives, mobile parity), and the row becomes `status: delivered` with the entry points and
-tests that exist then.
+tests:
+- `apps/web/src/pages/IntentOverviewPage.test.tsx`
+- `apps/web/src/pages/intentWorkspace.test.ts`
+- `apps/web/src/components/intent/FrontOfficeDrawer.test.tsx`
+- `apps/web/src/components/intent/IntentTabs.test.tsx`
+- `apps/web/src/pages/IntentSpecTab.test.tsx`
+- `apps/web/src/pages/IntentEvidenceTab.test.tsx`
+- `apps/web/src/pages/IntentPlanTab.test.tsx`
+- `apps/web/src/pages/IntentShellPage.test.tsx`
+- `apps/web/src/router.test.tsx`
+- `apps/web/src/pages/screens.a11y.test.tsx`
+
+## Contract
+
+The screen composes the merged read models (`/api/intents/:id/overview`, `/messages`,
+`/spec/versions`, intent detail, spec, evidence with its `acceptance` block, findings, plan,
+memory) and the `/api/me/context` role; it adds no endpoint. Acceptance is truthful: the card reads
+`evidence.acceptance`, and without it the spec bundle is labelled as not verified. The drawer
+reuses the `Sheet` side variant; the routed tablist keeps every tab a real URL.
+
+## Shortcuts
+
+- Spec-version switching changes the version metadata; the body is always the latest version and is
+  labelled. Upgrade: an endpoint serving a version body.
+- The file diff comes from the opaque `job.result` through `readDiffSummary`; no file content is
+  fetched. Upgrade: a typed file-level diff in a read model.
