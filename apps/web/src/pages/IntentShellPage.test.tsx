@@ -16,6 +16,7 @@ import {
   user,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
+import { createWaitingUpdateManager } from "../test/pwaUpdate"
 
 const routes = (status: string, overrides: Record<string, (request: Request) => Response | Promise<Response>> = {}) => ({
   "GET /api/auth/me": () => jsonResponse(user),
@@ -101,5 +102,21 @@ describe("IntentShellPage", () => {
     await waitFor(() => {
       expect(cancelCalls).toBe(1)
     })
+  })
+
+  it("defers the update while the rework form has unsaved input", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes("awaiting_acceptance"))
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}`)
+
+    await userEventApi.click(
+      await screen.findByRole("button", { name: "Отправить на доработку" }),
+    )
+    await userEventApi.type(screen.getByLabelText("Причина доработки"), "Исправить гейт")
+
+    const { manager, postMessage } = createWaitingUpdateManager()
+    expect(await manager.requestUpdate()).toBe("deferred")
+    expect(postMessage).not.toHaveBeenCalled()
   })
 })

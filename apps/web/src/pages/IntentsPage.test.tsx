@@ -377,4 +377,23 @@ describe("IntentsPage", () => {
       expect(urlsFor(fetchMock, "/api/intents")).toHaveLength(2)
     })
   })
+
+  it("keeps the cached intents when a refetch fails", async () => {
+    let fail = false
+    installRoutes(meContext, {
+      "GET /api/intents": () =>
+        fail ? Promise.reject(new Error("offline")) : jsonResponse(intentSummaryList),
+    })
+    const user = userEvent.setup()
+    renderApp("/intents?project=alpha")
+
+    expect(await screen.findByRole("table", { name: "Интенты" })).toBeInTheDocument()
+    fail = true
+    await user.click(screen.getByRole("button", { name: "Обновить" }))
+
+    expect(
+      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("table", { name: "Интенты" })).toBeInTheDocument()
+  })
 })

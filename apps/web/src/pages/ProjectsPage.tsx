@@ -41,6 +41,9 @@ export const ProjectsPage = () => {
         </div>
       </header>
       <LiveStatusBanner online={online} />
+      {context.isError && context.data !== undefined ? (
+        <Banner severity="warning">{t("common.staleData")}</Banner>
+      ) : null}
       {context.isPending ? (
         <div className="p-screen__cards" aria-busy="true">
           <Skeleton lines={3} />
@@ -48,7 +51,7 @@ export const ProjectsPage = () => {
           <Skeleton lines={3} />
         </div>
       ) : null}
-      {context.isError ? (
+      {context.isError && context.data === undefined ? (
         <Banner
           severity="actionError"
           action={
@@ -60,7 +63,7 @@ export const ProjectsPage = () => {
           {t("projects.loadError")}
         </Banner>
       ) : null}
-      {context.isSuccess ? (
+      {context.data !== undefined ? (
         projects.length === 0 ? (
           <EmptyState title={t("projects.empty")} description={t("projects.subtitle")} />
         ) : (

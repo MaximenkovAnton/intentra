@@ -11,6 +11,7 @@ export const en: typeof ru = {
     close: "Close",
     save: "Save",
     notAvailable: "Not available",
+    staleData: "No connection. Showing the last loaded data.",
   },
   nav: {
     primary: "Primary navigation",
@@ -867,6 +868,17 @@ export const en: typeof ru = {
       title: "Email",
       optOut: "You can unsubscribe using the link in any email.",
     },
+  },
+  pwa: {
+    sectionTitle: "Application",
+    install: "Install application",
+    installIos: "Share → Add to Home Screen",
+    installed: "Application installed",
+    unsupported: "Installation is unavailable in this browser",
+    updateAvailable: "A new version is available",
+    updateAvailableSettings: "Update available",
+    updateAction: "Update",
+    updateBlocked: "You have unsaved changes. Save them or close the window, then update.",
   },
   notFound: {
     title: "Page not found",

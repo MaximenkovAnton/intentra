@@ -97,7 +97,9 @@ AC-6 Раннеры: глобальный и проектный список, he
 AC-7 Память: поиск, граф, claims со свежестью, degraded, память интента.
 AC-8 Уведомления: inbox, колокол, unread, user SSE, in-app тосты; read model переживает рестарт.
 AC-9 Каналы: push/Telegram/email настраиваются, тихие часы, opt-out, секреты только в env.
-AC-10 PWA: installable, offline shell, update-тост, push handler, кэш чистится при logout.
+AC-10 PWA: installable (CDP `Page.getInstallabilityErrors` на собранном образе + ручной чек-лист
+установки Chrome; Lighthouse PWA-аудит больше не существует), offline shell, update-тост,
+push handler, кэш чистится при logout.
 AC-11 E2E трёх сценариев (Антон/Марина/Виктор) + a11y/контраст/мобильные размеры зелёные;
 нет console errors; старые маршруты редиректят.
 AC-12 Документы и карта возможностей обновлены; гейты зелёные.

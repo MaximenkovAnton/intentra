@@ -2,7 +2,13 @@ import { act, render, screen } from "@testing-library/react"
 import { createElement } from "react"
 import { describe, expect, it, vi } from "vitest"
 import { ThemeProvider, useTheme } from "./ThemeProvider"
-import { readStoredMode, resolveTheme, THEME_STORAGE_KEY } from "./theme"
+import {
+  applyTheme,
+  readStoredMode,
+  resolveTheme,
+  THEME_COLORS,
+  THEME_STORAGE_KEY,
+} from "./theme"
 
 type MediaListener = (event: { matches: boolean; media: string }) => void
 
@@ -77,5 +83,19 @@ describe("theme", () => {
 
     window.localStorage.setItem(THEME_STORAGE_KEY, "unexpected")
     expect(readStoredMode()).toBeNull()
+  })
+
+  it("writes the resolved theme into the theme-color meta", () => {
+    const meta = document.createElement("meta")
+    meta.setAttribute("name", "theme-color")
+    meta.setAttribute("content", THEME_COLORS.dark)
+    document.head.append(meta)
+
+    applyTheme("light")
+    expect(meta.getAttribute("content")).toBe("#F5F8FA")
+    applyTheme("dark")
+    expect(meta.getAttribute("content")).toBe("#05070A")
+    expect(THEME_COLORS).toEqual({ light: "#F5F8FA", dark: "#05070A" })
+    meta.remove()
   })
 })

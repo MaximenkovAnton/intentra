@@ -69,7 +69,14 @@ export const TodayPage = () => {
         : (me.data?.projects.find((entry) => entry.key === projectKey)?.role ?? null)
   const editable = canEdit(role)
 
-  const statusBanner = <LiveStatusBanner stream={stream} online={online} />
+  const statusBanner = (
+    <>
+      <LiveStatusBanner stream={stream} online={online} />
+      {today.isError && today.data !== undefined ? (
+        <Banner severity="warning">{t("common.staleData")}</Banner>
+      ) : null}
+    </>
+  )
 
   const header = (
     <header className="p-screen__header">
@@ -144,7 +151,7 @@ export const TodayPage = () => {
     )
   }
 
-  if (today.isError) {
+  if (today.isError && today.data === undefined) {
     return (
       <div className="p-screen">
         {statusBanner}
@@ -170,6 +177,16 @@ export const TodayPage = () => {
   }
 
   const payload = today.data
+
+  if (payload === undefined) {
+    return (
+      <div className="p-screen" aria-busy="true">
+        {statusBanner}
+        {header}
+        <Skeleton lines={3} />
+      </div>
+    )
+  }
 
   if (payload.project === null) {
     return (

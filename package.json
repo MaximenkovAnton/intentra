@@ -16,7 +16,8 @@
     "db:generate": "pnpm --filter @intentra/api db:generate",
     "db:migrate": "pnpm --filter @intentra/api db:migrate",
     "openapi": "pnpm --filter @intentra/contracts openapi",
-    "e2e": "pnpm --filter @intentra/web e2e"
+    "e2e": "pnpm --filter @intentra/web e2e",
+    "e2e:pwa": "bash scripts/e2e-pwa-image.sh"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

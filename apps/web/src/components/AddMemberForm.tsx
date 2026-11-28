@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useAddMember } from "../api/queries"
 import type { AddMemberInput } from "../api/types"
+import { useUnsavedWork } from "../pwa/unsavedWork"
 
 type MemberRole = AddMemberInput["role"]
 
@@ -22,6 +23,7 @@ export const AddMemberForm = ({ projectKey }: { projectKey: string }) => {
   const emailId = useId()
   const emailErrorId = useId()
   const roleId = useId()
+  useUnsavedWork(email.trim() !== "" || role !== "viewer")
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()

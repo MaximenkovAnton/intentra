@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { isAuthRequiredError } from "./api/errors"
-import { meQueryOptions } from "./api/queries"
+import { meQueryOptions, queryKeys } from "./api/queries"
 import { INTENT_STATUSES, STAGE_KINDS } from "./api/types"
 import type { IntentStatus, StageKindValue } from "./api/types"
 import { sanitizeReturnTo } from "./auth/returnTo"
@@ -141,7 +141,10 @@ const authenticatedRoute = createRoute({
     try {
       await context.queryClient.ensureQueryData(meQueryOptions)
     } catch (error) {
-      if (!isAuthRequiredError(error)) throw error
+      if (!isAuthRequiredError(error)) {
+        if (context.queryClient.getQueryData(queryKeys.me) === undefined) throw error
+        return
+      }
       throw redirect({
         to: "/login",
         search: { returnTo: sanitizeReturnTo(location.href) },

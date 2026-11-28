@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useProjects } from "../api/queries"
+import { Banner } from "../ui/primitives"
 
 export const MemoryPage = () => {
   const { t } = useTranslation()
@@ -15,12 +16,15 @@ export const MemoryPage = () => {
         <p className="page__subtitle">{t("memory.subtitle")}</p>
       </header>
       {projects.status === "pending" ? <p role="status">{t("common.loading")}</p> : null}
-      {projects.status === "error" ? (
+      {projects.isError && projects.data !== undefined ? (
+        <Banner severity="warning">{t("common.staleData")}</Banner>
+      ) : null}
+      {projects.status === "error" && projects.data === undefined ? (
         <p className="field__error" role="alert">
           {apiErrorMessage(projects.error)}
         </p>
       ) : null}
-      {projects.status === "success" ? (
+      {projects.data !== undefined ? (
         projects.data.items.length === 0 ? (
           <p className="muted">{t("memory.chooseProject")}</p>
         ) : (

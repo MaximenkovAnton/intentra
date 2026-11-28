@@ -124,6 +124,9 @@ export const IntentsPage = () => {
         </div>
       </header>
       <LiveStatusBanner stream={status} online={online} />
+      {intents.isError && intents.data !== undefined ? (
+        <Banner severity="warning">{t("common.staleData")}</Banner>
+      ) : null}
       {context.isSuccess && createProjectKey === null ? (
         <p className="p-screen__meta">{t("intents.viewerReadOnly")}</p>
       ) : null}
@@ -175,7 +178,7 @@ export const IntentsPage = () => {
           ))}
         </Select>
       </div>
-      {intents.isError ? (
+      {intents.isError && intents.data === undefined ? (
         <Banner
           severity="actionError"
           action={
@@ -192,7 +195,7 @@ export const IntentsPage = () => {
           <Skeleton lines={4} />
         </section>
       ) : null}
-      {intents.isSuccess ? (
+      {intents.data !== undefined ? (
         <section className="p-screen__section" aria-busy={intents.isFetching || undefined}>
           {items.length === 0 ? (
             <EmptyState

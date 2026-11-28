@@ -18,6 +18,7 @@ const CAPABILITY_IDS = [
   "web-memory",
   "web-settings",
   "web-notifications",
+  "web-pwa",
 ] as const
 
 const OWNERS = new Set([
@@ -99,7 +100,7 @@ describe("capability map", () => {
     expect(existsSync(join(repoRoot, indexPath))).toBe(true)
     const rows = parseRows(read(indexPath))
 
-    expect(rows).toHaveLength(10)
+    expect(rows).toHaveLength(11)
     expect(rows.map((row) => row.id)).toEqual([...CAPABILITY_IDS])
 
     for (const row of rows) {
@@ -151,6 +152,11 @@ describe("capability map", () => {
       expect(statusById.get(id), `${id} must be delivered by this change`).toBe("status: delivered")
     }
     expect(statusById.get("web-intent-workspace")).toBe("status: delivered")
+    expect(statusById.get("web-pwa")).toBe("status: delivered")
+
+    const pwa = rows.find((row) => row.id === "web-pwa")
+    expect(pwa?.owner).toBe("pulse-pwa")
+    expect(pwa?.file).toBe("web-pwa.md")
 
     const designSystem = rows.find((row) => row.id === "web-design-system")
     expect(designSystem?.status).toBe("status: delivered")
@@ -184,7 +190,7 @@ describe("capability map", () => {
 
   it("maps ten capabilities including web-notifications", () => {
     const rows = parseRows(read(indexPath))
-    expect(rows).toHaveLength(10)
+    expect(rows).toHaveLength(11)
 
     const notifications = rows.find((row) => row.id === "web-notifications")
     expect(notifications).toBeDefined()
@@ -222,7 +228,7 @@ describe("capability map", () => {
 
   it("keeps ten rows and names the channel entry points", () => {
     const rows = parseRows(read(indexPath))
-    expect(rows).toHaveLength(10)
+    expect(rows).toHaveLength(11)
 
     const notifications = rows.find((row) => row.id === "web-notifications")
     expect(notifications).toBeDefined()

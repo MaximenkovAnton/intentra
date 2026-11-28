@@ -1,9 +1,12 @@
 import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { i18n } from "../i18n"
+import { startInstallCapture } from "../pwa/install"
+import { updateManager } from "../pwa/updateManager"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import { user } from "../test/fixtures"
+import { createInstallEnvironment, installPromptEvent } from "../test/pwaUpdate"
 import { renderWithProviders } from "../test/render"
 import { SettingsPage } from "./SettingsPage"
 
@@ -41,5 +44,41 @@ describe("SettingsPage", () => {
 
     const link = await screen.findByRole("link", { name: "Каналы уведомлений" })
     expect(link).toHaveAttribute("href", "/settings/notifications")
+  })
+
+  it("shows the install row in settings", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
+    const { environment, emit } = createInstallEnvironment()
+    startInstallCapture(environment)
+    emit(
+      "beforeinstallprompt",
+      installPromptEvent("accepted", {
+        prompt: vi.fn(async () => undefined),
+        preventDefault: vi.fn(),
+      }),
+    )
+    renderWithProviders(<SettingsPage />)
+
+    expect(
+      await screen.findByRole("button", { name: "Установить приложение" }),
+    ).toBeInTheDocument()
+  })
+
+  it("shows the pending update in settings after the toast is dismissed", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
+    const registration = {
+      active: { state: "activated" },
+      waiting: { state: "installed", postMessage: vi.fn(), addEventListener: () => undefined },
+      update: async () => undefined,
+    } as unknown as ServiceWorkerRegistration
+    updateManager.noteWaiting(registration)
+    updateManager.dismiss()
+    renderWithProviders(<SettingsPage />)
+
+    expect(await screen.findByText("Доступно обновление")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Обновить" })).toBeInTheDocument()
+    updateManager.reset()
   })
 })

@@ -129,7 +129,7 @@ export const NotificationsPage = () => {
             </Button>
           }
         >
-          {t("notifications.degraded")}
+          {t("common.staleData")}
         </Banner>
       ) : null}
       {isColdError ? (

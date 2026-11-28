@@ -6,7 +6,7 @@ export type ToastSeverity = "success" | "info" | "warning" | "danger"
 export type ToastProps = {
   severity: ToastSeverity
   message: string
-  action?: { label: string; onClick: () => void }
+  action?: { label: string; onClick: () => void; id?: string }
   onDismiss?: () => void
   dismissLabel?: string
   autoDismiss?: boolean
@@ -46,7 +46,7 @@ export const Toast = ({
     <div className={`p-toast p-toast--${severity}`} role={isStatus ? "status" : "alert"}>
       <span className="p-toast__message">{message}</span>
       {action === undefined ? null : (
-        <button type="button" className="p-toast__action" onClick={action.onClick}>
+        <button type="button" className="p-toast__action" id={action.id} onClick={action.onClick}>
           {action.label}
         </button>
       )}

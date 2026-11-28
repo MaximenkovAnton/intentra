@@ -8,6 +8,10 @@ import { useLogout } from "../../api/queries"
 import { useMeContext } from "../../api/readModels"
 import type { ProjectAccess } from "../../auth/permissions"
 import { revokeChannelPush } from "../../channels/push"
+import { PwaUpdateToast } from "../pwa/PwaUpdateToast"
+import { readCache } from "../../pwa/readCache"
+import { clearRuntimeCaches } from "../../pwa/runtime"
+import { sessionBus } from "../../pwa/session"
 import { BottomBar } from "./BottomBar"
 import { CommandPalette } from "./CommandPalette"
 import { LiveRegions } from "./LiveRegions"
@@ -22,11 +26,27 @@ import { TopBar } from "./TopBar"
 import { useActiveProjectKey } from "./activeProject"
 import { useIsCompact } from "./useIsCompact"
 
-type AppShellProps = {
-  children?: ReactNode
+type ShellPwaDeps = {
+  revokePush: () => Promise<void>
+  clearReadCache: () => Promise<void>
+  clearRuntime: () => Promise<void>
+  announceSignOut: () => void
 }
 
-export const AppShell = ({ children }: AppShellProps) => {
+const defaultPwaDeps: ShellPwaDeps = {
+  revokePush: revokeChannelPush,
+  clearReadCache: () => readCache.clear(),
+  clearRuntime: clearRuntimeCaches,
+  announceSignOut: () => sessionBus.announceSignOut(),
+}
+
+type AppShellProps = {
+  children?: ReactNode
+  pwa?: Partial<ShellPwaDeps>
+}
+
+export const AppShell = ({ children, pwa }: AppShellProps) => {
+  const deps: ShellPwaDeps = { ...defaultPwaDeps, ...pwa }
   const { t } = useTranslation()
   const navigate = useNavigate()
   const activeKey = useActiveProjectKey()
@@ -80,7 +100,17 @@ export const AppShell = ({ children }: AppShellProps) => {
 
   const handleLogout = () => {
     void (async () => {
-      await revokeChannelPush()
+      const bestEffort = async (action: () => Promise<void>): Promise<void> => {
+        try {
+          await action()
+        } catch {
+          return
+        }
+      }
+      await deps.revokePush()
+      await bestEffort(deps.clearReadCache)
+      await bestEffort(deps.clearRuntime)
+      deps.announceSignOut()
       try {
         const result = await logout.mutateAsync()
         if (result?.redirectUrl) {
@@ -128,6 +158,7 @@ export const AppShell = ({ children }: AppShellProps) => {
         <BottomBar onOpenMore={() => setMoreOpen(true)} />
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
         <NotificationToasts arrivals={arrivals} />
+        <PwaUpdateToast />
         <MoreSheet
           open={moreOpen}
           onOpenChange={setMoreOpen}

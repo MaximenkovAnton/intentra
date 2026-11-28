@@ -226,6 +226,59 @@ describe("repository documentation", () => {
     }
   })
 
+  it("documents the PWA capability and ADR-0008", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0008-pwa-offline-shell.md"
+    const adr = readDoc(adrPath)
+    const capability = readDoc("docs/capabilities/web-pwa.md")
+    const index = readDoc("docs/capabilities/index.md")
+
+    expect(index).toContain("| 11 | `web-pwa` | status: delivered | `pulse-pwa` |")
+    expect(capability).toContain("status: delivered")
+    expect(capability).toContain("owner: pulse-pwa")
+    for (const entry of [
+      "apps/web/public/manifest.webmanifest",
+      "apps/web/public/sw.js",
+      "apps/web/src/pwa/readCache.ts",
+      "apps/web/src/pwa/runtime.ts",
+      "scripts/e2e-pwa-image.sh",
+    ]) {
+      expect(capability).toContain(entry)
+    }
+
+    const pwaAt = webUi.indexOf("## PWA, offline and install")
+    expect(pwaAt).toBeGreaterThan(-1)
+    for (const literal of [
+      "/manifest.webmanifest",
+      "/sw.js",
+      "intentra-precache-",
+      "intentra.read-cache",
+      "intentra.read-cache.voided",
+      "intentra.session",
+      "ownerId",
+      "e2e:pwa",
+      "initials",
+      "worker-src",
+      "manifest-src",
+      "style-src-attr",
+    ]) {
+      expect(webUi, `web-ui.md PWA section must document ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "Status: accepted",
+      "CDP Page.getInstallabilityErrors",
+      "intentra-precache-",
+      "intentra.read-cache",
+      "intentra.read-cache.voided",
+      "rollback",
+      "intentra.session",
+      "ownerId",
+    ]) {
+      expect(adr, `ADR-0008 must contain ${literal}`).toContain(literal)
+    }
+  })
+
   it("documents the notification channels and ADR-0007", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     const adrPath = "docs/adr/0007-notification-channels.md"

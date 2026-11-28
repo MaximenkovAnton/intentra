@@ -10,6 +10,7 @@ import { canEdit, canManage } from "../auth/permissions"
 import { FrontOfficeDrawer } from "../components/intent/FrontOfficeDrawer"
 import { IntentTabs } from "../components/intent/IntentTabs"
 import { StatusBadge } from "../components/StatusBadge"
+import { useUnsavedWork } from "../pwa/unsavedWork"
 import { projectRole } from "./intentWorkspace"
 import { Button } from "../ui/primitives/Button"
 import { Dialog } from "../ui/primitives/Dialog"
@@ -27,6 +28,7 @@ const ReworkForm = ({ intentId, onClose }: { intentId: string; onClose: () => vo
   const [reason, setReason] = useState("")
   const [target, setTarget] = useState<ReworkTarget>("build")
   const [error, setError] = useState<string | null>(null)
+  useUnsavedWork(reason.trim() !== "" || target !== "build")
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()

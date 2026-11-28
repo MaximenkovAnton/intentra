@@ -1,0 +1,14 @@
+export const PRECACHE_PREFIX = "intentra-precache-"
+export const RUNTIME_PREFIX = "intentra-runtime-"
+export const READ_CACHE_DB = "intentra.read-cache"
+export const READ_CACHE_STORE = "keyval-store"
+export const READ_CACHE_KEY = "keyval"
+export const READ_CACHE_BUSTER = "intentra-pwa-v1"
+export const READ_CACHE_VOIDED_KEY = "intentra.read-cache.voided"
+export const UPDATE_STORAGE_KEY = "intentra.pwa.update"
+export const UPDATE_RELOAD_KEY = "intentra.pwa.update-reload"
+export const SESSION_CHANNEL_NAME = "intentra.session"
+export const PRECACHE_BUDGET = 2097152
+export const READ_CACHE_TTL_MS = 604800000
+export const READ_CACHE_CAP_BYTES = 4194304
+export const UPDATE_POLL_MS = 900000

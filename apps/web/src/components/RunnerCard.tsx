@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { ActiveJobRef, Runner } from "../api/types"
 import { formatDuration } from "../i18n/format"
+import { useUnsavedWork } from "../pwa/unsavedWork"
 import { Badge, Button, Card, Input } from "../ui/primitives"
 import { runnerTone } from "../ui/status"
 
@@ -31,6 +32,7 @@ export const RunnerCard = ({
   const { t } = useTranslation()
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState(runner.name)
+  useUnsavedWork(renaming && name !== runner.name)
   const activity =
     runner.lastSeenAt === null
       ? t("runners.never")

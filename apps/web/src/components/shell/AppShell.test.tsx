@@ -312,4 +312,45 @@ describe("AppShell", () => {
       Reflect.deleteProperty(navigator, "serviceWorker")
     }
   })
+
+  it("clears the caches best-effort and still logs out when a clear rejects", async () => {
+    const order: string[] = []
+    const fetchMock = installApiMock({
+      "GET /api/me/context": () => jsonResponse(meContext),
+      "GET /api/auth/me": () => jsonResponse(meContext.user),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+      "POST /api/auth/logout": () => {
+        order.push("logout")
+        return jsonResponse({ redirectUrl: null })
+      },
+    })
+    const deps = {
+      revokePush: async () => {
+        order.push("revoke")
+      },
+      clearReadCache: async () => {
+        order.push("clear")
+        throw new Error("clear failed")
+      },
+      clearRuntime: async () => {
+        order.push("runtime")
+      },
+      announceSignOut: () => {
+        order.push("announce")
+      },
+    }
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell pwa={deps} />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+
+    await user.click(screen.getByRole("button", { name: "Меню пользователя" }))
+    await user.click(await screen.findByRole("button", { name: "Выйти" }))
+
+    await waitFor(() => {
+      expect(order).toEqual(["revoke", "clear", "runtime", "announce", "logout"])
+    })
+    expect(requestsTo(fetchMock, "POST", "/api/auth/logout")).toHaveLength(1)
+  })
 })

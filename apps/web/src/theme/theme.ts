@@ -8,6 +8,11 @@ export const THEME_STORAGE_KEY = "intentra.theme"
 
 export const THEME_QUERY = "(prefers-color-scheme: dark)"
 
+export const THEME_COLORS = {
+  light: "#F5F8FA",
+  dark: "#05070A",
+} as const satisfies Record<ResolvedTheme, string>
+
 export const DEFAULT_THEME_MODE: ThemeMode = "dark"
 
 export const isThemeMode = (value: unknown): value is ThemeMode =>
@@ -26,6 +31,8 @@ export const resolveTheme = (mode: ThemeMode): ResolvedTheme =>
 
 export const applyTheme = (theme: ResolvedTheme): void => {
   document.documentElement.dataset.theme = theme
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta !== null) meta.setAttribute("content", THEME_COLORS[theme])
 }
 
 export const subscribeToSystemTheme = (listener: () => void): (() => void) => {

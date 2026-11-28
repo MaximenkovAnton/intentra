@@ -195,4 +195,26 @@ describe("ProjectsPage", () => {
     expect(screen.getByRole("button", { name: "Обновить" })).toBeEnabled()
     fireEvent(window, new Event("online"))
   })
+
+  it("keeps the cached projects when a refetch fails", async () => {
+    let fail = false
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(meContext.user),
+      "GET /api/me/context": () =>
+        fail ? Promise.reject(new Error("offline")) : jsonResponse(meContext),
+    })
+    const user = userEvent.setup()
+    renderApp("/projects")
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Проекты" })).toBeInTheDocument()
+    const main = screen.getByRole("main")
+    expect(await within(main).findByText("Alpha")).toBeInTheDocument()
+    fail = true
+    await user.click(screen.getByRole("button", { name: "Обновить" }))
+
+    expect(
+      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
+    ).toBeInTheDocument()
+    expect(within(main).getByText("Alpha")).toBeInTheDocument()
+  })
 })
