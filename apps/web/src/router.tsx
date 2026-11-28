@@ -1,273 +1,387 @@
-import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router"
-import { AuthenticatedLayout } from "./components/AuthenticatedLayout"
+import type { QueryClient } from "@tanstack/react-query"
+import type { createMemoryHistory } from "@tanstack/react-router"
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Outlet,
+  redirect,
+} from "@tanstack/react-router"
+import { useTranslation } from "react-i18next"
+import { isAuthRequiredError } from "./api/errors"
+import { meQueryOptions, queryKeys } from "./api/queries"
+import { INTENT_STATUSES, STAGE_KINDS } from "./api/types"
+import type { IntentStatus, StageKindValue } from "./api/types"
+import { sanitizeReturnTo } from "./auth/returnTo"
 import { AuthErrorPage } from "./pages/AuthErrorPage"
-import { IntentShellPage } from "./pages/IntentShellPage"
-import { IntentBuildTab } from "./pages/IntentBuildTab"
-import { IntentCriticTab } from "./pages/IntentCriticTab"
-import { IntentEvidenceTab } from "./pages/IntentEvidenceTab"
-import { IntentMemoryTab } from "./pages/IntentMemoryTab"
-import { IntentOfficeTab } from "./pages/IntentOfficeTab"
-import { IntentPlanTab } from "./pages/IntentPlanTab"
-import { IntentSpecTab } from "./pages/IntentSpecTab"
-import { ProjectIntentsPage } from "./pages/ProjectIntentsPage"
-import { ProjectMembersPage } from "./pages/ProjectMembersPage"
-import { ProjectMemoryPage } from "./pages/ProjectMemoryPage"
-import { ProjectOverviewPage } from "./pages/ProjectOverviewPage"
-import { ProjectRunnersPage } from "./pages/ProjectRunnersPage"
-import { ProjectSettingsPage } from "./pages/ProjectSettingsPage"
-import { RunnersPage } from "./pages/RunnersPage"
-import { SettingsPage } from "./pages/SettingsPage"
+import { LandingPage } from "./pages/LandingPage"
 import { LoginPage } from "./pages/LoginPage"
-import { MemoryPage } from "./pages/MemoryPage"
 import { NotFoundPage } from "./pages/NotFoundPage"
-import { ProjectShellPage } from "./pages/ProjectShellPage"
-import { ProjectsPage } from "./pages/ProjectsPage"
+import { PublicLayout } from "./components/PublicLayout"
+import { RouteMetadata } from "./components/RouteMetadata"
+import { SignedInRedirect } from "./components/SignedInRedirect"
 
+export type RouterContext = { queryClient: QueryClient }
 
-const RootLayout = () => <Outlet />
-
-const rootRoute = createRootRoute({ component: RootLayout })
-
-const loginRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/login",
-  component: LoginPage,
-})
-
-type AuthErrorSearch = {
-  error?: string
+const RoutePendingScreen = () => {
+  const { t } = useTranslation()
+  return (
+    <main className="p-status" aria-busy="true">
+      <p role="status">{t("common.loading")}</p>
+    </main>
+  )
 }
 
-const authErrorRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/auth/error",
-  validateSearch: (search: Record<string, unknown>): AuthErrorSearch => ({
-    error: typeof search.error === "string" ? search.error : undefined,
-  }),
-  component: AuthErrorRouteComponent,
+const RouteErrorScreen = () => {
+  const { t } = useTranslation()
+  return (
+    <main className="p-status" role="alert">
+      {t("errors.boot")}
+    </main>
+  )
+}
+
+const RootLayout = () => (
+  <>
+    <RouteMetadata />
+    <Outlet />
+  </>
+)
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: RootLayout,
+  pendingComponent: RoutePendingScreen,
+  errorComponent: RouteErrorScreen,
 })
 
-function AuthErrorRouteComponent() {
+const publicLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "public",
+  component: PublicLayout,
+})
+
+const LandingRouteComponent = () => (
+  <>
+    <SignedInRedirect />
+    <LandingPage />
+  </>
+)
+
+const landingRoute = createRoute({
+  getParentRoute: () => publicLayoutRoute,
+  path: "/",
+  staticData: { titleKey: "titles.landing" },
+  component: LandingRouteComponent,
+})
+
+type LoginSearch = { returnTo?: string }
+
+const loginSearch = (search: Record<string, unknown>): LoginSearch => ({
+  returnTo: typeof search.returnTo === "string" ? search.returnTo : undefined,
+})
+
+const LoginRouteComponent = () => {
+  const search = loginRoute.useSearch()
+  return (
+    <>
+      <SignedInRedirect />
+      <LoginPage returnTo={search.returnTo} />
+    </>
+  )
+}
+
+const loginRoute = createRoute({
+  getParentRoute: () => publicLayoutRoute,
+  path: "/login",
+  validateSearch: loginSearch,
+  staticData: { titleKey: "titles.login" },
+  component: LoginRouteComponent,
+})
+
+type AuthErrorSearch = { error?: string }
+
+const AuthErrorRouteComponent = () => {
   const search = authErrorRoute.useSearch()
   return <AuthErrorPage errorCode={search.error} />
 }
 
+const authErrorRoute = createRoute({
+  getParentRoute: () => publicLayoutRoute,
+  path: "/auth/error",
+  validateSearch: (search: Record<string, unknown>): AuthErrorSearch => ({
+    error: typeof search.error === "string" ? search.error : undefined,
+  }),
+  staticData: { titleKey: "titles.authError" },
+  component: AuthErrorRouteComponent,
+})
+
+const notFoundRoute = createRoute({
+  getParentRoute: () => publicLayoutRoute,
+  path: "/$",
+  staticData: { titleKey: "titles.notFound" },
+  component: NotFoundPage,
+})
+
+const designRoute = import.meta.env.DEV
+  ? createRoute({
+      getParentRoute: () => publicLayoutRoute,
+      path: "/design",
+      component: lazyRouteComponent(
+        () => import("./pages/DesignGalleryPage"),
+        "DesignGalleryPage",
+      ),
+    })
+  : undefined
+
 const authenticatedRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "authenticated",
-  component: AuthenticatedLayout,
+  beforeLoad: async ({ context, location }) => {
+    try {
+      await context.queryClient.ensureQueryData(meQueryOptions)
+    } catch (error) {
+      if (!isAuthRequiredError(error)) {
+        if (context.queryClient.getQueryData(queryKeys.me) === undefined) throw error
+        return
+      }
+      throw redirect({
+        to: "/login",
+        search: { returnTo: sanitizeReturnTo(location.href) },
+        replace: true,
+      })
+    }
+  },
+  component: lazyRouteComponent(
+    () => import("./components/AuthenticatedShell"),
+    "AuthenticatedShell",
+  ),
+  pendingComponent: RoutePendingScreen,
+  pendingMs: 0,
+  staticData: { titleKey: "titles.projects" },
 })
 
-const projectsRoute = createRoute({
+type ProjectSearch = { project?: string }
+
+const projectSearch = (search: Record<string, unknown>): ProjectSearch => ({
+  project: typeof search.project === "string" ? search.project : undefined,
+})
+
+type IntentsSearch = {
+  project?: string
+  status?: IntentStatus
+  stage?: StageKindValue
+}
+
+const intentsSearch = (search: Record<string, unknown>): IntentsSearch => ({
+  project: typeof search.project === "string" ? search.project : undefined,
+  status:
+    typeof search.status === "string" &&
+    (INTENT_STATUSES as readonly string[]).includes(search.status)
+      ? (search.status as IntentStatus)
+      : undefined,
+  stage:
+    typeof search.stage === "string" && (STAGE_KINDS as readonly string[]).includes(search.stage)
+      ? (search.stage as StageKindValue)
+      : undefined,
+})
+
+const todayRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
-  path: "/",
-  component: ProjectsPage,
+  path: "/today",
+  validateSearch: projectSearch,
+  staticData: { titleKey: "titles.today" },
+  component: lazyRouteComponent(() => import("./pages/TodayPage"), "TodayPage"),
 })
 
-const projectsAliasRoute = createRoute({
+const notificationsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
-  path: "/projects",
-  component: ProjectsPage,
+  path: "/notifications",
+  staticData: { titleKey: "titles.notifications" },
+  component: lazyRouteComponent(
+    () => import("./pages/NotificationsPage"),
+    "NotificationsPage",
+  ),
 })
 
-const projectRoute = createRoute({
+const intentsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
-  path: "/projects/$key",
-  component: ProjectRouteComponent,
+  path: "/intents",
+  validateSearch: intentsSearch,
+  staticData: { titleKey: "titles.intents" },
+  component: lazyRouteComponent(() => import("./pages/IntentsPage"), "IntentsPage"),
 })
 
-function ProjectRouteComponent() {
-  const { key } = projectRoute.useParams()
-  return <ProjectShellPage projectKey={key} />
-}
-
-const projectIndexRoute = createRoute({
-  getParentRoute: () => projectRoute,
-  path: "/",
-  component: ProjectIndexRouteComponent,
+const intentSearch = (search: Record<string, unknown>): { office?: "1" } => ({
+  office: search.office === "1" || search.office === 1 ? "1" : undefined,
 })
-
-function ProjectIndexRouteComponent() {
-  const { key } = projectRoute.useParams()
-  return <ProjectOverviewPage projectKey={key} />
-}
-
-const projectMembersRoute = createRoute({
-  getParentRoute: () => projectRoute,
-  path: "members",
-  component: ProjectMembersRouteComponent,
-})
-
-function ProjectMembersRouteComponent() {
-  const { key } = projectRoute.useParams()
-  return <ProjectMembersPage projectKey={key} />
-}
-
-const projectSettingsRoute = createRoute({
-  getParentRoute: () => projectRoute,
-  path: "settings",
-  component: ProjectSettingsRouteComponent,
-})
-
-function ProjectSettingsRouteComponent() {
-  const { key } = projectRoute.useParams()
-  return <ProjectSettingsPage projectKey={key} />
-}
-
-const projectRunnersRoute = createRoute({
-  getParentRoute: () => projectRoute,
-  path: "runners",
-  component: ProjectRunnersRouteComponent,
-})
-
-function ProjectRunnersRouteComponent() {
-  const { key } = projectRoute.useParams()
-  return <ProjectRunnersPage projectKey={key} />
-}
-
-const projectIntentsRoute = createRoute({
-  getParentRoute: () => projectRoute,
-  path: "intents",
-  component: ProjectIntentsRouteComponent,
-})
-
-function ProjectIntentsRouteComponent() {
-  const { key } = projectRoute.useParams()
-  return <ProjectIntentsPage projectKey={key} />
-}
-
-const projectMemoryRoute = createRoute({
-  getParentRoute: () => projectRoute,
-  path: "memory",
-  component: ProjectMemoryRouteComponent,
-})
-
-function ProjectMemoryRouteComponent() {
-  const { key } = projectRoute.useParams()
-  return <ProjectMemoryPage projectKey={key} />
-}
 
 const intentRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/intents/$id",
-  component: IntentRouteComponent,
+  validateSearch: intentSearch,
+  staticData: { titleKey: "titles.intent" },
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentLayoutRoute"),
 })
-
-function IntentRouteComponent() {
-  const { id } = intentRoute.useParams()
-  return <IntentShellPage intentId={id} />
-}
 
 const intentIndexRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "/",
-  component: IntentIndexRouteComponent,
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentIndexRoute"),
 })
-
-function IntentIndexRouteComponent() {
-  const { id } = intentRoute.useParams()
-  return <IntentOfficeTab intentId={id} />
-}
 
 const intentSpecRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "spec",
-  component: IntentSpecRouteComponent,
+  staticData: { titleKey: "titles.intentSpec" },
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentSpecRoute"),
 })
-
-function IntentSpecRouteComponent() {
-  const { id } = intentRoute.useParams()
-  return <IntentSpecTab intentId={id} />
-}
 
 const intentCriticRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "critic",
-  component: IntentCriticRouteComponent,
+  staticData: { titleKey: "titles.intentCritic" },
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentCriticRoute"),
 })
-
-function IntentCriticRouteComponent() {
-  const { id } = intentRoute.useParams()
-  return <IntentCriticTab intentId={id} />
-}
 
 const intentPlanRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "plan",
-  component: IntentPlanRouteComponent,
+  staticData: { titleKey: "titles.intentPlan" },
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentPlanRoute"),
 })
-
-function IntentPlanRouteComponent() {
-  const { id } = intentRoute.useParams()
-  return <IntentPlanTab intentId={id} />
-}
 
 const intentBuildRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "build",
-  component: IntentBuildRouteComponent,
+  staticData: { titleKey: "titles.intentBuild" },
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentBuildRoute"),
 })
-
-function IntentBuildRouteComponent() {
-  const { id } = intentRoute.useParams()
-  return <IntentBuildTab intentId={id} />
-}
 
 const intentMemoryRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "memory",
-  component: IntentMemoryTab,
+  staticData: { titleKey: "titles.intentMemory" },
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentMemoryRoute"),
 })
 
 const intentEvidenceRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "evidence",
-  component: IntentEvidenceRouteComponent,
+  staticData: { titleKey: "titles.intentEvidence" },
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentEvidenceRoute"),
 })
 
-function IntentEvidenceRouteComponent() {
-  const { id } = intentRoute.useParams()
-  return <IntentEvidenceTab intentId={id} />
-}
+const projectsRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/projects",
+  staticData: { titleKey: "titles.projects" },
+  component: lazyRouteComponent(() => import("./pages/ProjectsPage"), "ProjectsPage"),
+})
+
+const projectRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/projects/$key",
+  staticData: { titleKey: "titles.projectOverview" },
+  component: lazyRouteComponent(() => import("./pages/ProjectRoutePages"), "ProjectLayoutRoute"),
+})
+
+const projectIndexRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "/",
+  staticData: { titleKey: "titles.projectOverview" },
+  component: lazyRouteComponent(() => import("./pages/ProjectRoutePages"), "ProjectOverviewRoute"),
+})
+
+const projectMembersRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "members",
+  staticData: { titleKey: "titles.projectMembers" },
+  component: lazyRouteComponent(() => import("./pages/ProjectRoutePages"), "ProjectMembersRoute"),
+})
+
+const projectSettingsRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "settings",
+  staticData: { titleKey: "titles.projectSettings" },
+  component: lazyRouteComponent(() => import("./pages/ProjectRoutePages"), "ProjectSettingsRoute"),
+})
+
+const projectRunnersRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "runners",
+  staticData: { titleKey: "titles.projectRunners" },
+  component: lazyRouteComponent(() => import("./pages/ProjectRoutePages"), "ProjectRunnersRoute"),
+})
+
+const projectIntentsRedirectRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "intents",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/intents", search: { project: params.key }, replace: true })
+  },
+})
+
+const projectMemoryRedirectRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "memory",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/memory", search: { project: params.key }, replace: true })
+  },
+})
+
+type RunnersSearch = { runner?: string }
+
+const runnersSearch = (search: Record<string, unknown>): RunnersSearch => ({
+  runner:
+    typeof search.runner === "string" && search.runner.trim() !== "" ? search.runner : undefined,
+})
 
 const runnersRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/runners",
-  component: RunnersPage,
+  validateSearch: runnersSearch,
+  staticData: { titleKey: "titles.runners" },
+  component: lazyRouteComponent(() => import("./pages/RunnersPage"), "RunnersPage"),
 })
 
 const memoryRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/memory",
-  component: MemoryPage,
+  validateSearch: projectSearch,
+  staticData: { titleKey: "titles.memory" },
+  component: lazyRouteComponent(() => import("./pages/MemorySurfacePage"), "MemorySurfacePage"),
 })
 
 const settingsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/settings",
-  component: SettingsPage,
+  staticData: { titleKey: "titles.settings" },
+  component: lazyRouteComponent(() => import("./pages/SettingsPage"), "SettingsPage"),
 })
 
-const notFoundRoute = createRoute({
+const notificationChannelsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
-  path: "/$",
-  component: NotFoundPage,
+  path: "/settings/notifications",
+  staticData: { titleKey: "titles.notificationChannels" },
+  component: lazyRouteComponent(
+    () => import("./pages/NotificationSettingsPage"),
+    "NotificationSettingsPage",
+  ),
 })
 
 export const routeTree = rootRoute.addChildren([
-  loginRoute,
-  authErrorRoute,
+  publicLayoutRoute.addChildren([
+    landingRoute,
+    loginRoute,
+    authErrorRoute,
+    notFoundRoute,
+    ...(designRoute === undefined ? [] : [designRoute]),
+  ]),
   authenticatedRoute.addChildren([
-    projectsRoute,
-    projectsAliasRoute,
-    projectRoute.addChildren([
-      projectIndexRoute,
-      projectMembersRoute,
-      projectSettingsRoute,
-      projectRunnersRoute,
-      projectIntentsRoute,
-      projectMemoryRoute,
-    ]),
+    todayRoute,
+    notificationsRoute,
+    intentsRoute,
     intentRoute.addChildren([
       intentIndexRoute,
       intentSpecRoute,
@@ -277,17 +391,46 @@ export const routeTree = rootRoute.addChildren([
       intentMemoryRoute,
       intentEvidenceRoute,
     ]),
+    projectsRoute,
+    projectRoute.addChildren([
+      projectIndexRoute,
+      projectMembersRoute,
+      projectSettingsRoute,
+      projectRunnersRoute,
+      projectIntentsRedirectRoute,
+      projectMemoryRedirectRoute,
+    ]),
     runnersRoute,
     memoryRoute,
     settingsRoute,
-    notFoundRoute,
+    notificationChannelsRoute,
   ]),
 ])
 
-export const router = createRouter({ routeTree, defaultPreload: "intent" })
+export const createAppRouter = (
+  queryClient: QueryClient,
+  history?: ReturnType<typeof createMemoryHistory>,
+) =>
+  createRouter({
+    routeTree,
+    context: { queryClient },
+    ...(history === undefined ? {} : { history }),
+    defaultPreload: "intent",
+    scrollRestoration: true,
+    defaultPendingComponent: RoutePendingScreen,
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
+    defaultErrorComponent: RouteErrorScreen,
+  })
+
+export type AppRouter = ReturnType<typeof createAppRouter>
 
 declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router
+    router: AppRouter
+  }
+
+  interface StaticDataRouteOption {
+    titleKey?: string
   }
 }

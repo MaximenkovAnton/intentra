@@ -1,180 +1,161 @@
-import { Link } from "@tanstack/react-router"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import {
-  useCreateRegistrationToken,
-  useMe,
-  useMyProjectRole,
-  useRevokeRunner,
-  useRotateRunnerToken,
-  useRunners,
-} from "../api/queries"
-import { canManage, manageRunner } from "../auth/permissions"
-import { RunnerUpdateCell } from "../components/RunnerUpdateCell"
-import { StatusBadge } from "../components/StatusBadge"
+import { useCreateRegistrationToken, useRevokeRunner, useRotateRunnerToken } from "../api/queries"
+import { useMeContext, useProjectRunners, useRenameRunner } from "../api/readModels"
+import { manageRunner } from "../auth/permissions"
+import { useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
+import { RunnerCard } from "../components/RunnerCard"
+import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
 import { formatDateTime } from "../i18n/format"
-import { runnerTone } from "../ui/status"
+import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
+
+const SKELETON_CARDS = 3
 
 export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
   const { t, i18n } = useTranslation()
-  const runners = useRunners()
-  const me = useMe()
-  const role = useMyProjectRole(projectKey)
-  const manage = canManage(role)
+  const locale = i18n.resolvedLanguage ?? "ru"
+  const runners = useProjectRunners(projectKey)
+  const context = useMeContext()
+  const createToken = useCreateRegistrationToken(projectKey)
+  const renameRunner = useRenameRunner()
   const revokeRunner = useRevokeRunner()
   const rotateToken = useRotateRunnerToken()
-  const createToken = useCreateRegistrationToken(projectKey)
   const apiErrorMessage = useApiErrorMessage()
-  const locale = i18n.resolvedLanguage ?? "ru"
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const now = useHeartbeatClock(useOnline())
+
+  const user = context.data?.user
+  const isAdmin = user?.isAdmin === true
+  const projectRole = isAdmin
+    ? "admin"
+    : (context.data?.projects.find((project) => project.key === projectKey)?.role ?? null)
+  const canManageProject = isAdmin || projectRole === "owner"
+  const items = runners.data?.items ?? []
+  const refresh = () => {
+    void runners.refetch()
+  }
 
   return (
-    <section className="section" aria-labelledby="project-runners-title">
-      <h2 id="project-runners-title">{t("runners.title")}</h2>
-      <p className="hint">{t("runners.subtitle", { key: projectKey })}</p>
-      {manage ? (
-        <div>
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => createToken.mutate()}
-            disabled={createToken.isPending}
-          >
-            {t("runners.token.create")}
-          </button>
+    <section className="p-screen__section" aria-labelledby="project-runners-title">
+      <header className="p-screen__header">
+        <div className="p-screen__heading">
+          <h2 id="project-runners-title">{t("runners.title")}</h2>
+          <p className="p-screen__meta">{t("runners.subtitle", { key: projectKey })}</p>
         </div>
-      ) : (
-        <p className="hint">{t("runners.token.readOnly")}</p>
-      )}
+        <div className="p-screen__toolbar">
+          <Button size="sm" variant="secondary" onClick={refresh}>
+            {t("runners.refresh")}
+          </Button>
+          {canManageProject ? (
+            <Button
+              size="sm"
+              loading={createToken.isPending}
+              onClick={() => {
+                createToken.mutate()
+              }}
+            >
+              {t("runners.projectToken")}
+            </Button>
+          ) : (
+            <span className="p-screen__meta">{t("runners.token.readOnly")}</span>
+          )}
+        </div>
+      </header>
+
       {createToken.isError ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(createToken.error)}
-        </p>
+        <Banner severity="actionError">{apiErrorMessage(createToken.error)}</Banner>
       ) : null}
-      {createToken.data !== undefined ? (
-        <div className="section">
-          <code className="token-value">{createToken.data.token}</code>
-          <p className="hint">{t("runners.token.hint")}</p>
-          <p className="muted">
-            {t("runners.token.expires", { date: formatDateTime(createToken.data.expiresAt, locale) })}
+      {createToken.data === undefined ? null : (
+        <div className="p-screen__rows">
+          <p className="p-screen__meta">{t("runners.token.title")}</p>
+          <code>{createToken.data.token}</code>
+          <p className="p-screen__meta">
+            {t("runners.token.expires", {
+              date: formatDateTime(createToken.data.expiresAt, locale),
+            })}
           </p>
+          <p className="p-screen__meta">{t("runners.token.hint")}</p>
         </div>
+      )}
+      {rotateToken.data === undefined ? null : (
+        <Banner severity="info">
+          <span className="p-screen__inline">
+            <span>{t("runners.rotateHint")}</span>
+            <code>{rotateToken.data.token}</code>
+          </span>
+        </Banner>
+      )}
+      {rotateToken.isError ? (
+        <Banner severity="actionError">{apiErrorMessage(rotateToken.error)}</Banner>
       ) : null}
-      {rotateToken.data !== undefined ? (
-        <div className="notice">
-          <p>{t("runners.rotateHint")}</p>
-          <code className="token-value">{rotateToken.data.token}</code>
-        </div>
-      ) : null}
-      {runners.status === "pending" ? <p role="status">{t("common.loading")}</p> : null}
-      {runners.status === "error" ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(runners.error)}
-        </p>
-      ) : null}
-      {runners.status === "success" ? (
-        runners.data.items.length === 0 ? (
-          <p className="muted">{t("runners.empty")}</p>
-        ) : (
-          <div className="table-wrapper">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th scope="col">{t("runners.name")}</th>
-                  <th scope="col">{t("runners.platform")}</th>
-                  <th scope="col">{t("runners.version")}</th>
-                  <th scope="col">{t("runners.updates.title")}</th>
-                  <th scope="col">{t("runners.capabilities")}</th>
-                  <th scope="col">{t("runners.status")}</th>
-                  <th scope="col">{t("runners.lastSeen")}</th>
-                  <th scope="col">{t("runners.actions")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runners.data.items.map((runner) => {
-                  const canManageRunner = manageRunner(role, runner.ownerUserId, me.data?.id)
-                  return (
-                    <tr key={runner.id}>
-                      <td>
-                        <Link to="/runners">{runner.name}</Link>
-                      </td>
-                      <td>
-                        {runner.os} / {runner.arch}
-                      </td>
-                      <td>
-                        <span>{runner.version}</span>
-                        {runner.updateAvailable && runner.latestVersion !== null ? (
-                          <span className="muted"> → {runner.latestVersion}</span>
-                        ) : null}
-                      </td>
-                      <td>
-                        <RunnerUpdateCell runner={runner} canManage={canManageRunner} />
-                      </td>
-                      <td>
-                        {runner.capabilities.length === 0 ? (
-                          <span className="muted">{t("common.notAvailable")}</span>
-                        ) : (
-                          <span className="badge-list">
-                            {runner.capabilities.map((capability) => (
-                              <span key={capability} className="badge">
-                                {capability}
-                              </span>
-                            ))}
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <StatusBadge
-                          label={t(`runners.statuses.${runner.status}`)}
-                          tone={runnerTone(runner.status)}
-                        />
-                      </td>
-                      <td>
-                        {runner.lastSeenAt === null
-                          ? t("runners.never")
-                          : formatDateTime(runner.lastSeenAt, locale)}
-                      </td>
-                      <td>
-                        {canManageRunner ? (
-                          <span className="button-row">
-                            <button
-                              type="button"
-                              className="button"
-                              onClick={() => rotateToken.mutate(runner.id)}
-                              disabled={rotateToken.isPending || runner.status === "revoked"}
-                            >
-                              {t("runners.rotate")}
-                            </button>
-                            <button
-                              type="button"
-                              className="button button--danger"
-                              onClick={() => revokeRunner.mutate(runner.id)}
-                              disabled={runner.status === "revoked" || revokeRunner.isPending}
-                            >
-                              {t("runners.revoke")}
-                            </button>
-                          </span>
-                        ) : (
-                          <span className="muted">{t("runners.readOnly")}</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )
+      {renameRunner.isError ? (
+        <Banner severity="actionError">{apiErrorMessage(renameRunner.error)}</Banner>
       ) : null}
       {revokeRunner.isError ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(revokeRunner.error)}
-        </p>
+        <Banner severity="actionError">{apiErrorMessage(revokeRunner.error)}</Banner>
       ) : null}
-      {rotateToken.isError ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(rotateToken.error)}
-        </p>
-      ) : null}
+
+      <div className="p-screen__section">
+        {runners.status === "pending" ? (
+          <div className="p-screen__cards" aria-busy="true">
+            {Array.from({ length: SKELETON_CARDS }, (_, index) => (
+              <Skeleton key={index} lines={4} />
+            ))}
+          </div>
+        ) : null}
+        {runners.status === "error" ? (
+          <Banner
+            severity="actionError"
+            action={
+              <Button size="sm" variant="secondary" onClick={refresh}>
+                {t("runners.retry")}
+              </Button>
+            }
+          >
+            {t("runners.loadError")}
+          </Banner>
+        ) : null}
+        {runners.status === "success" ? (
+          items.length === 0 ? (
+            <EmptyState title={t("runners.emptyTitle")} description={t("runners.emptyText")} />
+          ) : (
+            <div className="p-screen__cards">
+              {items.map((runner) => (
+                <RunnerCard
+                  key={runner.id}
+                  runner={runner}
+                  activeJob={runner.activeJob}
+                  now={now}
+                  locale={locale}
+                  canManage={manageRunner(projectRole, runner.ownerUserId, user?.id)}
+                  onDetails={() => {
+                    setDetailId(runner.id)
+                  }}
+                  onRename={(name) => {
+                    renameRunner.mutate({ runnerId: runner.id, input: { name } }, { onSuccess: refresh })
+                  }}
+                  onRotate={() => {
+                    rotateToken.mutate(runner.id)
+                  }}
+                  onRevoke={() => {
+                    revokeRunner.mutate(runner.id, { onSuccess: refresh })
+                  }}
+                />
+              ))}
+            </div>
+          )
+        ) : null}
+      </div>
+
+      {detailId === null ? null : (
+        <RunnerDetailSheet
+          runnerId={detailId}
+          onClose={() => {
+            setDetailId(null)
+          }}
+        />
+      )}
     </section>
   )
 }

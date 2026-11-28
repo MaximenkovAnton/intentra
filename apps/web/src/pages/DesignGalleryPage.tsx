@@ -1,0 +1,516 @@
+import { useState } from "react"
+import type { ReactNode } from "react"
+import { Avatar } from "../ui/primitives/Avatar"
+import { Badge } from "../ui/primitives/Badge"
+import { Banner } from "../ui/primitives/Banner"
+import { Button } from "../ui/primitives/Button"
+import { Card } from "../ui/primitives/Card"
+import { Checkbox } from "../ui/primitives/Checkbox"
+import { DataTable } from "../ui/primitives/DataTable"
+import { Dialog } from "../ui/primitives/Dialog"
+import { EmptyState } from "../ui/primitives/EmptyState"
+import { Input, Select, Textarea } from "../ui/primitives/Field"
+import { ListRow } from "../ui/primitives/ListRow"
+import { Menu } from "../ui/primitives/Menu"
+import { Popover } from "../ui/primitives/Popover"
+import { ProgressBar } from "../ui/primitives/ProgressBar"
+import { RadioGroup } from "../ui/primitives/Radio"
+import { Sheet } from "../ui/primitives/Sheet"
+import { Skeleton } from "../ui/primitives/Skeleton"
+import { StageRail } from "../ui/primitives/StageRail"
+import { StatusDot } from "../ui/primitives/StatusDot"
+import { Switch } from "../ui/primitives/Switch"
+import { Tabs } from "../ui/primitives/Tabs"
+import { ToastStack } from "../ui/primitives/Toast"
+import { Tooltip } from "../ui/primitives/Tooltip"
+import { WeekPulse } from "../ui/primitives/WeekPulse"
+
+type GalleryState = "default" | "hover" | "active" | "focus" | "disabled" | "loading"
+
+const StateRow = ({ state, children }: { state: GalleryState; children: ReactNode }) => (
+  <div data-state={state} className="design-gallery__state">
+    <span className="design-gallery__state-label">{state}</span>
+    <div className="design-gallery__state-body">{children}</div>
+  </div>
+)
+
+const DesignSection = ({
+  name,
+  title,
+  children,
+}: {
+  name: string
+  title: string
+  children: ReactNode
+}) => (
+  <section data-design-section={name} className="design-gallery__section">
+    <h2 className="design-gallery__section-title">{title}</h2>
+    <div className="design-gallery__section-body">{children}</div>
+  </section>
+)
+
+const stageLabels = {
+  intake: "Приём",
+  spec: "Спека",
+  spec_critic: "Критик",
+  plan: "План",
+  build: "Исполнение",
+  review: "Проверка",
+  accept: "Приёмка",
+}
+
+const weekDays = [
+  { label: "Пн", value: 4, max: 7, valueText: "4 из 7" },
+  { label: "Вт", value: 2, max: 7, valueText: "2 из 7" },
+  { label: "Ср", value: 6, max: 7, valueText: "6 из 7" },
+  { label: "Чт", value: 1, max: 7, valueText: "1 из 7" },
+  { label: "Пт", value: 5, max: 7, valueText: "5 из 7" },
+  { label: "Сб", value: 0, max: 7, valueText: "0 из 7" },
+  { label: "Вс", value: 3, max: 7, valueText: "3 из 7" },
+]
+
+const SwitchDemo = () => {
+  const [checked, setChecked] = useState(true)
+  return <Switch checked={checked} onChange={setChecked} label="Живые уведомления" />
+}
+
+const CheckboxDemo = () => {
+  const [checked, setChecked] = useState(false)
+  return <Checkbox checked={checked} onChange={setChecked} label="Только мои интенты" />
+}
+
+const RadioDemo = () => {
+  const [value, setValue] = useState("all")
+  return (
+    <RadioGroup
+      label="Период"
+      value={value}
+      onChange={setValue}
+      options={[
+        { value: "day", label: "День" },
+        { value: "week", label: "Неделя" },
+        { value: "all", label: "Всё время" },
+      ]}
+    />
+  )
+}
+
+const TabsDemo = () => {
+  const [value, setValue] = useState("overview")
+  return (
+    <Tabs
+      label="Вкладки интента"
+      value={value}
+      onChange={setValue}
+      items={[
+        { value: "overview", label: "Обзор", content: <p>Обзор интента.</p> },
+        { value: "spec", label: "Спека", content: <p>Спецификация интента.</p> },
+        { value: "evidence", label: "Доказательства", content: <p>Собранные доказательства.</p> },
+      ]}
+    />
+  )
+}
+
+const DialogDemo = () => {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Открыть диалог</Button>
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Удалить проект?"
+        closeLabel="Закрыть"
+        footer={<Button variant="danger">Удалить</Button>}
+      >
+        <p>Действие необратимо.</p>
+      </Dialog>
+    </>
+  )
+}
+
+const SheetDemo = () => {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Открыть шторку</Button>
+      <Sheet
+        open={open}
+        onOpenChange={setOpen}
+        title="Ответ на эскалацию"
+        closeLabel="Закрыть"
+        footer={<Button>Отправить</Button>}
+      >
+        <p>Выберите вариант ответа.</p>
+      </Sheet>
+    </>
+  )
+}
+
+export const DesignGalleryPage = () => (
+  <div data-design-gallery className="design-gallery">
+    <header className="design-gallery__header">
+      <h1 className="design-gallery__title">Pulse design gallery</h1>
+      <p className="design-gallery__lead">
+        Демонстрация 26 примитивов, состояний, тем и режимов ширины. Только для разработки.
+      </p>
+    </header>
+
+    <section className="design-gallery__themes">
+      <div data-theme="light" className="design-gallery__theme">
+        <h2 className="design-gallery__section-title">Light</h2>
+        <Card title="Светлая тема" footer={<Badge tone="success">Готово</Badge>}>
+          <p>Текст на поверхности, акцент и статусы в светлой теме.</p>
+          <Button>Основное действие</Button>
+        </Card>
+      </div>
+      <div data-theme="dark" className="design-gallery__theme">
+        <h2 className="design-gallery__section-title">Dark</h2>
+        <Card title="Тёмная тема" footer={<Badge tone="memory">Память</Badge>}>
+          <p>Текст на поверхности, акцент и статусы в тёмной теме.</p>
+          <Button>Основное действие</Button>
+        </Card>
+      </div>
+    </section>
+
+    <section className="design-gallery__viewports">
+      <div data-viewport="390" className="design-gallery__viewport" style={{ width: "390px" }}>
+        <h2 className="design-gallery__section-title">390</h2>
+        <Card title="Телефон">
+          <Button>Создать</Button>
+        </Card>
+      </div>
+      <div data-viewport="768" className="design-gallery__viewport" style={{ width: "768px" }}>
+        <h2 className="design-gallery__section-title">768</h2>
+        <Card title="Планшет">
+          <Button>Создать</Button>
+        </Card>
+      </div>
+      <div data-viewport="1200" className="design-gallery__viewport" style={{ width: "1200px" }}>
+        <h2 className="design-gallery__section-title">1200</h2>
+        <Card title="Десктоп">
+          <Button>Создать</Button>
+        </Card>
+      </div>
+    </section>
+
+    <DesignSection name="button" title="Button">
+      <StateRow state="default">
+        <Button>Создать интент</Button>
+      </StateRow>
+      <StateRow state="hover">
+        <Button variant="secondary">Наведение</Button>
+      </StateRow>
+      <StateRow state="active">
+        <Button variant="secondary">Нажатие</Button>
+      </StateRow>
+      <StateRow state="focus">
+        <Button variant="ghost">Фокус</Button>
+      </StateRow>
+      <StateRow state="disabled">
+        <Button disabled>Недоступно</Button>
+      </StateRow>
+      <StateRow state="loading">
+        <Button loading>Загрузка</Button>
+      </StateRow>
+      <div className="design-gallery__row">
+        <Button variant="primary">Primary</Button>
+        <Button variant="secondary">Secondary</Button>
+        <Button variant="ghost">Ghost</Button>
+        <Button variant="danger">Danger</Button>
+        <Button variant="memory">Memory</Button>
+        <Button size="sm">Sm</Button>
+        <Button size="lg">Lg</Button>
+      </div>
+    </DesignSection>
+
+    <DesignSection name="card" title="Card">
+      <StateRow state="default">
+        <div className="design-gallery__row">
+          <Card title="Карточка" footer={<a href="/projects">Открыть</a>}>
+            <p>Основное содержимое карточки.</p>
+          </Card>
+          <Card title="Живая карточка" tint="live">
+            <p>Тинт живого состояния.</p>
+          </Card>
+          <Card title="Предупреждение" tint="warning">
+            <p>Тинт предупреждения.</p>
+          </Card>
+          <Card title="Память" tint="memory">
+            <p>Тинт памяти.</p>
+          </Card>
+        </div>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="badge" title="Badge">
+      <StateRow state="default">
+        <div className="design-gallery__row">
+          <Badge tone="neutral">Нейтральный</Badge>
+          <Badge tone="success">Успех</Badge>
+          <Badge tone="danger">Ошибка</Badge>
+          <Badge tone="warning">Внимание</Badge>
+          <Badge tone="info">Инфо</Badge>
+          <Badge tone="memory">Память</Badge>
+        </div>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="status-dot" title="StatusDot">
+      <StateRow state="default">
+        <div className="design-gallery__row">
+          <StatusDot tone="success" label="Онлайн" />
+          <StatusDot tone="warning" label="Ожидает" pulse />
+          <StatusDot tone="danger" label="Офлайн" />
+          <StatusDot tone="memory" label="Память" size="lg" />
+        </div>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="stage-rail" title="StageRail">
+      <StateRow state="default">
+        <StageRail
+          progressLabel="Stage progress"
+          labels={stageLabels}
+          current="build"
+          valueText="5 из 7: Исполнение"
+        />
+      </StateRow>
+      <StateRow state="focus">
+        <StageRail
+          progressLabel="Stage progress"
+          labels={stageLabels}
+          current="review"
+          valueText="6 из 7: Проверка"
+          variant="compact"
+        />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="progress-bar" title="ProgressBar">
+      <StateRow state="default">
+        <ProgressBar value={40} label="Прогресс интента" valueText="40 из 100" />
+      </StateRow>
+      <StateRow state="loading">
+        <ProgressBar indeterminate label="Загрузка" />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="skeleton" title="Skeleton">
+      <StateRow state="default">
+        <Skeleton lines={3} />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="week-pulse" title="WeekPulse">
+      <StateRow state="default">
+        <WeekPulse
+          days={weekDays}
+          totalLabel="Всего 21 из 49 действий"
+          toggleLabel="Показать таблицей"
+          tableCaption="Действия по дням недели"
+        />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="input" title="Input">
+      <StateRow state="default">
+        <Input label="Название проекта" hint="Короткое имя проекта" />
+      </StateRow>
+      <StateRow state="focus">
+        <Input label="Ключ проекта" error="Обязательное поле" />
+      </StateRow>
+      <StateRow state="disabled">
+        <Input label="Отключённое поле" disabled value="Значение" />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="textarea" title="Textarea">
+      <StateRow state="default">
+        <Textarea label="Описание" hint="Что нужно сделать" />
+      </StateRow>
+      <StateRow state="disabled">
+        <Textarea label="Отключённое описание" disabled value="Значение" />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="select" title="Select">
+      <StateRow state="default">
+        <Select label="Стадия" defaultValue="build">
+          <option value="intake">Приём</option>
+          <option value="build">Исполнение</option>
+          <option value="review">Проверка</option>
+        </Select>
+      </StateRow>
+      <StateRow state="disabled">
+        <Select label="Отключённая стадия" disabled>
+          <option value="build">Исполнение</option>
+        </Select>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="switch" title="Switch">
+      <StateRow state="default">
+        <SwitchDemo />
+      </StateRow>
+      <StateRow state="disabled">
+        <Switch checked={false} onChange={() => undefined} label="Отключённый переключатель" disabled />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="checkbox" title="Checkbox">
+      <StateRow state="default">
+        <CheckboxDemo />
+      </StateRow>
+      <StateRow state="disabled">
+        <Checkbox checked={false} onChange={() => undefined} label="Отключённый флажок" disabled />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="radio" title="Radio">
+      <StateRow state="default">
+        <RadioDemo />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="tabs" title="Tabs">
+      <StateRow state="default">
+        <TabsDemo />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="data-table" title="DataTable">
+      <StateRow state="default">
+        <DataTable
+          caption="Интенты проекта"
+          columns={[
+            { key: "title", label: "Интент" },
+            { key: "stage", label: "Стадия" },
+            { key: "runners", label: "Раннеры" },
+          ]}
+          rows={[
+            { title: "Хранить интенты", stage: "Исполнение", runners: "2" },
+            { title: "Поиск по памяти", stage: "Проверка", runners: "1" },
+          ]}
+          getRowKey={(row, index) => `${String(row.title)}-${index}`}
+        />
+      </StateRow>
+      <StateRow state="loading">
+        <Skeleton lines={5} />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="list-row" title="ListRow">
+      <StateRow state="default">
+        <ListRow
+          title="Хранить интенты"
+          href="/projects"
+          meta="Alpha · Исполнение"
+          menu={{
+            label: "Действия",
+            expanded: false,
+            controls: "gallery-list-row-menu",
+            onClick: () => undefined,
+          }}
+        />
+      </StateRow>
+      <StateRow state="hover">
+        <ListRow title="Поиск по памяти" href="/memory" meta="Alpha · Проверка" />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="menu" title="Menu">
+      <StateRow state="default">
+        <Menu
+          label="Действия"
+          items={[
+            { id: "edit", label: "Изменить", onSelect: () => undefined },
+            { id: "delete", label: "Удалить", onSelect: () => undefined },
+          ]}
+        />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="tooltip" title="Tooltip">
+      <StateRow state="focus">
+        <Tooltip content="Подсказка к действию">
+          <Button variant="ghost">Наведите или сфокусируйтесь</Button>
+        </Tooltip>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="popover" title="Popover">
+      <StateRow state="default">
+        <Popover
+          trigger={<Button variant="secondary">Открыть поповер</Button>}
+          label="Поповер"
+          closeLabel="Закрыть"
+        >
+          <p>Содержимое поповера.</p>
+        </Popover>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="avatar" title="Avatar">
+      <StateRow state="default">
+        <div className="design-gallery__row">
+          <Avatar name="Ada Lovelace" size="md" />
+          <Avatar name="Ada Lovelace" size="lg" decorative />
+        </div>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="banner" title="Banner">
+      <StateRow state="default">
+        <div className="design-gallery__column">
+          <Banner severity="info">Информация о работе системы.</Banner>
+          <Banner severity="warning">Раннер давно не выходил на связь.</Banner>
+          <Banner severity="danger">Соединение потеряно.</Banner>
+          <Banner severity="success">Изменения сохранены.</Banner>
+          <Banner
+            severity="actionError"
+            action={<Button size="sm">Повторить</Button>}
+            onDismiss={() => undefined}
+            dismissLabel="Закрыть"
+          >
+            Не удалось сохранить изменение.
+          </Banner>
+        </div>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="empty-state" title="EmptyState">
+      <StateRow state="default">
+        <EmptyState
+          title="Пока ни одного интента"
+          description="Опишите, что нужно, одной фразой."
+          action={<Button>Создать интент</Button>}
+        />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="toast" title="Toast">
+      <StateRow state="default">
+        <ToastStack
+          toasts={[
+            { severity: "warning", message: "Раннер офлайн", onDismiss: () => undefined },
+            { severity: "danger", message: "Гейт не пройден", onDismiss: () => undefined },
+          ]}
+          onDismiss={() => undefined}
+        />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="dialog" title="Dialog">
+      <StateRow state="default">
+        <DialogDemo />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="sheet" title="Sheet">
+      <StateRow state="default">
+        <SheetDemo />
+      </StateRow>
+    </DesignSection>
+  </div>
+)

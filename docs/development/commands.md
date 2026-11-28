@@ -168,9 +168,13 @@ only when the release pipeline, the centre update channel or the runner update c
 pnpm -w typecheck && pnpm -w lint && pnpm -w test && pnpm -w build
 cargo fmt --check && cargo clippy -- -D warnings && cargo test
 pnpm -w e2e
+pnpm -w e2e:pwa
 ```
 
 `pnpm -w e2e` runs the Playwright suites in `apps/web/e2e` (mocked API and the full mock flow).
+`pnpm -w e2e:pwa` builds the web Docker image, serves it on localhost and runs
+`apps/web/e2e/pwa.spec.ts` against it (installability, offline reload, headers/CSP, update toast,
+cross-tab sign-out); it also needs `docker`.
 The API integration tests use `TEST_DATABASE_URL` and are skipped without it.
 
 ## CI

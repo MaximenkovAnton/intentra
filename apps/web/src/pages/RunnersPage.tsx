@@ -1,150 +1,187 @@
-import { Link } from "@tanstack/react-router"
+import { useNavigate, useSearch } from "@tanstack/react-router"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useMe, useRevokeRunner, useRotateRunnerToken, useRunners } from "../api/queries"
+import { useRevokeRunner, useRotateRunnerToken } from "../api/queries"
+import { useMeContext, useRenameRunner, useRunnerList } from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
-import { RunnerUpdateCell } from "../components/RunnerUpdateCell"
-import { StatusBadge } from "../components/StatusBadge"
-import { formatDateTime } from "../i18n/format"
-import { runnerTone } from "../ui/status"
+import { ConnectRunnerDialog } from "../components/ConnectRunnerDialog"
+import { LiveStatusBanner, useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
+import { RunnerCard } from "../components/RunnerCard"
+import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
+import { useShellStream } from "../components/shell/ShellStreamContext"
+import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
+
+const SKELETON_CARDS = 3
 
 export const RunnersPage = () => {
   const { t, i18n } = useTranslation()
-  const runners = useRunners()
-  const me = useMe()
+  const locale = i18n.resolvedLanguage ?? "ru"
+  const search = useSearch({ strict: false }) as { runner?: string }
+  const navigate = useNavigate()
+  const runners = useRunnerList()
+  const context = useMeContext()
+  const stream = useShellStream()
+  const online = useOnline()
+  const renameRunner = useRenameRunner()
   const revokeRunner = useRevokeRunner()
   const rotateToken = useRotateRunnerToken()
   const apiErrorMessage = useApiErrorMessage()
-  const locale = i18n.resolvedLanguage ?? "ru"
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const [connectOpen, setConnectOpen] = useState(false)
+  const now = useHeartbeatClock(online)
+
+  const user = context.data?.user
+  const isAdmin = user?.isAdmin === true
+  const projects = context.data?.projects ?? []
+  const connectProjects = projects.filter((project) => isAdmin || project.role === "owner")
+  const items = runners.data?.items ?? []
+  const queryDetailId =
+    search.runner !== undefined && items.some((item) => item.id === search.runner)
+      ? search.runner
+      : null
+  const openDetailId = detailId ?? queryDetailId
+
+  const closeDetail = () => {
+    setDetailId(null)
+    if (search.runner !== undefined) {
+      void navigate({ to: "/runners", search: {}, replace: true })
+    }
+  }
 
   return (
-    <section className="page" aria-labelledby="runners-title">
-      <header>
-        <h1 id="runners-title">{t("runners.title")}</h1>
-        <p className="page__subtitle">{t("runners.globalSubtitle")}</p>
-      </header>
-      <p className="hint">{t("runners.registrationHint")}</p>
-      {rotateToken.data !== undefined ? (
-        <div className="notice">
-          <p>{t("runners.rotateHint")}</p>
-          <code className="token-value">{rotateToken.data.token}</code>
+    <section className="p-screen" aria-labelledby="runners-title">
+      <header className="p-screen__header">
+        <div className="p-screen__heading">
+          <h1 id="runners-title">{t("runners.title")}</h1>
+          <p className="p-screen__meta">{t("runners.globalSubtitle")}</p>
         </div>
+        <div className="p-screen__toolbar">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              void runners.refetch()
+            }}
+          >
+            {t("runners.refresh")}
+          </Button>
+          {connectProjects.length > 0 && items.length > 0 ? (
+            <Button
+              size="sm"
+              onClick={() => {
+                setConnectOpen(true)
+              }}
+            >
+              {t("runners.connect")}
+            </Button>
+          ) : null}
+        </div>
+      </header>
+
+      <LiveStatusBanner stream={stream} online={online} />
+
+      {rotateToken.data === undefined ? null : (
+        <Banner severity="info">
+          <span className="p-screen__inline">
+            <span>{t("runners.rotateHint")}</span>
+            <code>{rotateToken.data.token}</code>
+          </span>
+        </Banner>
+      )}
+      {rotateToken.isError ? (
+        <Banner severity="actionError">{apiErrorMessage(rotateToken.error)}</Banner>
       ) : null}
-      {runners.status === "pending" ? <p role="status">{t("common.loading")}</p> : null}
-      {runners.status === "error" ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(runners.error)}
-        </p>
-      ) : null}
-      {runners.status === "success" ? (
-        runners.data.items.length === 0 ? (
-          <p className="muted">{t("runners.empty")}</p>
-        ) : (
-          <div className="table-wrapper">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th scope="col">{t("runners.name")}</th>
-                  <th scope="col">{t("runners.platform")}</th>
-                  <th scope="col">{t("runners.version")}</th>
-                  <th scope="col">{t("runners.updates.title")}</th>
-                  <th scope="col">{t("runners.capabilities")}</th>
-                  <th scope="col">{t("runners.status")}</th>
-                  <th scope="col">{t("runners.lastSeen")}</th>
-                  <th scope="col">{t("runners.actions")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runners.data.items.map((runner) => {
-                  const canManage = manageRunner(
-                    me.data?.isAdmin === true ? "admin" : null,
-                    runner.ownerUserId,
-                    me.data?.id,
-                  )
-                  return (
-                    <tr key={runner.id}>
-                      <td>{runner.name}</td>
-                      <td>
-                        {runner.os} / {runner.arch}
-                      </td>
-                      <td>
-                        <span>{runner.version}</span>
-                        {runner.updateAvailable && runner.latestVersion !== null ? (
-                          <span className="muted"> → {runner.latestVersion}</span>
-                        ) : null}
-                      </td>
-                      <td>
-                        <RunnerUpdateCell runner={runner} canManage={canManage} />
-                      </td>
-                      <td>
-                        {runner.capabilities.length === 0 ? (
-                          <span className="muted">{t("common.notAvailable")}</span>
-                        ) : (
-                          <span className="badge-list">
-                            {runner.capabilities.map((capability) => (
-                              <span key={capability} className="badge">
-                                {capability}
-                              </span>
-                            ))}
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <StatusBadge
-                          label={t(`runners.statuses.${runner.status}`)}
-                          tone={runnerTone(runner.status)}
-                        />
-                      </td>
-                      <td>
-                        {runner.lastSeenAt === null
-                          ? t("runners.never")
-                          : formatDateTime(runner.lastSeenAt, locale)}
-                      </td>
-                      <td>
-                        {canManage ? (
-                          <span className="button-row">
-                            <button
-                              type="button"
-                              className="button"
-                              onClick={() => rotateToken.mutate(runner.id)}
-                              disabled={rotateToken.isPending || runner.status === "revoked"}
-                            >
-                              {t("runners.rotate")}
-                            </button>
-                            <button
-                              type="button"
-                              className="button button--danger"
-                              onClick={() => revokeRunner.mutate(runner.id)}
-                              disabled={runner.status === "revoked" || revokeRunner.isPending}
-                            >
-                              {t("runners.revoke")}
-                            </button>
-                          </span>
-                        ) : (
-                          <span className="muted">{t("runners.readOnly")}</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )
+      {renameRunner.isError ? (
+        <Banner severity="actionError">{apiErrorMessage(renameRunner.error)}</Banner>
       ) : null}
       {revokeRunner.isError ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(revokeRunner.error)}
-        </p>
+        <Banner severity="actionError">{apiErrorMessage(revokeRunner.error)}</Banner>
       ) : null}
-      {rotateToken.isError ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(rotateToken.error)}
-        </p>
+
+      <div className="p-screen__section">
+        {runners.status === "pending" ? (
+          <div className="p-screen__cards" aria-busy="true">
+            {Array.from({ length: SKELETON_CARDS }, (_, index) => (
+              <Skeleton key={index} lines={4} />
+            ))}
+          </div>
+        ) : null}
+        {runners.status === "error" ? (
+          <Banner
+            severity="actionError"
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  void runners.refetch()
+                }}
+              >
+                {t("runners.retry")}
+              </Button>
+            }
+          >
+            {t("runners.loadError")}
+          </Banner>
+        ) : null}
+        {runners.status === "success" ? (
+          items.length === 0 ? (
+            <EmptyState
+              title={t("runners.emptyTitle")}
+              description={t("runners.emptyText")}
+              action={
+                connectProjects.length === 0 ? undefined : (
+                  <Button
+                    onClick={() => {
+                      setConnectOpen(true)
+                    }}
+                  >
+                    {t("runners.connect")}
+                  </Button>
+                )
+              }
+            />
+          ) : (
+            <div className="p-screen__cards">
+              {items.map((runner) => (
+                <RunnerCard
+                  key={runner.id}
+                  runner={runner}
+                  now={now}
+                  locale={locale}
+                  canManage={manageRunner(isAdmin ? "admin" : null, runner.ownerUserId, user?.id)}
+                  onDetails={() => {
+                    setDetailId(runner.id)
+                  }}
+                  onRename={(name) => {
+                    renameRunner.mutate({ runnerId: runner.id, input: { name } })
+                  }}
+                  onRotate={() => {
+                    rotateToken.mutate(runner.id)
+                  }}
+                  onRevoke={() => {
+                    revokeRunner.mutate(runner.id)
+                  }}
+                />
+              ))}
+            </div>
+          )
+        ) : null}
+      </div>
+
+      {openDetailId === null ? null : (
+        <RunnerDetailSheet runnerId={openDetailId} onClose={closeDetail} />
+      )}
+      {connectOpen ? (
+        <ConnectRunnerDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setConnectOpen(false)
+          }}
+          projects={connectProjects}
+        />
       ) : null}
-      <p>
-        <Link to="/projects">{t("nav.projects")}</Link>
-      </p>
     </section>
   )
 }

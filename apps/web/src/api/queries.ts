@@ -5,8 +5,6 @@ import type {
   CreateProjectInput,
   IntentAnswerResult,
   IntentDetail,
-  IntentList,
-  IntentMessage,
   JobList,
   AnswerIntentInput,
   PostIntentMessageInput,
@@ -23,15 +21,18 @@ export const queryKeys = {
   members: (key: string) => ["projects", "members", key] as const,
   runners: ["runners"] as const,
   intents: ["intents"] as const,
-  intentList: (key: string) => ["intents", "list", key] as const,
   intent: (id: string) => ["intents", "detail", id] as const,
   messages: (id: string) => ["intents", "messages", id] as const,
   spec: (id: string) => ["intents", "spec", id] as const,
   findings: (id: string) => ["intents", "findings", id] as const,
   plan: (id: string) => ["intents", "plan", id] as const,
-  jobs: (id: string) => ["intents", "jobs", id] as const,
   evidence: (id: string) => ["intents", "evidence", id] as const,
-  memorySearch: (key: string, q: string) => ["memory", "search", key, q] as const,
+  memorySearch: (key: string, q: string, kind: string) =>
+    ["memory", "search", key, q, kind] as const,
+  memoryBundle: (key: string, status: string) => ["memory", "bundle", key, status] as const,
+  memoryGraph: (key: string) => ["memory", "graph", key] as const,
+  memoryHealth: ["memory", "health"] as const,
+  intentMemory: (id: string) => ["memory", "intent", id] as const,
 }
 
 export const meQueryOptions = queryOptions({
@@ -63,12 +64,6 @@ export const useMembers = (key: string, enabled = true) =>
     enabled: enabled && key.length > 0,
   })
 
-export const useRunners = () =>
-  useQuery({
-    queryKey: queryKeys.runners,
-    queryFn: () => unwrapResponse(api.GET("/api/runners")),
-  })
-
 export const useMyProjectRole = (projectKey: string | undefined): ProjectAccess | null => {
   const me = useMe()
   const members = useMembers(projectKey ?? "", projectKey !== undefined)
@@ -77,33 +72,14 @@ export const useMyProjectRole = (projectKey: string | undefined): ProjectAccess 
   return members.data.items.find((member) => member.userId === me.data?.id)?.role ?? null
 }
 
-export const useIntentRole = (projectId: string | undefined) => {
-  const projects = useProjects()
-  const projectKey =
-    projectId === undefined
-      ? undefined
-      : projects.data?.items.find((project) => project.id === projectId)?.key
-  const role = useMyProjectRole(projectKey)
-  return { projectKey: projectKey ?? null, role }
-}
-
-export const useIntents = (projectKey: string) =>
-  useQuery({
-    queryKey: queryKeys.intentList(projectKey),
-    queryFn: () =>
-      unwrapResponse(
-        api.GET("/api/projects/{key}/intents", { params: { path: { key: projectKey } } }),
-      ),
-  })
-
-export const useIntent = (intentId: string) =>
-  useQuery({
+export const intentQueryOptions = (intentId: string) =>
+  queryOptions({
     queryKey: queryKeys.intent(intentId),
     queryFn: () =>
-      unwrapResponse(
-        api.GET("/api/intents/{id}", { params: { path: { id: intentId } } }),
-      ),
+      unwrapResponse(api.GET("/api/intents/{id}", { params: { path: { id: intentId } } })),
   })
+
+export const useIntent = (intentId: string) => useQuery(intentQueryOptions(intentId))
 
 export const useSpec = (intentId: string) =>
   useQuery({
@@ -128,13 +104,6 @@ export const usePlan = (intentId: string) =>
       unwrapResponse(api.GET("/api/intents/{id}/plan", { params: { path: { id: intentId } } })),
   })
 
-export const useJobs = (intentId: string) =>
-  useQuery({
-    queryKey: queryKeys.jobs(intentId),
-    queryFn: () =>
-      unwrapResponse(api.GET("/api/intents/{id}/jobs", { params: { path: { id: intentId } } })),
-  })
-
 export const useEvidence = (intentId: string) =>
   useQuery({
     queryKey: queryKeys.evidence(intentId),
@@ -144,19 +113,13 @@ export const useEvidence = (intentId: string) =>
       ),
   })
 
-export const useIntentMessages = (intentId: string) =>
-  useQuery({
-    queryKey: queryKeys.messages(intentId),
-    queryFn: () => Promise.resolve<IntentMessage[]>([]),
-    staleTime: Number.POSITIVE_INFINITY,
-  })
-
 export const useCreateProject = () => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: CreateProjectInput) => unwrapResponse(api.POST("/api/projects", { body: input })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
+      void queryClient.invalidateQueries({ queryKey: ["me", "context"] })
     },
   })
 }
@@ -225,7 +188,7 @@ export const useCreateIntent = (projectKey: string) => {
   })
 }
 
-export const usePostMessage = (intentId: string) => {
+export const useSendIntentMessage = (intentId: string) => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: PostIntentMessageInput) =>
@@ -235,33 +198,8 @@ export const usePostMessage = (intentId: string) => {
           body: input,
         }),
       ),
-    onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.messages(intentId) })
-      const previous = queryClient.getQueryData<IntentMessage[]>(queryKeys.messages(intentId)) ?? []
-      const optimisticId = crypto.randomUUID()
-      const optimistic: IntentMessage = {
-        id: optimisticId,
-        intentId,
-        role: "user",
-        body: input.body,
-        createdAt: new Date().toISOString(),
-      }
-      queryClient.setQueryData<IntentMessage[]>(queryKeys.messages(intentId), [
-        ...previous,
-        optimistic,
-      ])
-      return { previous, optimisticId }
-    },
-    onSuccess: (message, _input, context) => {
-      queryClient.setQueryData<IntentMessage[]>(queryKeys.messages(intentId), (current = []) =>
-        current.map((item) => (item.id === context.optimisticId ? message : item)),
-      )
-    },
-    onError: (_error, _input, context) => {
-      queryClient.setQueryData<IntentMessage[]>(
-        queryKeys.messages(intentId),
-        context?.previous ?? [],
-      )
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(intentId) })
     },
   })
 }
@@ -296,6 +234,7 @@ export const useAnswerEscalation = (intentId: string) => {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+      void queryClient.invalidateQueries({ queryKey: ["today"] })
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.intent(intentId) })
@@ -313,6 +252,7 @@ export const useAcceptIntent = (intentId: string) => {
         current === undefined ? current : { ...current, intent },
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+      void queryClient.invalidateQueries({ queryKey: ["today"] })
     },
   })
 }
@@ -405,16 +345,59 @@ export const useCreateRegistrationToken = (projectKey: string) =>
       ),
   })
 
-export const useMemorySearch = (projectKey: string, q: string) =>
+export const useMemorySearch = (projectKey: string, q: string, kind: string) =>
   useQuery({
-    queryKey: queryKeys.memorySearch(projectKey, q),
+    queryKey: queryKeys.memorySearch(projectKey, q, kind),
     queryFn: () =>
       unwrapResponse(
         api.GET("/api/projects/{key}/memory/search", {
-          params: { path: { key: projectKey }, query: { q } },
+          params: {
+            path: { key: projectKey },
+            query: { q, ...(kind === "" ? {} : { kind: kind as never }) },
+          },
         }),
       ),
     enabled: q.length > 0,
+  })
+
+export const useMemoryBundle = (projectKey: string, status: string) =>
+  useQuery({
+    queryKey: queryKeys.memoryBundle(projectKey, status),
+    networkMode: "always",
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/projects/{key}/memory/bundle", {
+          params: {
+            path: { key: projectKey },
+            query: status === "" ? {} : { status: status as never },
+          },
+        }),
+      ),
+  })
+
+export const useMemoryGraph = (projectKey: string) =>
+  useQuery({
+    queryKey: queryKeys.memoryGraph(projectKey),
+    networkMode: "always",
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/projects/{key}/memory/graph", { params: { path: { key: projectKey } } }),
+      ),
+  })
+
+export const useMemoryHealth = () =>
+  useQuery({
+    queryKey: queryKeys.memoryHealth,
+    networkMode: "always",
+    queryFn: () => unwrapResponse(api.GET("/api/memory/health")),
+    staleTime: 30_000,
+  })
+
+export const useIntentMemory = (intentId: string) =>
+  useQuery({
+    queryKey: queryKeys.intentMemory(intentId),
+    queryFn: () =>
+      unwrapResponse(api.GET("/api/intents/{id}/memory", { params: { path: { id: intentId } } })),
   })
 
 export const useLogout = () => {
@@ -427,4 +410,4 @@ export const useLogout = () => {
   })
 }
 
-export type { IntentAnswerResult, IntentList, JobList }
+export type { IntentAnswerResult, JobList }

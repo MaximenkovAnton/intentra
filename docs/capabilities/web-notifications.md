@@ -1,0 +1,109 @@
+# web-notifications
+
+status: delivered
+owner: pulse-notifications-inapp
+
+## What it is
+
+The in-app notification inbox: one durable per-user row per produced decision — an open escalation,
+an intent that reached `awaiting_acceptance`, a verify job that failed a gate, and a runner that went
+offline while holding jobs. The shell carries the bell with the `99+` badge and a 360 px popover, the
+phone surfaces carry the Today header link and the «Ещё» sheet entry, and `/notifications` is the
+lazy inbox with «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with
+rollback, arrival toasts for escalation and acceptance, and the skeleton/empty/error/degraded/offline
+states. Rows survive a restart, resolve on their decision (answered or expired escalation, accepted
+or reworked acceptance) and are cleaned up after a fixed 90-day window. This capability owns
+acceptance criteria `AC-NT-01`…`AC-NT-28`, and with `pulse-channels` the channel criteria
+`AC-CH-01`…`AC-CH-30`; the in-app decisions are recorded in `docs/adr/0006-in-app-notifications.md`,
+the channel decisions in `docs/adr/0007-notification-channels.md`, and both are proven by the API,
+contract and web tests below.
+
+## Entry points
+
+entry points:
+- `apps/web/src/pages/NotificationsPage.tsx`
+- `apps/web/src/components/shell/NotificationBell.tsx`
+- `apps/web/src/components/shell/NotificationRow.tsx`
+- `apps/web/src/components/shell/NotificationToasts.tsx`
+- `apps/web/src/components/shell/useIsCompact.ts`
+- `apps/api/src/routes/notifications.ts`
+- `apps/api/src/read-models/notifications.ts`
+- `apps/api/src/notifications/service.ts`
+- `packages/contracts/src/notifications.ts`
+- `apps/api/src/channels/`
+- `apps/api/src/routes/channels.ts`
+- `apps/api/src/routes/telegram-webhook.ts`
+- `apps/api/src/routes/email-unsubscribe.ts`
+- `packages/contracts/src/channels.ts`
+- `apps/web/src/pages/NotificationSettingsPage.tsx`
+- `apps/web/src/channels/push.ts`
+- `apps/web/public/sw.js`
+- `apps/web/src/styles/channels.css`
+
+## Tests
+
+tests:
+- `apps/api/test/notifications.test.ts`
+- `apps/api/test/notifications-sse.test.ts`
+- `packages/contracts/test/notifications.test.ts`
+- `apps/web/src/components/shell/NotificationBell.test.tsx`
+- `apps/web/src/pages/NotificationsPage.test.tsx`
+- `apps/api/test/channels.test.ts`
+- `apps/api/test/channels-delivery.test.ts`
+- `apps/api/test/channels-quiet-hours.test.ts`
+- `apps/api/test/channels-telegram.test.ts`
+- `apps/api/test/channels-email.test.ts`
+- `apps/api/test/channels-vapid.test.ts`
+- `apps/api/test/channels-transports.test.ts`
+- `apps/api/test/channels-security.test.ts`
+- `packages/contracts/test/channels.test.ts`
+- `apps/web/src/pages/NotificationSettingsPage.test.tsx`
+- `apps/web/src/channels/sw.test.ts`
+- `apps/web/src/channels/push.test.ts`
+- `apps/web/src/components/shell/AppShell.test.tsx`
+- `apps/web/e2e/channels.spec.ts`
+
+## Contract
+
+All four operations require a session and filter every row by `user_id = caller` plus the caller's
+accessible non-archived projects and the 90-day window:
+
+| Method/path | Returns / use |
+|---|---|
+| `GET /api/notifications?cursor&limit&unread&sort` | `NotificationList`; newest-first pages of 50 (max), `?unread=true`, `sort=unread_first` for the bell without a cursor |
+| `GET /api/notifications/unread-count` | `{ count }` for the bell and Today badge |
+| `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; idempotent, another user's or hidden row is `404` |
+| `POST /api/notifications/read-all` | `{ updated, unreadCount }`; a repeated call is `updated: 0` |
+
+Recipients are the acting roles: escalation and gate-failed go to the project `owner` + `editor`,
+acceptance to the `owner`, runner offline to the runner owner plus the attached-project owners; the
+actor is never notified of its own action and viewers get nothing. The user-scoped SSE stream carries
+`notification.created` and `notification.read` frames addressed with `recipientUserId`, carrying
+`projectId: null`; live delivery and SSE replay are both recipient-filtered (fail-closed when absent),
+and the project-scoped stream never carries them. Resolving a row publishes no frame:
+`escalation.answered`, `intent.updated`, `job.updated` and `stage.updated` invalidate the
+`["notifications"]` queries. The shell owns the one `EventSource` per tab; a cold failure shows
+«Повторить», a failed refetch the cached page with «Журнал уведомлений недоступен — показаны
+сохранённые данные», and offline «Нет связи. Показаны последние загруженные данные.».
+
+## Channels
+
+Three out-of-band channels extend this inbox with `pulse-channels` (ADR-0007): Web Push over VAPID,
+Telegram through one operator bot and Email over SMTP. A notification is offered to every channel
+enabled for its kind in a 4×3 matrix, the in-app cell is read-only and a configured-absent channel
+shows as unavailable. Delivery is enqueued in the same function that inserts the inbox row, sent by
+an app-owned 5 s worker with capped exponential backoff, and a push endpoint answering `410`, `404`
+or `403` is deleted; escalations pass quiet hours, the other kinds are held for the `08:00` digest
+in the profile IANA zone (`users.timezone`, `UTC` fallback), and `/settings/notifications` renders
+the matrix, quiet hours, Telegram link and push devices from `/settings`. The payload boundary is
+kind, project, title and deep link only — never the question, spec, findings, paths, diffs, logs or
+tokens — and the VAPID private key, bot token, webhook secret, SMTP URL and unsubscribe secret are
+never served or logged.
+
+The channel criteria are `AC-CH-01`…`AC-CH-30` next to `AC-NT-01`…`AC-NT-28`: the defaults and
+availability (`AC-CH-01`), matrix and zone validation (`AC-CH-02`), enqueue/targets/quiet
+hours/digest/retries/privacy (`AC-CH-03`…`AC-CH-09`), subscriptions and Telegram/email
+(`AC-CH-10`…`AC-CH-15`), VAPID and configuration (`AC-CH-16`, `AC-CH-17`), the worker tick
+(`AC-CH-18`), the screen and shell (`AC-CH-19`…`AC-CH-24`, `AC-CH-30`), migration and contract
+(`AC-CH-25`, `AC-CH-26`), documentation (`AC-CH-27`), module boundaries (`AC-CH-28`) and secret
+redaction with the web scan (`AC-CH-29`).

@@ -47,6 +47,7 @@ async function main(): Promise<void> {
     now,
   });
 
+  app.channels.start();
   app.orchestrator.start();
 
   const shutdown = async (signal: string): Promise<void> => {

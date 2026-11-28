@@ -1,141 +1,303 @@
-import { screen, waitFor } from "@testing-library/react"
+import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
+
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
-import type { Runner } from "../api/types"
-import { formatDateTime } from "../i18n/format"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { user } from "../test/fixtures"
+import {
+  meContext,
+  member,
+  project,
+  registrationToken,
+  runner,
+  runnerDetail,
+  runnerId,
+  runnerList,
+  user,
+} from "../test/fixtures"
+import { installShellApi } from "../test/miniRouter"
 import { renderApp } from "../test/render"
 
-const ownerId = user.id
-const admin = { ...user, isAdmin: true }
-const viewer = { ...user, id: "00000000-0000-4000-8000-000000000099", isAdmin: false }
+configure({ asyncUtilTimeout: 5_000 })
 
-const runner = (overrides: Partial<Runner>): Runner => ({
-  id: "00000000-0000-4000-8000-000000000010",
-  name: "runner-1",
-  ownerUserId: ownerId,
-  os: "linux",
-  arch: "x86_64",
-  version: "0.2.0",
-  capabilities: [],
-  status: "online",
-  lastSeenAt: "2026-11-20T09:00:00.000Z",
-  revokedAt: null,
-  pinnedVersion: null,
-  autoUpdate: true,
-  latestVersion: "0.2.0",
-  updateAvailable: false,
-  lastUpdate: null,
-  ...overrides,
+type FetchMock = ReturnType<typeof installApiMock>
+
+const requestPaths = (fetchMock: FetchMock): string[] =>
+  fetchMock.mock.calls.map(([input]) => new URL(input.url, "http://localhost").pathname)
+
+const shellRoutes = () => ({
+  "GET /api/me/context": () => jsonResponse(meContext),
+  "GET /api/auth/me": () => jsonResponse(user),
+  "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+  "GET /api/projects/alpha": () => jsonResponse(project),
+  "GET /api/projects/alpha/members": () => jsonResponse({ items: [member("owner")], nextCursor: null }),
 })
 
-const lastUpdate = (
-  status: "applied" | "rolled_back" | "failed",
-  createdAt: string,
-) => ({
-  fromVersion: "0.1.0",
-  toVersion: "0.2.0",
-  status,
-  reason: null,
-  createdAt,
+const runnerRoutes = () => ({
+  ...shellRoutes(),
+  "GET /api/runners": () => jsonResponse(runnerList),
+  [`GET /api/runners/${runnerId}`]: () => jsonResponse(runnerDetail),
 })
 
-const runners = [
-  runner({ id: "00000000-0000-4000-8000-000000000011", name: "actual", version: "0.2.0" }),
-  runner({
-    id: "00000000-0000-4000-8000-000000000012",
-    name: "available",
-    version: "0.1.0",
-    latestVersion: "0.2.0",
-    updateAvailable: true,
-  }),
-  runner({
-    id: "00000000-0000-4000-8000-000000000013",
-    name: "updated",
-    version: "0.2.0",
-    lastUpdate: lastUpdate("applied", "2026-11-20T10:00:00.000Z"),
-  }),
-  runner({
-    id: "00000000-0000-4000-8000-000000000014",
-    name: "rolled-back",
-    version: "0.1.0",
-    latestVersion: "0.2.0",
-    updateAvailable: true,
-    lastUpdate: lastUpdate("rolled_back", "2026-11-21T10:00:00.000Z"),
-  }),
-  runner({
-    id: "00000000-0000-4000-8000-000000000015",
-    name: "failed",
-    version: "0.1.0",
-    latestVersion: "0.2.0",
-    updateAvailable: true,
-    lastUpdate: lastUpdate("failed", "2026-11-22T10:00:00.000Z"),
-  }),
-]
+const countPath = (fetchMock: FetchMock, path: string): number =>
+  requestPaths(fetchMock).filter((requestPath) => requestPath === path).length
 
-const routes = (me: typeof user) => ({
-  "GET /api/auth/me": () => jsonResponse(me),
-  "GET /api/runners": () => jsonResponse({ items: runners, nextCursor: null }),
-})
+const countProjectRunnerPaths = (fetchMock: FetchMock): number =>
+  requestPaths(fetchMock).filter((requestPath) =>
+    /^\/api\/projects\/[^/]+\/runners$/.test(requestPath),
+  ).length
 
-describe("RunnersPage update state", () => {
-  it("renders the current and available versions, every update status and the last event time", async () => {
+describe("RunnersPage", () => {
+  it("renders runner cards from one read model call", async () => {
     await i18n.changeLanguage("ru")
-    installApiMock(routes(admin))
+    installShellApi()
+    const fetchMock = installApiMock(runnerRoutes())
     renderApp("/runners")
 
-    expect(await screen.findByRole("heading", { name: "Runner’ы" })).toBeInTheDocument()
-    expect(await screen.findByText("Актуально")).toBeInTheDocument()
-    expect(screen.getByText("Обновлено")).toBeInTheDocument()
-    expect(screen.getByText("Откат выполнен")).toBeInTheDocument()
-    expect(screen.getByText("Ошибка обновления")).toBeInTheDocument()
-    expect(screen.getAllByText("Доступно обновление").length).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText("0.1.0")).toHaveLength(3)
-    expect(screen.getAllByText(/→ 0\.2\.0/)).toHaveLength(3)
-    expect(
-      screen.getByText(formatDateTime("2026-11-20T10:00:00.000Z", "ru")),
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole("textbox", { name: "Пин версии" })).toHaveLength(runners.length)
-    expect(screen.getAllByRole("checkbox", { name: "Автообновление" })).toHaveLength(runners.length)
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    expect(screen.getByText("linux / x64")).toBeInTheDocument()
+    expect(screen.getByText("1.4.0")).toBeInTheDocument()
+    expect(screen.getByText("Онлайн")).toBeInTheDocument()
+    expect(screen.getByText("Активность 2 мин назад")).toBeInTheDocument()
+    expect(countPath(fetchMock, "/api/runners")).toBe(1)
+    expect(countProjectRunnerPaths(fetchMock)).toBe(0)
   })
 
-  it("gives a non-owner read-only update state", async () => {
+  it("loads the runner detail on demand", async () => {
     await i18n.changeLanguage("ru")
-    installApiMock(routes(viewer))
+    installShellApi()
+    const fetchMock = installApiMock(runnerRoutes())
+    const userEventApi = userEvent.setup()
     renderApp("/runners")
 
-    expect(await screen.findByRole("heading", { name: "Runner’ы" })).toBeInTheDocument()
-    expect(await screen.findAllByText(/Версия не закреплена/)).toHaveLength(runners.length)
-    expect(screen.queryByRole("textbox", { name: "Пин версии" })).toBeNull()
-    expect(screen.queryByRole("checkbox", { name: "Автообновление" })).toBeNull()
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(0)
+
+    await userEventApi.click(screen.getByRole("button", { name: "Детали" }))
+    const sheet = await screen.findByRole("dialog")
+    expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
+    expect(within(sheet).getByText("Активность 2 мин назад")).toBeInTheDocument()
+    expect(within(sheet).getByText("Хранить интенты")).toBeInTheDocument()
+    expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
   })
 
-  it("refetches the runners list after a successful policy change", async () => {
+  it("renames a runner owned by the caller", async () => {
     await i18n.changeLanguage("ru")
-    let listRequests = 0
-    const [firstRunner] = runners
-    if (firstRunner === undefined) throw new Error("expected a runner fixture")
-    installApiMock({
-      ...routes(admin),
+    installShellApi()
+    let listCalls = 0
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
       "GET /api/runners": () => {
-        listRequests += 1
-        return jsonResponse({ items: runners, nextCursor: null })
+        listCalls += 1
+        return jsonResponse(
+          listCalls === 1
+            ? runnerList
+            : { items: [{ ...runner, name: "build-box-2" }], nextCursor: null },
+        )
       },
-      [`PUT /api/runners/${firstRunner.id}/update-policy`]: () => new Response(null, { status: 204 }),
+      [`PATCH /api/runners/${runnerId}`]: async (request) => {
+        const body = (await request.json()) as { name: string }
+        expect(new URL(request.url, "http://localhost").pathname).toBe(`/api/runners/${runnerId}`)
+        expect(body).toEqual({ name: "build-box-2" })
+        return jsonResponse({ ...runner, name: body.name })
+      },
     })
     const userEventApi = userEvent.setup()
     renderApp("/runners")
 
-    const [pinInput] = await screen.findAllByRole("textbox", { name: "Пин версии" })
-    const [pinButton] = screen.getAllByRole("button", { name: "Закрепить" })
-    if (pinInput === undefined || pinButton === undefined) throw new Error("expected controls")
-    const requestsBeforeSave = listRequests
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Переименовать" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Новый токен" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Отозвать" })).toBeInTheDocument()
 
-    await userEventApi.type(pinInput, "0.2.0")
-    await userEventApi.click(pinButton)
+    await userEventApi.click(screen.getByRole("button", { name: "Переименовать" }))
+    const input = screen.getByRole("textbox", { name: "Имя" })
+    await userEventApi.clear(input)
+    await userEventApi.type(input, "build-box-2")
+    await userEventApi.click(screen.getByRole("button", { name: "Сохранить" }))
 
-    await waitFor(() => expect(listRequests).toBe(requestsBeforeSave + 1))
+    expect(await screen.findByText("build-box-2")).toBeInTheDocument()
+    expect(fetchMock.mock.calls.filter(([input]) => input.method === "PATCH")).toHaveLength(1)
+  })
+
+  it("hides the actions from a non-owner", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const foreignRunner = { ...runner, ownerUserId: "00000000-0000-4000-8000-000000000099" }
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () => jsonResponse({ items: [foreignRunner], nextCursor: null }),
+    })
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Подключить раннер" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Переименовать" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Новый токен" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Отозвать" })).toBeNull()
+    expect(screen.getByText("Только просмотр")).toBeInTheDocument()
+  })
+
+  it("creates a project registration token for an owner", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const editorContext = {
+      ...meContext,
+      projects: meContext.projects.map((contextProject) =>
+        contextProject.key === "alpha"
+          ? { ...contextProject, role: "editor" as const }
+          : contextProject,
+      ),
+    }
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/me/context": () => jsonResponse(editorContext),
+    })
+    const editorView = renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Переименовать" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Подключить раннер" })).toBeNull()
+    editorView.unmount()
+
+    installShellApi()
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      "POST /api/projects/alpha/runners/registration-token": (request) => {
+        expect(new URL(request.url, "http://localhost").pathname).toBe(
+          "/api/projects/alpha/runners/registration-token",
+        )
+        return jsonResponse(registrationToken)
+      },
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await userEventApi.click(await screen.findByRole("button", { name: "Подключить раннер" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByRole("option", { name: "Alpha" })).toBeInTheDocument()
+    await userEventApi.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Проект" }),
+      "alpha",
+    )
+    await userEventApi.click(
+      within(dialog).getByRole("button", { name: "Создать токен регистрации" }),
+    )
+
+    expect(await within(dialog).findByText("reg-token-123")).toBeInTheDocument()
+    expect(within(dialog).getByText(/Действует до/)).toBeInTheDocument()
+    expect(countPath(fetchMock, "/api/projects/alpha/runners/registration-token")).toBe(1)
+  })
+
+  it("shows skeleton cards while the read model loads", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () => new Promise<Response>(() => undefined),
+    })
+    const view = renderApp("/runners")
+
+    await waitFor(() => {
+      expect(view.container.querySelectorAll(".p-skeleton").length).toBeGreaterThanOrEqual(3)
+    })
+    expect(view.container.querySelector(".p-screen__cards[aria-busy='true']")).not.toBeNull()
+    view.unmount()
+  })
+
+  it("shows the error banner and retries the read model", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    let listCalls = 0
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () => {
+        listCalls += 1
+        return listCalls === 1
+          ? jsonResponse({ code: "INTERNAL", message: "boom" }, 500)
+          : jsonResponse(runnerList)
+      },
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(
+      await screen.findByText("Не получилось загрузить. Повторите попытку."),
+    ).toBeInTheDocument()
+    await userEventApi.click(screen.getByRole("button", { name: "Повторить" }))
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    expect(countPath(fetchMock, "/api/runners")).toBe(2)
+  })
+
+  it("shows the offline banner on the global surface", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock(runnerRoutes())
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    fireEvent(window, new Event("offline"))
+    await waitFor(() => {
+      expect(document.querySelector(".p-banner--danger")).toHaveTextContent(
+        "Нет связи. Показаны последние загруженные данные.",
+      )
+    })
+    fireEvent(window, new Event("online"))
+    await waitFor(() => {
+      expect(document.querySelector(".p-banner--danger")).toBeNull()
+    })
+  })
+
+  it("renders the empty state with the connect action", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () => jsonResponse({ items: [], nextCursor: null }),
+    })
+    renderApp("/runners")
+
+    expect(await screen.findByText("Ни одного раннера.")).toBeInTheDocument()
+    expect(screen.getByText("Подключите машину, чтобы работа началась.")).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Подключить раннер" })).toBeInTheDocument()
+  })
+
+  it("refetches the read model from the refresh action", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const fetchMock = installApiMock(runnerRoutes())
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await userEventApi.click(screen.getByRole("button", { name: "Обновить" }))
+
+    await waitFor(() => {
+      expect(countPath(fetchMock, "/api/runners")).toBe(2)
+    })
+  })
+
+  it("opens the runner detail from the runner query parameter", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const fetchMock = installApiMock(runnerRoutes())
+    const view = renderApp(`/runners?runner=${runnerId}`)
+
+    const sheet = await screen.findByRole("dialog")
+    expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
+    expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
+    view.unmount()
+
+    const unknownRunnerId = "00000000-0000-4000-8000-0000000000ff"
+    installShellApi()
+    const unknownMock = installApiMock(runnerRoutes())
+    renderApp(`/runners?runner=${unknownRunnerId}`)
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+    expect(countPath(unknownMock, `/api/runners/${unknownRunnerId}`)).toBe(0)
   })
 })

@@ -54,12 +54,36 @@ export function reviewPrompt(
   ].join('\n');
 }
 
-export function verifyPrompt(criteria: readonly string[]): string {
+export interface VerifyDodRow {
+  readonly dodRowId: string;
+  readonly acId: string;
+  readonly testRef: string | null;
+  readonly probe: string | null;
+}
+
+export function verifyPrompt(
+  criteria: readonly string[],
+  dodRows: readonly VerifyDodRow[],
+): string {
   return [
     'Run the project gates and claim checks in the worktree, then call submit_report with:',
-    '{"gates":[{"criterion":"build","status":"pass","durationMs":0,"exitCode":0}],"claims":[{"statement":"...","status":"fresh"}]}',
-    'Report only statuses, durations, exit codes and hashes; never return command output or file contents.',
+    '{"gates":[{"criterion":"build","status":"pass","durationMs":0,"exitCode":0}],"claims":[{"statement":"...","status":"fresh"}],"dodRows":[{"dodRowId":"...","status":"pass"}]}',
+    'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
     '',
     `## Gates\n${criteria.map((criterion) => `- ${criterion}`).join('\n')}`,
+    '',
+    `## DoD rows\n${
+      dodRows.length === 0
+        ? '(no DoD rows)'
+        : dodRows
+            .map(
+              (row) =>
+                `- dodRowId=${row.dodRowId} acId=${row.acId} testRef=${row.testRef ?? '-'} probe=${row.probe ?? '-'}`,
+            )
+            .join('\n')
+    }`,
+    '',
+    'Return one entry per DoD row keyed by dodRowId; status is pass, fail or skipped.',
+    'A skipped row leaves the stored status unchanged; do not echo testRef, output or file contents.',
   ].join('\n');
 }

@@ -1,0 +1,104 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+import { i18n } from "../../i18n"
+import { startInstallCapture } from "../../pwa/install"
+import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
+import { createInstallEnvironment, installPromptEvent } from "../../test/pwaUpdate"
+import { AppShell } from "./AppShell"
+
+describe("MoreSheet", () => {
+  it("opens the more sheet with the mobile destinations", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    const slots = bottom.querySelectorAll(".p-bottom-nav__link")
+    expect(slots).toHaveLength(5)
+    expect(within(bottom).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Сегодня",
+      "Интенты",
+      "Runner’ы",
+      "Память",
+    ])
+    const moreButton = within(bottom).getByRole("button", { name: "Ещё" })
+    expect(moreButton).toHaveTextContent("Ещё")
+
+    const rail = document.querySelector(".p-shell__rail") as HTMLElement
+    const railLinks = Array.from(rail.querySelectorAll<HTMLAnchorElement>(".p-rail-nav__link"))
+    expect(railLinks).toHaveLength(6)
+    for (const link of railLinks) {
+      const label = link.getAttribute("aria-label")
+      const describedBy = link.getAttribute("aria-describedby")
+      expect(label).not.toBeNull()
+      expect(describedBy).not.toBeNull()
+      expect(document.getElementById(describedBy ?? "")?.textContent).toBe(label)
+    }
+
+    await user.click(moreButton)
+    const sheet = await screen.findByRole("dialog", { name: "Ещё" })
+    const scope = within(sheet)
+    expect(scope.getByRole("link", { name: "Проекты" })).toHaveAttribute("href", "/projects")
+    expect(scope.getByRole("link", { name: "Настройки" })).toHaveAttribute("href", "/settings")
+    expect(scope.getByRole("button", { name: "Поиск" })).toBeInTheDocument()
+    expect(scope.getByText("Язык")).toBeInTheDocument()
+    expect(scope.getByText("Тема")).toBeInTheDocument()
+    for (const label of ["Русский", "English", "Светлая", "Тёмная", "Системная", "Выйти"]) {
+      expect(scope.getByRole("button", { name: label })).toBeInTheDocument()
+    }
+
+    const shell = readFileSync(resolve(process.cwd(), "src/styles/shell.css"), "utf8")
+    expect(shell).toContain("min-inline-size: var(--touch-target)")
+    expect(shell).toContain("min-block-size: var(--touch-target)")
+    const tokens = readFileSync(resolve(process.cwd(), "src/styles/tokens.css"), "utf8")
+    expect(tokens).toContain("--touch-target: 44px")
+  })
+
+  it("lists the notification inbox in the phone sheet", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
+
+    const sheet = await screen.findByRole("dialog", { name: "Ещё" })
+    const link = within(sheet).getByRole("link", { name: "Уведомления" })
+    expect(link).toHaveAttribute("href", "/notifications")
+
+    await user.click(link)
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Ещё" })).toBeNull()
+    })
+  })
+
+  it("offers installation from the more sheet without an automatic banner", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const { environment, emit } = createInstallEnvironment()
+    startInstallCapture(environment)
+    emit(
+      "beforeinstallprompt",
+      installPromptEvent("accepted", {
+        prompt: vi.fn(async () => undefined),
+        preventDefault: vi.fn(),
+      }),
+    )
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+
+    expect(screen.queryByRole("button", { name: "Установить приложение" })).toBeNull()
+
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
+    const sheet = await screen.findByRole("dialog", { name: "Ещё" })
+    expect(
+      within(sheet).getByRole("button", { name: "Установить приложение" }),
+    ).toBeInTheDocument()
+  })
+})

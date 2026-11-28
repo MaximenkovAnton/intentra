@@ -19,5 +19,8 @@ export * from './job.js';
 export * from './verify.js';
 export * from './memory.js';
 export * from './events.js';
+export * from './notifications.js';
+export * from './channels.js';
+export * from './read-models.js';
 export * from './release.js';
 export * from './openapi.js';

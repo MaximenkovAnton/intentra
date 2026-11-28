@@ -159,6 +159,7 @@ type ApiState = {
   answerBody: unknown
   intentStatus: string
   created: boolean
+  signedIn: boolean
 }
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -167,8 +168,14 @@ const json = (route: Route, body: unknown, status = 200) =>
 const installApi = async (
   page: Page,
   role: "owner" | "editor" | "viewer",
+  signedIn = false,
 ): Promise<ApiState> => {
-  const state: ApiState = { answerBody: null, intentStatus: "clarifying", created: false }
+  const state: ApiState = {
+    answerBody: null,
+    intentStatus: "clarifying",
+    created: false,
+    signedIn,
+  }
 
   await page.route("**/favicon.ico", (route) => route.fulfill({ status: 204, body: "" }))
   await page.route(/\/api\/events(\?.*)?$/, (route) =>
@@ -178,10 +185,15 @@ const installApi = async (
       body: ": ok\n\n",
     }),
   )
-  await page.route("**/api/auth/me", (route) => json(route, user))
-  await page.route("**/api/auth/login", (route) =>
-    route.fulfill({ status: 302, headers: { location: "/" } }),
+  await page.route("**/api/auth/me", (route) =>
+    state.signedIn
+      ? json(route, user)
+      : json(route, { code: "AUTH_REQUIRED", message: "Authentication required" }, 401),
   )
+  await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
+    state.signedIn = true
+    return route.fulfill({ status: 302, headers: { location: "/today" } })
+  })
   await page.route("**/api/projects/alpha/members", (route) =>
     json(route, { items: [member(role)], nextCursor: null }),
   )
@@ -200,6 +212,10 @@ const installApi = async (
     route.request().method() === "GET" ? json(route, { items: [project], nextCursor: null }) : json(route, project, 201),
   )
   await page.route("**/api/runners", (route) => json(route, { items: [], nextCursor: null }))
+  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications*", (route) =>
+    json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
     state.answerBody = route.request().postDataJSON()
     state.intentStatus = "awaiting_acceptance"
@@ -230,6 +246,26 @@ const installApi = async (
       acceptedAt: "2026-01-01T01:00:00.000Z",
     })
   })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/overview$/, (route) =>
+    json(route, {
+      intent,
+      project: { key: "alpha", name: "Alpha" },
+      stages: [],
+      activeJob: null,
+      lastEvent: null,
+      next: null,
+    }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/messages(\?.*)?$/, (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/memory$/, (route) =>
+    json(route, { claims: [], decisions: [] }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, { tasks: [] }))
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/spec\/versions$/, (route) =>
+    json(route, { items: [] }),
+  )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/evidence$/, (route) => json(route, emptyEvidence))
   await page.route(/\/api\/intents\/[0-9a-f-]+\/findings$/, (route) =>
     json(route, { items: [], nextCursor: null }),
@@ -243,6 +279,54 @@ const installApi = async (
       intent: { ...intent, status: state.intentStatus },
       card: null,
       openEscalations: state.answerBody === null ? [escalation] : [],
+    }),
+  )
+  await page.route("**/api/me/context*", (route) =>
+    json(route, {
+      user,
+      activeProject: { key: "alpha", name: "Alpha", role },
+      projects: [
+        {
+          ...project,
+          role,
+          counts: { intents: 1, members: 1, runners: 0, openEscalations: 1 },
+        },
+      ],
+    }),
+  )
+  await page.route("**/api/today*", (route) =>
+    json(route, {
+      project: { key: "alpha", name: "Alpha", role },
+      requiresYou: { escalations: [], awaitingAcceptance: [] },
+      inMotion: [],
+      runners: [],
+      week: { days: [], total: 0 },
+    }),
+  )
+  await page.route("**/api/intents*", (route) =>
+    json(route, {
+      items: state.created
+        ? [
+            {
+              id: intent.id,
+              project: { key: "alpha", name: "Alpha" },
+              title: intent.title,
+              status: state.intentStatus,
+              stage: null,
+              runner: null,
+              activeSince: intent.createdAt,
+              elapsedMs: 0,
+              findings: { open: 0, blocking: 0 },
+              diff: { files: 0, additions: 0, deletions: 0 },
+              branch: null,
+              commit: null,
+              prUrl: null,
+              createdAt: intent.createdAt,
+              acceptedAt: null,
+            },
+          ]
+        : [],
+      nextCursor: null,
     }),
   )
   return state
@@ -261,18 +345,15 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   page,
 }) => {
   const consoleErrors = collectConsoleErrors(page)
-  const state = await installApi(page, "owner")
+  const state = await installApi(page, "owner", true)
 
   await page.goto("/login")
-  await page.getByRole("link", { name: "Войти через Pocket ID" }).click()
+  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
 
-  await expect(page.getByRole("heading", { name: "Проекты" })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Alpha" })).toBeVisible()
-  await page.getByRole("link", { name: "Обзор" }).click()
-  await expect(page.getByRole("heading", { name: "Alpha", level: 1 })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Обзор проекта" })).toBeVisible()
-
-  await page.getByRole("link", { name: "Интенты" }).first().click()
+  await page.goto("/projects/alpha/intents")
+  await expect(page).toHaveURL(/\/intents\?project=alpha/)
+  await expect(page.getByRole("heading", { name: "Интенты", level: 1 })).toBeVisible()
+  await page.locator("#main-content").getByRole("button", { name: "Новый интент" }).click()
   await expect(page.getByRole("heading", { name: "Новый интент" })).toBeVisible()
   await page.getByLabel("Название").fill("Хранить интенты")
   await page.getByLabel("Намерение").fill("Нужно хранить интенты и их историю.")
@@ -282,18 +363,26 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
 
   await expect(page.getByRole("heading", { name: "Хранить интенты" })).toBeVisible()
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
-  await expect(page.getByText("По умолчанию")).toBeVisible()
+  await expect(page.getByText("Рекомендация")).toBeVisible()
+  await page
+    .getByRole("article", { name: "Какую базу использовать?" })
+    .getByRole("button", { name: "Ответить" })
+    .click()
   await page.getByRole("radio", { name: /SQLite/ }).check()
-  await page.getByRole("button", { name: "Ответить" }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Ответить" }).click()
   await expect.poll(() => state.answerBody).not.toBeNull()
   expect(state.answerBody).toEqual({ escalationId, optionId: "sqlite" })
 
-  await page.getByRole("link", { name: "Спека" }).click()
+  await page.locator(".p-intent-tab", { hasText: "Спека" }).click()
   await expect(page.getByText("AC-1")).toBeVisible()
   await expect(page.getByText("Интент создаётся и хранится.")).toBeVisible()
-  await expect(page.getByText("src/intents.test.ts")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Критерии приёмки и DoD" })).toBeVisible()
 
-  await page.getByRole("link", { name: "Исполнение" }).click()
+  await page.locator(".p-intent-tab", { hasText: "Критик" }).click()
+  await expect(page.getByText("Находки критика")).toBeVisible()
+  await page.locator(".p-intent-tab", { hasText: "Спека" }).click()
+
+  await page.locator(".p-intent-tab", { hasText: "Исполнение" }).click()
   await expect(page.getByText("apps/web/src/App.tsx")).toBeVisible()
   await expect(page.getByText("+12").first()).toBeVisible()
   await expect(page.getByText("−3").first()).toBeVisible()
@@ -303,7 +392,9 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   expect(await page.getByText(/diff --git/).count()).toBe(0)
   expect(await page.locator('input[type="password"]').count()).toBe(0)
 
-  await page.getByRole("button", { name: "Принять" }).click()
+  await page.locator(".p-intent-tab", { hasText: "Обзор" }).click()
+  await expect(page.getByRole("heading", { name: "Приёмка" })).toBeVisible()
+  await page.getByRole("button", { name: "Принять", exact: true }).click()
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
 
   expect(consoleErrors).toEqual([])
@@ -311,17 +402,17 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
 
 test("shows a viewer only read-only screens", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
-  await installApi(page, "viewer")
+  await installApi(page, "viewer", true)
 
   await page.goto(`/intents/${intentId}`)
   await expect(page.getByRole("heading", { name: "Хранить интенты" })).toBeVisible()
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
   expect(await page.getByRole("button", { name: "Ответить" }).count()).toBe(0)
   expect(await page.getByLabel("Сообщение").count()).toBe(0)
-  expect(await page.getByRole("button", { name: "Принять" }).count()).toBe(0)
+  expect(await page.getByRole("button", { name: "Принять", exact: true }).count()).toBe(0)
   expect(await page.getByRole("button", { name: "Отменить интент" }).count()).toBe(0)
 
-  await page.goto("/projects/alpha/intents")
+  await page.goto("/intents?project=alpha")
   await expect(
     page.getByText("Создавать интенты может редактор или владелец проекта."),
   ).toBeVisible()

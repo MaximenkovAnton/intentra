@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { isNotFoundError } from "../api/errors"
-import { useJobs, usePlan, useRunners } from "../api/queries"
+import { useEvidence, usePlan } from "../api/queries"
+import { useRunnerList } from "../api/readModels"
 import type { Job } from "../api/types"
 import { latestJobPerTask } from "../api/results"
 import { StatusBadge } from "../components/StatusBadge"
@@ -21,12 +22,12 @@ const TaskJob = ({ job, runnerName }: { job: Job | undefined; runnerName: string
 export const IntentPlanTab = ({ intentId }: { intentId: string }) => {
   const { t } = useTranslation()
   const plan = usePlan(intentId)
-  const jobs = useJobs(intentId)
-  const runners = useRunners()
+  const evidence = useEvidence(intentId)
+  const runners = useRunnerList()
   const apiErrorMessage = useApiErrorMessage()
 
-  if (plan.status === "pending") return <p role="status">{t("common.loading")}</p>
-  if (plan.status === "error") {
+  if (plan.isPending) return <p role="status">{t("common.loading")}</p>
+  if (plan.isError) {
     return isNotFoundError(plan.error) ? (
       <div className="notice">
         <p>{t("intent.plan.notReady")}</p>
@@ -38,12 +39,16 @@ export const IntentPlanTab = ({ intentId }: { intentId: string }) => {
     )
   }
 
-  const latestJobs = latestJobPerTask(jobs.data?.items ?? [])
-  const runnersById = new Map((runners.data?.items ?? []).map((runner) => [runner.id, runner.name]))
+  const latestJobs = latestJobPerTask(evidence.data?.jobs ?? [])
+  const runnersById = new Map(
+    (runners.data?.items ?? []).map((runner) => [runner.id, runner.name]),
+  )
 
   return (
-    <section className="section" aria-labelledby="plan-title">
-      <h2 id="plan-title">{t("intent.plan.title")}</h2>
+    <section className="p-intent-block" aria-labelledby="plan-title">
+      <h2 id="plan-title" className="p-intent-block__title">
+        {t("intent.plan.title")}
+      </h2>
       <ul className="card-list">
         {plan.data.tasks.map((task) => {
           const job = latestJobs.get(task.id)

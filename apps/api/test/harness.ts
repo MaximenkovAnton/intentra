@@ -11,6 +11,8 @@ import { buildApp } from '../src/app.js';
 import { createLogger } from '../src/logger.js';
 import { EventBus } from '../src/events/bus.js';
 import { createMemory, type MemoryApi } from '../src/memory/index.js';
+import { createChannels, type Channels } from '../src/channels/service.js';
+import type { ChannelTransportOverrides } from '../src/channels/transports.js';
 import { createOidcService, type OidcService } from '../src/auth/oidc.js';
 import { createSession, SESSION_COOKIE } from '../src/auth/session.js';
 import { provisionUser } from '../src/auth/provisioning.js';
@@ -42,12 +44,14 @@ export function baseEnv(overrides: Record<string, string> = {}): NodeJS.ProcessE
 
 export interface Harness {
   readonly app: FastifyInstance;
+  readonly channels: Channels;
   readonly db: Database;
   readonly pool: Pool;
   readonly config: AppConfig;
   readonly oidc: OidcService | null;
   readonly events: EventBus;
   readonly memory: MemoryApi;
+  readonly now: () => Date;
   readonly releases: ReturnType<typeof createReleaseService>;
   readonly releaseArtifacts: ReleaseArtifacts;
   readonly releaseCacheDir: string;
@@ -56,6 +60,9 @@ export interface Harness {
 
 export interface HarnessOptions {
   readonly memory?: MemoryApi;
+  readonly now?: () => Date;
+  readonly sseHeartbeatMs?: number;
+  readonly channels?: ChannelTransportOverrides;
   readonly releasePublicKey?: string;
   readonly releaseArtifactSource?: ArtifactSource;
   readonly releaseCacheDir?: string;
@@ -76,12 +83,12 @@ export async function createHarness(
   }
   const oidc = config.oidc ? await createOidcService(config.oidc, config.publicUrl) : null;
   const events = new EventBus();
-  const owned = options.memory === undefined ? createMemory({ config, db, logger: createLogger('silent'), now: () => new Date() }) : null;
+  const now = options.now ?? ((): Date => new Date());
+  const owned = options.memory === undefined ? createMemory({ config, db, logger: createLogger('silent'), now }) : null;
   let memory: MemoryApi;
   if (options.memory !== undefined) memory = options.memory;
   else if (owned !== null) memory = owned;
   else throw new Error('memory services are required');
-  const now = (): Date => new Date();
   const releaseCacheDir = options.releaseCacheDir ?? (await mkdtemp(join(tmpdir(), 'intentra-releases-')));
   const releases = createReleaseService({
     db,
@@ -95,7 +102,7 @@ export async function createHarness(
     timeoutMs: options.releaseFetchTimeoutMs ?? 30_000,
     source: options.releaseArtifactSource ?? new FakeArtifactSource(),
   });
-  const app = await buildApp({
+  const base = {
     config,
     db,
     pool,
@@ -106,15 +113,20 @@ export async function createHarness(
     releases,
     releaseArtifacts,
     now,
-  });
+    sseHeartbeatMs: options.sseHeartbeatMs,
+  };
+  const channels = createChannels(base, { transports: options.channels });
+  const app = await buildApp({ ...base, channels });
   return {
     app,
+    channels,
     db,
     pool,
     config,
     oidc,
     events,
     memory,
+    now,
     releases,
     releaseArtifacts,
     releaseCacheDir,

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -14,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   Channel,
+  NotificationChannel,
   ClaimStatus,
   DecisionStatus,
   EscalationOption,
@@ -24,11 +26,13 @@ import type {
   JobStatus,
   MemoryCodeRef,
   MemoryProbe,
+  NotificationKind,
   ProjectRole,
   RunnerStatus,
   SpecStatus,
   StageKind,
   StageStatus,
+  Theme,
   UpdateStatus,
   VerdictDecision,
 } from '@intentra/contracts';
@@ -46,6 +50,11 @@ export const users = pgTable(
     avatarUrl: text('avatar_url'),
     groups: jsonb('groups').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     locale: text('locale').$type<'ru' | 'en'>().notNull().default('ru'),
+    theme: text('theme').$type<Theme>().notNull().default('dark'),
+    timezone: text('timezone'),
+    activeProjectId: uuid('active_project_id').references((): AnyPgColumn => projects.id, {
+      onDelete: 'set null',
+    }),
     isAdmin: boolean('is_admin').notNull().default(false),
     status: text('status').notNull().default('active'),
     createdAt: createdAt(),
@@ -53,6 +62,8 @@ export const users = pgTable(
   (table) => [
     uniqueIndex('users_idp_subject_uq').on(table.idpSubject),
     uniqueIndex('users_email_uq').on(table.email),
+    check('users_theme_check', sql`${table.theme} in ('light', 'dark', 'system')`),
+    index('users_active_project_idx').on(table.activeProjectId),
   ],
 );
 
@@ -95,6 +106,7 @@ export const projects = pgTable(
     uniqueIndex('projects_key_uq').on(table.key),
     index('projects_created_at_idx').on(table.createdAt),
     index('projects_created_by_idx').on(table.createdBy),
+    index('projects_name_trgm_idx').using('gin', table.name.op('gin_trgm_ops')),
   ],
 );
 
@@ -139,6 +151,7 @@ export const runners = pgTable(
   (table) => [
     uniqueIndex('runners_token_hash_uq').on(table.tokenHash),
     index('runners_owner_idx').on(table.ownerUserId),
+    index('runners_name_trgm_idx').using('gin', table.name.op('gin_trgm_ops')),
   ],
 );
 
@@ -234,6 +247,10 @@ export const intents = pgTable(
     index('intents_project_status_created_idx').on(table.projectId, table.status, table.createdAt),
     index('intents_created_at_idx').on(table.createdAt),
     index('intents_created_by_idx').on(table.createdBy),
+    index('intents_status_created_idx').on(table.status, table.createdAt),
+    index('intents_project_accepted_idx').on(table.projectId, table.acceptedAt),
+    index('intents_title_trgm_idx').using('gin', table.title.op('gin_trgm_ops')),
+    index('intents_statement_trgm_idx').using('gin', table.statement.op('gin_trgm_ops')),
   ],
 );
 
@@ -350,6 +367,7 @@ export const escalations = pgTable(
     index('escalations_intent_status_idx').on(table.intentId, table.status),
     index('escalations_answered_by_idx').on(table.answeredBy),
     index('escalations_decision_idx').on(table.decisionId),
+    index('escalations_status_created_idx').on(table.status, table.createdAt),
   ],
 );
 
@@ -367,7 +385,10 @@ export const stages = pgTable(
     finishedAt: at('finished_at'),
     error: text('error'),
   },
-  (table) => [index('stages_intent_status_idx').on(table.intentId, table.status)],
+  (table) => [
+    index('stages_intent_status_idx').on(table.intentId, table.status),
+    index('stages_intent_started_idx').on(table.intentId, table.startedAt),
+  ],
 );
 
 export const jobs = pgTable(
@@ -521,10 +542,176 @@ export const memoryClaims = pgTable(
     uniqueIndex('memory_claims_project_key_uq').on(table.projectId, table.key),
     index('memory_claims_project_status_idx').on(table.projectId, table.status),
     index('memory_claims_intent_idx').on(table.intentId),
+    index('memory_claims_key_trgm_idx').using('gin', table.key.op('gin_trgm_ops')),
+    index('memory_claims_statement_trgm_idx').using('gin', table.statement.op('gin_trgm_ops')),
+  ],
+);
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<NotificationKind>().notNull(),
+    sourceId: uuid('source_id').notNull(),
+    episodeKey: text('episode_key').notNull().default(''),
+    title: text('title').notNull(),
+    intentId: uuid('intent_id').references(() => intents.id, { onDelete: 'cascade' }),
+    runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
+    readAt: at('read_at'),
+    resolvedAt: at('resolved_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('notifications_user_source_uq').on(
+      table.userId,
+      table.kind,
+      table.sourceId,
+      table.episodeKey,
+    ),
+    index('notifications_user_created_idx').on(table.userId, table.createdAt),
+    index('notifications_user_unread_idx')
+      .on(table.userId)
+      .where(sql`${table.readAt} is null and ${table.resolvedAt} is null`),
+    index('notifications_created_at_idx').on(table.createdAt),
+    index('notifications_source_idx').on(table.kind, table.sourceId),
+    index('notifications_intent_idx').on(table.intentId, table.kind),
+    index('notifications_project_idx').on(table.projectId),
+    index('notifications_runner_idx').on(table.runnerId),
+    check(
+      'notifications_kind_check',
+      sql`${table.kind} in ('escalation', 'acceptance', 'gate_failed', 'runner_offline')`,
+    ),
+  ],
+);
+
+export const notificationPreferences = pgTable(
+  'notification_preferences',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<NotificationKind>().notNull(),
+    inAppEnabled: boolean('in_app_enabled').notNull().default(true),
+    pushEnabled: boolean('push_enabled').notNull().default(true),
+    telegramEnabled: boolean('telegram_enabled').notNull().default(false),
+    emailEnabled: boolean('email_enabled').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.kind] })],
+);
+
+export type DeliveryState = 'pending' | 'held' | 'sent' | 'failed' | 'skipped' | 'digested';
+
+export const notificationSettings = pgTable('notification_settings', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  quietHoursEnabled: boolean('quiet_hours_enabled').notNull().default(true),
+  quietHoursStart: text('quiet_hours_start').notNull().default('22:00'),
+  quietHoursEnd: text('quiet_hours_end').notNull().default('08:00'),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    label: text('label'),
+    createdAt: createdAt(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('push_subscriptions_endpoint_uq').on(table.endpoint),
+    index('push_subscriptions_user_idx').on(table.userId),
+  ],
+);
+
+export const telegramLinkCodes = pgTable(
+  'telegram_link_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+    consumedAt: at('consumed_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('telegram_link_codes_code_hash_uq').on(table.codeHash),
+    index('telegram_link_codes_user_created_idx').on(table.userId, table.createdAt),
+  ],
+);
+
+export const telegramLinks = pgTable(
+  'telegram_links',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    chatId: text('chat_id').notNull(),
+    username: text('username'),
+    linkedAt: timestamp('linked_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('telegram_links_chat_id_uq').on(table.chatId)],
+);
+
+export const vapidKeys = pgTable('vapid_keys', {
+  id: text('id').primaryKey().default('default'),
+  publicKey: text('public_key').notNull(),
+  privateKey: text('private_key').notNull(),
+  createdAt: createdAt(),
+});
+
+export const notificationDeliveries = pgTable(
+  'notification_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    notificationId: uuid('notification_id')
+      .notNull()
+      .references(() => notifications.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    channel: text('channel').$type<NotificationChannel>().notNull(),
+    kind: text('kind').$type<NotificationKind>().notNull(),
+    status: text('status').$type<DeliveryState>().notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: at('next_attempt_at'),
+    heldUntil: at('held_until'),
+    sentAt: at('sent_at'),
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('notification_deliveries_notification_channel_uq').on(table.notificationId, table.channel),
+    index('notification_deliveries_status_next_idx').on(table.status, table.nextAttemptAt),
+    index('notification_deliveries_user_status_idx').on(table.userId, table.status),
+    check(
+      'notification_deliveries_channel_check',
+      sql`${table.channel} in ('push', 'telegram', 'email')`,
+    ),
+    check(
+      'notification_deliveries_status_check',
+      sql`${table.status} in ('pending', 'held', 'sent', 'failed', 'skipped', 'digested')`,
+    ),
   ],
 );
 
 export type MemoryClaimRow = typeof memoryClaims.$inferSelect;
+export type NotificationRow = typeof notifications.$inferSelect;
+export type NotificationPreferenceRow = typeof notificationPreferences.$inferSelect;
 
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
@@ -545,3 +732,10 @@ export type JobRow = typeof jobs.$inferSelect;
 export type FindingRow = typeof findings.$inferSelect;
 export type VerdictRow = typeof verdicts.$inferSelect;
 export type ArtifactRow = typeof artifacts.$inferSelect;
+
+export type NotificationSettingsRow = typeof notificationSettings.$inferSelect;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
+export type TelegramLinkCodeRow = typeof telegramLinkCodes.$inferSelect;
+export type TelegramLinkRow = typeof telegramLinks.$inferSelect;
+export type VapidKeyRow = typeof vapidKeys.$inferSelect;
+export type NotificationDeliveryRow = typeof notificationDeliveries.$inferSelect;

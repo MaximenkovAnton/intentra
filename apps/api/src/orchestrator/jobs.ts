@@ -1,6 +1,7 @@
+import type { Channels } from '../channels/service.js';
 import { and, asc, eq, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import { JobPayloadSchema, type JobPayload, type StageKind } from '@intentra/contracts';
-import type { Database } from '../db/client.js';
+import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
 import {
@@ -19,6 +20,7 @@ export interface OrchestratorDeps {
   readonly events: EventBus;
   readonly memory: MemoryApi;
   readonly now: () => Date;
+  readonly channels?: Channels;
 }
 
 export const MAX_JOB_ATTEMPTS = 3;
@@ -251,20 +253,32 @@ export async function finishJob(
   job: JobRow,
   status: 'succeeded' | 'failed' | 'cancelled' | 'expired',
   result?: Record<string, unknown>,
+  withinTransaction?: (executor: QueryExecutor) => Promise<void>,
 ): Promise<JobRow | null> {
-  const [updated] = await deps.db
-    .update(jobs)
-    .set({
-      status,
-      finishedAt: deps.now(),
-      leaseUntil: null,
-      ...(result === undefined
-        ? {}
-        : { result: sql`coalesce(${jobs.result}, '{}'::jsonb) || ${JSON.stringify(result)}::jsonb` }),
-    })
-    .where(and(eq(jobs.id, job.id), notInArray(jobs.status, ['succeeded', 'failed', 'cancelled', 'expired'])))
-    .returning();
-  if (!updated) return null;
+  const update = async (executor: QueryExecutor): Promise<JobRow | undefined> => {
+    const [row] = await executor
+      .update(jobs)
+      .set({
+        status,
+        finishedAt: deps.now(),
+        leaseUntil: null,
+        ...(result === undefined
+          ? {}
+          : { result: sql`coalesce(${jobs.result}, '{}'::jsonb) || ${JSON.stringify(result)}::jsonb` }),
+      })
+      .where(and(eq(jobs.id, job.id), notInArray(jobs.status, ['succeeded', 'failed', 'cancelled', 'expired'])))
+      .returning();
+    return row;
+  };
+  const updated =
+    withinTransaction === undefined
+      ? await update(deps.db)
+      : await deps.db.transaction(async (tx) => {
+          const row = await update(tx);
+          if (row !== undefined) await withinTransaction(tx);
+          return row;
+        });
+  if (updated === undefined) return null;
   const intent = await loadIntent(deps.db, updated.intentId);
   if (intent) publishJob(deps, intent, updated);
   return updated;
@@ -322,13 +336,20 @@ export async function requeueExpiredLeases(deps: OrchestratorDeps, now: Date): P
   return requeued;
 }
 
-export async function requeueRunnerJobs(deps: OrchestratorDeps, runnerId: string, now: Date): Promise<number> {
+export async function requeueRunnerJobs(
+  deps: OrchestratorDeps,
+  runnerId: string,
+  now: Date,
+): Promise<readonly JobRow[]> {
   const rows = await deps.db
     .select()
     .from(jobs)
     .where(and(eq(jobs.runnerId, runnerId), inArray(jobs.status, ['offered', 'running'])));
-  for (const job of rows) await requeueJob(deps, job, now, 'runner disconnected', true);
-  return rows.length;
+  const requeued: JobRow[] = [];
+  for (const job of rows) {
+    if ((await requeueJob(deps, job, now, 'runner disconnected', true)) === 'requeued') requeued.push(job);
+  }
+  return requeued;
 }
 
 export async function cancelIntentJobs(deps: OrchestratorDeps, intent: IntentRow): Promise<readonly JobRow[]> {

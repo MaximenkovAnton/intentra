@@ -1,6 +1,6 @@
 import type { Finding, GateStatus, Job, Runner, Stage } from "../api/types"
 
-export type Tone = "neutral" | "success" | "danger" | "warning"
+export type Tone = "neutral" | "success" | "danger" | "warning" | "info" | "memory"
 
 export const jobTone = (status: Job["status"]): Tone => {
   switch (status) {
@@ -112,6 +112,23 @@ export const claimTone = (status: string): Tone => {
     case "contradicted":
       return "danger"
     default:
+      return "neutral"
+  }
+}
+
+export type AcceptanceStatus = "passed" | "failed" | "pending" | "waived" | "not-verified"
+
+export const acceptanceTone = (status: AcceptanceStatus): Tone => {
+  switch (status) {
+    case "passed":
+      return "success"
+    case "failed":
+      return "danger"
+    case "pending":
+      return "warning"
+    case "waived":
+      return "info"
+    case "not-verified":
       return "neutral"
   }
 }

@@ -1,81 +1,382 @@
 # Web UI (React SPA)
 
-The SPA in `apps/web` renders the Intentra control plane: projects, intents, the intent
-workspace with its seven tabs, runners, memory and settings. It talks to the API only through
-the generated `openapi-fetch` client (`src/api/schema.d.ts`), keeps server state in TanStack
-Query and subscribes to `/api/events` for live updates.
+The SPA in `apps/web` renders the Intentra control plane behind a public entry. Public surfaces
+(landing, sign-in, callback errors, not-found) render without a session; every product surface
+renders inside the Pulse `AppShell` after `/api/auth/me` resolves. It talks to the API only through
+the generated `openapi-fetch` client (`src/api/schema.d.ts`), keeps server state in TanStack Query
+and subscribes to `/api/events` for live updates.
+
+Mobile web and the PWA are first-class targets: every screen ships with full parity between
+desktop and phone. The shell switches at 767/768 px (bottom bar instead of sidebar/rail) and at
+1199/1200 px (72 px icon rail instead of the 240 px sidebar), with the top bar at 56 px and
+`env(safe-area-inset-bottom)` under the bottom bar.
+
+## Layouts and routing
+
+The router (`src/router.tsx`) has exactly two layout branches:
+
+- **public** (`PublicLayout`): `/`, `/login`, `/auth/error`, `/$` (public 404). `/` and `/login`
+  redirect a signed-in visitor to `/today`; `/login` carries `?returnTo=` into the Pocket ID link.
+- **authenticated** (`AuthenticatedShell`, guarded by `beforeLoad` on `GET /api/auth/me`): every
+  product route. A `401` becomes `/login?returnTo=<path+search+hash>`; a non-auth failure renders
+  the boot error screen on the same path.
+
+Authenticated pages are lazy route components; the public pages stay eager. `staticData.titleKey`
+feeds one `RouteMetadata` component that writes `«{Поверхность} — Intentra»`, moves focus to the
+surface `h1` (`tabindex="-1"`) and restores scroll (`scrollRestoration: true`).
 
 ## Screens and routes
 
+These are the routes registered in `src/router.tsx`:
+
 | Route | Screen | Data |
 |---|---|---|
-| `/login`, `/auth/error` | Pocket ID sign-in, callback errors | `GET /api/auth/login` redirect, `error` search param |
-| `/projects`, `/` | project list and creation | `GET/POST /api/projects` |
-| `/projects/:key` | project shell with tabs (overview, members, settings, runners, intents) | `GET /api/projects/:key`, members, intents |
-| `/projects/:key/intents` | intent list and creation | `GET/POST /api/projects/:key/intents` |
-| `/intents/:id` (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent workspace | intent detail, spec, findings, plan, jobs, evidence |
-| `/runners` | all runners available to the user | `GET /api/runners` |
-| `/memory` | memory search and graph | not available, see below |
-| `/settings` | profile, language, theme | `GET /api/auth/me` |
+| `/` | public landing: hero, static live card, three steps, trust and privacy | — (signed-in → `/today`) |
+| `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
+| `/auth/error` | callback error with retry and back links | `error` search param |
+| `/$` | public not-found surface | — |
+| `/today` (`?project=`) | daily pulse: greeting, «Требует вас», «В движении», «Раннеры», a memory entry card and the week pulse | today read model, user-scoped SSE |
+| `/intents` (`?project=`, `?status=`, `?stage=`) | global intents surface with URL filters and table→cards; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=` narrows), `POST /api/projects/:key/intents` |
+| `/intents/:id` (`?office=1`) (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent case file overview and the seven deep-linked tabs; `?office=1` opens the front-office drawer | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
+| `/projects` | project list and creation from the shared context, with role and counts | `GET /api/me/context`, `POST /api/projects` |
+| `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
+| `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
+| `/projects/:key/settings` | project settings tab | `GET/PATCH /api/projects/:key` |
+| `/projects/:key/runners` | project runners tab | `GET /api/projects/:key/runners`, registration-token mutation |
+| `/projects/:key/intents` | redirects to `/intents?project=:key` | — |
+| `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
+| `/runners` (`?runner=`) | all runners available to the user; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
+| `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
+| `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
+| `/settings` | profile, language, theme, the animation preference and the «Каналы уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
+| `/settings/notifications` | notification channels: availability and browser-permission banners, the 4×3 matrix with read-only in-app cells, quiet hours (switch, start/end, IANA zone) and the push device list | `GET/PATCH /api/channels`, `PATCH /api/auth/me`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
+
+The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
+`memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
+redirects to `/intents?project=:key` and `/projects/:key/memory` redirects to `/memory?project=` with
+the project key.
+The intent subtree is `/intents/:id` plus `/intents/:id/spec`, `/intents/:id/critic`,
+`/intents/:id/plan`, `/intents/:id/build`, `/intents/:id/memory` and `/intents/:id/evidence`.
+
+## Planned (owner)
+
+No product route is planned: the notification inbox and the intent case file are registered (see
+the route table above). The inbox is owned by `pulse-notifications-inapp`; the intent overview case
+file and the `?office=1` front-office drawer are delivered by `pulse-intent-workspace`, and the index
+of `/intents/:id` renders the overview.
+
+## Read-model APIs
+
+The screen data above is served by the read-model API contract (board task
+`pulse-read-models`). Every response is scoped to the caller's accessible projects, an
+inaccessible project or intent is a `403`, and archived projects never appear.
+
+| Endpoint | Returns / use |
+|---|---|
+| `GET /api/me/context` | the user, every accessible project with the caller's role and counts, and one resolved `activeProject` |
+| `GET /api/today` | the scoped project, `requiresYou`, `inMotion`, `runners` and a rolling 7-day accepted-intent week |
+| `GET /api/intents` | intent summaries across all accessible projects; `?project=` narrows, `?status=`/`?stage=` filter, cursor paging |
+| `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
+| `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
+| `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
+| `GET /api/runners/:id` | runner detail scoped to the caller's projects; `PATCH /api/runners/:id` renames it for the owner or an admin |
+| `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
+| `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
+| `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
+| `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |
+| `GET /api/notifications` | the caller's inbox, newest-first pages of 50 (max) with `nextCursor` and `unreadCount`; `?unread=true` filters, `sort=unread_first` serves the bell |
+| `GET /api/notifications/unread-count` | the caller's unread count for the badge |
+| `PATCH /api/notifications/{id}/read` | mark one owned row read; idempotent, a non-owner or hidden row is `404` |
+| `POST /api/notifications/read-all` | mark every unread unresolved owned row read and return `updated` |
+| `GET /api/projects/:key/memory/bundle` | the project claims (newest first, `?status=`/`?intent=` narrow) and the newest decisions |
+| `GET /api/intents/:id/memory` | the claims and decisions attached to one intent |
+| `GET /api/memory/health` | per-service `falkordb`/`qdrant`/`ollama` state behind `degraded` |
+
+The screens consume only these read-model DTOs (never the legacy project-scoped screen endpoints),
+and each render makes one call per read model: Today is `GET /api/today`, the intent list is one
+`GET /api/intents` per filter/page, the project overview adds one `GET /api/intents?limit=5`,
+the global runners page is one `GET /api/runners` and the project tab is one
+`GET /api/projects/:key/runners`. The active project is stored in the profile **and** carried in
+`?project=` on list routes: a URL value wins over the stored `activeProject`, and choosing a
+project PATCHes `/api/auth/me` and re-reads the global surfaces without navigating away. The shell
+resolves the user, every accessible project, the caller's role and the counts from exactly one
+`GET /api/me/context`.
+
+Query budgets (inclusive statements per request, measured in the API tests): `/api/intents` 1..6,
+`/api/today` 1..10, `/api/me/context` 1..4, `/api/runners/:id` 1..6, `/api/search` 1..7. The budget
+is a statement count, not a latency SLO, and a per-row loop fails it.
+
+## Shell and preferences
+
+`AppShell` composes the top bar (project switcher, command palette trigger, avatar menu), the
+sidebar (six sections plus «Новый интент»), the 72 px rail with icon tooltips, the bottom bar with
+five slots (Сегодня, Интенты, Runner’ы, Память, «Ещё») and three permanent polite live regions.
+The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
+`Ctrl+Enter` new-tab, `Escape` and a Tab trap; it stays closed while the «Ещё» sheet or the avatar
+menu is open. Above the phone breakpoint the top bar carries the notification bell with the `99+`
+badge and a 360 px popover; below it the Today header carries the inbox link and the «Ещё» sheet
+lists the inbox (see Notifications).
+
+Preferences are local: `localStorage["intentra.theme"]` (`light`, `dark`, `system`; dark default,
+written before paint), `localStorage["intentra.language"]` (`ru`, `en`) and
+`localStorage["intentra.motion"]` (`on`, `off`, default `on`, applied as `data-motion` on `<html>`).
+The OS `prefers-reduced-motion` rules take precedence over the preference.
+
+## Memory
+
+`/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
+filter), the claim list from `GET /api/projects/:key/memory/bundle` (freshness, source, conflict, a
+detail sheet with the probe, expected result, verifier, commit and code reference), and the bounded
+graph from `GET /api/projects/:key/memory/graph` with node focus, a semantic list and the snapshot
+cap. `GET /api/memory/health` names the down service in a persistent banner while the Postgres
+reads stay usable; offline keeps the TanStack Query cache and offers «Обновить», viewers see «Только
+чтение и поиск». `/intents/:id/memory` renders the same claim list for one intent through
+`IntentMemoryBlock`. Claims are written only by the runner through the internal API, and
+`memory.updated` invalidates the `["memory"]` queries over the SSE stream.
 
 ## Roles
 
 Roles come from `GET /api/projects/:key/members` (`owner`, `editor`, `viewer`); organisation
 admins are treated as `admin` from `GET /api/auth/me`. `src/auth/permissions.ts` is the single
-source of truth: viewers never get mutation controls, editors create intents, answer
-escalations, send messages and cancel; owners additionally accept, rework, manage members,
-project settings and runner registration tokens; only the runner owner or an admin rotates or
-revokes a runner. The API enforces the same rules server-side, so the UI hides controls but
-never relies on hiding for authorisation.
+source of truth: viewers never get mutation controls, editors create intents, answer escalations,
+send messages and cancel; owners additionally accept, rework, manage members, project settings and
+runner registration tokens; only the runner owner or an admin rotates or revokes a runner. The API
+enforces the same rules server-side, so the UI hides controls but never relies on hiding for
+authorisation.
 
 ## Realtime
 
-`src/api/events.ts` opens `EventSource("/api/events?project=<key>")`, listens to every
-contract event type, invalidates the affected query prefixes (`intents*`, `runners`, `memory`)
-and reconnects with exponential backoff from 1 s to 30 s, passing the last event id. The stream
-is opened once per project shell or intent workspace.
+`src/api/events.ts` opens one `EventSource` per tab and the shell owns it: every authenticated route
+shares one user-scoped `GET /api/events` stream (no `project` query) and pages read its status from
+the shell context instead of opening their own. The project-scoped hook `useProjectEvents` stays in
+`src/api/events.ts` with its tests, but no page imports it. The stream listens to every contract
+event type, invalidates the affected query prefixes (`intents*`, `today`, `runners`, `memory`,
+`notifications`) and reconnects with exponential backoff from 1 s to 30 s, passing the last event
+id. Replay and live delivery apply the same server-side filters, including the recipient filter for
+the two notification types. The stream status drives the honest «live updates paused» banner and
+the `#live-connectivity` live region; the offline banner comes from `window` `online`/`offline`
+events. The stream is not cached across a project change.
+
+## Notifications
+
+The inbox is a durable per-user pointer to four decisions: escalation opened, acceptance ready,
+gate failed, runner offline. Recipients are the acting roles — escalation and gate failed: project
+`owner` + `editor`; acceptance: project `owner`; runner offline: the runner owner plus the owners of
+the attached projects — the actor is never notified of their own action, and viewers get nothing.
+Rows survive a restart, resolve on their decision (answered or expired escalation, accepted or
+reworked acceptance) and leave the unread count while staying in «Все». Retention is a fixed 90-day
+window cleaned up once per UTC day.
+
+| Method/path | Returns / use |
+|---|---|
+| `GET /api/notifications?cursor&limit&unread&sort` | `NotificationList` (`items`, `nextCursor`, `unreadCount`), newest-first pages of 50 (max); `?unread=true` filters, `sort=unread_first` serves the bell and never pages |
+| `GET /api/notifications/unread-count` | `{ count }` for the bell and the Today badge |
+| `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; idempotent (an already read row keeps its `readAt`), `404` for another user's row or a hidden project |
+| `POST /api/notifications/read-all` | `{ updated, unreadCount }`; a repeated call is `updated: 0` |
+
+All four require a session; there is no project role on an inbox row. Every read applies the
+recipient predicate and the 90-day window, so another user's row and an inaccessible project's row
+are both `404`, never `403`.
+
+The two SSE types are `notification.created` and `notification.read`. Notification frames are
+recipient-addressed: they carry `recipientUserId` and `projectId: null` (the row may point at a
+project, but the frame is not project-scoped), so the user stream delivers them only to their
+recipient — live and on SSE replay, fail-closed when `recipientUserId` is absent — and the
+project-scoped stream never carries them. `notification.read` is published only when a mark-read
+actually changed `readAt`, and resolving a row publishes no frame; the four state-changing types
+(`escalation.answered`, `intent.updated`, `job.updated`, `stage.updated`) invalidate
+`["notifications"]` instead.
+
+The shell owns the single `EventSource` for the whole tab. Above 768 px the top bar renders the
+bell: badge `99+`, a 360 px popover of five `sort=unread_first` rows, «Отметить всё прочитанным»,
+«Все уведомления →» and `Esc` returning focus. On the phone the top bar omits the bell; the Today
+header links to `/notifications` with the count and the «Ещё» sheet lists the inbox. Arrival toasts
+cover only `escalation` and `acceptance` (with «Открыть»); gate-failed and runner-offline arrivals
+only move the badge, and the toast stack caps at 3.
+
+The inbox renders a skeleton while loading, «Новых уведомлений нет…» when empty, an inline error
+with «Повторить» on a cold failure, and the cached last page with «Журнал уведомлений недоступен —
+показаны сохранённые данные» when a refetch fails. Offline it keeps the TanStack Query cache and
+shows «Нет связи. Показаны последние загруженные данные.»; the inbox is never assembled from SSE
+events.
+
+## Notification channels
+
+Three out-of-band channels extend the inbox: Web Push (VAPID), Telegram through one operator bot
+and Email over SMTP. A notification is offered to every channel enabled for its kind in a 4×3
+matrix (the four kinds × `inApp`/`push`/`telegram`/`email`); the in-app cell is read-only, a
+channel the deployment has not configured is shown as unavailable, and delivery never blocks the
+request that produced the decision. An app-owned worker ticks every 5 s: a transient failure
+retries at `min(1000 * 2^attempts, 300000)` ms up to five attempts, a push endpoint answering
+`410`, `404` or `403` is deleted and the delivery failed, and only pending rows whose notification
+is still unread and unresolved are sent. A run of non-escalation rows is condensed into one 08:00
+digest per enabled channel (count, `kind · project · title` lines, one `/notifications` link).
+Details are in [`docs/adr/0007-notification-channels.md`](../adr/0007-notification-channels.md).
+
+Quiet hours are `22:00–08:00` in the profile IANA zone (`users.timezone`, `UTC` fallback),
+compared as a local `[start, end)` window that may cross midnight. An escalation passes through,
+the other three kinds are held and delivered at 08:00, not at the quiet-hours end. The zone has
+one writer: `PATCH /api/auth/me {timezone}`; `PATCH /api/channels` never stores it.
+
+| Method/path | Returns / use |
+|---|---|
+| `GET /api/channels` | `ChannelSettings`: four preferences with defaults merged, quiet hours `{enabled,start,end,timezone}`, `digestHour:"08:00"`, channel availability, the VAPID public key and the caller's push subscriptions |
+| `PATCH /api/channels` | `{preferences?, quietHours?}` (validated, no `timezone`) → merged `ChannelSettings`; never writes `users.timezone` |
+| `POST /api/channels/push/subscriptions` | `{endpoint, keys, label?}` → the caller's subscription `201`; same-endpoint upsert, another user's endpoint moves to the caller and the cap is 20 |
+| `DELETE /api/channels/push/subscriptions/{id}` | `{removed:true}`; another user's id is `404` |
+| `POST /api/channels/telegram/link` | a single-use 8-character code, the `t.me/<bot>?start=<code>` deep link and `expiresAt`; invalidates the previous unconsumed code, three issues per hour |
+| `DELETE /api/channels/telegram/link` | `{linked:false, username:null}`; delivery to the chat stops |
+| `POST /api/webhooks/telegram` | the Bot API update with `X-Telegram-Bot-Api-Secret-Token`; `/start <code>` links the chat, always `200 {ok:true}` once the secret matches, `401` without it and 60 requests/minute |
+| `GET /api/channels/email/unsubscribe?token=` | a session-less `text/html` confirmation page; turns all four `email_enabled` off idempotently |
+| `POST /api/channels/email/unsubscribe?token=` | the RFC 8058 one-click target, `{emailDisabled:true}` without a session |
+
+The channel configuration is optional and paired: an incomplete group is a startup `ConfigError`,
+an absent group means the channel is unavailable, and Web Push needs no environment at all — the
+first start generates and stores one VAPID pair.
+
+| Variable | Rule |
+|---|---|
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | both or neither; the 87-character public and 43-character private base64url pair; the environment pair wins over the generated one |
+| `VAPID_SUBJECT` | an `https:` or `mailto:` contact; defaults to `mailto:noreply@<PUBLIC_URL host>` |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | all three or none; username `[A-Za-z0-9_]{5,32}`; the 16–256 character secret is the `setWebhook` `secret_token`, compared in constant time |
+| `SMTP_URL`, `EMAIL_FROM`, `EMAIL_UNSUBSCRIBE_SECRET` | all three or none; an `smtp:`/`smtps:` URL, the sender address, and a secret of at least 32 characters that signs the one-click unsubscribe token |
+
+Payload privacy is one rule for all three channels: one builder emits the deep link, the kind, the
+project name and the title only. A push payload is exactly `{kind, projectName, title, deepLink}`
+(body `project · title`, at most 2048 bytes); the question, spec, answers, findings, paths, diffs,
+logs and tokens are never included. Email and Telegram render the same fields, and the API never
+serves the VAPID private key, the bot token, the webhook secret, the SMTP URL or the unsubscribe
+secret.
+
+`/settings/notifications` is a lazy route reached from the `/settings` link «Каналы уведомлений».
+The authenticated shell registers `/sw.js` exactly once (with `?sw=1` in development or in a
+production build) through `registerChannelWorker()`, and the sign-out path revokes this browser's
+push subscription before the logout request through `revokeChannelPush()`, best-effort: the
+sign-out completes even when the unsubscribe rejects. The worker shows the push notification with
+its deep link and closes and focuses or opens the matching route on click.
 
 ## Diff summary and privacy
 
 The Build tab renders `diffSummary` from the stored job result: file paths, statuses, additions
 and deletions, plus branch, commit, PR link and artifact links. It never renders file content,
-patches, logs or test output. `src/api/results.ts` parses that unknown JSON defensively and
-returns only those fields.
+patches, logs or test output. `src/api/results.ts` parses that unknown JSON defensively and returns
+only those fields.
 
-## Gaps in the API of this increment
+## Limits of this increment
 
-The web board task may not change the API/DB, so screens degrade where the control plane has no
-endpoint yet (they stay reachable and explain the state):
+Some screens stay reachable and explain the state where the control plane has no endpoint yet:
 
-- **Memory.** `GET /api/projects/:key/memory/search` and `.../memory/graph` do not exist in this
-  increment (the memory board task is a separate, currently blocked integration), so `/memory`
-  and the intent Memory tab show a notice instead of inventing data.
-- **Chat history.** `POST /api/intents/:id/messages` exists, `GET` does not: the Office tab
-  shows messages sent in the current session (and the API response for each send) and says so.
-- **Spec versions.** `GET /api/intents/:id/spec` returns the latest spec only; the Spec tab
-  shows its version, status and sha256, not a version history.
-- **Settings.** User and organisation management is delegated to Pocket ID per the
-  specification; settings shows identity, language and theme only.
-- **Artifacts.** There is no artifacts endpoint; diff summary and links are read from
-  `job.result`, which is where the runner stores them.
-- **AUTH_MODE=dev indicator.** `AUTH_MODE` is server-side only (`apps/api/src/config.ts`):
-  `/api/auth/me` exposes no auth mode and the web board task may not change the API, so this
-  increment shows no `dev` badge. The mode still governs the API login path.
+- **Today.** `/today` renders the read-model sections; the `Today` contract carries no memory
+  items, so the memory card links to `/memory?project=` instead of inventing data.
+- **Settings.** User and organisation management is delegated to Pocket ID; `/settings` shows
+  identity, language, theme and animation, plus the «Каналы уведомлений» link to
+  `/settings/notifications`, where the channel matrix, quiet hours and push devices live.
+- **Artifacts.** There is no artifacts endpoint; diff summary and links are read from `job.result`.
+- **AUTH_MODE=dev indicator.** `AUTH_MODE` is server-side only; `/api/auth/me` exposes no auth mode.
+
+## Deploy and security
+
+`infra/compose/nginx.conf` deploys the CSP. `style-src 'self' 'unsafe-inline'` is required by the
+Radix overlay stack (`react-remove-scroll` injects a runtime `<style>`); `script-src` stays pinned
+to the theme-bootstrap `sha256-` hash with no `'unsafe-inline'`. `img-src 'self' data:` stays, so
+the avatar shows initials until a deploy decision names the IdP origin. The route split keeps the
+authenticated shell out of the entry's static JavaScript; `scripts/route-split.test.mjs` checks the
+built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS and four woff2.
 
 ## Tests
 
-- Unit/component (Vitest + Testing Library): `src/router.test.tsx` (auth guard, 401 → `/login`,
-  a table that renders every route of this increment, viewer read-only on members/settings/
-  runners, evidence errors on Office/Critic), `src/pages/IntentShellPage.test.tsx` (rework only
-  while awaiting acceptance, cancel confirmation closes on Escape and traps focus), `src/api/events.test.tsx` (SSE invalidation,
-  reconnect, last event id, cleanup), `src/pages/IntentOfficeTab.test.tsx` (escalation options,
-  recommendation/default, answer payload, viewer read-only), `src/pages/IntentBuildTab.test.tsx`
-  (diff summary files/counts only, gates, links), `src/pages/IntentSpecTab.test.tsx` (AC/DoD/sha,
-  not-ready state), `src/auth/permissions.test.ts` and `src/api/results.test.ts` (tables).
-- End-to-end (Playwright, mocked API and mocked Pocket ID redirect): `e2e/full-flow.spec.ts`
-  covers login → project → intent creation → escalation answer → spec → build diff summary →
-  accept, asserts no console errors and no password fields; a second test proves the viewer sees
-  no mutation controls. `e2e/smoke.spec.ts` keeps the auth, RU/EN switch and logout smoke.
+- Unit/component (Vitest + Testing Library): `src/router.test.tsx` (public surfaces, 401 guard with
+  `returnTo`, boot error, pending screen, every authenticated route in the shell, legacy redirects,
+  intent deep links, titles and `h1` focus), `src/auth/returnTo.test.ts`,
+  `src/components/{SignedInRedirect,SessionExpiryRedirect}.test.tsx`,
+  `src/pages/{LandingPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
+  `src/components/shell/{AppShell,TopBar,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
+  `src/motion/motion.test.tsx`, and the doc/design gates `src/docs/{docs,capabilities,deploy}.test.ts`,
+  `src/styles/token-hygiene.test.ts`.
+- End-to-end (Playwright, mocked API and mocked Pocket ID redirect): `e2e/smoke.spec.ts` proves the
+  public landing, the 401 `returnTo` round-trip, the shell at 1280/900/390 px, scroll restoration,
+  language switch and logout; `e2e/full-flow.spec.ts` covers login → `/intents?project=alpha` →
+  intent creation → escalation answer → spec → build diff summary → accept, the legacy URL
+  redirect, and the viewer read-only checks, asserting no console errors and no password fields.
 
 Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
-`pnpm --filter @intentra/web build`.
+`pnpm --filter @intentra/web build`, and `pnpm --filter @intentra/web budget` (run after `build`).
+
+## PWA, offline and install
+
+The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url: "/today"`,
+`scope: "/"`, `display: "standalone"`, both theme colours and one self-contained SVG icon declared
+as `purpose: any` and `purpose: maskable`. `index.html` links the manifest and carries a default
+`theme-color`; `applyTheme` rewrites it to `#F5F8FA`/`#05070A` when the resolved theme changes.
+
+`public/sw.js` is the single worker for push (`pulse-channels`) and lifecycle (`pulse-pwa`). The
+build injects the precache list from `dist/.vite/manifest.json`, the shell files and the four
+woff2 fonts, and the build fails above 2097152 bytes. The worker also handles `SKIP_WAITING`,
+`pushsubscriptionchange`, a network-first navigation fallback to the precached `/index.html`
+(otherwise `/offline.html`), and a cache-first runtime cache for same-origin `/assets/` chunks.
+`/api/*`, cross-origin and non-GET requests never come from the cache. Cache names are
+`intentra-precache-<BUILD_ID>` and `intentra-runtime-<BUILD_ID>`, and activation removes every other
+`intentra-*` cache.
+
+Read data survives a reload through the persisted TanStack Query cache in IndexedDB
+`intentra.read-cache`: allow-listed root reads only, TTL 604800000 ms, serialized cap 4194304 bytes
+with oldest-query eviction, envelope `{buster, ownerId, createdAt, clientState}`. The snapshot is
+restored before the router is created, and its `ownerId` is compared with the network `/api/auth/me`
+id; another account's snapshot is discarded before the first authenticated render, a network failure
+keeps it for the offline shell, a 401 clears it. Root screens keep their data and show
+`Нет связи. Показаны последние загруженные данные.` when a refetch fails.
+
+`readCache.clear()` writes `localStorage["intentra.read-cache.voided"] = "1"` synchronously, deletes
+the snapshot, removes the marker only on success and disables further persistence; the marker blocks
+the next restore and retries the deletion. Sign-out runs it together with the runtime Cache Storage
+clear (precache and the worker registration stay), announces `{"type":"sign-out"}` on
+`BroadcastChannel("intentra.session")` and only then calls logout; the other tabs clear their query
+cache, persisted store and go to `/login`. A 401 query or boot request does the same clear. No IdP
+avatar origin is allowed: `img-src 'self' data:` stays and avatars are initials.
+
+`/settings` and the «Ещё» sheet are the only install entries (no automatic banner):
+`beforeinstallprompt` is captured at startup, iOS gets `Поделиться → На экран «Домой»`, and the
+update toast `Доступна новая версия`/`Обновить` appears for a waiting worker, defers on a dialog or
+dirty inline form, and stores its focus/scroll restore point in
+`sessionStorage["intentra.pwa.update"]`. The nginx image serves `Cache-Control: no-cache` for `/`,
+`/index.html`, the SPA routes, `/sw.js`, `/manifest.webmanifest`, `/offline.html` and
+`public, max-age=31536000, immutable` for `/assets/*`, and its CSP carries `worker-src 'self'`,
+`manifest-src 'self'` and `style-src-attr 'unsafe-inline'` with the unchanged hash-pinned
+`script-src`.
+
+The production proof runs on the built image: `pnpm -w e2e:pwa` builds the web Docker image, serves
+it on localhost with Playwright stubbing `/api`, and asserts `CDP Page.getInstallabilityErrors`,
+worker control, offline reload, header/CSP, the update toast and cross-tab sign-out; the actual
+install remains a manual Chrome checklist. See `docs/adr/0008-pwa-offline-shell.md`.
+
+## End-to-end and accessibility evidence
+
+`pnpm -w e2e` starts the Vite dev server and runs the Playwright suite in `apps/web/e2e` with
+`/api` stubbed inside each spec; no database or API process is required. The suite is:
+
+| Spec | Proves |
+|---|---|
+| `e2e/pulse-flows.spec.ts` | the three acceptance flows: Anton answers an escalation on a 390 phone and accepts on a 1200 desktop, Marina lands publicly, signs in through the `returnTo` path, reads the spec and accepts, Viktor finds the failed `tests` gate on the runner and sends the intent to rework with the real `{reason, target}` body |
+| `e2e/pulse-a11y.spec.ts` | axe on Today, `/intents` and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
+| `e2e/pulse-navigation.spec.ts` | `/projects/:key/intents` → `/intents?project=key`, `/projects/:key/memory` → `/memory?project=key`, deep-linked intent tabs, `?office=1`, and the public 404 |
+| `e2e/pulse-states.spec.ts` | empty Today with action, Today error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
+| `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
+| `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
+| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/spec/build/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
+
+Screenshots of the scanned surfaces at every width and theme are attached to each axe test and
+land in `apps/web/test-results`; the Playwright config also keeps `trace: on-first-retry` and
+`screenshot: only-on-failure`. The failing spec must not log application console errors or
+uncaught page errors; an intended unauthenticated boot 401 is the only browser resource error the
+helper ignores, because the login redirect is asserted directly.
+
+Token contrast is its own gate: `apps/web/src/styles/tokens.test.ts` computes the 26 AA pairs of
+`tokens.css` bidirectionally in both themes (and the documented exclusions) and fails when a value
+or a pair ratio moves; it reruns on every token change. CI carries two jobs: `web-e2e` runs the
+contrast gate and `pnpm -w e2e` on Chromium and uploads `test-results`/`playwright-report`, and
+`web-pwa` builds `infra/compose/Dockerfile.web` and runs `pnpm -w e2e:pwa`.
+
+Known gaps, not claimed as passes: the 120 ms skeleton delay from `EXPERIENCE.md` is not
+implemented (the skeleton is asserted while the request is pending, not its threshold), SSE
+escalation throttling is covered by the shell unit tests rather than an e2e stream, and the
+iOS install remains the documented manual checklist.

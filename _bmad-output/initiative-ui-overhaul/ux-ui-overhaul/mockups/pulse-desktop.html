@@ -1,0 +1,1844 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Pulse — живая система · Intentra UI direction</title>
+<style>
+/* ==========================================================================
+   PULSE — «живая система» · Intentra UI direction
+   --------------------------------------------------------------------------
+   Palette (documented values)
+   canvas          #05070A   page behind the frames
+   screen base     #090D12   app background
+   raised          #0E131A   top bars, chrome
+   glass            rgba(255,255,255,0.035)
+   glass strong     rgba(255,255,255,0.06)
+   hairline         rgba(255,255,255,0.075)
+   hairline strong  rgba(255,255,255,0.14)
+   ink              #E8EEF5
+   ink-2            #A6B3C2
+   ink-3            #7C8B9C
+   mint             #4FF0C2   primary accent — «живой» статус
+   mint deep        #1FCBA0
+   cyan             #56D8F2   secondary data accent
+   violet           #A995FF   secondary / память
+   amber            #F2B35E   решение человека
+   rose             #FF7C90   минус / риск
+   Type: Inter → system UI stack, mono for numbers, ids, branches
+   Radii: 8 / 10 / 12 / 14 / 16 / 20 px
+   ========================================================================== */
+:root{
+  --canvas:#05070a;
+  --screen:#090d12;
+  --raised:#0e131a;
+  --glass:rgba(255,255,255,.035);
+  --glass-2:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.075);
+  --line-2:rgba(255,255,255,.14);
+  --ink:#e8eef5;
+  --ink-2:#a6b3c2;
+  --ink-3:#7c8b9c;
+  --mint:#4ff0c2;
+  --mint-deep:#1fcba0;
+  --mint-soft:rgba(79,240,194,.1);
+  --cyan:#56d8f2;
+  --violet:#a995ff;
+  --amber:#f2b35e;
+  --rose:#ff7c90;
+  --sans:"Inter","SF Pro Text",-apple-system,"Segoe UI","Helvetica Neue","Liberation Sans",Arial,system-ui,sans-serif;
+  --mono:"JetBrains Mono","SF Mono",ui-monospace,"DejaVu Sans Mono","Liberation Mono",monospace;
+  --r-sm:8px; --r-md:10px; --r-lg:12px; --r-xl:16px; --r-2xl:20px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{background:var(--canvas)}
+body{
+  background:
+    radial-gradient(1100px 520px at 50% -220px, rgba(79,240,194,.07), transparent 70%),
+    radial-gradient(900px 500px at 12% 30%, rgba(169,149,255,.035), transparent 65%),
+    var(--canvas);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:14px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  overflow-x:hidden;
+}
+h1,h2,h3,h4,h5,p,figure,blockquote{margin:0}
+ul,ol{margin:0;padding:0;list-style:none}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+svg{display:block}
+::selection{background:rgba(79,240,194,.26);color:#04130f}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ic-sm{width:13px;height:13px}
+.ic-xs{width:11px;height:11px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.dotsep{color:var(--ink-3);opacity:.55;font-size:11px}
+a:focus-visible,button:focus-visible,summary:focus-visible,.opt:has(input:focus-visible){
+  outline:2px solid var(--mint);outline-offset:2px;border-radius:10px;
+}
+
+/* ---------- Document frame ---------- */
+.doc{width:1440px;margin:0 auto;padding:32px 0 64px}
+.doc-head{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:40px;
+  margin:0 26px 30px;padding-bottom:24px;border-bottom:1px solid rgba(255,255,255,.07);
+}
+.doc-eyebrow{font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink-3);margin-bottom:10px}
+.doc h1{font-size:27px;font-weight:600;letter-spacing:-.025em;line-height:1.15}
+.doc h1 span{color:var(--ink-2);font-weight:400}
+.doc-sub{font-size:12.5px;line-height:1.6;color:var(--ink-3);margin-top:8px;max-width:640px}
+.doc-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px}
+.palette-mini{display:flex;gap:14px;flex-wrap:wrap;justify-content:flex-end}
+.palette-mini span{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);letter-spacing:.02em}
+.sw{width:8px;height:8px;border-radius:2px;display:inline-block}
+.sw--mint{background:var(--mint)}
+.sw--violet{background:var(--violet)}
+.sw--amber{background:var(--amber)}
+.sw--ink{background:var(--ink)}
+.sw--rose{background:var(--rose)}
+.doc-file{font-family:var(--mono);font-size:10px;color:var(--ink-3);letter-spacing:.04em}
+
+.frame{width:1440px}
+.frame + .frame{margin-top:42px}
+.frame-label{display:flex;align-items:center;gap:10px;padding:0 26px 12px}
+.fl-num{font-family:var(--mono);font-size:10.5px;color:var(--mint);letter-spacing:.1em;opacity:.9}
+.fl-name{font-size:13px;font-weight:600;letter-spacing:.01em;color:var(--ink)}
+.fl-note{font-size:11.5px;color:var(--ink-3)}
+.fl-note::before{content:"·";margin-right:10px;opacity:.6}
+
+.browser{
+  width:1440px;border-radius:20px;overflow:hidden;
+  border:1px solid rgba(255,255,255,.12);
+  background:var(--screen);
+  box-shadow:0 70px 160px -70px rgba(0,0,0,.95), 0 0 0 1px rgba(0,0,0,.6);
+}
+.chrome{
+  height:46px;display:flex;align-items:center;gap:14px;padding:0 20px;
+  background:linear-gradient(180deg,#0c1117,#0a0e13);
+  border-bottom:1px solid rgba(255,255,255,.07);
+  position:relative;z-index:6;
+}
+.lights{display:flex;gap:8px;flex:none}
+.lights i{width:11px;height:11px;border-radius:50%;opacity:.85}
+.lights i:nth-child(1){background:#e2685f}
+.lights i:nth-child(2){background:#dfb44d}
+.lights i:nth-child(3){background:#57bf7a}
+.urlbar{
+  display:flex;align-items:center;gap:7px;height:29px;width:460px;margin-left:8px;padding:0 12px;
+  border-radius:9px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.06);
+  color:var(--ink-3);font-size:11.5px;overflow:hidden;white-space:nowrap;
+}
+.urlbar .ic-xs{color:var(--ink-3);opacity:.85}
+.urlbar .url{color:var(--ink-2)}
+.urlbar .url-sep{opacity:.4}
+.urlbar .url-path{color:var(--ink-3);text-overflow:ellipsis;overflow:hidden}
+.chrome-right{margin-left:auto;display:flex;align-items:center;gap:14px;color:var(--ink-3)}
+.chrome-tag{font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--ink-3)}
+.chrome-menu{display:flex;flex-direction:column;gap:3px}
+.chrome-menu i{width:14px;height:1.5px;background:currentColor;opacity:.6;border-radius:2px}
+
+.screen{position:relative;background:var(--screen);overflow:hidden;isolation:isolate}
+.screen > *{position:relative;z-index:1}
+.screen--landing{
+  background:
+    radial-gradient(1000px 620px at 10% -12%, rgba(79,240,194,.13), transparent 62%),
+    radial-gradient(900px 700px at 100% -6%, rgba(169,149,255,.11), transparent 60%),
+    radial-gradient(900px 520px at 50% 112%, rgba(86,216,242,.05), transparent 70%),
+    linear-gradient(180deg,#080c11 0%,#090d13 55%,#070a0e 100%);
+}
+.screen--app{
+  display:grid;grid-template-columns:248px minmax(0,1fr);
+  background:
+    radial-gradient(720px 440px at 18% -12%, rgba(79,240,194,.075), transparent 62%),
+    radial-gradient(760px 520px at 102% -4%, rgba(169,149,255,.06), transparent 62%),
+    #090d12;
+}
+.screen--intent{
+  background:
+    radial-gradient(900px 420px at 80% -14%, rgba(169,149,255,.07), transparent 60%),
+    radial-gradient(760px 400px at 0% 0%, rgba(79,240,194,.055), transparent 65%),
+    #090d12;
+}
+.grid-veil::before{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background-image:
+    linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px);
+  background-size:72px 72px;
+  -webkit-mask-image:radial-gradient(1100px 640px at 60% 0%,#000 20%,transparent 76%);
+  mask-image:radial-gradient(1100px 640px at 60% 0%,#000 20%,transparent 76%);
+}
+.screen--app::before{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background-image:
+    linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);
+  background-size:64px 64px;
+  -webkit-mask-image:radial-gradient(900px 520px at 40% 0%,#000 10%,transparent 72%);
+  mask-image:radial-gradient(900px 520px at 40% 0%,#000 10%,transparent 72%);
+}
+
+/* ---------- Shared atoms ---------- */
+.brand{display:inline-flex;align-items:center;gap:9px;font-size:18px;font-weight:600;letter-spacing:-.03em;color:var(--ink)}
+.brand-mark{width:24px;height:24px;color:var(--mint);flex:none}
+.brand-mark circle{vector-effect:non-scaling-stroke}
+.brand--sm{font-size:16px;gap:7px}
+.brand--sm .brand-mark{width:20px;height:20px}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:40px;padding:0 18px;border-radius:11px;border:1px solid transparent;
+  font-size:13.5px;font-weight:600;letter-spacing:.002em;white-space:nowrap;
+  transition:background .2s ease,border-color .2s ease,box-shadow .2s ease,transform .2s ease;
+}
+.btn--mint{
+  background:linear-gradient(180deg,#74f8d4,#3fe0b4);color:#04130f;
+  border-color:rgba(255,255,255,.24);
+  box-shadow:0 10px 28px -14px rgba(79,240,194,.65),inset 0 1px 0 rgba(255,255,255,.5);
+}
+.btn--mint:hover{background:linear-gradient(180deg,#8bfbe0,#4cecc2)}
+.btn--ghost{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.12);color:var(--ink)}
+.btn--ghost:hover{background:rgba(255,255,255,.07)}
+.btn--ghost-strong{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16);color:var(--ink)}
+.btn--violet{
+  background:linear-gradient(180deg,rgba(169,149,255,.26),rgba(169,149,255,.14));
+  border-color:rgba(169,149,255,.42);color:#f0ecff;
+}
+.btn--ghost-strong:hover{background:rgba(255,255,255,.12)}
+.btn--sm{height:32px;padding:0 13px;border-radius:9px;font-size:12.5px;gap:6px}
+.btn--lg{height:46px;padding:0 22px;border-radius:12px;font-size:14px}
+.btn--block{width:100%}
+.btn .ic{width:15px;height:15px}
+
+.link-cta{display:inline-flex;align-items:center;gap:9px;font-size:13.5px;color:var(--ink-2);font-weight:500}
+.link-cta .play{
+  width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.04);color:var(--mint);
+}
+.link-cta:hover{color:var(--ink)}
+.link-cta:hover .play{border-color:rgba(79,240,194,.4)}
+.mini-link{font-size:11px;color:var(--ink-3);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mini-link:hover{color:var(--mint)}
+
+.card{
+  position:relative;border:1px solid var(--line);border-radius:var(--r-xl);
+  background:rgba(255,255,255,.032);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 30px 60px -50px rgba(0,0,0,.9);
+}
+.card--tint{background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.022))}
+.card--amber{
+  background:
+    radial-gradient(130% 120% at 0% 0%,rgba(242,179,94,.115),transparent 58%),
+    rgba(255,255,255,.025);
+  border-color:rgba(242,179,94,.24);
+}
+.card--violet{
+  background:
+    radial-gradient(130% 120% at 100% 0%,rgba(169,149,255,.12),transparent 58%),
+    rgba(255,255,255,.025);
+  border-color:rgba(169,149,255,.22);
+}
+.card--live{
+  background:
+    radial-gradient(120% 130% at 0% 0%,rgba(79,240,194,.1),transparent 56%),
+    rgba(255,255,255,.025);
+  border-color:rgba(79,240,194,.24);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 0 60px -30px rgba(79,240,194,.22),0 30px 60px -50px rgba(0,0,0,.9);
+}
+
+.tag{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;
+  font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;
+}
+.tag--mint{color:#b4f8e6;background:rgba(79,240,194,.08);border:1px solid rgba(79,240,194,.22)}
+.tag--amber{color:#ffd9a4;background:rgba(242,179,94,.1);border:1px solid rgba(242,179,94,.26)}
+.tag--violet{color:#d4c9ff;background:rgba(169,149,255,.1);border:1px solid rgba(169,149,255,.26)}
+.tag--plain{color:var(--ink-2);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);letter-spacing:.06em}
+
+.live-pill{
+  display:inline-flex;align-items:center;gap:6px;height:21px;padding:0 9px;border-radius:999px;
+  font-size:9.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap;
+  color:#a9f6e1;background:rgba(79,240,194,.07);border:1px solid rgba(79,240,194,.2);
+}
+.live-pill--plain{color:var(--ink-3);background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.09)}
+
+.status-dot{width:6px;height:6px;border-radius:50%;background:var(--mint);flex:none;display:inline-block;animation:dotpulse 3.1s ease-out infinite}
+.status-dot--idle{background:#5e6d7c;animation:none;box-shadow:none}
+.status-dot--wait{background:var(--amber);animation:dotpulse-amber 3.6s ease-out infinite}
+.status-dot--violet{background:var(--violet);animation:dotpulse-violet 3.8s ease-out infinite}
+.status-dot--cyan{background:var(--cyan);animation:none}
+.rr-right{font-family:var(--mono);font-size:8.5px;color:var(--ink-3)}
+.mem-label{color:#b3a4f0!important}
+.status-dot--sm{width:5px;height:5px}
+
+.chip{
+  display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;
+  background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.075);
+  font-size:10.5px;color:var(--ink-2);font-family:var(--mono);white-space:nowrap;
+}
+.chip .ic{width:11px;height:11px;color:var(--ink-3)}
+.chip--plus{color:#8ff8d8;background:rgba(79,240,194,.07);border-color:rgba(79,240,194,.18)}
+.chip--minus{color:#ffb3c0;background:rgba(255,124,144,.07);border-color:rgba(255,124,144,.18)}
+.diff{font-family:var(--mono);font-size:11px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.diff b{color:#7bf6d2;font-weight:500}
+.diff i{color:#ff9bab;font-style:normal}
+
+.avatar{
+  width:28px;height:28px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  background:linear-gradient(135deg,#2c4a44,#1b2a30);border:1px solid rgba(79,240,194,.28);
+  color:#cff8ea;font-size:11.5px;font-weight:600;
+}
+.avatar--xs{width:22px;height:22px;font-size:9.5px}
+.avatar--lg{width:32px;height:32px;font-size:12.5px}
+
+.orb{
+  position:relative;width:26px;height:26px;border-radius:50%;flex:none;
+  background:radial-gradient(circle at 36% 32%,rgba(255,255,255,.95),rgba(79,240,194,.6) 30%,rgba(31,203,160,.2) 66%,rgba(31,203,160,.02) 70%);
+  border:1px solid rgba(79,240,194,.4);
+  box-shadow:0 0 22px rgba(79,240,194,.35),inset 0 0 10px rgba(79,240,194,.3);
+}
+.orb::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:1px solid rgba(79,240,194,.2);animation:orbring 4.4s ease-out infinite}
+.orb--md{width:32px;height:32px}
+.orb--xs{width:18px;height:18px}
+
+.kbd{
+  font-family:var(--mono);font-size:10px;padding:2px 5px;border-radius:5px;
+  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:var(--ink-3);
+}
+
+/* ---------- Landing ---------- */
+.lnav{height:74px;display:flex;align-items:center;padding:0 80px;border-bottom:1px solid rgba(255,255,255,.06);position:relative;z-index:2}
+.lnav-links{display:flex;gap:30px;margin-left:46px}
+.lnav-links a{font-size:13.5px;color:var(--ink-2);font-weight:450;transition:color .2s}
+.lnav-links a:hover{color:var(--ink)}
+.lnav-right{margin-left:auto;display:flex;align-items:center;gap:16px}
+.lang-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.08);color:var(--ink-3);font-family:var(--mono);font-size:10px;letter-spacing:.1em}
+.btn-signin{height:36px;padding:0 17px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.045);display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--ink);transition:background .2s}
+.btn-signin:hover{background:rgba(255,255,255,.08)}
+.btn-signin .ic{width:14px;height:14px;color:var(--ink-3)}
+
+.hero{display:grid;grid-template-columns:660px minmax(0,1fr);gap:52px;padding:64px 80px 48px;align-items:start;position:relative;z-index:2}
+.hero-copy{min-width:0}
+.hero-eyebrow{
+  display:inline-flex;align-items:center;gap:9px;height:30px;padding:0 12px 0 10px;border-radius:999px;
+  background:rgba(79,240,194,.06);border:1px solid rgba(79,240,194,.18);
+  font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#bdf9e8;
+}
+.hero-eyebrow .orb--xs{box-shadow:0 0 12px rgba(79,240,194,.35)}
+.eyebrow-sep{width:1px;height:12px;background:rgba(79,240,194,.2)}
+.eyebrow-muted{color:var(--ink-3);letter-spacing:.1em;font-weight:500}
+.hero-title{
+  margin-top:26px;font-size:48px;line-height:1.08;font-weight:600;letter-spacing:-.03em;color:#f2f7fb;
+}
+.grad-text{
+  background:linear-gradient(96deg,#eafbf5 0%,#93f7dd 44%,#63ddf0 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.hero-sub{margin-top:22px;font-size:16.5px;line-height:1.62;color:var(--ink-2);max-width:520px}
+.hero-ctas{display:flex;align-items:center;gap:22px;margin-top:30px}
+.hero-stats{display:flex;align-items:center;gap:14px;margin-top:34px;font-size:11px;color:var(--ink-3)}
+.hero-stats span{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}
+.hero-stats b{font-family:var(--mono);font-size:14px;font-weight:500;color:var(--mint);letter-spacing:-.02em}
+.hero-stats .vsep{width:1px;height:11px;background:rgba(255,255,255,.1);display:inline-block}
+
+.live-board{min-width:0;display:flex;flex-direction:column;position:relative}
+.critic-pop{
+  align-self:flex-start;display:inline-flex;align-items:center;gap:10px;
+  padding:9px 13px 9px 10px;border-radius:12px;margin:0 0 12px 6px;
+  background:rgba(169,149,255,.07);border:1px solid rgba(169,149,255,.2);
+  box-shadow:0 18px 40px -30px rgba(0,0,0,.9);
+}
+.pop-check{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:rgba(169,149,255,.14);color:#d7ccff;flex:none}
+.pop-check .ic{width:11px;height:11px}
+.pop-text{display:flex;flex-direction:column;gap:1px}
+.pop-text b{font-size:11.5px;font-weight:600;color:#e4ddff}
+.pop-text span{font-size:9.5px;color:#9b8fc8;letter-spacing:.02em}
+.intent-live{padding:22px 22px 18px;border-radius:18px;position:relative;z-index:2}
+.il-top{display:flex;align-items:center;gap:10px}
+.il-live{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:10px;color:#a9f6e1;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.il-timer{font-size:12px;color:var(--ink-2)}
+.il-title{font-size:20px;font-weight:600;letter-spacing:-.02em;margin-top:14px;line-height:1.25}
+.il-statement{font-size:12.5px;line-height:1.55;color:var(--ink-3);margin-top:7px}
+.il-rail{margin-top:16px}
+.il-progress{margin-top:15px}
+.progress{position:relative;height:4px;border-radius:3px;background:rgba(255,255,255,.07);overflow:visible}
+.progress-fill{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#1fcba0,#5cf3c8);box-shadow:0 0 12px rgba(79,240,194,.45)}
+.progress-head{
+  position:absolute;top:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;
+  transform:translateY(-50%);background:#d9fff4;border:1px solid rgba(31,203,160,.9);
+  box-shadow:0 0 12px 2px rgba(79,240,194,.6);
+}
+.il-progress-row{display:flex;justify-content:space-between;align-items:center;margin-top:9px;font-size:10.5px;color:var(--ink-3)}
+.il-progress-row b{color:var(--ink-2);font-weight:500}
+.il-progress-row .mono{color:var(--ink-2);font-size:10.5px}
+.il-foot{display:flex;align-items:center;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.06)}
+.il-foot .chip{font-size:10px}
+.il-foot .il-live-note{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:9.5px;color:var(--ink-3);white-space:nowrap}
+
+.runner-float{
+  position:relative;z-index:3;width:calc(100% - 40px);margin:-18px 0 0 40px;
+  border-radius:14px;padding:13px 16px;
+  background:linear-gradient(180deg,rgba(18,26,34,.97),rgba(13,19,26,.97));
+  border:1px solid rgba(79,240,194,.2);
+  box-shadow:0 26px 60px -38px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.05);
+}
+.rf-top{display:flex;align-items:center;gap:8px}
+.rf-name{font-size:12px;font-weight:600}
+.rf-state{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;color:#a9f6e1;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+.rf-time{margin-left:auto;font-size:11px;color:var(--ink-2)}
+.rf-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.rf-branch{font-size:10px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-heart-row{display:flex;align-items:center;gap:10px;margin-top:9px}
+.heart{display:flex;align-items:flex-end;gap:2.5px;height:14px}
+.heart i{width:3px;border-radius:2px;background:linear-gradient(180deg,#6ef7d0,rgba(79,240,194,.25));transform-origin:bottom;animation:hb 2.1s ease-in-out infinite;opacity:.9}
+.rf-last{font-size:9px;color:var(--ink-3);font-family:var(--mono)}
+
+.trust{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:44px;margin:0 80px;padding:22px 0;border-top:1px solid rgba(255,255,255,.07);border-bottom:1px solid rgba(255,255,255,.05)}
+.trust-item{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.trust-ic{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:rgba(79,240,194,.06);border:1px solid rgba(79,240,194,.14);color:#8bf4da}
+.trust-ic .ic{width:15px;height:15px}
+.trust-label{font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+.trust-text{font-size:12.5px;color:var(--ink-2);margin-top:4px;line-height:1.45}
+
+.how{padding:50px 80px 0}
+.how-head{display:flex;align-items:flex-end;justify-content:space-between;gap:30px;margin-bottom:20px}
+.how-title{font-size:23px;font-weight:600;letter-spacing:-.02em}
+.how-sub{font-size:11.5px;color:var(--ink-3);max-width:340px;text-align:right;line-height:1.55}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid rgba(255,255,255,.08);border-radius:16px;background:rgba(255,255,255,.02);overflow:hidden}
+.step{padding:24px 26px 26px;border-left:1px solid rgba(255,255,255,.06);position:relative}
+.step:first-child{border-left:0}
+.step::after{content:"";position:absolute;left:26px;right:26px;top:0;height:1px;background:linear-gradient(90deg,rgba(79,240,194,.35),transparent 70%);opacity:0}
+.step:first-child::after{opacity:1}
+.step-num{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--mint);opacity:.9}
+.step h3{font-size:15.5px;font-weight:600;letter-spacing:-.01em;margin:12px 0 8px}
+.step p{font-size:11.5px;line-height:1.6;color:var(--ink-3);max-width:290px}
+.lfoot{display:flex;align-items:center;gap:22px;margin:44px 80px 0;padding:20px 0 28px;border-top:1px solid rgba(255,255,255,.06);font-size:10.5px;color:var(--ink-3)}
+.lfoot .brand{font-size:13px;gap:7px}
+.lfoot .brand .brand-mark{width:16px;height:16px;color:var(--ink-3)}
+.lfoot-links{margin-left:auto;display:flex;align-items:center;gap:22px}
+.lfoot-links a{color:var(--ink-3)}
+.lfoot-links a:hover{color:var(--ink-2)}
+.lfoot .mono{font-size:9.5px;opacity:.8}
+
+/* ---------- Rails / stages ---------- */
+.rail{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.rail::before{
+  content:"";position:absolute;top:9px;left:7.142%;right:7.142%;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,rgba(79,240,194,.55) 0%,var(--mint) 66.7%,rgba(255,255,255,.09) 66.9%,rgba(255,255,255,.09) 100%);
+  z-index:0;
+}
+.rail::after{
+  content:"";position:absolute;top:9px;left:64.29%;width:2px;height:2px;border-radius:2px;
+  background:#c6fff0;box-shadow:0 0 9px 2px rgba(79,240,194,.7);
+  animation:flowdot 3.6s ease-in-out infinite;z-index:1;pointer-events:none;
+}
+.stage{display:flex;flex-direction:column;align-items:center;gap:8px;position:relative;z-index:2;min-width:0}
+.node{
+  width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:#0b1016;border:1.5px solid rgba(255,255,255,.18);flex:none;
+}
+.node .ic{width:10px;height:10px;stroke-width:2.6}
+.stage.is-done .node{background:linear-gradient(180deg,#6ff7ce,#27d3a5);border-color:transparent;color:#05130f;box-shadow:0 0 16px -2px rgba(79,240,194,.5)}
+.stage.is-now .node{
+  border:2px solid var(--mint);background:rgba(79,240,194,.12);
+  box-shadow:0 0 0 4px rgba(79,240,194,.06),0 0 22px rgba(79,240,194,.45),inset 0 0 10px rgba(79,240,194,.3);
+}
+.stage.is-now .node::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 8px var(--mint);animation:nowpulse 2.6s ease-in-out infinite}
+.s-name{font-size:11.5px;font-weight:500;color:var(--ink-3);letter-spacing:.005em;white-space:nowrap}
+.stage.is-done .s-name{color:var(--ink-2)}
+.stage.is-now .s-name{color:#eafff9;font-weight:600}
+.s-sub{font-size:10px;color:var(--ink-3);white-space:nowrap;font-family:var(--mono);margin-top:-4px}
+.stage.is-now .s-sub{color:var(--mint);opacity:1}
+.rail--sm::before{background:linear-gradient(90deg,rgba(79,240,194,.5) 0%,var(--mint) 66.7%,rgba(255,255,255,.08) 66.9%,rgba(255,255,255,.08) 100%)}
+.rail--sm::after{display:none}
+.rail--sm .node{width:16px;height:16px}
+.rail--sm .node .ic{width:8px;height:8px}
+.rail--sm .stage{gap:6px}
+.rail--sm .s-name{font-size:10px;letter-spacing:0}
+.rail--sm .s-sub{display:none}
+.rail--sm::before{top:7px}
+.m-rail{display:flex;align-items:center;width:100%;min-width:0}
+.m-node{width:7px;height:7px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:#0b1016;flex:none}
+.m-node.done{background:var(--mint);border-color:transparent;box-shadow:0 0 8px rgba(79,240,194,.4)}
+.m-node.now{width:9px;height:9px;background:rgba(79,240,194,.18);border:1.5px solid var(--mint);box-shadow:0 0 12px rgba(79,240,194,.5)}
+.m-node.now--amber{background:rgba(242,179,94,.16);border-color:var(--amber);box-shadow:0 0 12px rgba(242,179,94,.4)}
+.m-line{height:2px;flex:1;margin:0 2.5px;border-radius:2px;background:rgba(255,255,255,.075)}
+.m-line.done{background:linear-gradient(90deg,rgba(79,240,194,.45),rgba(79,240,194,.75))}
+
+/* ---------- Sidebar / dashboard ---------- */
+.sidebar{
+  border-right:1px solid rgba(255,255,255,.07);
+  background:linear-gradient(180deg,#0b1016 0%,#090d12 58%,#080b0f 100%);
+  padding:22px 18px 18px;display:flex;flex-direction:column;gap:20px;min-width:0;
+}
+.sb-brand{display:flex;align-items:center;gap:9px;padding:0 6px;font-size:17px;font-weight:600;letter-spacing:-.03em}
+.sb-brand .brand-mark{width:21px;height:21px}
+.project-switch{
+  display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border-radius:12px;text-align:left;
+  background:rgba(255,255,255,.032);border:1px solid rgba(255,255,255,.08);transition:background .2s;
+}
+.project-switch:hover{background:rgba(255,255,255,.055)}
+.proj-avatar{
+  width:27px;height:27px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none;
+  background:linear-gradient(135deg,rgba(79,240,194,.22),rgba(86,216,242,.1));
+  border:1px solid rgba(79,240,194,.28);color:#bdf9e7;font-size:11px;font-weight:700;
+}
+.ps-text{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ps-name{font-size:12.5px;font-weight:600}
+.ps-meta{font-size:9.5px;color:var(--ink-3);white-space:nowrap}
+.project-switch > .ic{margin-left:auto;width:13px;height:13px;color:var(--ink-3);transform:rotate(90deg)}
+.sb-create{margin-top:-6px}
+.sb-nav{display:flex;flex-direction:column;gap:3px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:10px;height:37px;padding:0 10px;
+  border-radius:10px;color:var(--ink-2);font-size:13px;font-weight:450;transition:background .2s,color .2s;
+}
+.nav-item .ic{width:16px;height:16px;color:var(--ink-3)}
+.nav-item:hover{background:rgba(255,255,255,.03);color:var(--ink)}
+.nav-item.is-active{
+  color:#f0fffa;background:linear-gradient(90deg,rgba(79,240,194,.13),rgba(79,240,194,.015));
+  border:1px solid rgba(79,240,194,.16);box-shadow:inset 0 0 22px rgba(79,240,194,.05);
+}
+.nav-item.is-active::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--mint);box-shadow:0 0 10px var(--mint)}
+.nav-item.is-active .ic{color:var(--mint)}
+.nav-count{
+  margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--ink-3);
+  background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.06);border-radius:6px;padding:1px 6px;
+}
+.nav-item.is-active .nav-count{color:#bff9e9;background:rgba(79,240,194,.12);border-color:rgba(79,240,194,.2)}
+.sb-foot{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.sb-version{display:flex;align-items:center;gap:7px;padding:0 8px;font-size:10px;color:var(--ink-3);font-family:var(--mono);letter-spacing:.02em}
+.sb-user{display:flex;align-items:center;gap:9px;padding:8px;border-radius:12px;background:rgba(255,255,255,.028);border:1px solid rgba(255,255,255,.07)}
+.su-text{display:flex;flex-direction:column;gap:0;min-width:0;line-height:1.3}
+.su-text b{font-size:12px;font-weight:600}
+.su-text span{font-size:9.5px;color:var(--ink-3)}
+.icon-btn{width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink-3);margin-left:auto}
+.icon-btn:hover{background:rgba(255,255,255,.06);color:var(--ink)}
+.icon-btn .ic{width:14px;height:14px}
+
+.main-col{padding:24px 34px 34px 40px;min-width:0}
+.topline{display:flex;align-items:center;gap:16px;margin-bottom:24px}
+.palette{
+  display:flex;align-items:center;gap:9px;height:34px;width:250px;padding:0 12px;border-radius:10px;
+  background:rgba(255,255,255,.032);border:1px solid rgba(255,255,255,.08);color:var(--ink-3);font-size:12px;
+}
+.palette .ic{width:14px;height:14px}
+.palette .kbd{margin-left:auto}
+.topline-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.date-chip{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--ink-3);font-family:var(--mono);letter-spacing:.01em}
+.date-chip .ic{width:13px;height:13px;opacity:.8}
+.top-divider{width:1px;height:16px;background:rgba(255,255,255,.08)}
+.dash{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:26px;align-items:start}
+.dash-main{min-width:0}
+.greet h2{font-size:28px;font-weight:600;letter-spacing:-.025em;line-height:1.2}
+.greet p{margin-top:6px;font-size:12.5px;color:var(--ink-3)}
+.greet p b{color:var(--ink-2);font-weight:500}
+.greet .sep{margin:0 7px;opacity:.5}
+.sec-head{display:flex;align-items:center;gap:9px;margin:26px 0 12px}
+.sec-title{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);white-space:nowrap}
+.sec-count{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);border-radius:5px;padding:0 5px;line-height:16px}
+.sec-rule{flex:1;height:1px;background:linear-gradient(90deg,rgba(255,255,255,.06),rgba(255,255,255,.01));margin:0 2px}
+.sec-link{font-size:10.5px;color:var(--ink-3);white-space:nowrap}
+.sec-link:hover{color:var(--mint)}
+.sec-hint{font-size:10.5px;color:var(--ink-3);white-space:nowrap}
+.attn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.attn{display:flex;flex-direction:column;padding:18px;gap:9px}
+.attn-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.attn-time{font-size:9.5px;color:var(--ink-3);white-space:nowrap}
+.attn-q{font-size:16px;line-height:1.32;font-weight:600;letter-spacing:-.012em;text-wrap:balance}
+.attn-note{font-size:11.5px;line-height:1.5;color:var(--ink-3)}
+.options{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.opt{
+  position:relative;display:flex;align-items:flex-start;gap:9px;padding:7px 9px;border-radius:9px;
+  background:rgba(255,255,255,.025);border:1px solid transparent;cursor:pointer;transition:background .18s,border-color .18s;
+}
+.opt:hover{background:rgba(255,255,255,.045)}
+.opt.is-rec{border-color:rgba(242,179,94,.24);background:linear-gradient(90deg,rgba(242,179,94,.08),rgba(242,179,94,.015))}
+.opt-input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.radio{width:14px;height:14px;border-radius:50%;border:1.5px solid rgba(255,255,255,.26);margin-top:2px;flex:none;background:#0b1016}
+.opt:has(.opt-input:checked){border-color:rgba(79,240,194,.35);background:rgba(79,240,194,.06)}
+.opt:has(.opt-input:checked) .radio{border-color:var(--mint);background:radial-gradient(circle,var(--mint) 0 3.5px,#0b1016 4px)}
+.opt-body{display:flex;flex-direction:column;gap:2px;min-width:0}
+.opt-title{font-size:12px;font-weight:500;color:var(--ink);line-height:1.35;display:block}
+.opt-hint{font-size:10px;color:var(--ink-3);line-height:1.35;display:block;font-family:var(--mono);letter-spacing:-.01em}
+.rec{
+  display:inline-flex;align-items:center;height:16px;padding:0 5px;margin-left:5px;border-radius:4px;vertical-align:1px;
+  font-size:8.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#ffd9a4;
+  background:rgba(242,179,94,.12);border:1px solid rgba(242,179,94,.24);
+}
+.attn-actions{margin-top:auto;display:flex;align-items:center;gap:8px;padding-top:7px}
+.attn-actions .hint{font-size:9px;color:var(--ink-3);margin-left:2px;line-height:1.3}
+.facts{display:flex;flex-direction:column;gap:1px;margin-top:1px}
+.facts-note{font-size:9.5px;color:var(--ink-3);margin-top:6px;line-height:1.5}
+.fact{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-2);padding:5.5px 0;border-bottom:1px dashed rgba(255,255,255,.055)}
+.fact:last-child{border-bottom:0}
+.fact .ic{width:11px;height:11px;color:var(--violet);flex:none}
+.fact time{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);white-space:nowrap}
+.list-card{padding:0;overflow:hidden}
+.m-row{
+  display:grid;grid-template-columns:minmax(0,1fr) 176px 132px 12px;align-items:center;gap:14px;
+  padding:11px 16px;border-top:1px solid rgba(255,255,255,.055);transition:background .18s;
+}
+.m-row:first-child{border-top:0}
+.m-row:hover{background:rgba(255,255,255,.023)}
+.m-main{min-width:0}
+.m-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-meta{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:10px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-meta .mono{font-size:10px;color:var(--ink-3)}
+.m-state{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-width:0}
+.stage-chip{display:inline-flex;align-items:center;gap:5px;height:19px;padding:0 7px;border-radius:5px;font-size:10px;font-weight:500;white-space:nowrap}
+.stage-chip--mint{color:#a9f8e2;background:rgba(79,240,194,.08);border:1px solid rgba(79,240,194,.2)}
+.stage-chip--violet{color:#d4c9ff;background:rgba(169,149,255,.08);border:1px solid rgba(169,149,255,.2)}
+.stage-chip--cyan{color:#b5effb;background:rgba(86,216,242,.07);border:1px solid rgba(86,216,242,.18)}
+.stage-chip--amber{color:#ffd9a4;background:rgba(242,179,94,.09);border:1px solid rgba(242,179,94,.22)}
+.m-detail{font-size:9px;color:var(--ink-3);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.m-arrow{color:var(--ink-3);justify-self:end;opacity:.7}
+.m-arrow .ic{width:13px;height:13px}
+
+.rail-right{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card--rail{padding:15px 16px 14px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.card-head h3{font-size:10.5px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);white-space:nowrap}
+.card-head .mono{font-size:9px;color:var(--ink-3)}
+.presence-card{padding:16px 16px 14px}
+.presence-top{display:flex;gap:11px;align-items:center}
+.presence-text{min-width:0}
+.presence-name{font-size:12px;font-weight:600;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.presence-sub{font-size:10px;color:var(--ink-3);margin-top:1px}
+.presence-quote{font-size:11px;line-height:1.55;color:var(--ink-2);margin:12px 0 0;padding-left:10px;border-left:1px solid rgba(79,240,194,.22)}
+.presence-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.055)}
+.presence-foot .mono{font-size:8.5px;color:var(--ink-3)}
+.presence-foot a{font-size:9.5px;color:var(--mint);opacity:.9}
+.runner-row{display:flex;align-items:center;gap:8px;padding:8px 0}
+.runner-row + .runner-row{border-top:1px solid rgba(255,255,255,.055)}
+.rr-main{min-width:0;flex:1}
+.rr-name{font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rr-meta{font-size:9px;color:var(--ink-3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono)}
+.runner-row .heart{margin-left:auto;height:15px}
+.shimmer-bar{
+  width:54px;height:5px;border-radius:3px;margin-left:auto;flex:none;
+  background:linear-gradient(100deg,rgba(255,255,255,.05) 22%,rgba(255,255,255,.24) 44%,rgba(255,255,255,.05) 66%);
+  background-size:200% 100%;animation:shimmer 2.4s linear infinite;
+}
+.card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding-top:9px;border-top:1px solid rgba(255,255,255,.055);font-size:9px;color:var(--ink-3);font-family:var(--mono)}
+.card-foot a{color:var(--ink-3)}
+.card-foot a:hover{color:var(--mint)}
+.mem-item{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.055)}
+.mem-item:first-of-type{border-top:0;padding-top:1px}
+.mem-glyph{width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:rgba(169,149,255,.08);border:1px solid rgba(169,149,255,.14);color:#c9bcff}
+.mem-glyph .ic{width:10px;height:10px}
+.mem-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+.mem-title{display:block;font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mem-meta{display:block;font-size:9px;color:var(--ink-3);font-family:var(--mono)}
+.mem-item > .ic{width:11px;height:11px;color:var(--ink-3);opacity:.6}
+.week-hero{display:flex;align-items:baseline;gap:7px}
+.week-num{font-family:var(--mono);font-size:26px;line-height:1;color:var(--ink);letter-spacing:-.04em}
+.week-label{font-size:9px;color:var(--ink-3)}
+.bars{display:flex;align-items:flex-end;gap:5px;height:34px;margin:11px 0 10px}
+.bars i{flex:1;border-radius:2px 2px 1px 1px;background:linear-gradient(180deg,rgba(79,240,194,.55),rgba(79,240,194,.1));min-height:3px}
+.bars i.today{background:linear-gradient(180deg,#5cf3c8,rgba(79,240,194,.3));box-shadow:0 0 12px rgba(79,240,194,.25)}
+.week-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:9.5px;color:var(--ink-3);padding:5px 0;border-top:1px solid rgba(255,255,255,.05)}
+.week-row b{font-family:var(--mono);font-size:10px;color:var(--ink-2);font-weight:500;white-space:nowrap}
+
+/* ---------- Intent workspace ---------- */
+.itop{display:flex;align-items:center;gap:22px;height:62px;padding:0 40px;border-bottom:1px solid rgba(255,255,255,.07);background:rgba(10,14,19,.55)}
+.itop-divider{width:1px;height:16px;background:rgba(255,255,255,.09)}
+.crumbs{display:flex;align-items:center;gap:9px;font-size:11px;color:var(--ink-3);min-width:0}
+.crumbs a{color:var(--ink-3)}
+.crumbs a:hover{color:var(--ink-2)}
+.crumbs .crumb-sep{opacity:.4;font-size:10px}
+.crumbs .crumb-current{color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}
+.itop-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.palette--sm{width:auto;height:28px;padding:0 9px;gap:6px;border-radius:8px;font-size:10px}
+.palette--sm .ic{width:12px;height:12px}
+.icon-btn--bordered{border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.03);width:28px;height:28px}
+.icontent{padding:30px 40px 36px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:30px;align-items:start}
+.ileft{min-width:0}
+.ihead{display:flex;flex-direction:column;gap:9px}
+.ititle-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ititle{font-size:26px;font-weight:600;letter-spacing:-.025em;line-height:1.2}
+.status-pill{
+  display:inline-flex;align-items:center;gap:7px;height:24px;padding:0 10px;border-radius:999px;
+  font-size:9.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  color:#a9f6e1;background:rgba(79,240,194,.08);border:1px solid rgba(79,240,194,.22);
+}
+.imeta{display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--ink-3);flex-wrap:wrap}
+.imeta .mono{color:var(--ink-2);font-size:10px}
+.statement{
+  display:flex;flex-direction:column;gap:8px;margin:20px 0 0;padding:15px 22px 16px;
+  border-left:2px solid var(--mint);border-radius:0 12px 12px 0;
+  background:linear-gradient(90deg,rgba(79,240,194,.055),rgba(255,255,255,.012) 60%,transparent);
+}
+.st-label{display:flex;align-items:center;gap:9px;font-size:8.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mint);opacity:.9}
+.st-author{font-size:8.5px;font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--ink-3);font-family:var(--mono)}
+.statement blockquote{font-size:15.5px;line-height:1.55;color:#dfe8f1;max-width:780px;letter-spacing:-.005em}
+.rail-card{margin-top:16px;padding:16px 22px 17px}
+.rail-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.rail-label{font-size:9.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+.rail-progress{font-size:10px;color:var(--ink-3);display:inline-flex;align-items:center;gap:4px}
+.rail-progress b{color:var(--mint);font-family:var(--mono);font-weight:500}
+.work-grid{display:grid;grid-template-columns:1.04fr .96fr;gap:18px;margin-top:16px;align-items:stretch}
+.now-card{padding:18px 20px}
+.now-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.now-timer{font-size:15px;color:var(--ink);letter-spacing:-.02em}
+.now-title{font-size:16.5px;font-weight:600;letter-spacing:-.015em;line-height:1.35;margin-top:12px}
+.now-title .mono{font-size:14px;color:var(--mint);font-weight:500}
+.now-sub{font-size:10.5px;color:var(--ink-3);margin-top:4px}
+.now-card .progress{margin-top:14px}
+.now-meta{display:flex;align-items:center;gap:7px;margin-top:8px;font-size:9.5px;color:var(--ink-3);min-width:0;flex-wrap:wrap}
+.now-meta .mono{font-size:9px;color:var(--ink-3)}
+.now-meta .diff{margin-left:auto}
+.events{margin-top:12px;border-top:1px solid rgba(255,255,255,.055);padding-top:8px;display:flex;flex-direction:column;gap:1px}
+.event{display:flex;align-items:center;gap:8px;padding:3.5px 0;font-size:10px;color:var(--ink-2);min-width:0}
+.ev-time{font-family:var(--mono);font-size:8.5px;color:var(--ink-3);width:32px;flex:none}
+.ev-dot{width:5px;height:5px;border-radius:50%;background:rgba(79,240,194,.5);flex:none}
+.event.is-now .ev-dot{background:var(--mint);box-shadow:0 0 8px var(--mint);animation:dotpulse 2.6s ease-out infinite}
+.ev-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev-meta{margin-left:auto;font-family:var(--mono);font-size:8.5px;color:var(--ink-3);white-space:nowrap}
+.event.is-now .ev-meta{color:var(--mint)}
+.now-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.055);font-size:9px;color:var(--ink-3);font-family:var(--mono)}
+.now-foot a{color:var(--ink-3);font-family:var(--sans);font-size:9.5px}
+.now-foot a:hover{color:var(--mint)}
+.escalation{padding:18px 20px}
+.pair-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:18px;margin-top:18px;align-items:stretch}
+.spec-card,.chat-card{padding:18px 20px;display:flex;flex-direction:column}
+.card-sub{font-size:9.5px;color:var(--ink-3);margin:-4px 0 10px}
+.ac-list{display:flex;flex-direction:column}
+.ac{display:flex;align-items:flex-start;gap:9px;padding:9px 0;border-top:1px solid rgba(255,255,255,.055)}
+.ac:first-child{border-top:0;padding-top:2px}
+.ac-id{font-family:var(--mono);font-size:9px;color:var(--mint);background:rgba(79,240,194,.07);border:1px solid rgba(79,240,194,.14);border-radius:4px;padding:1px 4px;margin-top:1px;flex:none}
+.ac-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.ac-text{font-size:11.5px;color:var(--ink);line-height:1.4}
+.ac-sub{font-size:9.5px;color:var(--ink-3);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac-status{display:inline-flex;align-items:center;gap:4px;font-size:9px;height:17px;padding:0 6px;border-radius:4px;white-space:nowrap;flex:none}
+.ac-status--live{color:#a9f6e1;background:rgba(79,240,194,.08);border:1px solid rgba(79,240,194,.18)}
+.ac-status--wait{color:var(--ink-3);background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07)}
+.spec-foot{margin-top:auto;padding-top:10px;font-size:9.5px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.spec-foot a{color:var(--ink-3)}
+.spec-foot a:hover{color:var(--mint)}
+.spec-foot span{font-size:9px;color:var(--ink-3);font-family:var(--mono)}
+.chat{display:flex;flex-direction:column;gap:11px;margin-top:2px}
+.msg{display:flex;align-items:flex-start;gap:8px}
+.msg--user{justify-content:flex-end}
+.msg--user .avatar{order:2}
+.bubble{
+  max-width:270px;padding:8px 11px;border-radius:10px;font-size:11.5px;line-height:1.5;color:var(--ink-2);
+  background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06);
+}
+.msg--user .bubble{background:rgba(79,240,194,.075);border-color:rgba(79,240,194,.16);color:#d9fff4;max-width:230px}
+.msg-time{display:block;font-family:var(--mono);font-size:8.5px;color:var(--ink-3);margin-top:3px}
+.msg--user .msg-time{text-align:right}
+.typing{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:12px;font-size:9px;color:var(--ink-3)}
+.typing-dots{display:inline-flex;align-items:center;gap:3px}
+.typing-dots i{width:3px;height:3px;border-radius:50%;background:var(--mint);opacity:.5;animation:typing 1.6s ease-in-out infinite}
+.typing-dots i:nth-child(2){animation-delay:.2s}
+.typing-dots i:nth-child(3){animation-delay:.4s}
+@keyframes typing{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:.95;transform:translateY(-1.5px)}}
+.chat-foot{margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:9.5px}
+.chat-foot a{color:var(--ink-3)}
+.chat-foot a:hover{color:var(--mint)}
+.chat-foot .mono{font-size:8.5px;color:var(--ink-3)}
+.privacy-strip{
+  display:flex;align-items:center;gap:10px;margin-top:18px;padding:11px 14px;border-radius:12px;
+  background:rgba(255,255,255,.022);border:1px solid rgba(255,255,255,.06);font-size:10px;color:var(--ink-3);
+}
+.privacy-strip .ic{width:14px;height:14px;color:var(--mint);flex:none;opacity:.9}
+.privacy-strip b{color:var(--ink-2);font-weight:500}
+.privacy-strip a{margin-left:auto;color:var(--ink-3);white-space:nowrap}
+.privacy-strip a:hover{color:var(--mint)}
+
+.irail{display:flex;flex-direction:column;gap:16px;min-width:0}
+.next-card{padding:17px 18px 16px}
+.next-line{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;letter-spacing:-.01em;margin:10px 0 4px}
+.next-line .ic{width:12px;height:12px;color:var(--mint)}
+.next-line .next-muted{color:var(--ink-3);font-weight:400}
+.next-step{display:flex;gap:9px;padding:9px 0;border-top:1px solid rgba(255,255,255,.055);margin-top:5px}
+.next-step:first-of-type{border-top:0}
+.next-ic{width:24px;height:24px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);color:var(--ink-3)}
+.next-ic .ic{width:12px;height:12px}
+.next-body{min-width:0;flex:1}
+.next-body b{display:block;font-size:11px;font-weight:600;color:var(--ink)}
+.next-body p{font-size:10px;line-height:1.5;color:var(--ink-3);margin-top:2px}
+.next-eta{font-family:var(--mono);font-size:9px;color:var(--ink-3);white-space:nowrap;padding-top:2px}
+.next-card .footnote{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.055);font-size:8.5px;color:var(--ink-3);font-family:var(--mono)}
+.details-card{padding:0;overflow:hidden}
+.details-row{list-style:none;display:flex;align-items:center;gap:10px;padding:13px 16px;cursor:pointer}
+.details-row::-webkit-details-marker{display:none}
+.dt-ic{width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);color:var(--ink-3)}
+.dt-ic .ic{width:12px;height:12px}
+.dt-text{display:flex;flex-direction:column;gap:0;min-width:0;flex:1}
+.dt-text b{font-size:11px;font-weight:600}
+.dt-text span{font-size:9px;color:var(--ink-3)}
+.details-row > .ic{width:12px;height:12px;color:var(--ink-3);transition:transform .2s}
+details[open] .details-row > .ic{transform:rotate(180deg)}
+.details-body{padding:0 16px 14px;border-top:1px solid rgba(255,255,255,.055)}
+.detail-line{display:flex;justify-content:space-between;font-size:9.5px;color:var(--ink-3);padding:6px 0;border-bottom:1px solid rgba(255,255,255,.04)}
+.detail-line b{font-family:var(--mono);color:var(--ink-2);font-weight:500}
+.mem-card{padding:16px 17px}
+.mem-quote{font-size:12.5px;line-height:1.45;font-weight:500;color:#e8e2ff;margin-top:9px}
+.mem-src{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:9px;color:var(--ink-3);font-family:var(--mono)}
+.mem-card .mem-link{display:inline-flex;align-items:center;gap:4px;margin-top:10px;font-size:9px;color:var(--violet)}
+.critic-card{padding:16px 17px}
+.critic-item{display:flex;align-items:flex-start;gap:7px;padding:6px 0;border-top:1px solid rgba(255,255,255,.05)}
+.critic-item:first-of-type{border-top:0;padding-top:2px}
+.critic-item .ic{width:11px;height:11px;color:var(--mint);flex:none;margin-top:1px}
+.critic-text{font-size:10.5px;line-height:1.45;color:var(--ink-2);min-width:0}
+.critic-text span{display:block;font-family:var(--mono);font-size:8.5px;color:var(--ink-3);margin-top:1px}
+.files-card{padding:16px 17px}
+.file-row{display:flex;align-items:center;gap:7px;padding:6px 0;border-top:1px solid rgba(255,255,255,.05);min-width:0}
+.file-row:first-of-type{border-top:0;padding-top:2px}
+.file-row .ic{width:11px;height:11px;color:var(--ink-3);flex:none}
+.fname{font-family:var(--mono);font-size:9px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.flines{font-family:var(--mono);font-size:8.5px;white-space:nowrap;color:#7bf6d2}
+.flines i{color:#ff9bab;font-style:normal;margin-left:3px}
+.files-note{font-size:8.5px;line-height:1.5;color:var(--ink-3);margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.05)}
+
+/* ---------- Motion ---------- */
+@keyframes dotpulse{0%{box-shadow:0 0 0 0 rgba(79,240,194,.5)}70%{box-shadow:0 0 0 7px rgba(79,240,194,0)}100%{box-shadow:0 0 0 0 rgba(79,240,194,0)}}
+@keyframes dotpulse-amber{0%{box-shadow:0 0 0 0 rgba(242,179,94,.45)}70%{box-shadow:0 0 0 6px rgba(242,179,94,0)}100%{box-shadow:0 0 0 0 rgba(242,179,94,0)}}
+@keyframes dotpulse-violet{0%{box-shadow:0 0 0 0 rgba(169,149,255,.45)}70%{box-shadow:0 0 0 7px rgba(169,149,255,0)}100%{box-shadow:0 0 0 0 rgba(169,149,255,0)}}
+@keyframes nowpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.75)}}
+@keyframes orbring{0%{transform:scale(.82);opacity:.5}70%{transform:scale(1.22);opacity:0}100%{transform:scale(1.22);opacity:0}}
+@keyframes flowdot{0%{transform:translateX(0);opacity:0}12%{opacity:1}82%{opacity:1}100%{transform:translateX(120px);opacity:0}}
+@keyframes hb{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
+@keyframes shimmer{0%{background-position:150% 0}100%{background-position:-150% 0}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+<div class="doc">
+
+  <!-- ============ Document masthead ============ -->
+  <header class="doc-head">
+    <div>
+      <div class="doc-eyebrow">Intentra · UI overhaul · directions</div>
+      <h1>Pulse <span>— живая система</span></h1>
+      <p class="doc-sub">Спокойная диспетчерская: графит, электрическая мята, течение стадий. Один интерфейс — для человека и для инженера; техническая глубина открывается по запросу.</p>
+    </div>
+    <div class="doc-side">
+      <div class="palette-mini" aria-label="Ключевые токены направления">
+        <span><i class="sw sw--mint"></i>#4FF0C2</span>
+        <span><i class="sw sw--violet"></i>#A995FF</span>
+        <span><i class="sw sw--amber"></i>#F2B35E</span>
+        <span><i class="sw sw--ink"></i>#E8EEF5</span>
+        <span><i class="sw sw--rose"></i>#FF7C90</span>
+      </div>
+      <div class="doc-file">3 экрана · 1440 px · RU · motion</div>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       FRAME 01 — LANDING
+       ============================================================ -->
+  <section class="frame" aria-labelledby="label-landing">
+    <div class="frame-label">
+      <span class="fl-num">01</span>
+      <span class="fl-name" id="label-landing">Лендинг</span>
+      <span class="fl-note">публичная страница · вход через Pocket ID</span>
+    </div>
+    <div class="browser">
+      <div class="chrome" aria-hidden="true">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="urlbar">
+          <svg class="ic ic-xs" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
+          <span class="url">intentra.app</span>
+          <span class="url-sep">/</span>
+          <span class="url-path">ru</span>
+        </div>
+        <div class="chrome-right">
+          <span class="chrome-tag">RU</span>
+          <span class="chrome-menu"><i></i><i></i><i></i></span>
+        </div>
+      </div>
+
+      <div class="screen screen--landing grid-veil">
+        <header class="lnav">
+          <a class="brand" href="#" aria-label="Intentra — на главную">
+            <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-opacity=".35" stroke-width="1.2"/>
+              <circle cx="12" cy="12" r="5.2" stroke="currentColor" stroke-width="1.5"/>
+              <circle cx="12" cy="12" r="1.9" fill="currentColor"/>
+            </svg>
+            <span>intentra</span>
+          </a>
+          <nav class="lnav-links" aria-label="Разделы страницы">
+            <a href="#">Возможности</a>
+            <a href="#">Как работает</a>
+            <a href="#">Приватность</a>
+          </nav>
+          <div class="lnav-right">
+            <span class="lang-pill">RU / EN</span>
+            <a class="btn-signin" href="#">
+              Войти
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>
+            </a>
+          </div>
+        </header>
+
+        <div class="hero">
+          <div class="hero-copy">
+            <span class="hero-eyebrow">
+              <span class="orb orb--xs" aria-hidden="true"></span>
+              Фронт-офис на связи
+              <span class="eyebrow-sep" aria-hidden="true"></span>
+              <span class="eyebrow-muted">живая система</span>
+            </span>
+            <h2 class="hero-title">Скажите, что нужно.<br><span class="grad-text">Получите проверенный код.</span></h2>
+            <p class="hero-sub">Intentra превращает намерение в спеку с критериями приёмки, проверяет её критиком и исполняет на вашей машине. Вы принимаете результат — не читаете внутренние документы.</p>
+            <div class="hero-ctas">
+              <a class="btn btn--mint btn--lg" href="#">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="11" r="3.5"/><path d="M11.2 13.7L19 21M16 18l2-2M18 20l2-2"/></svg>
+                Войти через Pocket ID
+              </a>
+              <a class="link-cta" href="#">
+                <span class="play"><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l10 7-10 7z" fill="currentColor" stroke="none"/></svg></span>
+                Как это работает
+              </a>
+            </div>
+            <div class="hero-stats" aria-label="Состояние системы">
+              <span><b>4</b> интента сейчас</span>
+              <span class="vsep" aria-hidden="true"></span>
+              <span><b>2</b> раннера в сети</span>
+              <span class="vsep" aria-hidden="true"></span>
+              <span><b>0</b> строк кода в центре</span>
+            </div>
+          </div>
+
+          <div class="live-board">
+            <div class="critic-pop">
+              <span class="pop-check"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+              <span class="pop-text"><b>Критик закрыл 2 замечания</b><span>спека v3 · 24.11, 12:05</span></span>
+            </div>
+
+            <article class="intent-live card card--live">
+              <div class="il-top">
+                <span class="tag tag--mint">Интент · Alpha</span>
+                <span class="il-live"><i class="status-dot" aria-hidden="true"></i>идёт сборка</span>
+                <span class="il-timer mono">02:14</span>
+              </div>
+              <h3 class="il-title">Экспорт интентов в Markdown</h3>
+              <p class="il-statement">Выгрузить все интенты проекта в Markdown-файлы, чтобы читать их без&nbsp;Intentra.</p>
+
+              <ol class="rail rail--sm il-rail" aria-label="Стадии интента: четыре из семи пройдены, исполнение идёт">
+                <li class="stage is-done"><span class="node"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span><span class="s-name">Приём</span></li>
+                <li class="stage is-done"><span class="node"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span><span class="s-name">Спека</span></li>
+                <li class="stage is-done"><span class="node"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span><span class="s-name">Критик</span></li>
+                <li class="stage is-done"><span class="node"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span><span class="s-name">План</span></li>
+                <li class="stage is-now" aria-current="step"><span class="node"></span><span class="s-name">Исполнение</span></li>
+                <li class="stage"><span class="node"></span><span class="s-name">Проверка</span></li>
+                <li class="stage"><span class="node"></span><span class="s-name">Приёмка</span></li>
+              </ol>
+
+              <div class="il-progress">
+                <div class="progress" aria-hidden="true">
+                  <span class="progress-fill" style="width:75%"></span>
+                  <span class="progress-head" style="left:75%"></span>
+                </div>
+                <div class="il-progress-row">
+                  <span>Собирает файлы <b>3 из 4</b></span>
+                  <span class="mono">+186 / −24</span>
+                </div>
+              </div>
+
+              <div class="il-foot">
+                <span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/><circle cx="8" cy="7.5" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="16.5" r=".9" fill="currentColor" stroke="none"/></svg>macbook-antona</span>
+                <span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>intentra/markdown-export</span>
+                <span class="il-live-note"><i class="status-dot status-dot--sm" aria-hidden="true"></i>живой отчёт</span>
+              </div>
+            </article>
+
+            <aside class="runner-float" aria-label="Раннер macbook-antona">
+              <div class="rf-top">
+                <span class="orb orb--xs" aria-hidden="true"></span>
+                <span class="rf-name">macbook-antona</span>
+                <span class="rf-state"><i class="status-dot status-dot--sm" aria-hidden="true"></i>собирает</span>
+                <span class="rf-time mono">02:14</span>
+              </div>
+              <div class="rf-row">
+                <span class="rf-branch mono">intentra/markdown-export</span>
+                <span class="diff"><b>+186</b><i>−24</i></span>
+              </div>
+              <div class="rf-heart-row">
+                <div class="heart" aria-hidden="true">
+                  <i style="height:5px;animation-delay:.0s"></i>
+                  <i style="height:8px;animation-delay:.24s"></i>
+                  <i style="height:11px;animation-delay:.48s"></i>
+                  <i style="height:7px;animation-delay:.72s"></i>
+                  <i style="height:12px;animation-delay:.96s"></i>
+                  <i style="height:6px;animation-delay:1.2s"></i>
+                  <i style="height:9px;animation-delay:1.44s"></i>
+                </div>
+                <span class="rf-last">heartbeat 2 с назад</span>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <div class="trust">
+          <div class="trust-item">
+            <span class="trust-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7 2.6v5.2c0 4.3-2.9 7.3-7 8.9-4.1-1.6-7-4.6-7-8.9V6.1z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg></span>
+            <div>
+              <div class="trust-label">Приватность</div>
+              <div class="trust-text">Код, диффы и логи не покидают вашу машину</div>
+            </div>
+          </div>
+          <div class="trust-item">
+            <span class="trust-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="11" r="3.5"/><path d="M11.2 13.7L19 21M16 18l2-2M18 20l2-2"/></svg></span>
+            <div>
+              <div class="trust-label">Доступ</div>
+              <div class="trust-text">Вход без паролей — Pocket ID</div>
+            </div>
+          </div>
+          <div class="trust-item">
+            <span class="trust-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.9 5.3 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.3-3.9-8.5S9.4 5.9 12 3.5z"/></svg></span>
+            <div>
+              <div class="trust-label">Язык интерфейса</div>
+              <div class="trust-text">RU / EN</div>
+            </div>
+          </div>
+        </div>
+
+        <section class="how" aria-labelledby="how-title">
+          <div class="how-head">
+            <h3 class="how-title" id="how-title">Как это работает</h3>
+            <p class="how-sub">Три шага. Остальное — работа системы, которую видно, но не нужно контролировать.</p>
+          </div>
+          <div class="steps">
+            <article class="step">
+              <span class="step-num">01 / сказать</span>
+              <h3>Скажите словами</h3>
+              <p>Опишите задачу как коллеге. Если чего-то не хватает, фронт-офис задаст один точный вопрос — не анкету.</p>
+            </article>
+            <article class="step">
+              <span class="step-num">02 / проверить</span>
+              <h3>Система проверяет себя</h3>
+              <p>Спека получает критерии приёмки, критик ищет пробелы, план разбивает работу на шаги. Всё это видно вам.</p>
+            </article>
+            <article class="step">
+              <span class="step-num">03 / принять</span>
+              <h3>Примите результат</h3>
+              <p>Раннер собирает и проверяет код у вас на машине. Вы видите, что изменилось, и говорите «принять».</p>
+            </article>
+          </div>
+        </section>
+
+        <footer class="lfoot">
+          <span class="brand brand--sm">
+            <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-opacity=".5" stroke-width="1.3"/>
+              <circle cx="12" cy="12" r="5.2" stroke="currentColor" stroke-width="1.6"/>
+              <circle cx="12" cy="12" r="1.9" fill="currentColor"/>
+            </svg>
+            intentra
+          </span>
+          <span class="mono">© 2026 · self-hosted</span>
+          <div class="lfoot-links">
+            <a href="#">Документация</a>
+            <a href="#">Приватность</a>
+            <a href="#">GitHub</a>
+          </div>
+        </footer>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       FRAME 02 — DASHBOARD «СЕГОДНЯ»
+       ============================================================ -->
+  <section class="frame" aria-labelledby="label-dashboard">
+    <div class="frame-label">
+      <span class="fl-num">02</span>
+      <span class="fl-name" id="label-dashboard">Дашборд</span>
+      <span class="fl-note">«Сегодня» · проект Alpha · два решения ждут человека</span>
+    </div>
+    <div class="browser">
+      <div class="chrome" aria-hidden="true">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="urlbar">
+          <svg class="ic ic-xs" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
+          <span class="url">intentra.app</span>
+          <span class="url-sep">/</span>
+          <span class="url-path">alpha / today</span>
+        </div>
+        <div class="chrome-right">
+          <span class="chrome-tag">RU</span>
+          <span class="chrome-menu"><i></i><i></i><i></i></span>
+        </div>
+      </div>
+
+      <div class="screen screen--app">
+        <aside class="sidebar" aria-label="Навигация проекта">
+          <a class="sb-brand" href="#" aria-label="Intentra">
+            <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-opacity=".35" stroke-width="1.2"/>
+              <circle cx="12" cy="12" r="5.2" stroke="currentColor" stroke-width="1.5"/>
+              <circle cx="12" cy="12" r="1.9" fill="currentColor"/>
+            </svg>
+            <span>intentra</span>
+          </a>
+
+          <button class="project-switch" type="button">
+            <span class="proj-avatar">A</span>
+            <span class="ps-text">
+              <span class="ps-name">Alpha</span>
+              <span class="ps-meta">4 участника · 3 раннера</span>
+            </span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+
+          <button class="btn btn--ghost btn--sm btn--block sb-create" type="button">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Новый интент
+          </button>
+
+          <nav class="sb-nav" aria-label="Основная навигация">
+            <a class="nav-item is-active" href="#" aria-current="page">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>
+              Сегодня <span class="nav-count">2</span>
+            </a>
+            <a class="nav-item" href="#">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/></svg>
+              Интенты <span class="nav-count">4</span>
+            </a>
+            <a class="nav-item" href="#">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8a2.5 2.5 0 0 1 2.5-2.5h3.2l1.8 2h7a2.5 2.5 0 0 1 2.5 2.5V17a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 17z"/></svg>
+              Проекты
+            </a>
+            <a class="nav-item" href="#">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/><circle cx="8" cy="7.5" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="16.5" r=".9" fill="currentColor" stroke="none"/></svg>
+              Раннеры <span class="nav-count">3</span>
+            </a>
+            <a class="nav-item" href="#">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.2 4.1v9.4L12 20.8l-7.2-4.1V7.3z"/><circle cx="12" cy="12" r="2.6"/></svg>
+              Память
+            </a>
+            <a class="nav-item" href="#">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h9M17.5 7.5H20M4 16.5h3.5M11 16.5h9"/><circle cx="15" cy="7.5" r="2.2"/><circle cx="9" cy="16.5" r="2.2"/></svg>
+              Настройки
+            </a>
+          </nav>
+
+          <div class="sb-foot">
+            <div class="sb-version"><span class="status-dot status-dot--sm" aria-hidden="true"></span>self-hosted · v1.4</div>
+            <div class="sb-user">
+              <span class="avatar">А</span>
+              <span class="su-text"><b>Антон</b><span>Владелец проекта</span></span>
+              <button class="icon-btn" type="button" aria-label="Меню профиля">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <div class="main-col">
+          <div class="topline">
+            <button class="palette" type="button" aria-label="Поиск или команда">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+              Поиск или команда
+              <span class="kbd">⌘K</span>
+            </button>
+            <div class="topline-right">
+              <span class="date-chip">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3.5v4M16 3.5v4"/></svg>
+                Пт, 27 ноября
+              </span>
+              <span class="top-divider" aria-hidden="true"></span>
+              <button class="icon-btn" type="button" aria-label="Уведомления">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 6-2 7-2 7h16s-2-1-2-7"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="dash">
+            <div class="dash-main">
+              <header class="greet">
+                <h2>Добрый вечер, Антон</h2>
+                <p><b>2</b> решения ждут вас<span class="sep">·</span><b>4</b> интента в движении</p>
+              </header>
+
+              <section aria-labelledby="requires-title">
+                <div class="sec-head">
+                  <h3 class="sec-title" id="requires-title">Требует вас</h3>
+                  <span class="sec-count">2</span>
+                  <span class="sec-rule" aria-hidden="true"></span>
+                  <span class="sec-hint">одно действие — и работа продолжится</span>
+                </div>
+
+                <div class="attn-grid">
+                  <!-- Escalation -->
+                  <article class="card card--amber attn">
+                    <div class="attn-top">
+                      <span class="tag tag--amber">Эскалация · экспорт</span>
+                      <span class="attn-time mono">ждёт 6 мин</span>
+                    </div>
+                    <h4 class="attn-q">Куда сохранять экспорт Markdown?</h4>
+                    <p class="attn-note">Сборка пишет в docs/exports/ — ответ закрепит это.</p>
+                    <div class="options" role="radiogroup" aria-label="Куда сохранять экспорт Markdown">
+                      <label class="opt is-rec">
+                        <input class="opt-input" type="radio" name="export-dashboard" value="project">
+                        <span class="radio" aria-hidden="true"></span>
+                        <span class="opt-body">
+                          <span class="opt-title">В папку проекта <span class="rec">Рекомендация</span></span>
+                          <span class="opt-hint">docs/exports/ · попадёт в историю git</span>
+                        </span>
+                      </label>
+                      <label class="opt">
+                        <input class="opt-input" type="radio" name="export-dashboard" value="home">
+                        <span class="radio" aria-hidden="true"></span>
+                        <span class="opt-body">
+                          <span class="opt-title">В домашнюю папку</span>
+                          <span class="opt-hint">~/Intentra · вне репозитория</span>
+                        </span>
+                      </label>
+                      <label class="opt">
+                        <input class="opt-input" type="radio" name="export-dashboard" value="ask">
+                        <span class="radio" aria-hidden="true"></span>
+                        <span class="opt-body">
+                          <span class="opt-title">Спрашивать каждый раз</span>
+                          <span class="opt-hint">если папки отличаются в проектах</span>
+                        </span>
+                      </label>
+                    </div>
+                    <div class="attn-actions">
+                      <button class="btn btn--mint btn--sm" type="button">Ответить</button>
+                      <button class="btn btn--ghost btn--sm" type="button">Позже</button>
+                    </div>
+                  </article>
+
+                  <!-- Acceptance -->
+                  <article class="card card--violet attn">
+                    <div class="attn-top">
+                      <span class="tag tag--violet">Приёмка · память</span>
+                      <span class="attn-time mono">14:20</span>
+                    </div>
+                    <h4 class="attn-q">Память проекта: 3 факта проверены — принять?</h4>
+                    <ul class="facts">
+                      <li class="fact">
+                        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+                        Экспорт — Markdown + front-matter
+                        <time>14.11</time>
+                      </li>
+                      <li class="fact">
+                        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+                        Ветка на интент, не в main
+                        <time>12.11</time>
+                      </li>
+                      <li class="fact">
+                        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+                        Раннер не пушит — только отчёт
+                        <time>09.11</time>
+                      </li>
+                    </ul>
+                    <p class="facts-note">Если принять, фронт-офис будет опираться на эти факты без повторных вопросов. Изменить можно позже.</p>
+                    <div class="attn-actions">
+                      <button class="btn btn--violet btn--sm" type="button">Принять</button>
+                      <button class="btn btn--ghost btn--sm" type="button">Открыть</button>
+                    </div>
+                  </article>
+                </div>
+              </section>
+
+              <section aria-labelledby="moving-title">
+                <div class="sec-head">
+                  <h3 class="sec-title" id="moving-title">В движении</h3>
+                  <span class="sec-count">4</span>
+                  <span class="sec-rule" aria-hidden="true"></span>
+                  <a class="sec-link" href="#">Все интенты →</a>
+                </div>
+
+                <div class="card list-card">
+                  <a class="m-row" href="#">
+                    <span class="m-main">
+                      <span class="m-title">Экспорт интентов в Markdown</span>
+                      <span class="m-meta"><span>Alpha</span><span class="dotsep">·</span><span class="mono">macbook-antona</span><span class="dotsep">·</span><span class="diff"><b>+186</b><i>−24</i></span></span>
+                    </span>
+                    <span class="m-rail" aria-hidden="true">
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node now"></span><span class="m-line"></span>
+                      <span class="m-node"></span><span class="m-line"></span>
+                      <span class="m-node"></span>
+                    </span>
+                    <span class="m-state">
+                      <span class="stage-chip stage-chip--mint"><i class="status-dot status-dot--sm" aria-hidden="true"></i>Исполнение</span>
+                      <span class="m-detail">02:14 · 4 файла</span>
+                    </span>
+                    <span class="m-arrow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+                  </a>
+
+                  <a class="m-row" href="#">
+                    <span class="m-main">
+                      <span class="m-title">Связь памяти с кодом</span>
+                      <span class="m-meta"><span>Alpha</span><span class="dotsep">·</span><span>Спека правится после находок</span></span>
+                    </span>
+                    <span class="m-rail" aria-hidden="true">
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node now"></span><span class="m-line"></span>
+                      <span class="m-node"></span><span class="m-line"></span>
+                      <span class="m-node"></span><span class="m-line"></span>
+                      <span class="m-node"></span><span class="m-line"></span>
+                      <span class="m-node"></span>
+                    </span>
+                    <span class="m-state">
+                      <span class="stage-chip stage-chip--violet"><i class="status-dot status-dot--violet status-dot--sm" aria-hidden="true"></i>Критик</span>
+                      <span class="m-detail">2 находки</span>
+                    </span>
+                    <span class="m-arrow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+                  </a>
+
+                  <a class="m-row" href="#">
+                    <span class="m-main">
+                      <span class="m-title">Онбординг нового участника</span>
+                      <span class="m-meta"><span>Alpha</span><span class="dotsep">·</span><span>12 шагов · план готов к запуску</span></span>
+                    </span>
+                    <span class="m-rail" aria-hidden="true">
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node now"></span><span class="m-line"></span>
+                      <span class="m-node"></span><span class="m-line"></span>
+                      <span class="m-node"></span><span class="m-line"></span>
+                      <span class="m-node"></span>
+                    </span>
+                    <span class="m-state">
+                      <span class="stage-chip stage-chip--cyan"><i class="status-dot status-dot--sm status-dot--cyan" aria-hidden="true"></i>План</span>
+                      <span class="m-detail">12 шагов</span>
+                    </span>
+                    <span class="m-arrow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+                  </a>
+
+                  <a class="m-row" href="#">
+                    <span class="m-main">
+                      <span class="m-title">Сравнение раннеров</span>
+                      <span class="m-meta"><span>Alpha</span><span class="dotsep">·</span><span>Отчёт готов · ваше решение</span></span>
+                    </span>
+                    <span class="m-rail" aria-hidden="true">
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node done"></span><span class="m-line done"></span>
+                      <span class="m-node now now--amber"></span>
+                    </span>
+                    <span class="m-state">
+                      <span class="stage-chip stage-chip--amber"><i class="status-dot status-dot--wait status-dot--sm" aria-hidden="true"></i>Приёмка</span>
+                      <span class="m-detail">ждёт вас</span>
+                    </span>
+                    <span class="m-arrow"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+                  </a>
+                </div>
+              </section>
+            </div>
+
+            <aside class="rail-right" aria-label="Состояние проекта">
+              <!-- Presence -->
+              <article class="card card--rail presence-card">
+                <div class="presence-top">
+                  <span class="orb orb--md" aria-hidden="true"></span>
+                  <div class="presence-text">
+                    <div class="presence-name">Фронт-офис <span class="live-pill"><i class="status-dot" aria-hidden="true"></i>на связи</span></div>
+                    <div class="presence-sub">следит за 4 интентами</div>
+                  </div>
+                </div>
+                <p class="presence-quote">«Один вопрос ждёт вас — остальное идёт само.»</p>
+                <div class="presence-foot">
+                  <span class="mono">обновлено 2 с назад</span>
+                  <a href="#">Открыть чат →</a>
+                </div>
+              </article>
+
+              <!-- Runners -->
+              <article class="card card--rail">
+                <div class="card-head">
+                  <h3>Раннеры</h3>
+                  <a class="mini-link" href="#">Все 3</a>
+                </div>
+                <div class="runner-row">
+                  <span class="status-dot status-dot--sm" aria-hidden="true"></span>
+                  <div class="rr-main">
+                    <div class="rr-name">macbook-antona</div>
+                    <div class="rr-meta">build #1842 · 02:14</div>
+                  </div>
+                  <div class="heart" aria-hidden="true">
+                    <i style="height:5px;animation-delay:0s"></i>
+                    <i style="height:9px;animation-delay:.2s"></i>
+                    <i style="height:12px;animation-delay:.4s"></i>
+                    <i style="height:8px;animation-delay:.6s"></i>
+                    <i style="height:11px;animation-delay:.8s"></i>
+                  </div>
+                </div>
+                <div class="runner-row">
+                  <span class="status-dot status-dot--idle" aria-hidden="true"></span>
+                  <div class="rr-main">
+                    <div class="rr-name">homelab</div>
+                    <div class="rr-meta">простаивает · heartbeat 2 с назад</div>
+                  </div>
+                  <span class="rr-right">idle</span>
+                </div>
+                <div class="runner-row">
+                  <span class="status-dot status-dot--wait" aria-hidden="true"></span>
+                  <div class="rr-main">
+                    <div class="rr-name">thinkpad-lena</div>
+                    <div class="rr-meta">подключение · ждём heartbeat</div>
+                  </div>
+                  <span class="shimmer-bar" aria-hidden="true"></span>
+                </div>
+                <div class="card-foot">
+                  <span>2 в сети · 1 подключается</span>
+                  <a href="#">Подключить</a>
+                </div>
+              </article>
+
+              <!-- Memory -->
+              <article class="card card--rail">
+                <div class="card-head">
+                  <h3>Память</h3>
+                  <a class="mini-link" href="#">Все решения</a>
+                </div>
+                <a class="mem-item" href="#">
+                  <span class="mem-glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.2 4.1v9.4L12 20.8l-7.2-4.1V7.3z"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+                  <span class="mem-main">
+                    <span class="mem-title">Markdown + front-matter</span>
+                    <span class="mem-meta">решение · 14.11</span>
+                  </span>
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                </a>
+                <a class="mem-item" href="#">
+                  <span class="mem-glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.2 4.1v9.4L12 20.8l-7.2-4.1V7.3z"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+                  <span class="mem-main">
+                    <span class="mem-title">Ветка на интент, не в main</span>
+                    <span class="mem-meta">правило · 12.11</span>
+                  </span>
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                </a>
+                <a class="mem-item" href="#">
+                  <span class="mem-glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.2 4.1v9.4L12 20.8l-7.2-4.1V7.3z"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+                  <span class="mem-main">
+                    <span class="mem-title">Раннер не пушит сам</span>
+                    <span class="mem-meta">правило · 09.11</span>
+                  </span>
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                </a>
+                <div class="card-foot">
+                  <span>3 факта ждут приёмки</span>
+                  <a href="#">Открыть</a>
+                </div>
+              </article>
+
+              <!-- Week pulse -->
+              <article class="card card--rail">
+                <div class="card-head">
+                  <h3>За неделю</h3>
+                  <span class="mono">21–27 ноя</span>
+                </div>
+                <div class="week-hero">
+                  <span class="week-num">12</span>
+                  <span class="week-label">задач исполнено</span>
+                </div>
+                <div class="bars" aria-hidden="true">
+                  <i style="height:36%"></i>
+                  <i style="height:58%"></i>
+                  <i style="height:44%"></i>
+                  <i style="height:72%"></i>
+                  <i style="height:52%"></i>
+                  <i style="height:88%"></i>
+                  <i class="today" style="height:66%"></i>
+                </div>
+                <div class="week-row"><span>среднее до приёмки</span><b>4 ч 20 мин</b></div>
+                <div class="week-row"><span>эскалаций закрыто</span><b>9 из 10</b></div>
+              </article>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       FRAME 03 — INTENT WORKSPACE
+       ============================================================ -->
+  <section class="frame" aria-labelledby="label-intent">
+    <div class="frame-label">
+      <span class="fl-num">03</span>
+      <span class="fl-name" id="label-intent">Интент</span>
+      <span class="fl-note">рабочее пространство · исполнение · один открытый вопрос</span>
+    </div>
+    <div class="browser">
+      <div class="chrome" aria-hidden="true">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="urlbar">
+          <svg class="ic ic-xs" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
+          <span class="url">intentra.app</span>
+          <span class="url-sep">/</span>
+          <span class="url-path">alpha / intents / eksport-intentov-v-markdown</span>
+        </div>
+        <div class="chrome-right">
+          <span class="chrome-tag">RU</span>
+          <span class="chrome-menu"><i></i><i></i><i></i></span>
+        </div>
+      </div>
+
+      <div class="screen screen--intent">
+        <header class="itop">
+          <a class="brand brand--sm" href="#" aria-label="Intentra">
+            <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-opacity=".35" stroke-width="1.2"/>
+              <circle cx="12" cy="12" r="5.2" stroke="currentColor" stroke-width="1.5"/>
+              <circle cx="12" cy="12" r="1.9" fill="currentColor"/>
+            </svg>
+            intentra
+          </a>
+          <span class="itop-divider" aria-hidden="true"></span>
+          <nav class="crumbs" aria-label="Хлебные крошки">
+            <a href="#">Проекты</a>
+            <span class="crumb-sep">/</span>
+            <a href="#">Alpha</a>
+            <span class="crumb-sep">/</span>
+            <span class="crumb-current">Экспорт интентов в Markdown</span>
+          </nav>
+          <div class="itop-right">
+            <button class="palette palette--sm" type="button" aria-label="Командная палитра">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+              <span class="kbd">⌘K</span>
+            </button>
+            <button class="icon-btn icon-btn--bordered" type="button" aria-label="Ещё действия">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <span class="avatar">А</span>
+          </div>
+        </header>
+
+        <div class="icontent">
+          <div class="ileft">
+            <div class="ihead">
+              <div class="ititle-row">
+                <h2 class="ititle">Экспорт интентов в Markdown</h2>
+                <span class="status-pill"><i class="status-dot" aria-hidden="true"></i>В работе</span>
+              </div>
+              <div class="imeta">
+                <span>Alpha</span>
+                <span class="dotsep">·</span>
+                <span>намерение от 24 ноября</span>
+                <span class="dotsep">·</span>
+                <span><span class="mono">4</span> из <span class="mono">7</span> стадий</span>
+                <span class="dotsep">·</span>
+                <span><span class="mono">3</span> критерия приёмки</span>
+              </div>
+            </div>
+
+            <figure class="statement">
+              <div class="st-label">Намерение <span class="st-author">Антон · 24.11, 10:12</span></div>
+              <blockquote>Нужно выгрузить все интенты проекта в Markdown-файлы, чтобы их можно было читать без Intentra.</blockquote>
+            </figure>
+
+            <section class="card rail-card" aria-labelledby="path-label">
+              <div class="rail-card-head">
+                <span class="rail-label" id="path-label">Путь интента</span>
+                <span class="rail-progress"><b>4</b> из 7 · идёт исполнение</span>
+              </div>
+              <ol class="rail rail--full" aria-label="Стадии: четыре из семи пройдены">
+                <li class="stage is-done">
+                  <span class="node"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+                  <span class="s-name">Приём</span><span class="s-sub">24.11</span>
+                </li>
+                <li class="stage is-done">
+                  <span class="node"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+                  <span class="s-name">Спека</span><span class="s-sub">3 критерия</span>
+                </li>
+                <li class="stage is-done">
+                  <span class="node"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+                  <span class="s-name">Критик</span><span class="s-sub">2 закрыто</span>
+                </li>
+                <li class="stage is-done">
+                  <span class="node"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+                  <span class="s-name">План</span><span class="s-sub">12 шагов</span>
+                </li>
+                <li class="stage is-now" aria-current="step">
+                  <span class="node"></span>
+                  <span class="s-name">Исполнение</span><span class="s-sub">идёт · 02:14</span>
+                </li>
+                <li class="stage">
+                  <span class="node"></span>
+                  <span class="s-name">Проверка</span><span class="s-sub">≈ 4 мин</span>
+                </li>
+                <li class="stage">
+                  <span class="node"></span>
+                  <span class="s-name">Приёмка</span><span class="s-sub">ваше решение</span>
+                </li>
+              </ol>
+            </section>
+
+            <div class="work-grid">
+              <!-- Now -->
+              <article class="card card--live now-card">
+                <div class="now-top">
+                  <span class="live-pill"><i class="status-dot" aria-hidden="true"></i>идёт исполнение</span>
+                  <span class="now-timer mono">02:14</span>
+                </div>
+                <h3 class="now-title">Собирает 4 файла в <span class="mono">docs/exports/</span></h3>
+                <p class="now-sub">4 интента прочитаны; история статусов — следующий шаг</p>
+                <div class="progress" aria-hidden="true">
+                  <span class="progress-fill" style="width:75%"></span>
+                  <span class="progress-head" style="left:75%"></span>
+                </div>
+                <div class="now-meta">
+                  <span><svg class="ic ic-xs" viewBox="0 0 24 24" aria-hidden="true" style="display:inline-block;vertical-align:-2px"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/></svg> macbook-antona</span>
+                  <span class="dotsep">·</span>
+                  <span class="mono">intentra/markdown-export</span>
+                  <span class="dotsep">·</span>
+                  <span class="mono">build #1842</span>
+                  <span class="diff"><b>+186</b><i>−24</i></span>
+                </div>
+                <ul class="events">
+                  <li class="event">
+                    <span class="ev-time">18:41</span><span class="ev-dot"></span>
+                    <span class="ev-text">Прочитал 4 интента</span>
+                    <span class="ev-meta">0.4 с</span>
+                  </li>
+                  <li class="event">
+                    <span class="ev-time">18:42</span><span class="ev-dot"></span>
+                    <span class="ev-text">Создал 3 файла</span>
+                    <span class="ev-meta">+180</span>
+                  </li>
+                  <li class="event is-now">
+                    <span class="ev-time">18:43</span><span class="ev-dot"></span>
+                    <span class="ev-text">Дописывает 4-й файл</span>
+                    <span class="ev-meta">сейчас</span>
+                  </li>
+                </ul>
+                <div class="now-foot">
+                  <span>самый свежий отчёт — 2 с назад</span>
+                  <a href="#">Детали сборки</a>
+                </div>
+              </article>
+
+              <!-- Open escalation -->
+              <article class="card card--amber escalation">
+                <div class="attn-top">
+                  <span class="tag tag--amber">Ждёт ответа</span>
+                  <span class="attn-time mono">6 мин</span>
+                </div>
+                <h3 class="attn-q" style="margin-top:9px">Куда сохранять файлы?</h3>
+                <p class="attn-note" style="margin-top:5px">Пока пишет в docs/exports/ по умолчанию. Ответ закрепит выбор за проектом.</p>
+                <div class="options" role="radiogroup" aria-label="Куда сохранять файлы">
+                  <label class="opt is-rec">
+                    <input class="opt-input" type="radio" name="export-intent" value="project">
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="opt-body">
+                      <span class="opt-title">В папку проекта <span class="rec">Рекомендация</span></span>
+                      <span class="opt-hint">docs/exports/ · попадёт в историю git</span>
+                    </span>
+                  </label>
+                  <label class="opt">
+                    <input class="opt-input" type="radio" name="export-intent" value="home">
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="opt-body">
+                      <span class="opt-title">В домашнюю папку</span>
+                      <span class="opt-hint">~/Intentra · вне репозитория</span>
+                    </span>
+                  </label>
+                  <label class="opt">
+                    <input class="opt-input" type="radio" name="export-intent" value="ask">
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="opt-body">
+                      <span class="opt-title">Спрашивать каждый раз</span>
+                      <span class="opt-hint">если папки отличаются в проектах</span>
+                    </span>
+                  </label>
+                </div>
+                <div class="attn-actions">
+                  <button class="btn btn--mint btn--sm" type="button">Ответить</button>
+                  <span class="hint">запомним для проекта</span>
+                  <button class="btn btn--ghost btn--sm" type="button" style="margin-left:auto">Отложить</button>
+                </div>
+              </article>
+            </div>
+
+            <div class="pair-grid">
+              <!-- Spec -->
+              <article class="card spec-card">
+                <div class="card-head" style="margin-bottom:5px">
+                  <h3>Спека</h3>
+                  <a class="mini-link" href="#">Открыть спеку →</a>
+                </div>
+                <p class="card-sub">3 критерия приёмки · DoD из 6 пунктов · проверена критиком</p>
+                <ul class="ac-list">
+                  <li class="ac">
+                    <span class="ac-id">AC-1</span>
+                    <span class="ac-main"><span class="ac-text">Файлы создаются в папке проекта</span><span class="ac-sub">docs/exports/ · рядом с кодом</span></span>
+                    <span class="ac-status ac-status--live"><i class="status-dot status-dot--sm" aria-hidden="true"></i>в работе</span>
+                  </li>
+                  <li class="ac">
+                    <span class="ac-id">AC-2</span>
+                    <span class="ac-main"><span class="ac-text">Имя файла — slug интента</span><span class="ac-sub">eksport-intentov-v-markdown.md</span></span>
+                    <span class="ac-status ac-status--wait">ждёт проверки</span>
+                  </li>
+                  <li class="ac">
+                    <span class="ac-id">AC-3</span>
+                    <span class="ac-main"><span class="ac-text">История статусов сохраняется</span><span class="ac-sub">front-matter · status_history</span></span>
+                    <span class="ac-status ac-status--wait">ждёт проверки</span>
+                  </li>
+                </ul>
+                <div class="spec-foot">
+                  <span style="font-family:var(--sans);color:var(--ink-3)">Критерии проверит раннер после сборки</span>
+                  <span>v3 · 24.11</span>
+                </div>
+              </article>
+
+              <!-- Front office chat -->
+              <article class="card chat-card">
+                <div class="card-head" style="margin-bottom:4px">
+                  <h3>Фронт-офис</h3>
+                  <span class="live-pill live-pill--plain"><i class="status-dot status-dot--sm" aria-hidden="true"></i>на связи</span>
+                </div>
+                <div class="chat">
+                  <div class="msg">
+                    <span class="orb orb--xs" aria-hidden="true"></span>
+                    <div class="bubble">
+                      Спеку проверил критик: 2 замечания закрыты. Можно исполнять.
+                      <span class="msg-time">12:06</span>
+                    </div>
+                  </div>
+                  <div class="msg msg--user">
+                    <div class="bubble">
+                      Не забудь про историю статусов.
+                      <span class="msg-time">12:08</span>
+                    </div>
+                    <span class="avatar avatar--xs">А</span>
+                  </div>
+                </div>
+                <div class="typing"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>ждёт вашего ответа по экспорту</div>
+                <div class="chat-foot">
+                  <span class="mono">2 сообщения · 24.11</span>
+                  <a href="#">Вся переписка →</a>
+                </div>
+              </article>
+            </div>
+
+            <footer class="privacy-strip">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7 2.6v5.2c0 4.3-2.9 7.3-7 8.9-4.1-1.6-7-4.6-7-8.9V6.1z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>
+              <span><b>Центр не видит код.</b> Diff summary без содержимого — только имена файлов и строки: +186 / −24 в 4 файлах.</span>
+              <a href="#">Как устроена приватность →</a>
+            </footer>
+          </div>
+
+          <aside class="irail" aria-label="Контекст интента">
+            <!-- Next -->
+            <article class="card next-card">
+              <span class="rail-label">Дальше</span>
+              <div class="next-line">
+                <span>Проверка</span>
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>
+                <span class="next-muted">Приёмка</span>
+              </div>
+              <div class="next-step">
+                <span class="next-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M5 20h14M7 4v5l5 3 5-3V4M7 20v-5l5-3 5 3v5"/></svg></span>
+                <span class="next-body">
+                  <b>Проверка</b>
+                  <p>Раннер прогонит тесты и сверит 3 критерия. Отчёт придёт сюда же.</p>
+                </span>
+                <span class="next-eta">≈ 4 мин</span>
+              </div>
+              <div class="next-step">
+                <span class="next-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3"/><path d="M4.5 19c.6-3.2 2.8-5 5.5-5 1.1 0 2.1.3 3 .9"/><path d="M15.5 18.5l2 2 4-4.5"/></svg></span>
+                <span class="next-body">
+                  <b>Приёмка</b>
+                  <p>Покажем, что изменилось, без содержимого диффа. Решение — за вами.</p>
+                </span>
+                <span class="next-eta">ваш шаг</span>
+              </div>
+              <div class="footnote">после сборки · без вашего участия до Приёмки</div>
+            </article>
+
+            <!-- Details disclosure -->
+            <details class="card details-card">
+              <summary class="details-row">
+                <span class="dt-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/></svg></span>
+                <span class="dt-text"><b>Детали</b><span>стадии, джобы, diff summary</span></span>
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+              </summary>
+              <div class="details-body">
+                <div class="detail-line"><span>джоб</span><b>build #1842</b></div>
+                <div class="detail-line"><span>стадия</span><b>build · 1 попытка</b></div>
+                <div class="detail-line"><span>ветка</span><b>intentra/markdown-export</b></div>
+                <div class="detail-line"><span>diff</span><b>4 файла · +186 / −24</b></div>
+              </div>
+            </details>
+
+            <!-- Memory -->
+            <article class="card mem-card card--violet">
+              <span class="rail-label mem-label">Из памяти · 14.11</span>
+              <p class="mem-quote">Решение: Markdown + front-matter</p>
+              <div class="mem-src">
+                <span>принято Антоном</span>
+                <span class="dotsep">·</span>
+                <span class="mono">2 интента опираются</span>
+              </div>
+              <a class="mem-link" href="#">Почему так →</a>
+            </article>
+
+            <!-- Critic -->
+            <article class="card critic-card">
+              <div class="card-head" style="margin-bottom:5px">
+                <h3>Критик</h3>
+                <span class="tag tag--mint">2 закрыто</span>
+              </div>
+              <div class="critic-item">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+                <span class="critic-text">AC-3 не был измеримым — добавили front-matter<span>закрыто 24.11 · 12:05</span></span>
+              </div>
+              <div class="critic-item">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+                <span class="critic-text">Не был описан формат истории статусов<span>закрыто 24.11 · 12:02</span></span>
+              </div>
+            </article>
+
+            <!-- Files -->
+            <article class="card files-card">
+              <div class="card-head" style="margin-bottom:5px">
+                <h3>Файлы сборки</h3>
+                <span class="mono" style="font-size:8.5px;color:var(--ink-3)">4</span>
+              </div>
+              <div class="file-row">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13 3v6h6"/></svg>
+                <span class="fname">eksport-intentov-v-markdown.md</span>
+                <span class="flines">+102</span>
+              </div>
+              <div class="file-row">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13 3v6h6"/></svg>
+                <span class="fname">svyaz-pamyati-s-kodom.md</span>
+                <span class="flines">+54</span>
+              </div>
+              <div class="file-row">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13 3v6h6"/></svg>
+                <span class="fname">onboarding-novogo-uchastnika.md</span>
+                <span class="flines">+24</span>
+              </div>
+              <div class="file-row">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13 3v6h6"/></svg>
+                <span class="fname">sravnenie-runnerov.md</span>
+                <span class="flines">+6<i>−24</i></span>
+              </div>
+              <p class="files-note">Только имена и строки. Содержимое остаётся на вашей машине.</p>
+            </article>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

@@ -11,6 +11,7 @@ import {
   type VerifyReport,
 } from '@intentra/contracts';
 import { HttpError } from '../errors.js';
+import { notifyVerifyOutcome } from '../notifications/service.js';
 import {
   artifacts,
   decisions,
@@ -25,6 +26,7 @@ import {
   type JobRow,
   type StageRow,
 } from '../db/schema.js';
+import { applyVerifyReport } from '../intents/acceptance.js';
 import { readArtifactMeta, writeArtifact } from '../intents/artifacts.js';
 import {
   INTENT_CARD_ARTIFACT,
@@ -334,11 +336,21 @@ export async function startReview(deps: OrchestratorDeps, intent: IntentRow): Pr
 export async function startVerify(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
   const current = await advance(deps, intent, 'verifying');
   const stage = await startStageRow(deps, current, 'verify');
+  const bundle = await loadSpecBundle(deps.db, current.id);
+  const acIdByRequirement = new Map(
+    (bundle?.requirements ?? []).map((requirement) => [requirement.id, requirement.acId]),
+  );
+  const dodRows = (bundle?.dodRows ?? []).map((row) => ({
+    dodRowId: row.id,
+    acId: acIdByRequirement.get(row.requirementId) ?? '',
+    testRef: row.testRef,
+    probe: row.probe,
+  }));
   await enqueueJob(
     deps,
     current,
     stage,
-    payloadOf('verify', verifyPrompt(DEFAULT_GATE_CRITERIA), {
+    payloadOf('verify', verifyPrompt(DEFAULT_GATE_CRITERIA, dodRows), {
       gateCriteria: [...DEFAULT_GATE_CRITERIA],
     }),
   );
@@ -583,16 +595,37 @@ async function onVerifyResult(
 ): Promise<void> {
   const report = reportOf(result);
   const problems = report === null ? ['verify report is missing'] : verifyFinding(report);
-  if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
+  const finished = await finishJob(
+    deps,
+    job,
+    'succeeded',
+    result,
+    report === null ? undefined : (tx) => applyVerifyReport(tx, intent.id, report),
+  );
+  if (finished === null) return;
   if (problems.length === 0) {
     await closeCarriedFindings(deps, intent.id, VERIFY_ROLE);
     if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-    await advance(deps, await reload(deps, intent.id), 'awaiting_acceptance');
+    const awaiting = await advance(deps, await reload(deps, intent.id), 'awaiting_acceptance');
+    await notifyVerifyOutcome(deps, {
+      intentId: awaiting.id,
+      projectId: awaiting.projectId,
+      title: awaiting.title,
+      outcome: 'awaiting_acceptance',
+      jobId: job.id,
+    });
     return;
   }
   if ((await finishStageRow(deps, intent, stage, 'failed', problems.join('; '))) === null) return;
   const current = await reload(deps, intent.id);
   const reworking = await advance(deps, current, 'building');
+  await notifyVerifyOutcome(deps, {
+    intentId: reworking.id,
+    projectId: reworking.projectId,
+    title: reworking.title,
+    outcome: 'building',
+    jobId: job.id,
+  });
   await startBuild(deps, reworking);
 }
 

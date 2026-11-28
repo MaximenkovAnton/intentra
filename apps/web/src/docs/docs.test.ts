@@ -1,0 +1,387 @@
+import { readFileSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { describe, expect, it } from "vitest"
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
+
+const readDoc = (relativePath: string): string =>
+  readFileSync(join(repoRoot, relativePath), "utf8")
+
+describe("repository documentation", () => {
+  it("documents the foundation contract and decisions", () => {
+    const agents = readDoc("AGENTS.md")
+    const adr = readDoc("docs/adr/0001-pulse-design-foundation.md")
+
+    for (const literal of ["mobile web", "PWA", "full parity"]) {
+      expect(agents).toContain(literal)
+    }
+    expect(agents).not.toContain("do not add a mobile UI")
+    expect(agents).toContain("Conventions — TypeScript")
+    expect(agents).toContain("cargo fmt --check")
+
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("token layer")
+    expect(adr).toContain("Radix")
+    expect(adr).toContain("dark")
+    expect(adr).toContain("system")
+    expect(adr).toContain("sha256")
+    expect(adr).toContain("split")
+    expect(adr).toContain("184320")
+    expect(adr).toContain("30720")
+    expect(adr).toContain("180")
+    expect(adr).toContain("30")
+    expect(adr).toContain("39")
+    expect(adr).toContain("--color-orb-highlight")
+    expect(adr).toContain("legacy compatibility")
+    expect(adr).toContain("dynamicImports")
+    expect(adr).toContain("docs/capabilities/index.md")
+  })
+
+  it("documents the public entry, the redirects and ADR-0002", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0002-public-authenticated-routing.md"
+    const adr = readDoc(adrPath)
+
+    for (const route of [
+      "`/`",
+      "`/login`",
+      "`/auth/error`",
+      "`/today`",
+      "`/intents`",
+      "`/intents/:id`",
+      "`/intents/:id/spec`",
+      "`/projects`",
+      "`/projects/:key`",
+      "`/projects/:key/members`",
+      "`/projects/:key/settings`",
+      "`/projects/:key/runners`",
+      "`/projects/:key/intents`",
+      "`/projects/:key/memory`",
+      "`/runners`",
+      "`/memory`",
+      "`/memory?project=`",
+      "`/settings`",
+      "`/$`",
+    ]) {
+      expect(webUi, `web-ui.md must document ${route}`).toContain(route)
+    }
+    expect(webUi).toContain("/api/projects/:key/memory/search")
+    expect(webUi).toContain("Planned (owner)")
+    expect(webUi).not.toContain("not part of the current router")
+
+    const plannedAt = webUi.indexOf("## Planned (owner)")
+    expect(plannedAt).toBeGreaterThan(-1)
+    const plannedEnd = webUi.indexOf("\n## ", plannedAt + 1)
+    const planned = webUi.slice(plannedAt, plannedEnd === -1 ? undefined : plannedEnd)
+    expect(planned).not.toContain("`/notifications`")
+    expect(planned).not.toContain("`/today`")
+    expect(planned).not.toContain("`/intents`")
+    expect(planned).toContain("pulse-notifications-inapp")
+
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("returnTo")
+    expect(adr).toContain("unsafe-inline")
+    expect(adr).toContain("pulse-intent-workspace")
+    expect(adr).toContain("beforeLoad")
+    expect(adr).toContain("two layout")
+    expect(adr).toContain("sha256")
+    expect(adr).toContain("lazyRouteComponent")
+    expect(adr).toContain("public 404")
+    expect(adr).toContain("740d8668")
+  })
+
+  it("documents the read-model contracts", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adr = readDoc("docs/adr/0003-read-model-contracts.md")
+
+    for (const literal of [
+      "/api/intents/:id/spec/versions",
+      "/api/intents/:id/messages",
+      "/api/search",
+      "/api/me/context",
+      "/api/today",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+    expect(webUi.indexOf("/api/today")).toBeGreaterThan(
+      webUi.indexOf("## Planned (owner)"),
+    )
+    expect(webUi).not.toContain("GET is missing")
+    expect(webUi).not.toContain("returns the latest spec only")
+
+    for (const literal of [
+      "Status: accepted",
+      "user-scoped SSE",
+      "trgm",
+      "query budget",
+      "rollback",
+    ]) {
+      expect(adr, `ADR must contain ${literal}`).toContain(literal)
+    }
+  })
+
+  it('documents the memory surface and ADR-0004', () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adr = readDoc("docs/adr/0004-memory-read-surface.md")
+    const index = readDoc("docs/capabilities/index.md")
+
+    for (const literal of [
+      "/api/projects/:key/memory/bundle",
+      "/api/intents/:id/memory",
+      "/api/memory/health",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+    expect(index).toContain("| 8 | `web-memory` | status: delivered |")
+
+    expect(adr).toContain("Status: accepted")
+    for (const literal of ["MemoryBundle", "DegradedRegistry", "memory.updated", "rollback"]) {
+      expect(adr, `ADR-0004 must contain ${literal}`).toContain(literal)
+    }
+  })
+
+  it("documents the intent workspace overview and its drawer", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+
+    expect(webUi).toContain("?office=1")
+    expect(webUi).not.toContain("remain with `pulse-intent-workspace`")
+    expect(webUi).not.toContain("belong to `pulse-intent-workspace`")
+    const limitsAt = webUi.indexOf("## Limits of this increment")
+    expect(limitsAt).toBeGreaterThan(-1)
+    const limitsEnd = webUi.indexOf("\n## ", limitsAt + 1)
+    const limits = webUi.slice(limitsAt, limitsEnd === -1 ? undefined : limitsEnd)
+    expect(limits).not.toContain("Intent overview")
+    for (const literal of [
+      "/intents/:id/spec",
+      "/intents/:id/critic",
+      "/intents/:id/plan",
+      "/intents/:id/build",
+      "/intents/:id/memory",
+      "/intents/:id/evidence",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+  })
+
+  it("documents the Pulse screen data flow and ADR-0005", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0005-pulse-screen-data-flow.md"
+    const adr = readDoc(adrPath)
+
+    expect(webUi).toContain("/api/today")
+    expect(webUi).toContain("user-scoped SSE")
+    expect(webUi).toContain("activeProject")
+    expect(webUi).not.toContain("honest placeholder")
+    expect(webUi).not.toContain("one call per accessible project")
+
+    for (const literal of [
+      "Status: accepted",
+      "read-model",
+      "per-surface",
+      "activeProject",
+      "rollback",
+      adrPath,
+    ]) {
+      expect(adr, `ADR-0005 must contain ${literal}`).toContain(literal)
+    }
+  })
+
+  it("documents the in-app notifications and ADR-0006", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0006-in-app-notifications.md"
+    const adr = readDoc(adrPath)
+
+    const routesAt = webUi.indexOf("## Screens and routes")
+    const plannedAt = webUi.indexOf("## Planned (owner)")
+    expect(routesAt).toBeGreaterThan(-1)
+    expect(plannedAt).toBeGreaterThan(routesAt)
+    const plannedEnd = webUi.indexOf("\n## ", plannedAt + 1)
+    const planned = webUi.slice(plannedAt, plannedEnd === -1 ? undefined : plannedEnd)
+    expect(webUi.slice(routesAt, plannedAt)).toContain("`/notifications`")
+    expect(planned).not.toContain("`/notifications`")
+
+    for (const literal of [
+      "/api/notifications",
+      "/api/notifications/unread-count",
+      "/api/notifications/{id}/read",
+      "/api/notifications/read-all",
+      "notification.created",
+      "notification.read",
+      "projectId: null",
+      "recipientUserId",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "Status: accepted",
+      "recipientUserId",
+      "90 days",
+      "SSE replay",
+      "projectId: null",
+      "rollback",
+    ]) {
+      expect(adr, `ADR-0006 must contain ${literal}`).toContain(literal)
+    }
+  })
+
+  it("documents the PWA capability and ADR-0008", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0008-pwa-offline-shell.md"
+    const adr = readDoc(adrPath)
+    const capability = readDoc("docs/capabilities/web-pwa.md")
+    const index = readDoc("docs/capabilities/index.md")
+
+    expect(index).toContain("| 11 | `web-pwa` | status: delivered | `pulse-pwa` |")
+    expect(capability).toContain("status: delivered")
+    expect(capability).toContain("owner: pulse-pwa")
+    for (const entry of [
+      "apps/web/public/manifest.webmanifest",
+      "apps/web/public/sw.js",
+      "apps/web/src/pwa/readCache.ts",
+      "apps/web/src/pwa/runtime.ts",
+      "scripts/e2e-pwa-image.sh",
+    ]) {
+      expect(capability).toContain(entry)
+    }
+
+    const pwaAt = webUi.indexOf("## PWA, offline and install")
+    expect(pwaAt).toBeGreaterThan(-1)
+    for (const literal of [
+      "/manifest.webmanifest",
+      "/sw.js",
+      "intentra-precache-",
+      "intentra.read-cache",
+      "intentra.read-cache.voided",
+      "intentra.session",
+      "ownerId",
+      "e2e:pwa",
+      "initials",
+      "worker-src",
+      "manifest-src",
+      "style-src-attr",
+    ]) {
+      expect(webUi, `web-ui.md PWA section must document ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "Status: accepted",
+      "CDP Page.getInstallabilityErrors",
+      "intentra-precache-",
+      "intentra.read-cache",
+      "intentra.read-cache.voided",
+      "rollback",
+      "intentra.session",
+      "ownerId",
+    ]) {
+      expect(adr, `ADR-0008 must contain ${literal}`).toContain(literal)
+    }
+  })
+
+  it("documents the end-to-end and accessibility evidence and the CI jobs", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const index = readDoc("docs/capabilities/index.md")
+
+    const evidenceAt = webUi.indexOf("## End-to-end and accessibility evidence")
+    expect(evidenceAt).toBeGreaterThan(-1)
+    const evidenceEnd = webUi.indexOf("\n## ", evidenceAt + 1)
+    const evidence = webUi.slice(evidenceAt, evidenceEnd === -1 ? undefined : evidenceEnd)
+    for (const spec of [
+      "e2e/pulse-flows.spec.ts",
+      "e2e/pulse-a11y.spec.ts",
+      "e2e/pulse-navigation.spec.ts",
+      "e2e/pulse-states.spec.ts",
+      "e2e/pwa.spec.ts",
+      "e2e/pwa-push.spec.ts",
+    ]) {
+      expect(evidence, `web-ui.md evidence section must name ${spec}`).toContain(spec)
+    }
+    for (const command of ["pnpm -w e2e", "pnpm -w e2e:pwa", "src/styles/tokens.test.ts"]) {
+      expect(evidence, `web-ui.md evidence section must name ${command}`).toContain(command)
+    }
+    for (const job of ["web-e2e", "web-pwa"]) {
+      expect(evidence, `web-ui.md evidence section must name CI job ${job}`).toContain(job)
+    }
+
+    const verificationAt = index.indexOf("## Verification")
+    expect(verificationAt).toBeGreaterThan(-1)
+    const verificationEnd = index.indexOf("\n## ", verificationAt + 1)
+    const verification = index.slice(
+      verificationAt,
+      verificationEnd === -1 ? undefined : verificationEnd,
+    )
+    for (const command of ["pnpm -w e2e", "pnpm -w e2e:pwa", "src/styles/tokens.test.ts"]) {
+      expect(verification, `capability index must name ${command}`).toContain(command)
+    }
+    for (const job of ["web-e2e", "web-pwa"]) {
+      expect(verification, `capability index must name CI job ${job}`).toContain(job)
+    }
+  })
+
+  it("documents the notification channels and ADR-0007", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0007-notification-channels.md"
+    const adr = readDoc(adrPath)
+
+    const routesAt = webUi.indexOf("## Screens and routes")
+    const plannedAt = webUi.indexOf("## Planned (owner)")
+    expect(routesAt).toBeGreaterThan(-1)
+    expect(plannedAt).toBeGreaterThan(routesAt)
+    expect(webUi.slice(routesAt, plannedAt)).toContain("`/settings/notifications`")
+
+    const channelsAt = webUi.indexOf("## Notification channels")
+    expect(channelsAt).toBeGreaterThan(-1)
+    const channelsEnd = webUi.indexOf("\n## ", channelsAt + 1)
+    const channels = webUi.slice(channelsAt, channelsEnd === -1 ? undefined : channelsEnd)
+
+    for (const operation of [
+      "GET /api/channels",
+      "PATCH /api/channels",
+      "POST /api/channels/push/subscriptions",
+      "DELETE /api/channels/push/subscriptions",
+      "POST /api/channels/telegram/link",
+      "DELETE /api/channels/telegram/link",
+      "POST /api/webhooks/telegram",
+      "GET /api/channels/email/unsubscribe",
+      "POST /api/channels/email/unsubscribe",
+    ]) {
+      expect(channels, `web-ui.md channels section must document ${operation}`).toContain(operation)
+    }
+
+    const privateKeyVariable = "VAPID_" + "PRIVATE_KEY"
+    const botTokenVariable = "TELEGRAM_" + "BOT_TOKEN"
+    const smtpUrlVariable = "SMTP" + "_URL"
+    const unsubscribeSecretVariable = "EMAIL_UNSUBSCRIBE" + "_SECRET"
+
+    for (const variable of [
+      "VAPID_PUBLIC_KEY",
+      privateKeyVariable,
+      "VAPID_SUBJECT",
+      botTokenVariable,
+      "TELEGRAM_BOT_USERNAME",
+      "TELEGRAM_WEBHOOK_SECRET",
+      smtpUrlVariable,
+      "EMAIL_FROM",
+      unsubscribeSecretVariable,
+    ]) {
+      expect(channels, `web-ui.md channels section must document ${variable}`).toContain(variable)
+    }
+
+    for (const literal of ["quiet hours", "payload", "privacy"]) {
+      expect(channels, `web-ui.md channels section must document ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "Status: accepted",
+      "notification_deliveries",
+      "VAPID",
+      "quiet hours",
+      "List-Unsubscribe",
+      "410",
+      "rollback",
+    ]) {
+      expect(adr, `ADR-0007 must contain ${literal}`).toContain(literal)
+    }
+  })
+})

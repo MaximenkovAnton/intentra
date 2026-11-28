@@ -67,6 +67,94 @@ jobs:
       - name: Build
         run: pnpm -w build
 
+  web-e2e:
+    name: Web · e2e, accessibility and contrast
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the shared contracts
+        run: pnpm --filter @intentra/contracts build
+
+      - name: Install Chromium
+        run: pnpm --filter @intentra/web exec playwright install --with-deps chromium
+
+      # The token layer is the source of truth for both AA themes; the gate re-runs on
+      # every token change and fails when a pair drops below its documented ratio.
+      - name: Token contrast gate
+        run: pnpm --filter @intentra/web exec vitest run src/styles/tokens.test.ts
+
+      - name: Playwright e2e (flows, axe, keyboard, states, redirects)
+        run: pnpm -w e2e
+
+      - name: Upload Playwright evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-evidence
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          retention-days: 7
+
+  web-pwa:
+    name: Web · PWA in the built image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm --filter @intentra/web exec playwright install --with-deps chromium
+
+      # Builds infra/compose/Dockerfile.web, serves it on localhost and proves install,
+      # offline shell, update, push delivery and sign-out in the real image.
+      - name: Built-image PWA e2e
+        run: pnpm -w e2e:pwa
+
+      - name: Upload Playwright evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-pwa-evidence
+          path: apps/web/test-results
+          retention-days: 7
+
   rust:
     name: Rust · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

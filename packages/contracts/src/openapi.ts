@@ -2,7 +2,7 @@ import './zod-openapi.js';
 import { OpenApiGeneratorV31, OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 import { ApiErrorSchema } from './errors.js';
-import { LogoutResponseSchema, MeSchema } from './auth.js';
+import { LogoutResponseSchema, MeSchema, ThemeSchema, UpdateMeInputSchema } from './auth.js';
 import {
   CreateProjectInputSchema,
   ProjectListSchema,
@@ -15,11 +15,34 @@ import {
   RegisterRunnerInputSchema,
   RegisterRunnerResponseSchema,
   RegistrationTokenSchema,
+  RenameRunnerInputSchema,
   RotateRunnerTokenResponseSchema,
   RunnerListSchema,
+  RunnerSchema,
 } from './runner.js';
 import { CursorSchema, IdSchema, LimitSchema, ProjectKeySchema } from './common.js';
-import { SseEventSchema } from './events.js';
+import { SseEventSchema, SseQuerySchema } from './events.js';
+import {
+  NotificationItemSchema,
+  NotificationListSchema,
+  NotificationReadAckSchema,
+  NotificationReadAllSchema,
+  NotificationUnreadCountSchema,
+  NotificationsQuerySchema,
+} from './notifications.js';
+import {
+  ChannelAvailabilitySchema,
+  ChannelPreferenceSchema,
+  ChannelSettingsSchema,
+  PushSubscriptionInputSchema,
+  PushSubscriptionViewSchema,
+  QuietHoursInputSchema,
+  QuietHoursSchema,
+  TelegramLinkCodeSchema,
+  TelegramLinkStateSchema,
+  UpdateChannelSettingsInputSchema,
+  UnsubscribeResultSchema,
+} from './channels.js';
 import {
   AnswerIntentInputSchema,
   CreateIntentInputSchema,
@@ -27,20 +50,51 @@ import {
   IntentCardSchema,
   IntentDetailSchema,
   IntentListSchema,
+  IntentMessageListSchema,
   IntentMessageSchema,
   IntentSchema,
+  IntentStatusSchema,
   PostIntentMessageInputSchema,
   ReworkIntentInputSchema,
 } from './intent.js';
-import { SpecBundleSchema } from './spec.js';
+import { SpecBundleSchema, SpecVersionListSchema, SpecVersionSchema } from './spec.js';
 import { FindingListSchema, FindingSchema } from './finding.js';
 import { PlanSchema, PlanTaskSchema } from './plan.js';
-import { JobListSchema, JobSchema, StageSchema } from './job.js';
-import { ClaimCheckSchema, GateStatusSchema, VerifyReportSchema } from './verify.js';
+import { JobListSchema, JobSchema, StageKindSchema, StageSchema } from './job.js';
+import { ClaimCheckSchema, DodResultSchema, GateStatusSchema, VerifyReportSchema } from './verify.js';
 import { DecisionSchema } from './decision.js';
-import { EvidenceSchema } from './evidence.js';
+import { AcceptanceDodRowSchema, AcceptanceSchema, EvidenceSchema } from './evidence.js';
 import { EscalationSchema } from './escalation.js';
-import { MemoryGraphSchema, MemorySearchQuerySchema, MemorySearchResultSchema } from './memory.js';
+import {
+  ClaimSchema,
+  MemoryBundleQuerySchema,
+  MemoryBundleSchema,
+  MemoryGraphSchema,
+  MemoryHealthSchema,
+  MemorySearchQuerySchema,
+  MemorySearchResultSchema,
+} from './memory.js';
+import {
+  ActiveJobRefSchema,
+  ContextRoleSchema,
+  DiffSummarySchema,
+  IntentOverviewSchema,
+  IntentSummaryListSchema,
+  IntentSummarySchema,
+  LastEventSchema,
+  MeContextProjectSchema,
+  MeContextSchema,
+  ProjectRefSchema,
+  RunnerDetailSchema,
+  RunnerSummaryListSchema,
+  RunnerSummarySchema,
+  SearchHitSchema,
+  SearchQuerySchema,
+  SearchResponseSchema,
+  TodayEscalationSchema,
+  TodaySchema,
+  WeekPointSchema,
+} from './read-models.js';
 import {
   ChannelSchema,
   ReleasePublishInputSchema,
@@ -59,7 +113,15 @@ const ProjectParams = z.object({ key: ProjectKeySchema });
 const RunnerParams = z.object({ id: IdSchema });
 const MemberParams = z.object({ key: ProjectKeySchema, userId: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
+const NotificationParams = z.object({ id: IdSchema });
 const CursorQuery = z.object({ cursor: CursorSchema, limit: LimitSchema });
+const IntentSummaryQuery = z.object({
+  project: ProjectKeySchema.optional(),
+  status: IntentStatusSchema.optional(),
+  stage: StageKindSchema.optional(),
+  cursor: CursorSchema,
+  limit: LimitSchema,
+});
 
 const errorResponse = (description: string) => ({
   description,
@@ -94,8 +156,28 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('CreateRegistrationTokenInput', CreateRegistrationTokenInputSchema);
   registry.register('RotateRunnerTokenResponse', RotateRunnerTokenResponseSchema);
   registry.register('SseEvent', SseEventSchema);
-  registry.register('MemorySearchResult', MemorySearchResultSchema);
-  registry.register('MemoryGraph', MemoryGraphSchema);
+  registry.register('NotificationItem', NotificationItemSchema);
+  registry.register('NotificationList', NotificationListSchema);
+  registry.register('NotificationUnreadCount', NotificationUnreadCountSchema);
+  registry.register('NotificationReadAck', NotificationReadAckSchema);
+  registry.register('NotificationReadAll', NotificationReadAllSchema);
+  registry.register('NotificationsQuery', NotificationsQuerySchema);
+  registry.register('ChannelSettings', ChannelSettingsSchema);
+  registry.register('ChannelAvailability', ChannelAvailabilitySchema);
+  registry.register('ChannelPreference', ChannelPreferenceSchema);
+  registry.register('QuietHours', QuietHoursSchema);
+  registry.register('QuietHoursInput', QuietHoursInputSchema);
+  registry.register('PushSubscription', PushSubscriptionViewSchema);
+  registry.register('PushSubscriptionInput', PushSubscriptionInputSchema);
+  registry.register('TelegramLinkCode', TelegramLinkCodeSchema);
+  registry.register('TelegramLinkState', TelegramLinkStateSchema);
+  registry.register('UpdateChannelSettingsInput', UpdateChannelSettingsInputSchema);
+  registry.register('UnsubscribeResult', UnsubscribeResultSchema);
+  registry.register('MemorySearchResult', MemorySearchResultSchema);  registry.register('MemoryGraph', MemoryGraphSchema);
+  registry.register('Claim', ClaimSchema);
+  registry.register('MemoryBundle', MemoryBundleSchema);
+  registry.register('MemoryHealth', MemoryHealthSchema);
+  registry.register('MemoryBundleQuery', MemoryBundleQuerySchema);
   registry.register('ApiError', ApiErrorSchema);
   registry.register('Intent', IntentSchema);
   registry.register('IntentList', IntentListSchema);
@@ -121,6 +203,33 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('GateStatus', GateStatusSchema);
   registry.register('ClaimCheck', ClaimCheckSchema);
   registry.register('VerifyReport', VerifyReportSchema);
+  registry.register('Theme', ThemeSchema);
+  registry.register('UpdateMeInput', UpdateMeInputSchema);
+  registry.register('DodResult', DodResultSchema);
+  registry.register('AcceptanceDodRow', AcceptanceDodRowSchema);
+  registry.register('Acceptance', AcceptanceSchema);
+  registry.register('SpecVersion', SpecVersionSchema);
+  registry.register('SpecVersionList', SpecVersionListSchema);
+  registry.register('RenameRunnerInput', RenameRunnerInputSchema);
+  registry.register('ProjectRef', ProjectRefSchema);
+  registry.register('ContextRole', ContextRoleSchema);
+  registry.register('MeContextProject', MeContextProjectSchema);
+  registry.register('MeContext', MeContextSchema);
+  registry.register('DiffSummary', DiffSummarySchema);
+  registry.register('ActiveJobRef', ActiveJobRefSchema);
+  registry.register('IntentSummary', IntentSummarySchema);
+  registry.register('IntentSummaryList', IntentSummaryListSchema);
+  registry.register('RunnerSummary', RunnerSummarySchema);
+  registry.register('RunnerSummaryList', RunnerSummaryListSchema);
+  registry.register('RunnerDetail', RunnerDetailSchema);
+  registry.register('TodayEscalation', TodayEscalationSchema);
+  registry.register('WeekPoint', WeekPointSchema);
+  registry.register('Today', TodaySchema);
+  registry.register('LastEvent', LastEventSchema);
+  registry.register('IntentOverview', IntentOverviewSchema);
+  registry.register('SearchHit', SearchHitSchema);
+  registry.register('SearchResponse', SearchResponseSchema);
+  registry.register('SearchQuery', SearchQuerySchema);
   registry.register('UpdateAsset', UpdateAssetSchema);
   registry.register('UpdateManifest', UpdateManifestSchema);
   registry.register('ReleasePublishInput', ReleasePublishInputSchema);
@@ -177,6 +286,46 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     responses: {
       200: { description: 'Current user', content: { 'application/json': { schema: MeSchema } } },
       401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/auth/me',
+    tags: ['auth'],
+    summary: 'Update the profile preferences of the current user',
+    security: [{ session: [] }],
+    request: { body: { content: { 'application/json': { schema: UpdateMeInputSchema } } } },
+    responses: {
+      200: { description: 'Updated current user', content: { 'application/json': { schema: MeSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('The active project is not accessible'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/me/context',
+    tags: ['read-models'],
+    summary: 'Current user with the accessible projects, roles and per-project counts',
+    security: [{ session: [] }],
+    responses: {
+      200: { description: 'User and project context', content: { 'application/json': { schema: MeContextSchema } } },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/today',
+    tags: ['read-models'],
+    summary: 'Today: what requires the user, work in motion, runners and the accepted-intent week',
+    security: [{ session: [] }],
+    request: { query: z.object({ project: ProjectKeySchema.optional() }) },
+    responses: {
+      200: { description: 'Today payload', content: { 'application/json': { schema: TodaySchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
     },
   });
 
@@ -299,6 +448,22 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
   registry.registerPath({
+    method: 'get',
+    path: '/api/projects/{key}/runners',
+    tags: ['runners'],
+    security: [{ session: [] }],
+    summary: 'Runners bound to one project with their visible active job',
+    request: { params: ProjectParams, query: CursorQuery },
+    responses: {
+      200: {
+        description: 'Runner summary page',
+        content: { 'application/json': { schema: RunnerSummaryListSchema } },
+      },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
     method: 'post',
     path: '/api/projects/{key}/runners/registration-token',
     tags: ['runners'],
@@ -331,6 +496,36 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     request: { params: RunnerParams },
     responses: {
       200: { description: 'New runner token, shown once', content: { 'application/json': { schema: RotateRunnerTokenResponseSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/runners/{id}',
+    tags: ['runners'],
+    security: [{ session: [] }],
+    summary: 'Runner detail with the caller-visible active job, artifacts and heartbeat',
+    request: { params: RunnerParams },
+    responses: {
+      200: { description: 'Runner detail', content: { 'application/json': { schema: RunnerDetailSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/runners/{id}',
+    tags: ['runners'],
+    security: [{ session: [] }],
+    summary: 'Rename a runner; the owner or an admin only',
+    request: {
+      params: RunnerParams,
+      body: { content: { 'application/json': { schema: RenameRunnerInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Renamed runner', content: { 'application/json': { schema: RunnerSchema } } },
+      400: errorResponse('Validation failed'),
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
     },
@@ -476,6 +671,23 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
+    path: '/api/intents',
+    tags: ['intents'],
+    security: [{ session: [] }],
+    summary: 'Intent summaries across the accessible projects',
+    request: { query: IntentSummaryQuery },
+    responses: {
+      200: {
+        description: 'Intent summary page',
+        content: { 'application/json': { schema: IntentSummaryListSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/api/intents/{id}',
     tags: ['intents'],
     security: [{ session: [] }],
@@ -483,6 +695,32 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     request: { params: IntentParams },
     responses: {
       200: { description: 'Intent detail', content: { 'application/json': { schema: IntentDetailSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/intents/{id}/overview',
+    tags: ['intents'],
+    security: [{ session: [] }],
+    summary: 'Intent overview: stages, active job, last event and the next stage',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Intent overview', content: { 'application/json': { schema: IntentOverviewSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/intents/{id}/messages',
+    tags: ['intents'],
+    security: [{ session: [] }],
+    summary: 'Stored message history of the front-office conversation, newest first',
+    request: { params: IntentParams, query: CursorQuery },
+    responses: {
+      200: { description: 'Message page', content: { 'application/json': { schema: IntentMessageListSchema } } },
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
     },
@@ -599,6 +837,19 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
+    path: '/api/intents/{id}/spec/versions',
+    tags: ['spec'],
+    security: [{ session: [] }],
+    summary: 'Spec version metadata, newest first, without bodies',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Spec versions', content: { 'application/json': { schema: SpecVersionListSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/api/intents/{id}/findings',
     tags: ['spec'],
     security: [{ session: [] }],
@@ -673,12 +924,71 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/events',
     tags: ['events'],
     security: [{ session: [] }],
-    summary: 'Server-sent events for one project',
-    request: { query: z.object({ project: z.string().min(1), lastEventId: z.string().optional() }) },
+    summary: 'Server-sent events for the user; optionally narrowed to one project',
+    request: { query: SseQuerySchema },
     responses: {
       200: { description: 'Server-sent event stream', content: { 'text/event-stream': { schema: z.string() } } },
       401: errorResponse('Authentication required'),
       403: errorResponse('Forbidden'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/notifications',
+    tags: ['notifications'],
+    security: [{ session: [] }],
+    summary: 'Notification inbox, newest first or unread first for the bell',
+    request: { query: NotificationsQuerySchema },
+    responses: {
+      200: { description: 'Notification page', content: { 'application/json': { schema: NotificationListSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/notifications/unread-count',
+    tags: ['notifications'],
+    security: [{ session: [] }],
+    summary: 'Unread notification count of the current user',
+    responses: {
+      200: {
+        description: 'Unread count',
+        content: { 'application/json': { schema: NotificationUnreadCountSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/notifications/{id}/read',
+    tags: ['notifications'],
+    security: [{ session: [] }],
+    summary: 'Mark one notification read; idempotent',
+    request: { params: NotificationParams },
+    responses: {
+      200: {
+        description: 'Read acknowledgement',
+        content: { 'application/json': { schema: NotificationReadAckSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/notifications/read-all',
+    tags: ['notifications'],
+    security: [{ session: [] }],
+    summary: 'Mark every unread notification read',
+    responses: {
+      200: {
+        description: 'Number of rows updated',
+        content: { 'application/json': { schema: NotificationReadAllSchema } },
+      },
+      401: errorResponse('Authentication required'),
     },
   });
 
@@ -716,6 +1026,196 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
 
   registry.registerPath({
     method: 'get',
+    path: '/api/projects/{key}/memory/bundle',
+    tags: ['memory'],
+    security: [{ session: [] }],
+    summary: 'Project claims with the most recent decisions',
+    request: { params: ProjectParams, query: MemoryBundleQuerySchema },
+    responses: {
+      200: { description: 'Memory bundle', content: { 'application/json': { schema: MemoryBundleSchema } } },
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/intents/{id}/memory',
+    tags: ['memory'],
+    security: [{ session: [] }],
+    summary: 'Claims and decisions attached to one intent',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Intent memory bundle', content: { 'application/json': { schema: MemoryBundleSchema } } },
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/memory/health',
+    tags: ['memory'],
+    security: [{ session: [] }],
+    summary: 'Per-service degraded state of the memory backends',
+    responses: {
+      200: { description: 'Memory service health', content: { 'application/json': { schema: MemoryHealthSchema } } },
+      401: errorResponse('Authentication required'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/search',
+    tags: ['search'],
+    security: [{ session: [] }],
+    summary: 'Search accessible projects, intents, runners and memory claims',
+    request: { query: SearchQuerySchema },
+    responses: {
+      200: { description: 'Grouped search hits', content: { 'application/json': { schema: SearchResponseSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/channels',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Notification channel settings, preferences, quiet hours and push devices',
+    responses: {
+      200: {
+        description: 'Channel settings with the caller defaults merged',
+        content: { 'application/json': { schema: ChannelSettingsSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/channels',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Update the preference matrix and quiet hours',
+    request: { body: { content: { 'application/json': { schema: UpdateChannelSettingsInputSchema } } } },
+    responses: {
+      200: {
+        description: 'Updated channel settings',
+        content: { 'application/json': { schema: ChannelSettingsSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/channels/push/subscriptions',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Register a Web Push subscription for the caller',
+    request: { body: { content: { 'application/json': { schema: PushSubscriptionInputSchema } } } },
+    responses: {
+      201: {
+        description: 'Registered subscription',
+        content: { 'application/json': { schema: PushSubscriptionViewSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      409: errorResponse('Subscription limit reached'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/channels/push/subscriptions/{id}',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Delete one of the caller push subscriptions',
+    request: { params: z.object({ id: IdSchema }) },
+    responses: {
+      200: {
+        description: 'Subscription removed',
+        content: { 'application/json': { schema: z.object({ removed: z.boolean() }) } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      404: errorResponse('Subscription not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/channels/telegram/link',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Issue a single-use Telegram link code',
+    responses: {
+      200: {
+        description: 'Link code and deep link',
+        content: { 'application/json': { schema: TelegramLinkCodeSchema } },
+      },
+      401: errorResponse('Authentication required'),
+      429: errorResponse('Too many link codes'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/channels/telegram/link',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Unlink the caller Telegram account',
+    responses: {
+      200: {
+        description: 'Unlinked state',
+        content: { 'application/json': { schema: TelegramLinkStateSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/webhooks/telegram',
+    tags: ['channels'],
+    summary: 'Telegram Bot API webhook verified by the shared secret header',
+    request: {
+      body: { content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+    },
+    responses: {
+      200: {
+        description: 'Update accepted',
+        content: { 'application/json': { schema: z.object({ ok: z.literal(true) }) } },
+      },
+      400: errorResponse('Malformed update'),
+      401: errorResponse('Invalid webhook secret'),
+      429: errorResponse('Too many updates'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/channels/email/unsubscribe',
+    tags: ['channels'],
+    summary: 'One-click email opt-out page from a signed mail link',
+    request: { query: z.object({ token: z.string() }) },
+    responses: {
+      200: { description: 'Unsubscribe confirmation page', content: { 'text/html': { schema: z.string() } } },
+      400: errorResponse('Invalid token'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/channels/email/unsubscribe',
+    tags: ['channels'],
+    summary: 'RFC 8058 one-click email opt-out from a signed mail link',
+    request: { query: z.object({ token: z.string() }) },
+    responses: {
+      200: {
+        description: 'Email notifications disabled for the caller',
+        content: { 'application/json': { schema: UnsubscribeResultSchema } },
+      },
+      400: errorResponse('Invalid token'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/healthz',
     tags: ['ops'],
     responses: { 200: { description: 'Process is alive' } },
@@ -744,7 +1244,11 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'spec' },
       { name: 'runners' },
       { name: 'events' },
+      { name: 'notifications' },
+      { name: 'channels' },
       { name: 'memory' },
+      { name: 'read-models' },
+      { name: 'search' },
       { name: 'ops' },
     ],
   });

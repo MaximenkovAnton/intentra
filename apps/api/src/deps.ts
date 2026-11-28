@@ -5,10 +5,11 @@ import type { Database } from './db/client.js';
 import type { OidcService } from './auth/oidc.js';
 import type { EventBus } from './events/bus.js';
 import type { MemoryApi } from './memory/index.js';
+import type { Channels } from './channels/service.js';
 import type { ReleaseService } from './services/releases.js';
 import type { ReleaseArtifacts } from './services/release-artifacts.js';
 
-export interface AppDeps {
+export interface BaseDeps {
   readonly config: AppConfig;
   readonly db: Database;
   readonly pool: Pool;
@@ -19,4 +20,9 @@ export interface AppDeps {
   readonly releases: ReleaseService;
   readonly releaseArtifacts: ReleaseArtifacts;
   readonly now: () => Date;
+  readonly sseHeartbeatMs?: number;
+}
+
+export interface AppDeps extends BaseDeps {
+  readonly channels: Channels;
 }

@@ -11,17 +11,21 @@ import {
   ContextPackSchema,
   CreateClaimInputSchema,
   IdSchema,
+  MemoryBundleQuerySchema,
+  MemoryBundleSchema,
   MemoryGraphSchema,
+  MemoryHealthSchema,
   MemorySearchQuerySchema,
   MemorySearchResultSchema,
   ValidateClaimInputSchema,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
-import { currentProject } from '../auth/rbac.js';
+import { currentIntent, currentProject } from '../auth/rbac.js';
 import { HttpError } from '../errors.js';
 import { postgresGraphSnapshot, toMemoryGraphEdge, toMemoryGraphNode } from '../memory/graph.js';
 import { MemoryUnavailableError } from '../memory/types.js';
+import { recentDecisions } from '../read-models/memory.js';
 
 const ClaimListQuerySchema = z.object({
   projectId: IdSchema,
@@ -121,6 +125,85 @@ export function registerMemoryRoutes(app: FastifyInstance, deps: AppDeps, guards
     },
   );
 
+
+  typed.get(
+    '/api/projects/:key/memory/bundle',
+    {
+      preHandler: [guards.requireUser, guards.projectAccess('viewer')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        querystring: MemoryBundleQuerySchema,
+        response: {
+          200: MemoryBundleSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const project = currentProject(request);
+      const [claims, decisions] = await Promise.all([
+        deps.memory.claims.list(project.id, {
+          status: request.query.status,
+          intentId: request.query.intent,
+          limit: request.query.limit,
+        }),
+        recentDecisions(deps.db, {
+          projectId: project.id,
+          intentId: request.query.intent,
+        }),
+      ]);
+      return { claims: [...claims], decisions: [...decisions] };
+    },
+  );
+
+  typed.get(
+    '/api/intents/:id/memory',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('viewer')],
+      schema: {
+        params: z.object({ id: IdSchema }),
+        response: {
+          200: MemoryBundleSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const project = currentProject(request);
+      const [claims, decisions] = await Promise.all([
+        deps.memory.claims.list(project.id, { intentId: intent.id, limit: 20 }),
+        recentDecisions(deps.db, { projectId: project.id, intentId: intent.id }),
+      ]);
+      return { claims: [...claims], decisions: [...decisions] };
+    },
+  );
+
+  typed.get(
+    '/api/memory/health',
+    {
+      preHandler: [guards.requireUser],
+      schema: {
+        response: { 200: MemoryHealthSchema, 401: ApiErrorSchema },
+      },
+    },
+    async () => {
+      const snapshot = deps.memory.degraded.snapshot();
+      return {
+        degraded: snapshot.degraded,
+        services: (['falkordb', 'qdrant', 'ollama'] as const).map((service) => ({
+          service,
+          ...snapshot.services[service],
+        })),
+      };
+    },
+  );
+
   typed.get(
     '/api/internal/memory/context-pack',
     {
@@ -149,6 +232,11 @@ export function registerMemoryRoutes(app: FastifyInstance, deps: AppDeps, guards
     },
     async (request, reply) => {
       const claim = await deps.memory.claims.create(request.body);
+      deps.events.publish({
+        type: 'memory.updated',
+        projectId: claim.projectId,
+        data: { claimId: claim.id },
+      });
       reply.status(201);
       return claim;
     },
@@ -206,7 +294,18 @@ export function registerMemoryRoutes(app: FastifyInstance, deps: AppDeps, guards
         },
       },
     },
-    async (request) =>
-      deps.memory.claims.validate(request.body.projectId, request.params.id, request.body),
+    async (request) => {
+      const claim = await deps.memory.claims.validate(
+        request.body.projectId,
+        request.params.id,
+        request.body,
+      );
+      deps.events.publish({
+        type: 'memory.updated',
+        projectId: claim.projectId,
+        data: { claimId: claim.id },
+      });
+      return claim;
+    },
   );
 }

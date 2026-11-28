@@ -39,8 +39,83 @@ export type Job = components["schemas"]["Job"]
 export type JobList = components["schemas"]["JobList"]
 export type MemorySearchResult = components["schemas"]["MemorySearchResult"]
 export type MemoryHit = MemorySearchResult["items"][number]
+export type Claim = components["schemas"]["Claim"]
+export type MemoryBundle = components["schemas"]["MemoryBundle"]
+export type MemoryHealth = components["schemas"]["MemoryHealth"]
+export type MemoryHealthService = MemoryHealth["services"][number]
+export type MemoryGraph = components["schemas"]["MemoryGraph"]
+export type MemoryGraphNode = MemoryGraph["nodes"][number]
+export type MemoryGraphEdge = MemoryGraph["edges"][number]
 export type Evidence = components["schemas"]["Evidence"]
 export type EvidenceMetrics = Evidence["metrics"]
 export type GateStatus = components["schemas"]["GateStatus"]
 export type Stage = components["schemas"]["Stage"]
 export type SseEvent = components["schemas"]["SseEvent"]
+export type NotificationItem = components["schemas"]["NotificationItem"]
+export type NotificationList = components["schemas"]["NotificationList"]
+export type NotificationReadAck = components["schemas"]["NotificationReadAck"]
+export type NotificationReadAll = components["schemas"]["NotificationReadAll"]
+export type MeContext = components["schemas"]["MeContext"]
+export type MeContextProject = components["schemas"]["MeContextProject"]
+export type Today = components["schemas"]["Today"]
+export type TodayEscalation = components["schemas"]["TodayEscalation"]
+export type IntentSummary = components["schemas"]["IntentSummary"]
+export type IntentSummaryList = components["schemas"]["IntentSummaryList"]
+export type RunnerSummary = components["schemas"]["RunnerSummary"]
+export type RunnerSummaryList = components["schemas"]["RunnerSummaryList"]
+export type RunnerDetail = components["schemas"]["RunnerDetail"]
+export type SearchResponse = components["schemas"]["SearchResponse"]
+export type SearchHit = components["schemas"]["SearchHit"]
+export type UpdateMeInput = components["schemas"]["UpdateMeInput"]
+export type RenameRunnerInput = components["schemas"]["RenameRunnerInput"]
+export type IntentStatus =
+  | "draft"
+  | "clarifying"
+  | "specified"
+  | "critiqued"
+  | "planned"
+  | "building"
+  | "verifying"
+  | "awaiting_acceptance"
+  | "accepted"
+  | "rejected"
+  | "cancelled"
+export const INTENT_STATUSES: readonly IntentStatus[] = [
+  "draft",
+  "clarifying",
+  "specified",
+  "critiqued",
+  "planned",
+  "building",
+  "verifying",
+  "awaiting_acceptance",
+  "accepted",
+  "rejected",
+  "cancelled",
+]
+export type StageKindValue =
+  | "intake"
+  | "spec"
+  | "spec_critic"
+  | "plan"
+  | "build"
+  | "review"
+  | "verify"
+  | "accept"
+export const STAGE_KINDS: readonly StageKindValue[] = [
+  "intake",
+  "spec",
+  "spec_critic",
+  "plan",
+  "build",
+  "review",
+  "verify",
+  "accept",
+]
+export type ActiveJobRef = components["schemas"]["ActiveJobRef"]
+export type IntentOverview = components["schemas"]["IntentOverview"]
+export type SpecVersion = components["schemas"]["SpecVersion"]
+export type SpecVersionList = components["schemas"]["SpecVersionList"]
+export type Acceptance = components["schemas"]["Acceptance"]
+export type AcceptanceDodRow = Acceptance["dodRows"][number]
+export type IntentMessagePage = { items: IntentMessage[]; nextCursor: string | null }

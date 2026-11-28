@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { IdSchema } from './common.js';
 import { DecisionSchema } from './decision.js';
 import { FindingClassSchema, FindingSchema, VerdictSchema } from './finding.js';
 import { JobSchema, StageSchema } from './job.js';
+import { RequirementSchema } from './spec.js';
 import { GateStatusSchema } from './verify.js';
 
 export const IntentMetricsSchema = z.object({
@@ -19,6 +21,28 @@ export const IntentMetricsSchema = z.object({
 });
 export type IntentMetrics = z.infer<typeof IntentMetricsSchema>;
 
+export const AcceptanceDodRowSchema = z.object({
+  id: IdSchema,
+  requirementId: IdSchema,
+  acId: z.string(),
+  testRef: z.string().nullable(),
+  probe: z.string().nullable(),
+  status: z.enum(['pending', 'pass', 'fail']),
+});
+export type AcceptanceDodRow = z.infer<typeof AcceptanceDodRowSchema>;
+
+export const AcceptanceSchema = z.object({
+  spec: z.object({
+    id: IdSchema,
+    version: z.number().int().min(1),
+  }),
+  requirements: z.array(RequirementSchema),
+  dodRows: z.array(AcceptanceDodRowSchema),
+  met: z.number().int().min(0),
+  total: z.number().int().min(0),
+});
+export type Acceptance = z.infer<typeof AcceptanceSchema>;
+
 export const EvidenceSchema = z.object({
   decisions: z.array(DecisionSchema),
   findings: z.array(FindingSchema),
@@ -27,5 +51,6 @@ export const EvidenceSchema = z.object({
   jobs: z.array(JobSchema),
   gates: z.array(GateStatusSchema),
   metrics: IntentMetricsSchema,
+  acceptance: AcceptanceSchema.nullable(),
 });
 export type Evidence = z.infer<typeof EvidenceSchema>;

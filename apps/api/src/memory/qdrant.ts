@@ -183,6 +183,7 @@ export class QdrantClient implements VectorWriter, VectorSearcher {
       const text = typeof payload.text === 'string' ? payload.text : '';
       const nodeId = typeof payload.node_id === 'string' ? payload.node_id : String(point.id);
       const path = typeof payload.path === 'string' ? payload.path : undefined;
+      const createdAt = typeof payload.created_at === 'string' ? payload.created_at : undefined;
       return {
         id: nodeId,
         kind: typeof payload.kind === 'string' ? payload.kind : 'unknown',
@@ -191,6 +192,7 @@ export class QdrantClient implements VectorWriter, VectorSearcher {
         meta: {
           status: typeof payload.status === 'string' ? payload.status : null,
           ...(path === undefined ? {} : { path }),
+          ...(createdAt === undefined ? {} : { createdAt }),
         },
       };
     });

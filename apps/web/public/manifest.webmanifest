@@ -1,0 +1,25 @@
+{
+  "name": "Intentra",
+  "short_name": "Intentra",
+  "description": "Intentra — управление интентами и раннерами",
+  "lang": "ru",
+  "start_url": "/today",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#05070A",
+  "background_color": "#05070A",
+  "icons": [
+    {
+      "src": "/icons/pulse-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pulse-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -43,6 +43,13 @@
       "when": 1795806218413,
       "tag": "0005_flaky_red_shift",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795875355939,
+      "tag": "0006_perpetual_cable",
+      "breakpoints": true
     }
   ]
 }

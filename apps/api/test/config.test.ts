@@ -134,4 +134,85 @@ describe('configuration', () => {
     expect(config.memory.qdrantApiKey).toBeNull();
     expect(config.memory.internalToken).toBeNull();
   });
+
+  it('validates channel configuration pairs and keeps absent channels off', () => {
+    const telegram = {
+      TELEGRAM_BOT_TOKEN: '123456:AAH-test-token',
+      TELEGRAM_BOT_USERNAME: 'intentra_test_bot',
+      TELEGRAM_WEBHOOK_SECRET: 'webhook-secret-0123456789',
+    };
+    const email = {
+      SMTP_URL: 'smtp://mail.example.com:25',
+      EMAIL_FROM: 'intentra@example.com',
+      EMAIL_UNSUBSCRIBE_SECRET: 'unsubscribe-secret-0123456789abcdef',
+    };
+    const vapid = {
+      VAPID_PUBLIC_KEY: 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      VAPID_PRIVATE_KEY: 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
+      VAPID_SUBJECT: 'mailto:noreply@example.com',
+    };
+
+    const complete = loadConfig({ ...base, ...telegram, ...email, ...vapid });
+    expect(complete.channels.telegram).toEqual({
+      botToken: telegram.TELEGRAM_BOT_TOKEN,
+      botUsername: 'intentra_test_bot',
+      webhookSecret: telegram.TELEGRAM_WEBHOOK_SECRET,
+    });
+    expect(complete.channels.email).toEqual({
+      smtpUrl: email.SMTP_URL,
+      from: email.EMAIL_FROM,
+      unsubscribeSecret: email.EMAIL_UNSUBSCRIBE_SECRET,
+    });
+    expect(complete.channels.vapid).toEqual({
+      publicKey: vapid.VAPID_PUBLIC_KEY,
+      privateKey: vapid.VAPID_PRIVATE_KEY,
+      subject: 'mailto:noreply@example.com',
+    });
+
+    expect(() =>
+      loadConfig({ ...base, TELEGRAM_BOT_TOKEN: telegram.TELEGRAM_BOT_TOKEN }),
+    ).toThrow(ConfigError);
+    expect(() =>
+      loadConfig({ ...base, TELEGRAM_BOT_TOKEN: telegram.TELEGRAM_BOT_TOKEN }),
+    ).toThrow(/TELEGRAM_BOT_USERNAME/);
+    expect(() =>
+      loadConfig({
+        ...base,
+        TELEGRAM_BOT_TOKEN: telegram.TELEGRAM_BOT_TOKEN,
+        TELEGRAM_BOT_USERNAME: telegram.TELEGRAM_BOT_USERNAME,
+      }),
+    ).toThrow(/TELEGRAM_WEBHOOK_SECRET/);
+
+    expect(() => loadConfig({ ...base, SMTP_URL: email.SMTP_URL })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...base, SMTP_URL: email.SMTP_URL })).toThrow(/EMAIL_FROM/);
+    expect(() =>
+      loadConfig({
+        ...base,
+        SMTP_URL: email.SMTP_URL,
+        EMAIL_FROM: email.EMAIL_FROM,
+      }),
+    ).toThrow(/EMAIL_UNSUBSCRIBE_SECRET/);
+
+    expect(() =>
+      loadConfig({
+        ...base,
+        TELEGRAM_BOT_TOKEN: telegram.TELEGRAM_BOT_TOKEN,
+        TELEGRAM_BOT_USERNAME: telegram.TELEGRAM_BOT_USERNAME,
+        TELEGRAM_WEBHOOK_SECRET: 'short-secret',
+      }),
+    ).toThrow(ConfigError);
+    expect(() =>
+      loadConfig({
+        ...base,
+        TELEGRAM_BOT_TOKEN: telegram.TELEGRAM_BOT_TOKEN,
+        TELEGRAM_BOT_USERNAME: telegram.TELEGRAM_BOT_USERNAME,
+        TELEGRAM_WEBHOOK_SECRET: 'short-secret',
+      }),
+    ).toThrow(/TELEGRAM_WEBHOOK_SECRET/);
+
+    const absent = loadConfig(base);
+    expect(absent.channels.telegram).toBeNull();
+    expect(absent.channels.email).toBeNull();
+    expect(absent.channels.vapid).toBeNull();
+  });
 });

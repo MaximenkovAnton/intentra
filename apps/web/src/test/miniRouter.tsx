@@ -1,0 +1,69 @@
+import { QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
+import { render } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { MotionProvider } from "../motion/MotionProvider"
+import { ThemeProvider } from "../theme/ThemeProvider"
+import { installApiMock, jsonResponse } from "./apiMock"
+import { meContext, today } from "./fixtures"
+import { createTestQueryClient } from "./render"
+
+export type MiniRoute = { path: string; element?: ReactNode }
+
+export const SHELL_ROUTES: readonly MiniRoute[] = [
+  { path: "/today", element: <h1>Сегодня</h1> },
+  { path: "/intents", element: <h1>Интенты</h1> },
+  { path: "/projects", element: <h1>Проекты</h1> },
+  { path: "/projects/$key", element: <h1>Alpha</h1> },
+  { path: "/runners", element: <h1>Runner’ы</h1> },
+  { path: "/memory", element: <h1>Память</h1> },
+  { path: "/settings", element: <h1>Настройки</h1> },
+  { path: "/notifications", element: <h1>Уведомления</h1> },
+]
+
+const emptyNotifications = { items: [], nextCursor: null, unreadCount: 0 }
+
+export const installShellApi = (): ReturnType<typeof installApiMock> =>
+  installApiMock({
+    "GET /api/me/context": () => jsonResponse(meContext),
+    "GET /api/auth/me": () => jsonResponse(meContext.user),
+    "GET /api/today": () => jsonResponse(today),
+    "GET /api/notifications": () => jsonResponse(emptyNotifications),
+    "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+  })
+
+export const renderMiniRouter = async (
+  initialPath: string,
+  root: () => ReactNode,
+  routes: readonly MiniRoute[],
+) => {
+  const rootRoute = createRootRoute({ component: root })
+  const children = routes.map((route) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: route.path,
+      component: () => <>{route.element ?? null}</>,
+    }),
+  )
+  const router = createRouter({
+    routeTree: rootRoute.addChildren(children),
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
+  })
+  await router.load()
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <ThemeProvider>
+        <MotionProvider>
+          <RouterProvider router={router} />
+        </MotionProvider>
+      </ThemeProvider>
+    </QueryClientProvider>,
+  )
+  return router
+}

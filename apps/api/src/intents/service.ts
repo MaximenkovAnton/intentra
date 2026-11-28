@@ -1,3 +1,4 @@
+import type { Channels } from '../channels/service.js';
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import type {
@@ -14,9 +15,10 @@ import type {
   SubmitVerdictInput,
 } from '@intentra/contracts';
 import { JobPayloadSchema, PlanSchema } from '@intentra/contracts';
-import type { Database } from '../db/client.js';
+import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
+import { notifyEscalationCreated, notifyEscalationResolved } from '../notifications/service.js';
 import {
   artifacts,
   decisions,
@@ -71,6 +73,7 @@ export interface IntentDeps {
   readonly memory: MemoryApi;
   readonly now: () => Date;
   readonly testRefs?: TestRefChecker;
+  readonly channels?: Channels;
 }
 
 export interface Actor {
@@ -96,15 +99,16 @@ export async function transitionIntent(
   actor: Actor,
   intent: IntentRow,
   to: IntentStatus,
+  executor: QueryExecutor = deps.db,
 ): Promise<IntentRow> {
   assertCanTransition(intent.status, to);
-  const [updated] = await deps.db
+  const [updated] = await executor
     .update(intents)
     .set({ status: to, ...(to === 'accepted' ? { acceptedAt: deps.now() } : {}) })
     .where(eq(intents.id, intent.id))
     .returning();
   if (!updated) throw new HttpError('NOT_FOUND', 'Intent not found');
-  await recordAudit(deps.db, {
+  await recordAudit(executor, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
     action: 'intent.transition',
@@ -493,6 +497,7 @@ export async function expireDueEscalations(
       projectId: intent.projectId,
       data: { id: updated.id, intentId: intent.id, status: 'expired', decisionId: decision.id },
     });
+    await notifyEscalationResolved(deps, updated.id);
   }
   if (expired.length > 0) {
     publishIntent(deps, intent);
@@ -552,6 +557,13 @@ export async function escalate(
     action: 'intent.escalate',
     target: intent.id,
     meta: { trigger: input.trigger, escalationId: created.id },
+  });
+  await notifyEscalationCreated(deps, {
+    escalationId: created.id,
+    intentId: intent.id,
+    projectId: intent.projectId,
+    title: intent.title,
+    actorUserId: actor.id,
   });
   return created;
 }
@@ -634,6 +646,7 @@ export async function answerEscalation(
     target: intent.id,
     meta: { escalationId: updated.id, decisionId: decision.id },
   });
+  await notifyEscalationResolved(deps, updated.id);
   return { escalation: toEscalationDto(updated), decision: toDecisionDto(decision) };
 }
 

@@ -1,60 +1,108 @@
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { useApiErrorMessage } from "../api/errorMessages"
-import { useProjects } from "../api/queries"
+import { useMeContext } from "../api/readModels"
+import type { MeContextProject } from "../api/types"
 import { CreateProjectDialog } from "../components/CreateProjectDialog"
+import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
+import type { Tone } from "../ui/status"
+import { Badge, Banner, Button, Card, EmptyState, Skeleton } from "../ui/primitives"
+
+const roleTone = (role: MeContextProject["role"]): Tone => {
+  switch (role) {
+    case "owner":
+      return "info"
+    case "admin":
+      return "warning"
+    default:
+      return "neutral"
+  }
+}
 
 export const ProjectsPage = () => {
   const { t } = useTranslation()
-  const projects = useProjects()
-  const apiErrorMessage = useApiErrorMessage()
+  const context = useMeContext()
+  const online = useOnline()
   const [isCreating, setIsCreating] = useState(false)
+  const projects = context.data?.projects ?? []
 
   return (
-    <section className="page" aria-labelledby="projects-title">
-      <header className="page__header">
-        <div>
-          <h1 id="projects-title">{t("projects.title")}</h1>
-          <p className="page__subtitle">{t("projects.subtitle")}</p>
+    <div className="p-screen">
+      <header className="p-screen__header">
+        <div className="p-screen__heading">
+          <h1>{t("projects.title")}</h1>
+          <p className="p-screen__meta">{t("projects.subtitle")}</p>
         </div>
-        <button type="button" className="button button--primary" onClick={() => setIsCreating(true)}>
-          {t("projects.create")}
-        </button>
+        <div className="p-screen__toolbar">
+          <Button variant="secondary" onClick={() => void context.refetch()}>
+            {t("projects.refresh")}
+          </Button>
+          <Button onClick={() => setIsCreating(true)}>{t("projects.create")}</Button>
+        </div>
       </header>
-      {projects.status === "pending" ? <p role="status">{t("common.loading")}</p> : null}
-      {projects.status === "error" ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(projects.error)}
-        </p>
+      <LiveStatusBanner online={online} />
+      {context.isError && context.data !== undefined ? (
+        <Banner severity="warning">{t("common.staleData")}</Banner>
       ) : null}
-      {projects.status === "success" ? (
-        projects.data.items.length === 0 ? (
-          <p className="muted">{t("projects.empty")}</p>
+      {context.isPending ? (
+        <div className="p-screen__cards" aria-busy="true">
+          <Skeleton lines={3} />
+          <Skeleton lines={3} />
+          <Skeleton lines={3} />
+        </div>
+      ) : null}
+      {context.isError && context.data === undefined ? (
+        <Banner
+          severity="actionError"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => void context.refetch()}>
+              {t("projects.retry")}
+            </Button>
+          }
+        >
+          {t("projects.loadError")}
+        </Banner>
+      ) : null}
+      {context.data !== undefined ? (
+        projects.length === 0 ? (
+          <EmptyState title={t("projects.empty")} description={t("projects.subtitle")} />
         ) : (
-          <ul className="card-list">
-            {projects.data.items.map((project) => (
-              <li key={project.key} className="card">
-                <h2 className="card__title">{project.name}</h2>
-                <p className="muted">{project.key}</p>
-                {project.description !== null ? <p>{project.description}</p> : null}
-                <nav className="card__actions" aria-label={t("projects.actions", { name: project.name })}>
-                  <Link className="button" to="/projects/$key" params={{ key: project.key }}>
-                    {t("projects.tabs.overview")}
+          <div className="p-screen__cards">
+            {projects.map((project) => (
+              <Card
+                key={project.key}
+                title={
+                  <Link to="/projects/$key" params={{ key: project.key }}>
+                    {project.name}
                   </Link>
-                  <Link className="button" to="/projects/$key/intents" params={{ key: project.key }}>
-                    {t("projects.intents")}
-                  </Link>
-                  <Link className="button" to="/projects/$key/runners" params={{ key: project.key }}>
-                    {t("projects.runners")}
-                  </Link>
-                </nav>
-              </li>
+                }
+              >
+                <div className="p-screen__rows">
+                  <p className="p-screen__meta">
+                    {t("projects.meta", {
+                      members: project.counts.members,
+                      runners: project.counts.runners,
+                    })}
+                  </p>
+                  <div className="p-screen__inline">
+                    <Badge tone={roleTone(project.role)}>
+                      {t(`projects.members.roles.${project.role}`)}
+                    </Badge>
+                  </div>
+                </div>
+              </Card>
             ))}
-          </ul>
+          </div>
         )
       ) : null}
-      {isCreating ? <CreateProjectDialog onClose={() => setIsCreating(false)} /> : null}
-    </section>
+      {isCreating ? (
+        <CreateProjectDialog
+          open
+          onClose={() => {
+            setIsCreating(false)
+          }}
+        />
+      ) : null}
+    </div>
   )
 }

@@ -18,6 +18,7 @@ import {
 import { createRunnerHub, type RunnerConnectionView, type RunnerHub } from './hub.js';
 import { handleRunnerMessage } from './ingest.js';
 import { retryIntake, startBuild, startIntake, startPlan } from './flow.js';
+import { cleanupNotifications } from '../notifications/service.js';
 import { acceptIntent, cancelIntent, reworkIntent, type AcceptResult } from './verify.js';
 import { buildEvidence, renderPrometheusMetrics } from './metrics.js';
 
@@ -49,9 +50,16 @@ export interface Orchestrator {
 }
 
 export function createOrchestrator(deps: AppDeps): Orchestrator {
-  const orchestratorDeps: OrchestratorDeps = { db: deps.db, events: deps.events, memory: deps.memory, now: deps.now };
+  const orchestratorDeps: OrchestratorDeps = {
+    db: deps.db,
+    events: deps.events,
+    memory: deps.memory,
+    now: deps.now,
+    channels: deps.channels,
+  };
   const hub = createRunnerHub(deps);
   let ticker: NodeJS.Timeout | null = null;
+  let lastCleanupDay: string | null = null;
 
   const offer = async (session: RunnerConnectionView): Promise<void> => {
     if (session.activeJobId !== null || session.adapters.size === 0) return;
@@ -121,8 +129,14 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
   };
 
   const sweep = async (): Promise<number> => {
-    const requeued = await requeueExpiredLeases(orchestratorDeps, deps.now());
+    const now = deps.now();
+    const requeued = await requeueExpiredLeases(orchestratorDeps, now);
     await dispatch();
+    const day = now.toISOString().slice(0, 10);
+    if (day !== lastCleanupDay) {
+      await cleanupNotifications(deps, now);
+      lastCleanupDay = day;
+    }
     return requeued;
   };
 

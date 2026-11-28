@@ -256,8 +256,24 @@ export class MemoryGraphStore implements GraphWriter {
   }
 }
 
-export function toMemoryGraphNode(view: GraphNodeView): { id: string; kind: string; label: string } {
-  return { id: view.id, kind: view.kind, label: labelOf(view) };
+export function toMemoryGraphNode(view: GraphNodeView): {
+  id: string;
+  kind: string;
+  label: string;
+  meta?: { status?: string; verifiedAt?: string; path?: string };
+} {
+  const { status, verifiedAt, path } = view.props;
+  const meta = {
+    ...(typeof status === 'string' ? { status } : {}),
+    ...(typeof verifiedAt === 'string' ? { verifiedAt } : {}),
+    ...(typeof path === 'string' ? { path } : {}),
+  };
+  return {
+    id: view.id,
+    kind: view.kind,
+    label: labelOf(view),
+    ...(Object.keys(meta).length === 0 ? {} : { meta }),
+  };
 }
 
 export function toMemoryGraphEdge(view: GraphSnapshotView['edges'][number]): {

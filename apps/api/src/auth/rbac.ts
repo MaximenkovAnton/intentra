@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { IdSchema, type ProjectRole } from '@intentra/contracts';
 import type { AppConfig } from '../config.js';
 import type { Database } from '../db/client.js';
@@ -26,10 +26,12 @@ export interface Guards {
   readonly requireUser: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   readonly requireAdmin: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   readonly projectAccess: (minimum: ProjectRole) => (request: FastifyRequest) => Promise<void>;
+  readonly projectAccessIfPresent: (minimum: ProjectRole) => (request: FastifyRequest) => Promise<void>;
   readonly intentAccess: (
     minimum: ProjectRole,
     options?: IntentAccessOptions,
   ) => (request: FastifyRequest) => Promise<void>;
+  readonly allowedProjectIds: (user: AuthUser) => Promise<readonly string[]>;
 }
 
 export function currentUser(request: FastifyRequest): AuthUser {
@@ -93,7 +95,7 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
     if (touched.expiresAt.getTime() !== authenticated.session.expiresAt.getTime()) {
       reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions(config, touched.expiresAt));
     }
-    request.user = toAuthUser(authenticated.user);
+    request.user = toAuthUser(authenticated.user, authenticated.activeProjectKey);
   };
 
   const requireAdmin = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
@@ -170,5 +172,28 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
       request.project = row.project;
     };
 
-  return { requireUser, requireAdmin, projectAccess, intentAccess };
+  const projectAccessIfPresent =
+    (minimum: ProjectRole) =>
+    async (request: FastifyRequest): Promise<void> => {
+      if ((readPathKey(request) ?? readQueryProject(request)) === null) return;
+      await projectAccess(minimum)(request);
+    };
+
+  const allowedProjectIds = async (user: AuthUser): Promise<readonly string[]> => {
+    if (user.isAdmin) {
+      const rows = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(isNull(projects.archivedAt));
+      return rows.map((row) => row.id);
+    }
+    const rows = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
+      .where(and(isNull(projects.archivedAt), eq(projectMembers.userId, user.id)));
+    return rows.map((row) => row.id);
+  };
+
+  return { requireUser, requireAdmin, projectAccess, projectAccessIfPresent, intentAccess, allowedProjectIds };
 }

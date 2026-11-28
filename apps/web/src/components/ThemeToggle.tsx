@@ -1,20 +1,23 @@
 import { useTranslation } from "react-i18next"
 import { useTheme } from "../theme/ThemeProvider"
+import { isThemeMode } from "../theme/theme"
 
 export const ThemeToggle = () => {
   const { t } = useTranslation()
-  const { theme, setTheme } = useTheme()
-  const nextTheme = theme === "dark" ? "light" : "dark"
+  const { mode, setMode } = useTheme()
 
   return (
-    <button
-      type="button"
-      className="button"
-      aria-pressed={theme === "dark"}
-      aria-label={t("theme.toggle")}
-      onClick={() => setTheme(nextTheme)}
+    <select
+      className="field__select"
+      aria-label={t("theme.label")}
+      value={mode}
+      onChange={(event) => {
+        if (isThemeMode(event.target.value)) setMode(event.target.value)
+      }}
     >
-      {theme === "dark" ? t("theme.switchToLight") : t("theme.switchToDark")}
-    </button>
+      <option value="light">{t("theme.light")}</option>
+      <option value="dark">{t("theme.dark")}</option>
+      <option value="system">{t("theme.system")}</option>
+    </select>
   )
 }

@@ -1,0 +1,276 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { describe, expect, it } from "vitest"
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
+const capabilitiesDir = join(repoRoot, "docs", "capabilities")
+const indexPath = "docs/capabilities/index.md"
+
+const CAPABILITY_IDS = [
+  "web-design-system",
+  "web-auth-entry",
+  "web-app-shell",
+  "web-projects",
+  "web-project-workspace",
+  "web-intent-workspace",
+  "web-runners",
+  "web-memory",
+  "web-settings",
+  "web-notifications",
+  "web-pwa",
+] as const
+
+const OWNERS = new Set([
+  "pulse-entry-shell",
+  "pulse-today-intents",
+  "pulse-intent-workspace",
+  "pulse-memory",
+  "pulse-read-models",
+  "pulse-notifications-inapp",
+  "pulse-foundation",
+  "pulse-pwa",
+  "pulse-e2e-hardening",
+])
+
+type CapabilityRow = {
+  id: string
+  status: string
+  owner: string
+  file: string
+}
+
+const read = (relativePath: string): string => readFileSync(join(repoRoot, relativePath), "utf8")
+
+const parseRows = (markdown: string): CapabilityRow[] => {
+  const rows: CapabilityRow[] = []
+  for (const line of markdown.split(/\r?\n/)) {
+    if (!line.startsWith("|")) continue
+    const cells = line.split("|").map((cell) => cell.trim())
+    const idCell = cells[2] ?? ""
+    if (!/^`web-[a-z-]+`$/.test(idCell)) continue
+    const fileCell = cells[5] ?? ""
+    const file = /\(([^)]+\.md)\)/.exec(fileCell)?.[1] ?? ""
+    rows.push({
+      id: idCell.replaceAll("`", ""),
+      status: cells[3] ?? "",
+      owner: (cells[4] ?? "").replaceAll("`", ""),
+      file,
+    })
+  }
+  return rows
+}
+
+const field = (markdown: string, name: string): string | undefined => {
+  for (const line of markdown.split(/\r?\n/)) {
+    if (line.startsWith(`${name}:`)) return line.slice(name.length + 1).trim()
+  }
+  return undefined
+}
+
+const listAfter = (markdown: string, label: string): string[] => {
+  const lines = markdown.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.trim() === label)
+  if (start === -1) return []
+  const values: string[] = []
+  for (const line of lines.slice(start + 1)) {
+    const bullet = /^\s*-\s+(\S.*)$/.exec(line)
+    if (bullet === null) break
+    const value = bullet[1]
+    if (value === undefined) break
+    values.push(value.trim().replaceAll("`", ""))
+  }
+  return values
+}
+
+const escapeRegExp = (value: string): string => value.replace(/[.+^${}()|[\]\\]/g, "\\$&")
+
+const existsInRepo = (relativePath: string): boolean => {
+  if (!relativePath.includes("*")) return existsSync(resolve(repoRoot, relativePath))
+  const slash = relativePath.lastIndexOf("/")
+  const dir = resolve(repoRoot, slash === -1 ? "." : relativePath.slice(0, slash))
+  const name = slash === -1 ? relativePath : relativePath.slice(slash + 1)
+  if (!existsSync(dir)) return false
+  const matcher = new RegExp(`^${escapeRegExp(name).replace(/\*/g, ".*")}$`)
+  return readdirSync(dir).some((entry) => matcher.test(entry))
+}
+
+describe("capability map", () => {
+  it("maps every web capability to existing paths and an owner", () => {
+    expect(existsSync(join(repoRoot, indexPath))).toBe(true)
+    const rows = parseRows(read(indexPath))
+
+    expect(rows).toHaveLength(11)
+    expect(rows.map((row) => row.id)).toEqual([...CAPABILITY_IDS])
+
+    for (const row of rows) {
+      const filePath = `docs/capabilities/${row.file}`
+      expect(existsSync(join(repoRoot, filePath))).toBe(true)
+      const markdown = read(filePath)
+      expect(["status: delivered", "status: planned"]).toContain(row.status)
+      expect(`status: ${field(markdown, "status")}`).toBe(row.status)
+      expect(field(markdown, "owner")).toBe(row.owner)
+      expect(OWNERS.has(row.owner)).toBe(true)
+
+      if (row.status === "status: delivered") {
+        const entryPoints = listAfter(markdown, "entry points:")
+        const tests = listAfter(markdown, "tests:")
+        expect(entryPoints.length).toBeGreaterThan(0)
+        expect(tests.length).toBeGreaterThan(0)
+        for (const path of [...entryPoints, ...tests]) {
+          expect(existsInRepo(path), `${path} (from ${filePath})`).toBe(true)
+        }
+      }
+
+      if (row.status === "status: planned") {
+        expect(field(markdown, "owner")).toBe(row.owner)
+      }
+    }
+
+    const capabilityFiles = readdirSync(capabilitiesDir)
+      .filter((name) => name.endsWith(".md") && name !== "index.md")
+      .sort()
+    expect(capabilityFiles).toEqual(CAPABILITY_IDS.map((id) => `${id}.md`).sort())
+
+    const shell = read("docs/capabilities/web-app-shell.md")
+    expect(shell).not.toContain("local navigation")
+    expect(shell).not.toContain("not persisted")
+    expect(shell).not.toContain("only until")
+    expect(shell).not.toContain("Shortcuts and their owners")
+    expect(shell).toContain("activeProject")
+
+    const statusById = new Map(rows.map((row) => [row.id, row.status]))
+    for (const id of [
+      "web-auth-entry",
+      "web-app-shell",
+      "web-settings",
+      "web-projects",
+      "web-project-workspace",
+      "web-runners",
+      "web-memory",
+    ]) {
+      expect(statusById.get(id), `${id} must be delivered by this change`).toBe("status: delivered")
+    }
+    expect(statusById.get("web-intent-workspace")).toBe("status: delivered")
+    expect(statusById.get("web-pwa")).toBe("status: delivered")
+
+    const pwa = rows.find((row) => row.id === "web-pwa")
+    expect(pwa?.owner).toBe("pulse-pwa")
+    expect(pwa?.file).toBe("web-pwa.md")
+
+    const designSystem = rows.find((row) => row.id === "web-design-system")
+    expect(designSystem?.status).toBe("status: delivered")
+    const delivered = read("docs/capabilities/web-design-system.md")
+    for (const path of [
+      "apps/web/src/styles/tokens.css",
+      "apps/web/src/styles/fonts.css",
+      "apps/web/src/styles/base.css",
+      "apps/web/src/styles/primitives.css",
+      "apps/web/src/styles/shell.css",
+      "apps/web/src/ui/primitives",
+      "apps/web/src/ui/icons",
+      "apps/web/src/ui/brand",
+      "apps/web/src/components/shell",
+      "apps/web/src/pages/DesignGalleryPage.tsx",
+    ]) {
+      expect(delivered).toContain(path)
+    }
+    for (const path of [
+      "apps/web/src/styles/*.test.ts",
+      "apps/web/src/ui/primitives/*.test.tsx",
+      "apps/web/src/ui/icons/icons.test.tsx",
+      "apps/web/src/ui/brand/brand.test.tsx",
+      "apps/web/src/components/shell/*.test.tsx",
+      "apps/web/src/pages/DesignGalleryPage.test.tsx",
+      "apps/web/src/theme/*.test.ts",
+    ]) {
+      expect(delivered).toContain(path)
+    }
+  })
+
+  it("maps ten capabilities including web-notifications", () => {
+    const rows = parseRows(read(indexPath))
+    expect(rows).toHaveLength(11)
+
+    const notifications = rows.find((row) => row.id === "web-notifications")
+    expect(notifications).toBeDefined()
+    if (notifications === undefined) throw new Error("web-notifications row is missing")
+    expect(notifications.status).toBe("status: delivered")
+    expect(notifications.owner).toBe("pulse-notifications-inapp")
+    expect(notifications.file).toBe("web-notifications.md")
+
+    const markdown = read(`docs/capabilities/${notifications.file}`)
+    for (const path of [
+      "apps/web/src/pages/NotificationsPage.tsx",
+      "apps/web/src/components/shell/NotificationBell.tsx",
+      "apps/web/src/components/shell/NotificationRow.tsx",
+      "apps/web/src/components/shell/NotificationToasts.tsx",
+      "apps/web/src/components/shell/useIsCompact.ts",
+      "apps/api/src/routes/notifications.ts",
+      "apps/api/src/read-models/notifications.ts",
+      "apps/api/src/notifications/service.ts",
+      "packages/contracts/src/notifications.ts",
+      "apps/api/test/notifications.test.ts",
+      "apps/api/test/notifications-sse.test.ts",
+      "packages/contracts/test/notifications.test.ts",
+      "apps/web/src/components/shell/NotificationBell.test.tsx",
+      "apps/web/src/pages/NotificationsPage.test.tsx",
+    ]) {
+      expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
+    }
+
+    const shell = read("docs/capabilities/web-app-shell.md")
+    expect(shell).not.toContain("There is no bell")
+
+    const runners = read("docs/capabilities/web-runners.md")
+    expect(runners).toContain("/runners?runner=")
+  })
+
+  it("keeps ten rows and names the channel entry points", () => {
+    const rows = parseRows(read(indexPath))
+    expect(rows).toHaveLength(11)
+
+    const notifications = rows.find((row) => row.id === "web-notifications")
+    expect(notifications).toBeDefined()
+    if (notifications === undefined) throw new Error("web-notifications row is missing")
+    expect(notifications.status).toBe("status: delivered")
+    expect(notifications.owner).toBe("pulse-notifications-inapp")
+
+    const markdown = read(`docs/capabilities/${notifications.file}`)
+    expect(markdown).toContain("AC-CH-01")
+    expect(markdown).toContain("AC-CH-29")
+
+    for (const path of [
+      "apps/api/src/channels/",
+      "apps/api/src/routes/channels.ts",
+      "apps/api/src/routes/telegram-webhook.ts",
+      "apps/api/src/routes/email-unsubscribe.ts",
+      "packages/contracts/src/channels.ts",
+      "apps/web/src/pages/NotificationSettingsPage.tsx",
+      "apps/web/src/channels/push.ts",
+      "apps/web/public/sw.js",
+      "apps/web/src/styles/channels.css",
+    ]) {
+      expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
+    }
+
+    for (const path of [
+      "apps/api/test/channels.test.ts",
+      "apps/api/test/channels-delivery.test.ts",
+      "apps/api/test/channels-quiet-hours.test.ts",
+      "apps/api/test/channels-telegram.test.ts",
+      "apps/api/test/channels-email.test.ts",
+      "apps/api/test/channels-vapid.test.ts",
+      "apps/api/test/channels-transports.test.ts",
+      "apps/api/test/channels-security.test.ts",
+      "packages/contracts/test/channels.test.ts",
+      "apps/web/src/pages/NotificationSettingsPage.test.tsx",
+      "apps/web/src/channels/sw.test.ts",
+      "apps/web/src/channels/push.test.ts",
+      "apps/web/src/components/shell/AppShell.test.tsx",
+      "apps/web/e2e/channels.spec.ts",
+    ]) {
+      expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
+    }
+  })
+})
