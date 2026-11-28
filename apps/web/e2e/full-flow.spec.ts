@@ -212,6 +212,10 @@ const installApi = async (
     route.request().method() === "GET" ? json(route, { items: [project], nextCursor: null }) : json(route, project, 201),
   )
   await page.route("**/api/runners", (route) => json(route, { items: [], nextCursor: null }))
+  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications*", (route) =>
+    json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
     state.answerBody = route.request().postDataJSON()
     state.intentStatus = "awaiting_acceptance"
@@ -242,6 +246,26 @@ const installApi = async (
       acceptedAt: "2026-01-01T01:00:00.000Z",
     })
   })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/overview$/, (route) =>
+    json(route, {
+      intent,
+      project: { key: "alpha", name: "Alpha" },
+      stages: [],
+      activeJob: null,
+      lastEvent: null,
+      next: null,
+    }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/messages(\?.*)?$/, (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/memory$/, (route) =>
+    json(route, { claims: [], decisions: [] }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, { tasks: [] }))
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/spec\/versions$/, (route) =>
+    json(route, { items: [] }),
+  )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/evidence$/, (route) => json(route, emptyEvidence))
   await page.route(/\/api\/intents\/[0-9a-f-]+\/findings$/, (route) =>
     json(route, { items: [], nextCursor: null }),
@@ -329,6 +353,7 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   await page.goto("/projects/alpha/intents")
   await expect(page).toHaveURL(/\/intents\?project=alpha/)
   await expect(page.getByRole("heading", { name: "Интенты", level: 1 })).toBeVisible()
+  await page.locator("#main-content").getByRole("button", { name: "Новый интент" }).click()
   await expect(page.getByRole("heading", { name: "Новый интент" })).toBeVisible()
   await page.getByLabel("Название").fill("Хранить интенты")
   await page.getByLabel("Намерение").fill("Нужно хранить интенты и их историю.")
@@ -338,22 +363,26 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
 
   await expect(page.getByRole("heading", { name: "Хранить интенты" })).toBeVisible()
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
-  await expect(page.getByText("По умолчанию")).toBeVisible()
+  await expect(page.getByText("Рекомендация")).toBeVisible()
+  await page
+    .getByRole("article", { name: "Какую базу использовать?" })
+    .getByRole("button", { name: "Ответить" })
+    .click()
   await page.getByRole("radio", { name: /SQLite/ }).check()
-  await page.getByRole("button", { name: "Ответить" }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Ответить" }).click()
   await expect.poll(() => state.answerBody).not.toBeNull()
   expect(state.answerBody).toEqual({ escalationId, optionId: "sqlite" })
 
-  await page.getByRole("link", { name: "Спека" }).click()
+  await page.locator(".p-intent-tab", { hasText: "Спека" }).click()
   await expect(page.getByText("AC-1")).toBeVisible()
   await expect(page.getByText("Интент создаётся и хранится.")).toBeVisible()
-  await expect(page.getByText("src/intents.test.ts")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Критерии приёмки и DoD" })).toBeVisible()
 
-  await page.getByRole("link", { name: "Критик" }).click()
+  await page.locator(".p-intent-tab", { hasText: "Критик" }).click()
   await expect(page.getByText("Находки критика")).toBeVisible()
-  await page.getByRole("link", { name: "Спека" }).click()
+  await page.locator(".p-intent-tab", { hasText: "Спека" }).click()
 
-  await page.getByRole("link", { name: "Исполнение" }).click()
+  await page.locator(".p-intent-tab", { hasText: "Исполнение" }).click()
   await expect(page.getByText("apps/web/src/App.tsx")).toBeVisible()
   await expect(page.getByText("+12").first()).toBeVisible()
   await expect(page.getByText("−3").first()).toBeVisible()
@@ -363,7 +392,9 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   expect(await page.getByText(/diff --git/).count()).toBe(0)
   expect(await page.locator('input[type="password"]').count()).toBe(0)
 
-  await page.getByRole("button", { name: "Принять" }).click()
+  await page.locator(".p-intent-tab", { hasText: "Обзор" }).click()
+  await expect(page.getByRole("heading", { name: "Приёмка" })).toBeVisible()
+  await page.getByRole("button", { name: "Принять", exact: true }).click()
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
 
   expect(consoleErrors).toEqual([])
@@ -378,7 +409,7 @@ test("shows a viewer only read-only screens", async ({ page }) => {
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
   expect(await page.getByRole("button", { name: "Ответить" }).count()).toBe(0)
   expect(await page.getByLabel("Сообщение").count()).toBe(0)
-  expect(await page.getByRole("button", { name: "Принять" }).count()).toBe(0)
+  expect(await page.getByRole("button", { name: "Принять", exact: true }).count()).toBe(0)
   expect(await page.getByRole("button", { name: "Отменить интент" }).count()).toBe(0)
 
   await page.goto("/intents?project=alpha")

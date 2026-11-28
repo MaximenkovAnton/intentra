@@ -40,7 +40,7 @@ h2 {
 }
 
 a {
-  color: var(--color-accent);
+  color: var(--color-accent-strong);
 }
 
 a:hover {
@@ -111,7 +111,7 @@ a:hover {
 }
 
 .nav-link[aria-current="page"] {
-  color: var(--color-accent);
+  color: var(--color-accent-strong);
   background-color: var(--color-surface-muted);
 }
 
@@ -477,7 +477,7 @@ a:hover {
 
 .badge--warning {
   border-color: var(--color-accent);
-  color: var(--color-accent);
+  color: var(--color-accent-strong);
 }
 
 .badge-row,
@@ -611,6 +611,6 @@ code {
 
 details > summary {
   cursor: pointer;
-  color: var(--color-accent);
+  color: var(--color-accent-strong);
 }
 

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import { expect, test } from "@playwright/test"
 import type { Page, Route } from "@playwright/test"
 
+
 const user = {
   id: "00000000-0000-4000-8000-000000000002",
   email: "ada@example.com",
@@ -292,7 +293,7 @@ test("signs out every open tab of the built image @signout", async ({ context })
   await expect(second.getByRole("heading", { name: "Сегодня" })).toBeVisible()
   await expect.poll(() => hasReadCache(second), { timeout: 20_000 }).toBe(true)
 
-  await first.getByRole("button", { name: "Меню пользователя" }).click()
+  await first.getByRole("button", { name: /Меню пользователя/ }).click()
   await first.getByRole("button", { name: "Выйти" }).click()
 
   await expect(second).toHaveURL(/\/login$/)

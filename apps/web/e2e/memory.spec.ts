@@ -53,6 +53,23 @@ const installApi = async (page: Page): Promise<void> => {
     }),
   )
   await page.route("**/api/auth/me", (route) => json(route, user))
+  await page.route("**/api/me/context*", (route) =>
+    json(route, {
+      user,
+      activeProject: { key: "alpha", name: "Alpha", role: "owner" },
+      projects: [
+        {
+          ...project,
+          role: "owner",
+          counts: { intents: 1, members: 1, runners: 0, openEscalations: 0 },
+        },
+      ],
+    }),
+  )
+  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications*", (route) =>
+    json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
   await page.route("**/api/projects/alpha/members", (route) =>
     json(route, {
       items: [{ ...user, userId: user.id, role: "owner", createdAt: "2026-01-01T00:00:00.000Z" }],

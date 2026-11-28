@@ -1,0 +1,537 @@
+import { expect } from "@playwright/test"
+import type { Page, Route } from "@playwright/test"
+
+export const userId = "00000000-0000-4000-8000-000000000002"
+export const projectId = "00000000-0000-4000-8000-000000000001"
+export const intentId = "00000000-0000-4000-8000-000000000003"
+export const escalationId = "00000000-0000-4000-8000-000000000004"
+export const runnerId = "00000000-0000-4000-8000-000000000021"
+
+export type Role = "owner" | "editor" | "viewer"
+
+export const user = {
+  id: userId,
+  email: "ada@example.com",
+  name: "Ada Lovelace",
+  avatarUrl: null,
+  locale: "ru",
+  isAdmin: false,
+  theme: "dark",
+  timezone: "Europe/Berlin",
+  activeProject: "alpha",
+}
+
+export const project = {
+  id: projectId,
+  key: "alpha",
+  name: "Alpha",
+  description: null,
+  repoUrl: null,
+  defaultBranch: "main",
+  createdBy: userId,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  archivedAt: null,
+}
+
+export const member = (role: Role) => ({
+  userId,
+  email: user.email,
+  name: user.name,
+  role,
+  createdAt: "2026-01-01T00:00:00.000Z",
+})
+
+export const intent = {
+  id: intentId,
+  projectId,
+  title: "Хранить интенты",
+  statement: "Нужно хранить интенты и их историю.",
+  status: "awaiting_acceptance",
+  createdBy: userId,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  acceptedAt: null,
+}
+
+export const escalation = {
+  id: escalationId,
+  intentId,
+  stage: "intake",
+  question: "Какую базу использовать?",
+  context: "Проект новый, данных нет.",
+  options: [
+    { id: "postgres", label: "PostgreSQL", meaning: "Реляционная база проекта.", reversible: true },
+    { id: "sqlite", label: "SQLite", meaning: "Файловая база без сервера.", reversible: false },
+  ],
+  recommendation: "postgres",
+  defaultOption: "postgres",
+  expiresAt: null,
+  status: "open",
+  answerOption: null,
+  answerNote: null,
+  answeredBy: null,
+  answeredAt: null,
+  decisionId: null,
+}
+
+export const specBundle = {
+  spec: {
+    id: "00000000-0000-4000-8000-000000000009",
+    intentId,
+    version: 1,
+    bodyMd: "# Спека\n\nХранить интенты.",
+    status: "approved",
+    sha256: "a".repeat(64),
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  requirements: [
+    {
+      id: "00000000-0000-4000-8000-000000000010",
+      specId: "00000000-0000-4000-8000-000000000009",
+      acId: "AC-1",
+      text: "Интент создаётся и хранится.",
+      kind: "functional",
+      status: "met",
+    },
+  ],
+  dodRows: [
+    {
+      id: "00000000-0000-4000-8000-000000000011",
+      requirementId: "00000000-0000-4000-8000-000000000010",
+      testRef: "src/intents.test.ts",
+      probe: "pnpm test",
+      status: "pass",
+    },
+  ],
+}
+
+const stage = {
+  id: "00000000-0000-4000-8000-000000000008",
+  intentId,
+  kind: "build",
+  status: "succeeded",
+  attempt: 1,
+  startedAt: "2026-01-01T00:00:00.000Z",
+  finishedAt: "2026-01-01T00:02:00.000Z",
+  error: null,
+}
+
+export const evidence = (gateStatus: "pass" | "fail") => ({
+  decisions: [],
+  findings: [],
+  verdicts: [],
+  stages: [stage],
+  jobs: [
+    {
+      id: "00000000-0000-4000-8000-000000000006",
+      intentId,
+      stageId: null,
+      runnerId,
+      runtime: "dsh",
+      status: gateStatus === "fail" ? "failed" : "succeeded",
+      payload: { kind: "build", taskId: "web-ui" },
+      result: {
+        branch: "intentra/web-ui",
+        commit: "abcdef1234567890",
+        link: "https://github.com/acme/repo/pull/1",
+        diffSummary: {
+          files: 1,
+          additions: 12,
+          deletions: 3,
+          entries: [
+            { path: "apps/web/src/App.tsx", status: "M", additions: 12, deletions: 3, binary: false },
+          ],
+        },
+      },
+      leaseUntil: null,
+      attempt: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      startedAt: "2026-01-01T00:01:00.000Z",
+      finishedAt: "2026-01-01T00:02:00.000Z",
+    },
+  ],
+  gates: [
+    {
+      criterion: "tests",
+      status: gateStatus,
+      durationMs: 42_000,
+      exitCode: gateStatus === "fail" ? 1 : 0,
+    },
+  ],
+  metrics: {
+    durationMs: 60_000,
+    humanWaitMs: 0,
+    attempts: 1,
+    inputTokens: 100,
+    outputTokens: 200,
+    findingsByClass: {},
+    gates: {
+      pass: gateStatus === "pass" ? 1 : 0,
+      fail: gateStatus === "fail" ? 1 : 0,
+      skipped: 0,
+    },
+  },
+  acceptance: {
+    spec: { id: "00000000-0000-4000-8000-000000000009", version: 1 },
+    requirements: [
+      {
+        id: "00000000-0000-4000-8000-000000000010",
+        specId: "00000000-0000-4000-8000-000000000009",
+        acId: "AC-1",
+        text: "Интент создаётся и хранится.",
+        kind: "functional",
+        status: "met",
+      },
+    ],
+    dodRows: [
+      {
+        id: "00000000-0000-4000-8000-000000000011",
+        requirementId: "00000000-0000-4000-8000-000000000010",
+        acId: "AC-1",
+        testRef: "src/intents.test.ts",
+        probe: "pnpm test",
+        status: gateStatus === "pass" ? "pass" : "fail",
+      },
+    ],
+    met: gateStatus === "pass" ? 1 : 0,
+    total: 1,
+  },
+})
+
+export const runner = {
+  id: runnerId,
+  name: "macbook-antona",
+  ownerUserId: userId,
+  os: "linux",
+  arch: "x64",
+  version: "0.1.0",
+  capabilities: ["build", "test"],
+  status: "online",
+  lastSeenAt: "2026-01-01T00:00:00.000Z",
+  revokedAt: null,
+  projectKeys: ["alpha"],
+  activeJob: {
+    id: "00000000-0000-4000-8000-000000000006",
+    intentId,
+    intentTitle: intent.title,
+    stage: "build",
+  },
+}
+
+const intentSummary = (status: string) => ({
+  id: intentId,
+  project: { key: "alpha", name: "Alpha" },
+  title: intent.title,
+  status,
+  stage: { kind: "build", status: status === "building" ? "running" : "succeeded" },
+  runner: { id: runnerId, name: runner.name },
+  activeSince: "2026-01-01T00:00:00.000Z",
+  elapsedMs: 120_000,
+  findings: { open: 0, blocking: 0 },
+  diff: { files: 1, additions: 12, deletions: 3 },
+  branch: "intentra/web-ui",
+  commit: "abcdef1234567890",
+  prUrl: null,
+  createdAt: intent.createdAt,
+  acceptedAt: null,
+})
+
+export type PulseState = {
+  signedIn: boolean
+  intentStatus: string
+  gateStatus: "pass" | "fail"
+  answerBody: unknown
+  reworkBody: unknown
+  acceptCalls: number
+  todayMode: "data" | "empty" | "error"
+  todayDelayMs: number
+  todayFailsAfterFirst: boolean
+  todayCalls: number
+}
+
+export type PulseOptions = {
+  role?: Role
+  signedIn?: boolean
+  intentStatus?: string
+  gateStatus?: "pass" | "fail"
+  todayMode?: "data" | "empty" | "error"
+  todayDelayMs?: number
+  todayFailsAfterFirst?: boolean
+}
+
+const json = (route: Route, body: unknown, status = 200) =>
+  route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })
+
+export const installPulseApi = async (
+  page: Page,
+  options: PulseOptions = {},
+): Promise<PulseState> => {
+  const role = options.role ?? "owner"
+  const state: PulseState = {
+    signedIn: options.signedIn ?? true,
+    intentStatus: options.intentStatus ?? intent.status,
+    gateStatus: options.gateStatus ?? "pass",
+    answerBody: null,
+    reworkBody: null,
+    acceptCalls: 0,
+    todayMode: options.todayMode ?? "data",
+    todayDelayMs: options.todayDelayMs ?? 0,
+    todayFailsAfterFirst: options.todayFailsAfterFirst ?? false,
+    todayCalls: 0,
+  }
+
+  await page.route("**/favicon.ico", (route) => route.fulfill({ status: 204, body: "" }))
+  await page.route(/\/api\/events(\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+      body: ": ok\n\n",
+    }),
+  )
+  await page.route("**/api/auth/me", (route) =>
+    state.signedIn
+      ? json(route, {
+          ...user,
+          activeProject: user.activeProject,
+          theme: user.theme,
+          timezone: user.timezone,
+        })
+      : json(route, { code: "AUTH_REQUIRED", message: "Authentication required" }, 401),
+  )
+  await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
+    state.signedIn = true
+    return route.fulfill({ status: 302, headers: { location: "/today" } })
+  })
+  await page.route("**/api/me/context*", (route) =>
+    json(route, {
+      user,
+      activeProject: { key: "alpha", name: "Alpha", role },
+      projects: [
+        {
+          ...project,
+          role,
+          counts: { intents: 1, members: 1, runners: 1, openEscalations: 1 },
+        },
+      ],
+    }),
+  )
+  await page.route("**/api/memory/health", (route) =>
+    json(route, {
+      degraded: false,
+      services: [
+        { service: "falkordb", ok: true, since: "2026-01-01T00:00:00.000Z", error: null },
+        { service: "qdrant", ok: true, since: "2026-01-01T00:00:00.000Z", error: null },
+        { service: "ollama", ok: true, since: "2026-01-01T00:00:00.000Z", error: null },
+      ],
+    }),
+  )
+  await page.route("**/api/projects/alpha/memory/bundle*", (route) =>
+    json(route, { claims: [], decisions: [] }),
+  )
+  await page.route("**/api/projects/alpha/memory/graph*", (route) =>
+    json(route, {
+      nodes: [],
+      edges: [],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      degraded: false,
+    }),
+  )
+  await page.route("**/api/projects/alpha/memory/search*", (route) => json(route, { items: [] }))
+  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications*", (route) =>
+    json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
+  await page.route("**/api/today*", async (route) => {
+    state.todayCalls += 1
+    if (state.todayDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, state.todayDelayMs))
+    }
+    if (state.todayFailsAfterFirst && state.todayCalls === 1) {
+      return json(route, {
+        project: { key: "alpha", name: "Alpha", role },
+        requiresYou: { escalations: [], awaitingAcceptance: [] },
+        inMotion: [],
+        runners: [],
+        week: { days: [], total: 0 },
+      })
+    }
+    if (state.todayMode === "error" || (state.todayFailsAfterFirst && state.todayCalls > 1)) {
+      return json(route, { code: "INTERNAL", message: "boom" }, 500)
+    }
+    if (state.todayMode === "empty") {
+      return json(route, {
+        project: null,
+        requiresYou: { escalations: [], awaitingAcceptance: [] },
+        inMotion: [],
+        runners: [],
+        week: { days: [], total: 0 },
+      })
+    }
+    return json(route, {
+      project: { key: "alpha", name: "Alpha", role },
+      requiresYou: {
+        escalations: [],
+        awaitingAcceptance: [{ id: intentId, title: intent.title, project: "alpha" }],
+      },
+      inMotion: [intentSummary(state.intentStatus)],
+      runners: [runner],
+      week: { days: [], total: 0 },
+    })
+  })
+  await page.route("**/api/projects/alpha/members", (route) =>
+    json(route, { items: [member(role)], nextCursor: null }),
+  )
+  await page.route("**/api/projects/alpha/runners", (route) =>
+    json(route, { items: [runner], nextCursor: null }),
+  )
+  await page.route("**/api/projects/alpha", (route) => json(route, project))
+  await page.route("**/api/projects", (route) =>
+    json(route, { items: [project], nextCursor: null }),
+  )
+  await page.route("**/api/runners", (route) =>
+    json(route, { items: [runner], nextCursor: null }),
+  )
+  await page.route(/\/api\/runners\/[0-9a-f-]+$/, (route) =>
+    json(route, {
+      runner,
+      projectKeys: ["alpha"],
+      activeJob: runner.activeJob,
+      lastJob: null,
+      heartbeat: { lastSeenAt: runner.lastSeenAt, ageMs: 120_000 },
+      branch: "intentra/web-ui",
+      commit: "abcdef1234567890",
+      prUrl: null,
+      diff: { files: 1, additions: 12, deletions: 3, entries: [] },
+    }),
+  )
+  await page.route("**/api/intents*", (route) =>
+    json(route, {
+      items: [intentSummary(state.intentStatus)],
+      nextCursor: null,
+    }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
+    state.answerBody = route.request().postDataJSON()
+    state.intentStatus = "awaiting_acceptance"
+    return json(route, {
+      escalation: { ...escalation, status: "answered", answerOption: "sqlite" },
+      decision: {
+        id: "00000000-0000-4000-8000-000000000005",
+        projectId,
+        intentId,
+        question: escalation.question,
+        answer: "SQLite",
+        rationale: null,
+        alternatives: ["PostgreSQL"],
+        status: "accepted",
+        supersedesId: null,
+        authorKind: "user",
+        authorId: userId,
+        evidence: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    })
+  })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/accept$/, (route) => {
+    state.acceptCalls += 1
+    state.intentStatus = "accepted"
+    return json(route, {
+      ...intent,
+      status: "accepted",
+      acceptedAt: "2026-01-01T01:00:00.000Z",
+    })
+  })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/rework$/, (route) => {
+    state.reworkBody = route.request().postDataJSON()
+    state.intentStatus = "building"
+    return json(route, {
+      intent: { ...intent, status: "building" },
+      job: null,
+    })
+  })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/evidence$/, (route) =>
+    json(route, evidence(state.gateStatus)),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/findings$/, (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/spec$/, (route) => json(route, specBundle))
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/spec\/versions$/, (route) =>
+    json(route, {
+      items: [
+        {
+          id: "00000000-0000-4000-8000-000000000009",
+          intentId,
+          version: 1,
+          status: "approved",
+          sha256: "a".repeat(64),
+          createdAt: stage.startedAt,
+        },
+      ],
+    }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/jobs$/, (route) =>
+    json(route, {
+      items: [
+        {
+          id: "00000000-0000-4000-8000-000000000006",
+          intentId,
+          stageId: null,
+          runnerId,
+          runtime: "dsh",
+          status: state.gateStatus === "fail" ? "failed" : "succeeded",
+          payload: { kind: "build" },
+          result: null,
+          leaseUntil: null,
+          attempt: 1,
+          createdAt: stage.startedAt,
+          startedAt: stage.startedAt,
+          finishedAt: stage.finishedAt,
+        },
+      ],
+      nextCursor: null,
+    }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/messages(\?.*)?$/, (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/memory$/, (route) =>
+    json(route, { claims: [], decisions: [] }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, { tasks: [] }))
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/overview$/, (route) =>
+    json(route, {
+      intent: { ...intent, status: state.intentStatus },
+      project: { key: "alpha", name: "Alpha" },
+      stages: [stage],
+      activeJob: null,
+      lastEvent: null,
+      next: { kind: "verify", status: "pending" },
+    }),
+  )
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/?$/, (route) =>
+    json(route, {
+      intent: { ...intent, status: state.intentStatus },
+      card: null,
+      openEscalations:
+        state.answerBody === null && state.intentStatus === "awaiting_acceptance"
+          ? [escalation]
+          : [],
+    }),
+  )
+  return state
+}
+
+export const collectConsoleErrors = (page: Page): string[] => {
+  const errors: string[] = []
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text())
+  })
+  page.on("pageerror", (error) => errors.push(error.message))
+  return errors
+}
+
+const UNAUTHENTICATED_BOOT = /^Failed to load resource: the server responded with a status of 401/
+
+export const expectNoConsoleErrors = (errors: string[]): void => {
+  expect(errors.filter((error) => !UNAUTHENTICATED_BOOT.test(error))).toEqual([])
+}

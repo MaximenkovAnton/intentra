@@ -30,7 +30,7 @@ describe("StageRail", () => {
   it("maps the eight StageKinds onto seven labelled nodes", () => {
     for (const [kind, expectedIndex] of mappings) {
       const { unmount } = render(
-        <StageRail labels={labels} current={kind} valueText="5 из 7: Исполнение" />,
+        <StageRail labels={labels} current={kind} valueText="5 из 7: Исполнение" progressLabel="Прогресс по стадиям" />,
       )
       const items = screen.getAllByRole("listitem")
       expect(items).toHaveLength(7)
@@ -40,6 +40,7 @@ describe("StageRail", () => {
       expect(items[expectedIndex]).toBe(currentItems[0])
       const progressbars = screen.getAllByRole("progressbar")
       expect(progressbars).toHaveLength(1)
+      expect(progressbars[0]).toHaveAccessibleName("Прогресс по стадиям")
       expect(progressbars[0]).toHaveAttribute("aria-valuemin", "1")
       expect(progressbars[0]).toHaveAttribute("aria-valuemax", "7")
       expect(progressbars[0]).toHaveAttribute("aria-valuenow", String(expectedIndex + 1))
@@ -47,7 +48,7 @@ describe("StageRail", () => {
     }
 
     const fullView = render(
-      <StageRail labels={labels} current="build" valueText="5 из 7: Исполнение" />,
+      <StageRail labels={labels} current="build" valueText="5 из 7: Исполнение" progressLabel="Прогресс по стадиям" />,
     )
     const fullTexts = screen.getAllByRole("listitem").map((item) => item.textContent)
     fullView.unmount()
@@ -57,6 +58,7 @@ describe("StageRail", () => {
         labels={labels}
         current="build"
         valueText="5 из 7: Исполнение"
+        progressLabel="Прогресс по стадиям"
         variant="compact"
       />,
     )

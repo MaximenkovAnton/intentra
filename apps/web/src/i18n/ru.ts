@@ -258,6 +258,7 @@ const resource = {
   intent: {
     loadError: "Не удалось загрузить интент.",
     tabsLabel: "Разделы интента",
+    stageProgress: "Прогресс по стадиям",
     backToProject: "К интентам проекта",
     tabs: {
       overview: "Обзор",

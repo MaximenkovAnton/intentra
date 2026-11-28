@@ -5,7 +5,7 @@ export type AvatarProps = {
   decorative?: boolean
 }
 
-const initialsOf = (name: string): string => {
+export const initialsOf = (name: string): string => {
   const words = name
     .trim()
     .split(/\s+/)

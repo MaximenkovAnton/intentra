@@ -1,0 +1,114 @@
+import { expect, test } from "@playwright/test"
+import type { Page } from "@playwright/test"
+import {
+  collectConsoleErrors,
+  escalation,
+  expectNoConsoleErrors,
+  installPulseApi,
+  intent,
+  intentId,
+} from "./support/pulse"
+
+const answerEscalation = async (page: Page, question: string): Promise<void> => {
+  await page.getByRole("article", { name: question }).getByRole("button", { name: "Ответить" }).click()
+  await page.getByRole("radio", { name: /SQLite/ }).check()
+  await page.getByRole("dialog").getByRole("button", { name: "Ответить" }).click()
+}
+
+test("Anton answers the escalation on a phone and accepts the same intent on a desktop", async ({
+  page,
+}) => {
+  const consoleErrors = collectConsoleErrors(page)
+  const state = await installPulseApi(page, { role: "owner", signedIn: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  await page.goto(`/intents/${intentId}`)
+  await expect(page.getByRole("heading", { name: intent.title })).toBeVisible()
+  await expect(page.getByText(escalation.question)).toBeVisible()
+  await answerEscalation(page, escalation.question)
+  await expect.poll(() => state.answerBody).toEqual({ escalationId: escalation.id, optionId: "sqlite" })
+  await expect(page.getByRole("dialog")).toBeHidden()
+
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await expect(page.getByRole("heading", { name: "Приёмка" })).toBeVisible()
+  await expect(page.getByText("1 из 1")).toBeVisible()
+  await page.getByRole("button", { name: "Принять", exact: true }).click()
+  await expect.poll(() => state.acceptCalls).toBe(1)
+  await expect(page.getByText("Принят", { exact: true })).toBeVisible()
+
+  expectNoConsoleErrors(consoleErrors)
+})
+
+test("Marina lands on the public page, signs in, reads the spec and accepts the intent", async ({
+  page,
+}) => {
+  const consoleErrors = collectConsoleErrors(page)
+  const state = await installPulseApi(page, { role: "owner", signedIn: false })
+
+  await page.goto("/")
+  await expect(
+    page.getByRole("heading", { name: "Скажите, что нужно. Получите проверенный код." }),
+  ).toBeVisible()
+
+  await page.goto(`/intents/${intentId}/spec`)
+  await expect(page).toHaveURL(/\/login\?returnTo=/)
+  await expect(page.getByRole("heading", { name: "Вход в Intentra" })).toBeVisible()
+  expect(decodeURIComponent(page.url())).toContain(`/intents/${intentId}/spec`)
+
+  await page.getByRole("link", { name: "Войти через Pocket ID" }).click()
+  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  expect(state.signedIn).toBe(true)
+
+  await page.goto(`/intents/${intentId}/spec`)
+  await expect(page.getByText("AC-1")).toBeVisible()
+  await expect(page.getByText("Интент создаётся и хранится.")).toBeVisible()
+  await expect(page.getByText("src/intents.test.ts")).toBeVisible()
+
+  await page.goto(`/intents/${intentId}`)
+  await page.getByRole("button", { name: "Принять", exact: true }).click()
+  await expect.poll(() => state.acceptCalls).toBe(1)
+  await expect(page.getByText("Принят", { exact: true })).toBeVisible()
+
+  expectNoConsoleErrors(consoleErrors)
+})
+
+test("Viktor finds the failed gate on the runner and sends the intent to rework", async ({
+  page,
+}) => {
+  const consoleErrors = collectConsoleErrors(page)
+  const state = await installPulseApi(page, {
+    role: "owner",
+    signedIn: true,
+    intentStatus: "awaiting_acceptance",
+    gateStatus: "fail",
+  })
+
+  await page.goto("/runners")
+  await expect(page.getByRole("heading", { name: "Runner’ы" })).toBeVisible()
+  await expect(page.getByText("macbook-antona")).toBeVisible()
+  await page.getByRole("button", { name: "Детали" }).click()
+  const runnerSheet = page.getByRole("dialog", { name: "Runner: macbook-antona" })
+  await expect(runnerSheet).toBeVisible()
+  await expect(runnerSheet.getByText("Хранить интенты")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(runnerSheet).toBeHidden()
+
+  await page.goto(`/intents/${intentId}/evidence`)
+  await expect(page.getByRole("heading", { name: "Гейты" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "tests" })).toBeVisible()
+  await expect(page.getByRole("table").getByText("Провален")).toBeVisible()
+  await expect(page.getByText("0 из 1")).toBeVisible()
+
+  await page.goto(`/intents/${intentId}`)
+  await page.getByRole("button", { name: "Отправить на доработку" }).click()
+  await page.getByLabel("Причина доработки").fill("Гейт tests упал — исправить сборку")
+  await page.getByLabel("Что переделать").selectOption("build")
+  await page.locator("form.p-intent-rework").getByRole("button", { name: "Отправить на доработку" }).click()
+  await expect.poll(() => state.reworkBody).toEqual({
+    reason: "Гейт tests упал — исправить сборку",
+    target: "build",
+  })
+  await expect(page.locator("form.p-intent-rework")).toBeHidden()
+
+  expectNoConsoleErrors(consoleErrors)
+})

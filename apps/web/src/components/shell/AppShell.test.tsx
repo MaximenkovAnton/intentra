@@ -147,7 +147,7 @@ describe("AppShell", () => {
 
     expect(screen.getByRole("button", { name: "Новый интент" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Поиск или команда" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Меню пользователя" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Меню пользователя/ })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Alpha/ })).toHaveAttribute("aria-haspopup", "menu")
     expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(3)
 
@@ -300,7 +300,7 @@ describe("AppShell", () => {
       await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
       await screen.findByRole("button", { name: /Alpha/ })
 
-      await user.click(screen.getByRole("button", { name: "Меню пользователя" }))
+      await user.click(screen.getByRole("button", { name: /Меню пользователя/ }))
       await user.click(await screen.findByRole("button", { name: "Выйти" }))
 
       await waitFor(() => {
@@ -345,7 +345,7 @@ describe("AppShell", () => {
     await renderMiniRouter("/today", () => <AppShell pwa={deps} />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Alpha/ })
 
-    await user.click(screen.getByRole("button", { name: "Меню пользователя" }))
+    await user.click(screen.getByRole("button", { name: /Меню пользователя/ }))
     await user.click(await screen.findByRole("button", { name: "Выйти" }))
 
     await waitFor(() => {

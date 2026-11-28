@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { Avatar, Button, Popover } from "../../ui/primitives"
+import { Avatar, Button, initialsOf, Popover } from "../../ui/primitives"
 import { LanguageChoice, ThemeChoice } from "./PreferenceControls"
 
 export type UserSummary = {
@@ -18,12 +18,15 @@ type UserMenuProps = {
 
 export const UserMenu = ({ user, open, onOpenChange, onLogout }: UserMenuProps) => {
   const { t } = useTranslation()
+  // The initials are the visible label of the avatar trigger, so WCAG 2.5.3 requires
+  // them in the accessible name (axe label-content-name-mismatch).
+  const menuLabel = `${initialsOf(user.name)} — ${t("userMenu.label")}`
 
   return (
     <Popover
       open={open}
       onOpenChange={onOpenChange}
-      label={t("userMenu.label")}
+      label={menuLabel}
       closeLabel={t("common.close")}
       trigger={
         <button

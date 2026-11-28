@@ -170,6 +170,7 @@
 
 .p-list-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -179,6 +180,8 @@
 }
 
 .p-list-row__title {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   color: var(--color-text);
   font-size: var(--font-body-size);
   font-weight: var(--font-body-weight);
@@ -344,6 +347,23 @@
   font-size: var(--font-mono-sm-size);
 }
 
+.p-stagerail__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  min-inline-size: 24px;
+  min-block-size: 28px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .p-stagerail__node {
+    padding: var(--space-1);
+  }
+}
+
 .p-stagerail__progress {
   margin-block-start: var(--space-2);
   block-size: var(--space-1);
@@ -439,6 +459,11 @@
   inline-size: 100%;
   border-collapse: collapse;
   font-size: var(--font-body-sm-size);
+}
+
+.p-weekpulse__table.p-visually-hidden {
+  inline-size: 1px;
+  block-size: 1px;
 }
 
 .p-weekpulse__table caption {

@@ -34,6 +34,7 @@ entry points:
 - `apps/web/src/main.tsx`
 - `apps/web/playwright.pwa.config.ts`
 - `apps/web/e2e/pwa.spec.ts`
+- `apps/web/e2e/pwa-push.spec.ts`
 - `scripts/e2e-pwa-image.sh`
 - `infra/compose/nginx.conf`
 

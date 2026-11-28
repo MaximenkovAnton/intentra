@@ -95,7 +95,7 @@
 }
 
 .p-channels__telegram-link {
-  color: var(--color-accent);
+  color: var(--color-accent-strong);
   font-size: var(--font-body-sm-size);
   overflow-wrap: anywhere;
 }
@@ -107,7 +107,7 @@
 
 .p-channels__inbox {
   align-self: flex-start;
-  color: var(--color-accent);
+  color: var(--color-accent-strong);
   font-size: var(--font-body-sm-size);
 }
 
