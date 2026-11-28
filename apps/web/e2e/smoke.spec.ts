@@ -54,6 +54,17 @@ test("opens the public landing, returns to the protected path and logs out", asy
       ],
     }),
   )
+  await page.route(/\/api\/events(\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+      body: ": ok\n\n",
+    }),
+  )
+  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications*", (route) =>
+    json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
   await page.route("**/api/today*", (route) =>
     json(route, {
       project: { key: "alpha", name: "Alpha", role: "owner" },
@@ -106,7 +117,7 @@ test("opens the public landing, returns to the protected path and logs out", asy
   await expect(page).toHaveURL(/\/today/)
   await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
 
-  await page.getByRole("button", { name: "Меню пользователя" }).click()
+  await page.getByRole("button", { name: /Меню пользователя/ }).click()
   await page.getByRole("button", { name: "English" }).click()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("heading", { name: "Today" })).toBeVisible()
@@ -135,6 +146,17 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
         counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
       })),
     }),
+  )
+  await page.route(/\/api\/events(\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+      body: ": ok\n\n",
+    }),
+  )
+  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications*", (route) =>
+    json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )
   await page.route("**/api/today*", (route) =>
     json(route, {
@@ -189,8 +211,8 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
     .poll(async () => page.evaluate(() => window.scrollY))
     .toBeGreaterThan(0)
   await page
-    .locator(".card", { hasText: "Project 12" })
-    .getByRole("link", { name: "Обзор" })
+    .locator(".p-card", { hasText: "Project 12" })
+    .getByRole("link", { name: "Project 12" })
     .click()
   await expect(page).toHaveURL(/\/projects\/project-12/)
   await page.goBack()

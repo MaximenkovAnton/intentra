@@ -270,6 +270,7 @@ export const DesignGalleryPage = () => (
     <DesignSection name="stage-rail" title="StageRail">
       <StateRow state="default">
         <StageRail
+          progressLabel="Stage progress"
           labels={stageLabels}
           current="build"
           valueText="5 из 7: Исполнение"
@@ -277,6 +278,7 @@ export const DesignGalleryPage = () => (
       </StateRow>
       <StateRow state="focus">
         <StageRail
+          progressLabel="Stage progress"
           labels={stageLabels}
           current="review"
           valueText="6 из 7: Проверка"

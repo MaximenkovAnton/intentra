@@ -22,9 +22,9 @@ describe("UserMenu", () => {
     const user = userEvent.setup()
     await renderMiniRouter("/today", () => <Harness onLogout={onLogout} />, SHELL_ROUTES)
 
-    const trigger = screen.getByRole("button", { name: "Меню пользователя" })
+    const trigger = screen.getByRole("button", { name: /Меню пользователя/ })
     await user.click(trigger)
-    const menu = await screen.findByRole("dialog", { name: "Меню пользователя" })
+    const menu = await screen.findByRole("dialog", { name: /Меню пользователя/ })
     const scope = within(menu)
 
     expect(scope.getByText("Ada Lovelace")).toBeInTheDocument()
@@ -41,12 +41,12 @@ describe("UserMenu", () => {
 
     await user.keyboard("{Escape}")
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Меню пользователя" })).toBeNull()
+      expect(screen.queryByRole("dialog", { name: /Меню пользователя/ })).toBeNull()
     })
     expect(trigger).toHaveFocus()
 
     await user.click(trigger)
-    const reopened = await screen.findByRole("dialog", { name: "Меню пользователя" })
+    const reopened = await screen.findByRole("dialog", { name: /Меню пользователя/ })
     await user.click(within(reopened).getByRole("button", { name: "Выйти" }))
     expect(onLogout).toHaveBeenCalledTimes(1)
   })

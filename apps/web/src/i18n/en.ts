@@ -260,6 +260,7 @@ export const en: typeof ru = {
   intent: {
     loadError: "The intent could not load.",
     tabsLabel: "Intent sections",
+    stageProgress: "Stage progress",
     backToProject: "Project intents",
     tabs: {
       overview: "Overview",

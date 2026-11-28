@@ -279,6 +279,46 @@ describe("repository documentation", () => {
     }
   })
 
+  it("documents the end-to-end and accessibility evidence and the CI jobs", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const index = readDoc("docs/capabilities/index.md")
+
+    const evidenceAt = webUi.indexOf("## End-to-end and accessibility evidence")
+    expect(evidenceAt).toBeGreaterThan(-1)
+    const evidenceEnd = webUi.indexOf("\n## ", evidenceAt + 1)
+    const evidence = webUi.slice(evidenceAt, evidenceEnd === -1 ? undefined : evidenceEnd)
+    for (const spec of [
+      "e2e/pulse-flows.spec.ts",
+      "e2e/pulse-a11y.spec.ts",
+      "e2e/pulse-navigation.spec.ts",
+      "e2e/pulse-states.spec.ts",
+      "e2e/pwa.spec.ts",
+      "e2e/pwa-push.spec.ts",
+    ]) {
+      expect(evidence, `web-ui.md evidence section must name ${spec}`).toContain(spec)
+    }
+    for (const command of ["pnpm -w e2e", "pnpm -w e2e:pwa", "src/styles/tokens.test.ts"]) {
+      expect(evidence, `web-ui.md evidence section must name ${command}`).toContain(command)
+    }
+    for (const job of ["web-e2e", "web-pwa"]) {
+      expect(evidence, `web-ui.md evidence section must name CI job ${job}`).toContain(job)
+    }
+
+    const verificationAt = index.indexOf("## Verification")
+    expect(verificationAt).toBeGreaterThan(-1)
+    const verificationEnd = index.indexOf("\n## ", verificationAt + 1)
+    const verification = index.slice(
+      verificationAt,
+      verificationEnd === -1 ? undefined : verificationEnd,
+    )
+    for (const command of ["pnpm -w e2e", "pnpm -w e2e:pwa", "src/styles/tokens.test.ts"]) {
+      expect(verification, `capability index must name ${command}`).toContain(command)
+    }
+    for (const job of ["web-e2e", "web-pwa"]) {
+      expect(verification, `capability index must name CI job ${job}`).toContain(job)
+    }
+  })
+
   it("documents the notification channels and ADR-0007", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     const adrPath = "docs/adr/0007-notification-channels.md"

@@ -168,8 +168,8 @@
 }
 
 .p-intent-tab[aria-selected="true"] {
-  border-block-end-color: var(--color-accent);
-  color: var(--color-accent);
+  border-block-end-color: var(--color-accent-strong);
+  color: var(--color-accent-strong);
 }
 
 .p-intent-panel {
@@ -239,7 +239,7 @@
 
 .p-intent-now__clock {
   font-variant-numeric: tabular-nums;
-  color: var(--color-accent);
+  color: var(--color-accent-strong);
 }
 
 .p-intent-escalations {
@@ -547,7 +547,7 @@
 }
 
 .p-stagerail__node--current .p-stagerail__link {
-  color: var(--color-accent);
+  color: var(--color-accent-strong);
 }
 
 @media (max-width: 767px) {

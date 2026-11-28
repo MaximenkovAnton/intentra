@@ -18,6 +18,7 @@ export type StageRailProps = {
   labels: Record<RailNode, string>
   current: StageKind
   valueText: string
+  progressLabel: string
   variant?: "full" | "compact"
   className?: string
   nodeLink?: (node: RailNode) => ReactNode
@@ -33,6 +34,7 @@ export const StageRail = ({
   labels,
   current,
   valueText,
+  progressLabel,
   variant = "full",
   className,
   nodeLink,
@@ -76,6 +78,7 @@ export const StageRail = ({
       </ol>
       <div
         role="progressbar"
+        aria-label={progressLabel}
         aria-valuemin={1}
         aria-valuemax={7}
         aria-valuenow={position}

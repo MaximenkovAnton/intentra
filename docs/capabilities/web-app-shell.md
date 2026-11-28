@@ -43,6 +43,9 @@ tests:
 - `apps/web/src/components/shell/ProjectSwitcher.test.tsx`
 - `apps/web/src/router.test.tsx`
 - `apps/web/e2e/smoke.spec.ts`
+- `apps/web/e2e/pulse-a11y.spec.ts`
+- `apps/web/e2e/pulse-navigation.spec.ts`
+- `apps/web/e2e/pulse-states.spec.ts`
 
 ## Switcher, palette and context
 

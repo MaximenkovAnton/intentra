@@ -30,6 +30,21 @@ Rules:
 | 10 | `web-notifications` | status: delivered | `pulse-notifications-inapp` | [`web-notifications.md`](web-notifications.md) |
 | 11 | `web-pwa` | status: delivered | `pulse-pwa` | [`web-pwa.md`](web-pwa.md) |
 
+## Verification
+
+The web suite and the accessibility evidence are proved by three commands:
+
+- `pnpm -w e2e` — the Playwright suite in `apps/web/e2e` (the three acceptance flows, axe,
+  keyboard, live regions, the state matrix, navigation and redirects); the spec table and the
+  known gaps are in `docs/development/web-ui.md`.
+- `pnpm -w e2e:pwa` — installability, offline reload, update and push on the built
+  `infra/compose/Dockerfile.web` image.
+- `pnpm --filter @intentra/web exec vitest run src/styles/tokens.test.ts` — the 26-pair AA
+  token-contrast gate.
+
+CI runs them in the `web-e2e` job (the contrast gate and `pnpm -w e2e`, uploading
+`test-results`/`playwright-report`) and the `web-pwa` job (`pnpm -w e2e:pwa`).
+
 Routes and data sources are documented in
 [`docs/development/web-ui.md`](../development/web-ui.md); the design contract and its decisions
 are in [`docs/adr/0001-pulse-design-foundation.md`](../adr/0001-pulse-design-foundation.md).

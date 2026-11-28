@@ -348,3 +348,35 @@ The production proof runs on the built image: `pnpm -w e2e:pwa` builds the web D
 it on localhost with Playwright stubbing `/api`, and asserts `CDP Page.getInstallabilityErrors`,
 worker control, offline reload, header/CSP, the update toast and cross-tab sign-out; the actual
 install remains a manual Chrome checklist. See `docs/adr/0008-pwa-offline-shell.md`.
+
+## End-to-end and accessibility evidence
+
+`pnpm -w e2e` starts the Vite dev server and runs the Playwright suite in `apps/web/e2e` with
+`/api` stubbed inside each spec; no database or API process is required. The suite is:
+
+| Spec | Proves |
+|---|---|
+| `e2e/pulse-flows.spec.ts` | the three acceptance flows: Anton answers an escalation on a 390 phone and accepts on a 1200 desktop, Marina lands publicly, signs in through the `returnTo` path, reads the spec and accepts, Viktor finds the failed `tests` gate on the runner and sends the intent to rework with the real `{reason, target}` body |
+| `e2e/pulse-a11y.spec.ts` | axe on Today, `/intents` and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
+| `e2e/pulse-navigation.spec.ts` | `/projects/:key/intents` → `/intents?project=key`, `/projects/:key/memory` → `/memory?project=key`, deep-linked intent tabs, `?office=1`, and the public 404 |
+| `e2e/pulse-states.spec.ts` | empty Today with action, Today error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
+| `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
+| `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
+| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/spec/build/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
+
+Screenshots of the scanned surfaces at every width and theme are attached to each axe test and
+land in `apps/web/test-results`; the Playwright config also keeps `trace: on-first-retry` and
+`screenshot: only-on-failure`. The failing spec must not log application console errors or
+uncaught page errors; an intended unauthenticated boot 401 is the only browser resource error the
+helper ignores, because the login redirect is asserted directly.
+
+Token contrast is its own gate: `apps/web/src/styles/tokens.test.ts` computes the 26 AA pairs of
+`tokens.css` bidirectionally in both themes (and the documented exclusions) and fails when a value
+or a pair ratio moves; it reruns on every token change. CI carries two jobs: `web-e2e` runs the
+contrast gate and `pnpm -w e2e` on Chromium and uploads `test-results`/`playwright-report`, and
+`web-pwa` builds `infra/compose/Dockerfile.web` and runs `pnpm -w e2e:pwa`.
+
+Known gaps, not claimed as passes: the 120 ms skeleton delay from `EXPERIENCE.md` is not
+implemented (the skeleton is asserted while the request is pending, not its threshold), SSE
+escalation throttling is covered by the shell unit tests rather than an e2e stream, and the
+iOS install remains the documented manual checklist.

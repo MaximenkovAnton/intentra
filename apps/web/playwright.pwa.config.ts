@@ -4,7 +4,7 @@ const PORT = Number(process.env.PWA_PORT ?? 4190)
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: "pwa.spec.ts",
+  testMatch: ["pwa.spec.ts", "pwa-push.spec.ts"],
   fullyParallel: false,
   workers: 1,
   retries: 0,

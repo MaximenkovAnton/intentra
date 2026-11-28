@@ -40,6 +40,8 @@ tests:
 - `apps/web/src/pages/IntentShellPage.test.tsx`
 - `apps/web/src/router.test.tsx`
 - `apps/web/src/pages/screens.a11y.test.tsx`
+- `apps/web/e2e/pulse-flows.spec.ts`
+- `apps/web/e2e/pulse-navigation.spec.ts`
 
 ## Contract
 

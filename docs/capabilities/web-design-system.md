@@ -41,6 +41,7 @@ tests:
 - apps/web/src/components/shell/*.test.tsx
 - apps/web/src/pages/DesignGalleryPage.test.tsx
 - apps/web/src/theme/*.test.ts
+- `apps/web/e2e/pulse-a11y.spec.ts`
 
 The bundle budget that belongs to the same foundation is measured by
 `apps/web/scripts/check-budget.mjs` (`pnpm --filter @intentra/web budget`, after `build`) and

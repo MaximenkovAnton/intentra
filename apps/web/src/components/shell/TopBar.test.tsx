@@ -42,7 +42,7 @@ describe("TopBar", () => {
     const scope = within(header as HTMLElement)
     expect(scope.getByRole("button", { name: /Alpha/ })).toHaveAttribute("aria-haspopup", "menu")
     expect(scope.getByRole("button", { name: "Поиск или команда" })).toBeInTheDocument()
-    expect(scope.getByRole("button", { name: "Меню пользователя" })).toHaveTextContent("AL")
+    expect(scope.getByRole("button", { name: /Меню пользователя/ })).toHaveTextContent("AL")
     expect(scope.queryByText(/уведомлен/i)).toBeNull()
     expect(header?.querySelector('a[href="/notifications"]')).toBeNull()
     expect(screen.getByText("Владелец")).toBeInTheDocument()

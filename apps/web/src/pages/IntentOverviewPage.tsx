@@ -134,6 +134,7 @@ export const IntentOverviewPage = ({ intentId }: { intentId: string }) => {
             <StageRail
               labels={labels}
               current={currentKind}
+              progressLabel={t("intent.stageProgress")}
               valueText={t("intent.rail.valueText", {
                 position: railPosition(currentKind),
                 label: labelFor(currentKind),
