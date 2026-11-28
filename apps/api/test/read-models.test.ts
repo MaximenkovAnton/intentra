@@ -886,7 +886,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
 
   it('renames a runner for its owner and rejects another member', async () => {
     const memberHeaders = await sessionHeaders(fixture.member);
-    const seen: { type: string; projectId: string; data?: Record<string, unknown> }[] = [];
+    const seen: { type: string; projectId: string | null; data?: Record<string, unknown> }[] = [];
     const unsubscribe = harness.events.subscribe((event) => seen.push(event));
     try {
       const rename = await harness.app.inject({

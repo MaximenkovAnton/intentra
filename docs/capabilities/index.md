@@ -7,7 +7,7 @@ at that moment, and later tasks update only their row and file.
 
 Rules:
 
-- Exactly 9 capability ids; every id has a file named after it in this directory.
+- Exactly 10 capability ids; every id has a file named after it in this directory.
 - A row is `status: delivered` only when every path in its `entry points:` and `tests:` lists
   exists in the repository.
 - A row is `status: planned` while the capability has no finished surface; it names the board
@@ -27,6 +27,7 @@ Rules:
 | 7 | `web-runners` | status: delivered | `pulse-today-intents` | [`web-runners.md`](web-runners.md) |
 | 8 | `web-memory` | status: delivered | `pulse-memory` | [`web-memory.md`](web-memory.md) |
 | 9 | `web-settings` | status: delivered | `pulse-entry-shell` | [`web-settings.md`](web-settings.md) |
+| 10 | `web-notifications` | status: delivered | `pulse-notifications-inapp` | [`web-notifications.md`](web-notifications.md) |
 
 Routes and data sources are documented in
 [`docs/development/web-ui.md`](../development/web-ui.md); the design contract and its decisions

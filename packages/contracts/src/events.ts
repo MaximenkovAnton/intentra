@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IdSchema, IsoDateSchema } from './common.js';
+import { NotificationKindSchema } from './notifications.js';
 
 export const EventTypeSchema = z.enum([
   'intent.updated',
@@ -10,13 +11,16 @@ export const EventTypeSchema = z.enum([
   'finding.created',
   'runner.updated',
   'memory.updated',
+  'notification.created',
+  'notification.read',
 ]);
 export type EventType = z.infer<typeof EventTypeSchema>;
 
 export const SseEventSchema = z.object({
   id: z.string().min(1),
   type: EventTypeSchema,
-  projectId: IdSchema,
+  projectId: IdSchema.nullable(),
+  recipientUserId: IdSchema.optional(),
   at: IsoDateSchema,
   data: z.record(z.string(), z.unknown()).optional(),
 });
@@ -27,3 +31,20 @@ export const SseQuerySchema = z.object({
   lastEventId: z.string().optional(),
 });
 export type SseQuery = z.infer<typeof SseQuerySchema>;
+
+export const NotificationCreatedDataSchema = z.object({
+  notificationId: IdSchema,
+  kind: NotificationKindSchema,
+  title: z.string(),
+  unreadCount: z.number().int().min(0),
+  intentId: IdSchema.nullable(),
+  runnerId: IdSchema.nullable(),
+});
+export type NotificationCreatedData = z.infer<typeof NotificationCreatedDataSchema>;
+
+export const NotificationReadDataSchema = z.object({
+  notificationId: IdSchema.nullable(),
+  readAll: z.boolean(),
+  unreadCount: z.number().int().min(0),
+});
+export type NotificationReadData = z.infer<typeof NotificationReadDataSchema>;

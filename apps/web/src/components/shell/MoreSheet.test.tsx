@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { i18n } from "../../i18n"
@@ -54,5 +54,24 @@ describe("MoreSheet", () => {
     expect(shell).toContain("min-block-size: var(--touch-target)")
     const tokens = readFileSync(resolve(process.cwd(), "src/styles/tokens.css"), "utf8")
     expect(tokens).toContain("--touch-target: 44px")
+  })
+
+  it("lists the notification inbox in the phone sheet", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
+
+    const sheet = await screen.findByRole("dialog", { name: "Ещё" })
+    const link = within(sheet).getByRole("link", { name: "Уведомления" })
+    expect(link).toHaveAttribute("href", "/notifications")
+
+    await user.click(link)
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Ещё" })).toBeNull()
+    })
   })
 })

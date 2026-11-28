@@ -29,3 +29,9 @@ list that carries `activeJob`. Rename, token rotation and revocation follow
 `manageRunner` (runner owner or organisation admin), which is stricter than the project role;
 registration tokens require the project `owner` role and use
 `POST /api/projects/:key/runners/registration-token`.
+
+## Deep links
+
+`/runners?runner=<id>` is the deep-link entry point: a `runner_offline` notification links to it and
+the page opens that runner's detail sheet on load. An unknown id opens no sheet and leaves the list
+usable. `apps/web/src/pages/RunnersPage.test.tsx` pins both cases.

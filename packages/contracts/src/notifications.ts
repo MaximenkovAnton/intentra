@@ -1,0 +1,62 @@
+import { z } from 'zod';
+import { IdSchema, IsoDateSchema } from './common.js';
+import { ProjectRefSchema } from './read-models.js';
+
+export const NotificationKindSchema = z.enum([
+  'escalation',
+  'acceptance',
+  'gate_failed',
+  'runner_offline',
+]);
+export type NotificationKind = z.infer<typeof NotificationKindSchema>;
+
+export const NotificationStatusSchema = z.enum(['unread', 'read', 'resolved']);
+export type NotificationStatus = z.infer<typeof NotificationStatusSchema>;
+
+export const NotificationItemSchema = z.object({
+  id: IdSchema,
+  kind: NotificationKindSchema,
+  status: NotificationStatusSchema,
+  title: z.string(),
+  project: ProjectRefSchema.nullable(),
+  intentId: IdSchema.nullable(),
+  runnerId: IdSchema.nullable(),
+  createdAt: IsoDateSchema,
+  readAt: IsoDateSchema.nullable(),
+  resolvedAt: IsoDateSchema.nullable(),
+});
+export type NotificationItem = z.infer<typeof NotificationItemSchema>;
+
+export const NotificationListSchema = z.object({
+  items: z.array(NotificationItemSchema),
+  nextCursor: z.string().nullable(),
+  unreadCount: z.number().int().min(0),
+});
+export type NotificationList = z.infer<typeof NotificationListSchema>;
+
+export const NotificationUnreadCountSchema = z.object({
+  count: z.number().int().min(0),
+});
+export type NotificationUnreadCount = z.infer<typeof NotificationUnreadCountSchema>;
+
+export const NotificationReadAckSchema = z.object({
+  id: IdSchema,
+  status: NotificationStatusSchema,
+  readAt: IsoDateSchema,
+  unreadCount: z.number().int().min(0),
+});
+export type NotificationReadAck = z.infer<typeof NotificationReadAckSchema>;
+
+export const NotificationReadAllSchema = z.object({
+  updated: z.number().int().min(0),
+  unreadCount: z.number().int().min(0),
+});
+export type NotificationReadAll = z.infer<typeof NotificationReadAllSchema>;
+
+export const NotificationsQuerySchema = z.object({
+  cursor: z.string().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+  unread: z.enum(['true', 'false']).optional(),
+  sort: z.enum(['newest', 'unread_first']).default('newest'),
+});
+export type NotificationsQuery = z.infer<typeof NotificationsQuerySchema>;

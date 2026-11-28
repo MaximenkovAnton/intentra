@@ -74,7 +74,7 @@ describe("repository documentation", () => {
     expect(plannedAt).toBeGreaterThan(-1)
     const plannedEnd = webUi.indexOf("\n## ", plannedAt + 1)
     const planned = webUi.slice(plannedAt, plannedEnd === -1 ? undefined : plannedEnd)
-    expect(planned).toContain("`/notifications`")
+    expect(planned).not.toContain("`/notifications`")
     expect(planned).not.toContain("`/today`")
     expect(planned).not.toContain("`/intents`")
     expect(planned).toContain("pulse-notifications-inapp")
@@ -184,6 +184,45 @@ describe("repository documentation", () => {
       adrPath,
     ]) {
       expect(adr, `ADR-0005 must contain ${literal}`).toContain(literal)
+    }
+  })
+
+  it("documents the in-app notifications and ADR-0006", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0006-in-app-notifications.md"
+    const adr = readDoc(adrPath)
+
+    const routesAt = webUi.indexOf("## Screens and routes")
+    const plannedAt = webUi.indexOf("## Planned (owner)")
+    expect(routesAt).toBeGreaterThan(-1)
+    expect(plannedAt).toBeGreaterThan(routesAt)
+    const plannedEnd = webUi.indexOf("\n## ", plannedAt + 1)
+    const planned = webUi.slice(plannedAt, plannedEnd === -1 ? undefined : plannedEnd)
+    expect(webUi.slice(routesAt, plannedAt)).toContain("`/notifications`")
+    expect(planned).not.toContain("`/notifications`")
+
+    for (const literal of [
+      "/api/notifications",
+      "/api/notifications/unread-count",
+      "/api/notifications/{id}/read",
+      "/api/notifications/read-all",
+      "notification.created",
+      "notification.read",
+      "projectId: null",
+      "recipientUserId",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "Status: accepted",
+      "recipientUserId",
+      "90 days",
+      "SSE replay",
+      "projectId: null",
+      "rollback",
+    ]) {
+      expect(adr, `ADR-0006 must contain ${literal}`).toContain(literal)
     }
   })
 })

@@ -1,7 +1,7 @@
+import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useUserEvents } from "../api/events"
 import { useRevokeRunner, useRotateRunnerToken } from "../api/queries"
 import { useMeContext, useRenameRunner, useRunnerList } from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
@@ -9,6 +9,7 @@ import { ConnectRunnerDialog } from "../components/ConnectRunnerDialog"
 import { LiveStatusBanner, useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
 import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
+import { useShellStream } from "../components/shell/ShellStreamContext"
 import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
 
 const SKELETON_CARDS = 3
@@ -16,9 +17,11 @@ const SKELETON_CARDS = 3
 export const RunnersPage = () => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
+  const search = useSearch({ strict: false }) as { runner?: string }
+  const navigate = useNavigate()
   const runners = useRunnerList()
   const context = useMeContext()
-  const stream = useUserEvents()
+  const stream = useShellStream()
   const online = useOnline()
   const renameRunner = useRenameRunner()
   const revokeRunner = useRevokeRunner()
@@ -33,6 +36,18 @@ export const RunnersPage = () => {
   const projects = context.data?.projects ?? []
   const connectProjects = projects.filter((project) => isAdmin || project.role === "owner")
   const items = runners.data?.items ?? []
+  const queryDetailId =
+    search.runner !== undefined && items.some((item) => item.id === search.runner)
+      ? search.runner
+      : null
+  const openDetailId = detailId ?? queryDetailId
+
+  const closeDetail = () => {
+    setDetailId(null)
+    if (search.runner !== undefined) {
+      void navigate({ to: "/runners", search: {}, replace: true })
+    }
+  }
 
   return (
     <section className="p-screen" aria-labelledby="runners-title">
@@ -155,13 +170,8 @@ export const RunnersPage = () => {
         ) : null}
       </div>
 
-      {detailId === null ? null : (
-        <RunnerDetailSheet
-          runnerId={detailId}
-          onClose={() => {
-            setDetailId(null)
-          }}
-        />
+      {openDetailId === null ? null : (
+        <RunnerDetailSheet runnerId={openDetailId} onClose={closeDetail} />
       )}
       {connectOpen ? (
         <ConnectRunnerDialog

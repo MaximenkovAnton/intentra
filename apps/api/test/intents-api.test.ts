@@ -364,7 +364,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
 
   it('publishes an intent.updated event to the shared bus', async () => {
     const { editor, project } = await setupProject();
-    const seen: { type: string; projectId: string }[] = [];
+    const seen: { type: string; projectId: string | null }[] = [];
     harness.events.subscribe((event) => seen.push({ type: event.type, projectId: event.projectId }));
     await createIntentThroughApi(editor.headers);
     expect(seen).toEqual(expect.arrayContaining([{ type: 'intent.updated', projectId: project.id }]));

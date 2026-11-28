@@ -1,4 +1,4 @@
-import type { RefObject } from "react"
+import type { ReactNode, RefObject } from "react"
 import type { ProjectAccess } from "../../auth/permissions"
 import { useTranslation } from "react-i18next"
 import { SearchIcon } from "../../ui/icons"
@@ -19,6 +19,7 @@ type TopBarProps = {
   userMenuOpen: boolean
   onUserMenuOpenChange: (open: boolean) => void
   onLogout: () => void
+  bell?: ReactNode
 }
 
 export const TopBar = ({
@@ -33,6 +34,7 @@ export const TopBar = ({
   userMenuOpen,
   onUserMenuOpenChange,
   onLogout,
+  bell,
 }: TopBarProps) => {
   const { t } = useTranslation()
 
@@ -47,6 +49,7 @@ export const TopBar = ({
         />
       </div>
       <div className="p-topbar__tools">
+        {bell}
         <button
           ref={paletteTriggerRef}
           type="button"

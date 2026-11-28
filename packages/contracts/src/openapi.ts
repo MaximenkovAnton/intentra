@@ -23,6 +23,14 @@ import {
 import { CursorSchema, IdSchema, LimitSchema, ProjectKeySchema } from './common.js';
 import { SseEventSchema, SseQuerySchema } from './events.js';
 import {
+  NotificationItemSchema,
+  NotificationListSchema,
+  NotificationReadAckSchema,
+  NotificationReadAllSchema,
+  NotificationUnreadCountSchema,
+  NotificationsQuerySchema,
+} from './notifications.js';
+import {
   AnswerIntentInputSchema,
   CreateIntentInputSchema,
   IntentAnswerResultSchema,
@@ -79,6 +87,7 @@ const ProjectParams = z.object({ key: ProjectKeySchema });
 const RunnerParams = z.object({ id: IdSchema });
 const MemberParams = z.object({ key: ProjectKeySchema, userId: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
+const NotificationParams = z.object({ id: IdSchema });
 const CursorQuery = z.object({ cursor: CursorSchema, limit: LimitSchema });
 const IntentSummaryQuery = z.object({
   project: ProjectKeySchema.optional(),
@@ -119,6 +128,12 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('CreateRegistrationTokenInput', CreateRegistrationTokenInputSchema);
   registry.register('RotateRunnerTokenResponse', RotateRunnerTokenResponseSchema);
   registry.register('SseEvent', SseEventSchema);
+  registry.register('NotificationItem', NotificationItemSchema);
+  registry.register('NotificationList', NotificationListSchema);
+  registry.register('NotificationUnreadCount', NotificationUnreadCountSchema);
+  registry.register('NotificationReadAck', NotificationReadAckSchema);
+  registry.register('NotificationReadAll', NotificationReadAllSchema);
+  registry.register('NotificationsQuery', NotificationsQuerySchema);
   registry.register('MemorySearchResult', MemorySearchResultSchema);
   registry.register('MemoryGraph', MemoryGraphSchema);
   registry.register('Claim', ClaimSchema);
@@ -762,6 +777,65 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
 
   registry.registerPath({
     method: 'get',
+    path: '/api/notifications',
+    tags: ['notifications'],
+    security: [{ session: [] }],
+    summary: 'Notification inbox, newest first or unread first for the bell',
+    request: { query: NotificationsQuerySchema },
+    responses: {
+      200: { description: 'Notification page', content: { 'application/json': { schema: NotificationListSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/notifications/unread-count',
+    tags: ['notifications'],
+    security: [{ session: [] }],
+    summary: 'Unread notification count of the current user',
+    responses: {
+      200: {
+        description: 'Unread count',
+        content: { 'application/json': { schema: NotificationUnreadCountSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/notifications/{id}/read',
+    tags: ['notifications'],
+    security: [{ session: [] }],
+    summary: 'Mark one notification read; idempotent',
+    request: { params: NotificationParams },
+    responses: {
+      200: {
+        description: 'Read acknowledgement',
+        content: { 'application/json': { schema: NotificationReadAckSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/notifications/read-all',
+    tags: ['notifications'],
+    security: [{ session: [] }],
+    summary: 'Mark every unread notification read',
+    responses: {
+      200: {
+        description: 'Number of rows updated',
+        content: { 'application/json': { schema: NotificationReadAllSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/api/projects/{key}/memory/search',
     tags: ['memory'],
     security: [{ session: [] }],
@@ -876,6 +950,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'spec' },
       { name: 'runners' },
       { name: 'events' },
+      { name: 'notifications' },
       { name: 'memory' },
       { name: 'read-models' },
       { name: 'search' },

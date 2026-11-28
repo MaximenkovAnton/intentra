@@ -3,7 +3,6 @@ import { useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useProjectEvents } from "../api/events"
 import { useCancelIntent, useIntent, useReworkIntent } from "../api/queries"
 import { useMeContext } from "../api/readModels"
 import type { ReworkIntentInput } from "../api/types"
@@ -117,12 +116,9 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const context = useMeContext()
   const [isReworking, setIsReworking] = useState(false)
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false)
-
   const projectId = intent.data?.intent.projectId
   const project = context.data?.projects.find((entry) => entry.id === projectId)
-  const projectKey = project?.key ?? null
   const role = projectRole(context.data, projectId)
-  useProjectEvents(projectKey)
 
   const closeCancelConfirm = () => {
     setIsConfirmingCancel(false)

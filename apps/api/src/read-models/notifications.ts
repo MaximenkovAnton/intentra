@@ -1,0 +1,261 @@
+import { and, desc, eq, gte, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import type {
+  NotificationItem,
+  NotificationKind,
+  NotificationList,
+  NotificationReadAck,
+  NotificationStatus,
+  NotificationsQuery,
+} from '@intentra/contracts';
+import type { Database } from '../db/client.js';
+import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
+import {
+  notificationPreferences,
+  notifications,
+  projectMembers,
+  projects,
+  users,
+  type NotificationRow,
+} from '../db/schema.js';
+
+export const NOTIFICATION_RETENTION_DAYS = 90;
+export const NOTIFICATION_RETENTION_MS = NOTIFICATION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+export const notificationWindowStart = (now: Date): Date =>
+  new Date(now.getTime() - NOTIFICATION_RETENTION_MS);
+
+const statusOf = (row: { readonly readAt: Date | null; readonly resolvedAt: Date | null }): NotificationStatus => {
+  if (row.resolvedAt !== null) return 'resolved';
+  if (row.readAt !== null) return 'read';
+  return 'unread';
+};
+
+const visibility = (
+  userId: string,
+  accessibleProjectIds: readonly string[],
+  now: Date,
+): SQL =>
+  and(
+    eq(notifications.userId, userId),
+    gte(notifications.createdAt, notificationWindowStart(now)),
+    or(
+      isNull(notifications.projectId),
+      inArray(notifications.projectId, [...accessibleProjectIds]),
+    ) as SQL,
+  ) as SQL;
+
+const unreadOnly = (): SQL => and(isNull(notifications.readAt), isNull(notifications.resolvedAt)) as SQL;
+
+const itemOf = (
+  row: NotificationRow,
+  projectKey: string | null,
+  projectName: string | null,
+): NotificationItem => ({
+  id: row.id,
+  kind: row.kind,
+  status: statusOf(row),
+  title: row.title,
+  project:
+    row.projectId === null || projectKey === null || projectName === null
+      ? null
+      : { key: projectKey, name: projectName },
+  intentId: row.intentId,
+  runnerId: row.runnerId,
+  createdAt: row.createdAt.toISOString(),
+  readAt: row.readAt === null ? null : row.readAt.toISOString(),
+  resolvedAt: row.resolvedAt === null ? null : row.resolvedAt.toISOString(),
+});
+
+async function countUnreadRows(db: Database, predicate: SQL): Promise<number> {
+  const rows = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(notifications)
+    .where(predicate);
+  return rows[0]?.value ?? 0;
+}
+
+export async function countUnread(
+  db: Database,
+  userId: string,
+  accessibleProjectIds: readonly string[],
+  now: Date,
+): Promise<number> {
+  return countUnreadRows(db, and(visibility(userId, accessibleProjectIds, now), unreadOnly()) as SQL);
+}
+
+/**
+ * The unread count for one recipient without resolving the accessible project
+ * set first: the membership predicate is a subquery, so the service can publish
+ * the same number the inbox would report right after an insert.
+ */
+export async function countUnreadForUser(db: Database, userId: string, now: Date): Promise<number> {
+  const memberProjects = db
+    .select({ id: projects.id })
+    .from(projects)
+    .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
+    .where(and(isNull(projects.archivedAt), eq(projectMembers.userId, userId)));
+  const allProjects = db.select({ id: projects.id }).from(projects).where(isNull(projects.archivedAt));
+  const isAdmin = sql<boolean>`exists (select 1 from ${users} u where u.id = ${userId} and u.is_admin)`;
+  return countUnreadRows(
+    db,
+    and(
+      eq(notifications.userId, userId),
+      gte(notifications.createdAt, notificationWindowStart(now)),
+      unreadOnly(),
+      or(
+        isNull(notifications.projectId),
+        inArray(notifications.projectId, memberProjects),
+        and(isAdmin, inArray(notifications.projectId, allProjects)) as SQL,
+      ) as SQL,
+    ) as SQL,
+  );
+}
+
+export interface NotificationListFilter {
+  readonly userId: string;
+  readonly accessibleProjectIds: readonly string[];
+  readonly query: NotificationsQuery;
+  readonly now: Date;
+}
+
+export async function listNotifications(
+  db: Database,
+  filter: NotificationListFilter,
+): Promise<NotificationList> {
+  const conditions: SQL[] = [visibility(filter.userId, filter.accessibleProjectIds, filter.now)];
+  if (filter.query.unread === 'true') conditions.push(unreadOnly());
+  const cursor = filter.query.cursor === undefined ? null : decodeCursor(filter.query.cursor);
+  if (cursor !== null) {
+    conditions.push(afterCreatedAt(notifications.createdAt, notifications.id, cursor));
+  }
+  const order =
+    filter.query.sort === 'unread_first'
+      ? [
+          sql`(${notifications.readAt} is null and ${notifications.resolvedAt} is null) desc`,
+          desc(notifications.createdAt),
+          desc(notifications.id),
+        ]
+      : [desc(notifications.createdAt), desc(notifications.id)];
+  const rows = await db
+    .select({
+      notification: notifications,
+      projectKey: projects.key,
+      projectName: projects.name,
+      cursorAt: createdAtText(notifications.createdAt),
+    })
+    .from(notifications)
+    .leftJoin(projects, eq(notifications.projectId, projects.id))
+    .where(and(...conditions))
+    .orderBy(...order)
+    .limit(filter.query.limit + 1);
+  const { page, nextCursor } = pageOf(rows, filter.query.limit, (row) =>
+    encodeCursor({ createdAt: row.cursorAt, id: row.notification.id }),
+  );
+  const unreadCount = await countUnread(
+    db,
+    filter.userId,
+    filter.accessibleProjectIds,
+    filter.now,
+  );
+  return {
+    items: page.map((row) => itemOf(row.notification, row.projectKey, row.projectName)),
+    nextCursor: filter.query.sort === 'unread_first' ? null : nextCursor,
+    unreadCount,
+  };
+}
+
+export interface MarkNotificationReadResult {
+  readonly ack: NotificationReadAck;
+  readonly changed: boolean;
+}
+
+interface NotificationState {
+  readonly id: string;
+  readonly readAt: Date | null;
+  readonly resolvedAt: Date | null;
+}
+
+const ackOf = (row: NotificationState, fallbackReadAt: Date, unreadCount: number): NotificationReadAck => ({
+  id: row.id,
+  status: statusOf(row),
+  readAt: (row.readAt ?? fallbackReadAt).toISOString(),
+  unreadCount,
+});
+
+export async function markNotificationRead(
+  db: Database,
+  input: {
+    readonly userId: string;
+    readonly accessibleProjectIds: readonly string[];
+    readonly notificationId: string;
+    readonly now: Date;
+  },
+): Promise<MarkNotificationReadResult | null> {
+  const predicate = and(
+    eq(notifications.id, input.notificationId),
+    visibility(input.userId, input.accessibleProjectIds, input.now),
+  ) as SQL;
+  const updated = await db
+    .update(notifications)
+    .set({ readAt: input.now })
+    .where(and(predicate, isNull(notifications.readAt)))
+    .returning({
+      id: notifications.id,
+      readAt: notifications.readAt,
+      resolvedAt: notifications.resolvedAt,
+    });
+  const changedRow = updated[0];
+  if (changedRow !== undefined) {
+    const unreadCount = await countUnread(db, input.userId, input.accessibleProjectIds, input.now);
+    return { ack: ackOf(changedRow, input.now, unreadCount), changed: true };
+  }
+  const existing = await db
+    .select({
+      id: notifications.id,
+      readAt: notifications.readAt,
+      resolvedAt: notifications.resolvedAt,
+    })
+    .from(notifications)
+    .where(predicate)
+    .limit(1);
+  const row = existing[0];
+  if (row === undefined) return null;
+  const unreadCount = await countUnread(db, input.userId, input.accessibleProjectIds, input.now);
+  return { ack: ackOf(row, input.now, unreadCount), changed: false };
+}
+
+export async function markAllNotificationsRead(
+  db: Database,
+  input: {
+    readonly userId: string;
+    readonly accessibleProjectIds: readonly string[];
+    readonly now: Date;
+  },
+): Promise<readonly string[]> {
+  const rows = await db
+    .update(notifications)
+    .set({ readAt: input.now })
+    .where(
+      and(
+        visibility(input.userId, input.accessibleProjectIds, input.now),
+        unreadOnly(),
+      ) as SQL,
+    )
+    .returning({ id: notifications.id });
+  return rows.map((row) => row.id);
+}
+
+export async function listNotificationPreferences(
+  db: Database,
+  userId: string,
+  kind: NotificationKind,
+): Promise<boolean> {
+  const rows = await db
+    .select({ inAppEnabled: notificationPreferences.inAppEnabled })
+    .from(notificationPreferences)
+    .where(
+      and(eq(notificationPreferences.userId, userId), eq(notificationPreferences.kind, kind)),
+    )
+    .limit(1);
+  return rows[0]?.inAppEnabled ?? true;
+}

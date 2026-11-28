@@ -23,6 +23,9 @@ entry points:
 - `apps/web/src/components/shell/CommandPalette.tsx`
 - `apps/web/src/components/shell/MoreSheet.tsx`
 - `apps/web/src/components/shell/UserMenu.tsx`
+- `apps/web/src/components/shell/NotificationBell.tsx`
+- `apps/web/src/components/shell/NotificationToasts.tsx`
+- `apps/web/src/components/shell/useIsCompact.ts`
 - `apps/web/src/components/shell/PreferenceControls.tsx`
 - `apps/web/src/components/shell/navigation.ts`
 - `apps/web/src/components/shell/LiveRegions.tsx`
@@ -35,6 +38,7 @@ tests:
 - `apps/web/src/components/shell/TopBar.test.tsx`
 - `apps/web/src/components/shell/CommandPalette.test.tsx`
 - `apps/web/src/components/shell/MoreSheet.test.tsx`
+- `apps/web/src/components/shell/NotificationBell.test.tsx`
 - `apps/web/src/components/shell/UserMenu.test.tsx`
 - `apps/web/src/components/shell/ProjectSwitcher.test.tsx`
 - `apps/web/src/router.test.tsx`
@@ -48,5 +52,10 @@ counts from `GET /api/me/context`; choosing a project persists it with
 `/today`, while project-owned surfaces keep navigating to `/projects/:key`. The command palette
 searches the server through `GET /api/search` (two characters minimum, 150 ms debounce, projects,
 intents, runners and memory) and keeps its local commands and actions selectable with an
-honest «search unavailable» line when the request fails. There is no bell, inbox or unread counter
-until `pulse-notifications-inapp` and the read models ship them.
+honest «search unavailable» line when the request fails. The shell also owns the notification bell
+above the phone breakpoint (`NotificationBell.tsx` with its 360 px popover and `99+` badge), the
+arrival toast host (`NotificationToasts.tsx`) and the `matchMedia` split (`useIsCompact.ts`), plus
+the one user EventSource every route shares; the phone surfaces reach the inbox through the Today
+header link and the «Ещё» sheet. Details are in
+[`docs/development/web-ui.md`](../development/web-ui.md#notifications) and
+[`docs/adr/0006-in-app-notifications.md`](../adr/0006-in-app-notifications.md).

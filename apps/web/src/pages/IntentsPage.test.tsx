@@ -306,8 +306,8 @@ describe("IntentsPage", () => {
     renderApp("/intents?project=alpha")
     await screen.findByRole("table", { name: "Интенты" })
     expect(FakeEventSource.instances).toHaveLength(1)
-    expect(FakeEventSource.instances[0]?.url).toBe("/api/events?project=alpha")
-    expect(FakeEventSource.instances.some((source) => source.url === "/api/events")).toBe(false)
+    expect(FakeEventSource.instances[0]?.url).toBe("/api/events")
+    expect(FakeEventSource.instances.some((source) => source.url.includes("project="))).toBe(false)
   })
 
   it("shows skeleton rows while the read model loads", async () => {

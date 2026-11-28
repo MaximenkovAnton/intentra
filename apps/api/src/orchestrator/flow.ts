@@ -11,6 +11,7 @@ import {
   type VerifyReport,
 } from '@intentra/contracts';
 import { HttpError } from '../errors.js';
+import { notifyVerifyOutcome } from '../notifications/service.js';
 import {
   artifacts,
   decisions,
@@ -543,12 +544,26 @@ async function onVerifyResult(
   if (problems.length === 0) {
     await closeCarriedFindings(deps, intent.id, VERIFY_ROLE);
     if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-    await advance(deps, await reload(deps, intent.id), 'awaiting_acceptance');
+    const awaiting = await advance(deps, await reload(deps, intent.id), 'awaiting_acceptance');
+    await notifyVerifyOutcome(deps, {
+      intentId: awaiting.id,
+      projectId: awaiting.projectId,
+      title: awaiting.title,
+      outcome: 'awaiting_acceptance',
+      jobId: job.id,
+    });
     return;
   }
   if ((await finishStageRow(deps, intent, stage, 'failed', problems.join('; '))) === null) return;
   const current = await reload(deps, intent.id);
   const reworking = await advance(deps, current, 'building');
+  await notifyVerifyOutcome(deps, {
+    intentId: reworking.id,
+    projectId: reworking.projectId,
+    title: reworking.title,
+    outcome: 'building',
+    jobId: job.id,
+  });
   await startBuild(deps, reworking);
 }
 

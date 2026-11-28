@@ -24,6 +24,7 @@ import type {
   JobStatus,
   MemoryCodeRef,
   MemoryProbe,
+  NotificationKind,
   ProjectRole,
   RunnerStatus,
   SpecStatus,
@@ -508,7 +509,63 @@ export const memoryClaims = pgTable(
   ],
 );
 
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<NotificationKind>().notNull(),
+    sourceId: uuid('source_id').notNull(),
+    episodeKey: text('episode_key').notNull().default(''),
+    title: text('title').notNull(),
+    intentId: uuid('intent_id').references(() => intents.id, { onDelete: 'cascade' }),
+    runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
+    readAt: at('read_at'),
+    resolvedAt: at('resolved_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('notifications_user_source_uq').on(
+      table.userId,
+      table.kind,
+      table.sourceId,
+      table.episodeKey,
+    ),
+    index('notifications_user_created_idx').on(table.userId, table.createdAt),
+    index('notifications_user_unread_idx')
+      .on(table.userId)
+      .where(sql`${table.readAt} is null and ${table.resolvedAt} is null`),
+    index('notifications_created_at_idx').on(table.createdAt),
+    index('notifications_source_idx').on(table.kind, table.sourceId),
+    index('notifications_intent_idx').on(table.intentId, table.kind),
+    index('notifications_project_idx').on(table.projectId),
+    index('notifications_runner_idx').on(table.runnerId),
+    check(
+      'notifications_kind_check',
+      sql`${table.kind} in ('escalation', 'acceptance', 'gate_failed', 'runner_offline')`,
+    ),
+  ],
+);
+
+export const notificationPreferences = pgTable(
+  'notification_preferences',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<NotificationKind>().notNull(),
+    inAppEnabled: boolean('in_app_enabled').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.kind] })],
+);
+
 export type MemoryClaimRow = typeof memoryClaims.$inferSelect;
+export type NotificationRow = typeof notifications.$inferSelect;
+export type NotificationPreferenceRow = typeof notificationPreferences.$inferSelect;
 
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;

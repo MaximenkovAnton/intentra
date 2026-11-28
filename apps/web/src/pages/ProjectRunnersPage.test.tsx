@@ -97,8 +97,9 @@ describe("ProjectRunnersPage", () => {
 
     expect(await screen.findByText("Хранить интенты")).toBeInTheDocument()
     const source = FakeEventSource.instances[0]
-    if (source === undefined) throw new Error("expected a project stream")
-    expect(source.url).toBe("/api/events?project=alpha")
+    if (source === undefined) throw new Error("expected a shell stream")
+    expect(source.url).toBe("/api/events")
+    expect(source.url.includes("project=")).toBe(false)
 
     await act(async () => {
       source.emit("runner.updated", {

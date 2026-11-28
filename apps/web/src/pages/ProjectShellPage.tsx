@@ -1,10 +1,10 @@
 import { Link, Outlet } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { useProjectEvents } from "../api/events"
 import { useProject } from "../api/queries"
 import { useMeContext } from "../api/readModels"
 import type { ProjectAccess } from "../auth/permissions"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
+import { useShellStream } from "../components/shell/ShellStreamContext"
 import { Badge, Banner, Button, Skeleton } from "../ui/primitives"
 
 export const useProjectContext = (projectKey: string) => {
@@ -61,7 +61,7 @@ export const ProjectShellPage = ({ projectKey }: { projectKey: string }) => {
   const { t } = useTranslation()
   const project = useProject(projectKey)
   const context = useProjectContext(projectKey)
-  const stream = useProjectEvents(projectKey)
+  const stream = useShellStream()
   const online = useOnline()
 
   if (project.isPending) {
