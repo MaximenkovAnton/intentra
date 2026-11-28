@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest"
 const webRoot = process.cwd()
 const manifestPath = join(webRoot, "dist/.vite/manifest.json")
 const hasManifest = existsSync(manifestPath)
-const TARGETS = ["src/components/shell/AppShell.tsx", "src/pages/SettingsPage.tsx"]
+const TARGETS = [
+  "src/components/shell/AppShell.tsx",
+  "src/pages/SettingsPage.tsx",
+  "src/pages/NotificationsPage.tsx",
+]
 
 const collect = (manifest, roots, edgeKeys) => {
   const visited = new Set()

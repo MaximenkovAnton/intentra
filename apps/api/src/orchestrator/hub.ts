@@ -11,6 +11,7 @@ import {
 import type { AppDeps } from '../deps.js';
 import { hashToken } from '../auth/session.js';
 import { projectRunners, runners } from '../db/schema.js';
+import { notifyRunnerOffline } from '../notifications/service.js';
 import { requeueRunnerJobs } from './jobs.js';
 
 export const RUNNER_WS_PATH = '/api/runners/ws';
@@ -146,12 +147,22 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     if (connections.get(connection.runnerId) !== connection) return;
     connections.delete(connection.runnerId);
     const now = deps.now();
-    await deps.db
+    const [runner] = await deps.db
       .update(runners)
       .set({ status: 'offline', lastSeenAt: now })
-      .where(eq(runners.id, connection.runnerId));
+      .where(eq(runners.id, connection.runnerId))
+      .returning();
     publishRunner(connection.projectIds, { runnerId: connection.runnerId, status: 'offline' });
-    await requeueRunnerJobs(deps, connection.runnerId, now);
+    const requeued = await requeueRunnerJobs(deps, connection.runnerId, now);
+    if (runner !== undefined && requeued.length >= 1) {
+      await notifyRunnerOffline(deps, {
+        runnerId: runner.id,
+        runnerName: runner.name,
+        runnerOwnerId: runner.ownerUserId,
+        jobs: requeued,
+        episodeAt: now.toISOString(),
+      });
+    }
     deps.logger.info({ runnerId: connection.runnerId }, 'runner disconnected');
     if (handler) await handler.onDisconnect(connection.runnerId);
   };

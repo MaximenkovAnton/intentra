@@ -191,6 +191,16 @@ const todayRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/TodayPage"), "TodayPage"),
 })
 
+const notificationsRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/notifications",
+  staticData: { titleKey: "titles.notifications" },
+  component: lazyRouteComponent(
+    () => import("./pages/NotificationsPage"),
+    "NotificationsPage",
+  ),
+})
+
 const intentsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/intents",
@@ -312,9 +322,17 @@ const projectMemoryRedirectRoute = createRoute({
   },
 })
 
+type RunnersSearch = { runner?: string }
+
+const runnersSearch = (search: Record<string, unknown>): RunnersSearch => ({
+  runner:
+    typeof search.runner === "string" && search.runner.trim() !== "" ? search.runner : undefined,
+})
+
 const runnersRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/runners",
+  validateSearch: runnersSearch,
   staticData: { titleKey: "titles.runners" },
   component: lazyRouteComponent(() => import("./pages/RunnersPage"), "RunnersPage"),
 })
@@ -344,6 +362,7 @@ export const routeTree = rootRoute.addChildren([
   ]),
   authenticatedRoute.addChildren([
     todayRoute,
+    notificationsRoute,
     intentsRoute,
     intentRoute.addChildren([
       intentIndexRoute,

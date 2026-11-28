@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import type { Evidence, Intent, IntentStatus } from '@intentra/contracts';
+import type { Evidence, Intent, IntentStatus, NotificationList, Plan } from '@intentra/contracts';
 import {
   authCookie,
   createHarness,
@@ -13,7 +13,21 @@ import {
   sha256,
   type Harness,
 } from './harness.js';
-import { dodRows, intents, jobs, requirements, specs, stages, type IntentRow, type ProjectRow, type UserRow } from '../src/db/schema.js';
+import {
+  dodRows,
+  intents,
+  jobs,
+  notifications,
+  projectMembers,
+  requirements,
+  specs,
+  stages,
+  type IntentRow,
+  type NotificationRow,
+  type ProjectRow,
+  type UserRow,
+} from '../src/db/schema.js';
+import { writeArtifact } from '../src/intents/artifacts.js';
 import { onJobResult } from '../src/orchestrator/flow.js';
 import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
 
@@ -185,6 +199,47 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
       'requirement',
     );
 
+  const reloadIntent = async (intentId: string): Promise<IntentRow> =>
+    first(await harness.db.select().from(intents).where(eq(intents.id, intentId)), 'intent');
+
+  const addMember = async (projectId: string, role: 'editor' | 'viewer'): Promise<UserRow> => {
+    const user = await seedUser(harness.db, { name: role });
+    await harness.db.insert(projectMembers).values({ projectId, userId: user.id, role });
+    return user;
+  };
+
+  const notificationsFor = async (intentId: string): Promise<readonly NotificationRow[]> =>
+    harness.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.intentId, intentId))
+      .orderBy(notifications.userId);
+
+  const rowsOfUser = (rows: readonly NotificationRow[], userId: string): readonly NotificationRow[] =>
+    rows.filter((row) => row.userId === userId);
+
+  const runVerify = async (intentId: string, report: Record<string, unknown>): Promise<void> => {
+    const { jobId } = await seedVerifyJob(intentId);
+    await onJobResult(orchestratorDeps(), await reloadJob(jobId), 'succeeded', report);
+  };
+
+  const seedPlan = async (intentId: string): Promise<void> => {
+    const plan: Plan = {
+      tasks: [
+        {
+          id: 'task-1',
+          title: 'Build the feature',
+          spec: 'Implement the acceptance flow.',
+          paths: ['apps/api/src'],
+          acceptance: ['AC-1'],
+          dependsOn: [],
+          reviewLens: 'code-reviewer',
+        },
+      ],
+    };
+    await writeArtifact(harness.db, { intentId, kind: 'plan', meta: { ...plan } });
+  };
+
   it('applies the verify report to AC and DoD rows and exposes acceptance facts', async () => {
     const { owner, headers, project } = await setup();
     const current = await seedSpec({
@@ -311,5 +366,149 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     expect((await reloadRequirement(ac1Requirement)).status).toBe('open');
     expect((await reloadRequirement(ac2Requirement)).status).toBe('open');
     expect((await reloadRequirement(ac3Requirement)).status).toBe('waived');
+  });
+
+  it('verify outcomes create acceptance and gate-failed notifications', async () => {
+    const { owner, project } = await setup();
+    const editor = await addMember(project.id, 'editor');
+    const viewer = await addMember(project.id, 'viewer');
+
+    const passing = await seedSpec({
+      projectId: project.id,
+      ownerId: owner.id,
+      title: 'Alpha rollout',
+      status: 'verifying',
+      requirements: [{ acId: 'AC-1', status: 'open', dodStatuses: ['pending'] }],
+    });
+    await runVerify(passing.intent.id, { gates: [], claims: [], dodRows: [] });
+
+    expect((await reloadIntent(passing.intent.id)).status).toBe('awaiting_acceptance');
+    const acceptanceRows = await notificationsFor(passing.intent.id);
+    const ownerAcceptance = rowsOfUser(acceptanceRows, owner.id);
+    expect(ownerAcceptance).toHaveLength(1);
+    expect(ownerAcceptance[0]).toMatchObject({
+      kind: 'acceptance',
+      title: 'Alpha rollout',
+      projectId: project.id,
+      readAt: null,
+      resolvedAt: null,
+    });
+    expect(rowsOfUser(acceptanceRows, editor.id)).toHaveLength(0);
+    expect(rowsOfUser(acceptanceRows, viewer.id)).toHaveLength(0);
+
+    const failing = await seedSpec({
+      projectId: project.id,
+      ownerId: owner.id,
+      title: 'Alpha rollout',
+      status: 'verifying',
+      requirements: [{ acId: 'AC-1', status: 'open', dodStatuses: ['pending'] }],
+    });
+    await seedPlan(failing.intent.id);
+    await runVerify(failing.intent.id, {
+      gates: [{ criterion: 'tests', status: 'fail', durationMs: 30, exitCode: 1 }],
+      claims: [],
+      dodRows: [],
+    });
+
+    expect((await reloadIntent(failing.intent.id)).status).toBe('building');
+    const gateRows = await notificationsFor(failing.intent.id);
+    expect(rowsOfUser(gateRows, owner.id)).toHaveLength(1);
+    expect(rowsOfUser(gateRows, editor.id)).toHaveLength(1);
+    expect(rowsOfUser(gateRows, viewer.id)).toHaveLength(0);
+    expect(rowsOfUser(gateRows, owner.id)[0]).toMatchObject({
+      kind: 'gate_failed',
+      title: 'Alpha rollout',
+      projectId: project.id,
+      readAt: null,
+      resolvedAt: null,
+    });
+  });
+
+  it('accepting or reworking resolves the acceptance notification', async () => {
+    const { owner, project, headers } = await setup();
+    const editor = await addMember(project.id, 'editor');
+
+    const awaiting = await seedSpec({
+      projectId: project.id,
+      ownerId: owner.id,
+      title: 'Alpha rollout',
+      status: 'verifying',
+      requirements: [{ acId: 'AC-1', status: 'open', dodStatuses: ['pending'] }],
+    });
+    await runVerify(awaiting.intent.id, { gates: [], claims: [], dodRows: [] });
+    const gateRow = first(
+      await harness.db
+        .insert(notifications)
+        .values({
+          userId: editor.id,
+          projectId: project.id,
+          kind: 'gate_failed',
+          sourceId: randomUUID(),
+          title: 'Alpha rollout',
+          intentId: awaiting.intent.id,
+        })
+        .returning(),
+      'gate_failed fixture',
+    );
+
+    const accepted = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(accepted.statusCode).toBe(200);
+
+    const acceptanceRows = await notificationsFor(awaiting.intent.id);
+    const resolvedAcceptance = rowsOfUser(acceptanceRows, owner.id);
+    expect(resolvedAcceptance).toHaveLength(1);
+    expect(resolvedAcceptance[0]?.resolvedAt).not.toBeNull();
+    const gateAfter = rowsOfUser(acceptanceRows, editor.id);
+    expect(gateAfter).toHaveLength(1);
+    expect(gateAfter[0]?.id).toBe(gateRow.id);
+    expect(gateAfter[0]?.resolvedAt).toBeNull();
+    expect(gateAfter[0]?.readAt).toBeNull();
+
+    const acceptedList = await harness.app.inject({
+      method: 'GET',
+      url: '/api/notifications',
+      headers,
+    });
+    expect(acceptedList.statusCode).toBe(200);
+    const acceptedBody = acceptedList.json<NotificationList>();
+    expect(acceptedBody.unreadCount).toBe(0);
+    expect(acceptedBody.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: resolvedAcceptance[0]?.id, status: 'resolved' }),
+      ]),
+    );
+
+    const reworkedTarget = await seedSpec({
+      projectId: project.id,
+      ownerId: owner.id,
+      title: 'Alpha rollout',
+      status: 'verifying',
+      requirements: [{ acId: 'AC-1', status: 'open', dodStatuses: ['pending'] }],
+    });
+    await runVerify(reworkedTarget.intent.id, { gates: [], claims: [], dodRows: [] });
+    await seedPlan(reworkedTarget.intent.id);
+
+    const reworked = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${reworkedTarget.intent.id}/rework`,
+      headers,
+      payload: { reason: 'Rework the acceptance', target: 'build' },
+    });
+    expect(reworked.statusCode).toBe(200);
+
+    const reworkRows = rowsOfUser(await notificationsFor(reworkedTarget.intent.id), owner.id);
+    expect(reworkRows).toHaveLength(1);
+    expect(reworkRows[0]?.resolvedAt).not.toBeNull();
+    const reworkedList = await harness.app.inject({
+      method: 'GET',
+      url: '/api/notifications',
+      headers,
+    });
+    expect(reworkedList.statusCode).toBe(200);
+    expect(reworkedList.json<NotificationList>().unreadCount).toBe(0);
   });
 });

@@ -2,6 +2,8 @@ import { Outlet, useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import type { MouseEvent, ReactNode } from "react"
 import { useTranslation } from "react-i18next"
+import type { NotificationArrival } from "../../api/events"
+import { useShellEvents } from "../../api/events"
 import { useLogout } from "../../api/queries"
 import { useMeContext } from "../../api/readModels"
 import type { ProjectAccess } from "../../auth/permissions"
@@ -9,10 +11,15 @@ import { BottomBar } from "./BottomBar"
 import { CommandPalette } from "./CommandPalette"
 import { LiveRegions } from "./LiveRegions"
 import { MoreSheet } from "./MoreSheet"
+import { NotificationBell } from "./NotificationBell"
+import { NotificationToasts } from "./NotificationToasts"
+import type { NotificationArrivalEntry } from "./NotificationToasts"
 import { Rail } from "./Rail"
+import { ShellStreamProvider } from "./ShellStreamContext"
 import { Sidebar } from "./Sidebar"
 import { TopBar } from "./TopBar"
 import { useActiveProjectKey } from "./activeProject"
+import { useIsCompact } from "./useIsCompact"
 
 type AppShellProps = {
   children?: ReactNode
@@ -24,10 +31,21 @@ export const AppShell = ({ children }: AppShellProps) => {
   const activeKey = useActiveProjectKey()
   const context = useMeContext()
   const logout = useLogout()
+  const compact = useIsCompact()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [arrivals, setArrivals] = useState<NotificationArrivalEntry[]>([])
   const paletteTriggerRef = useRef<HTMLButtonElement>(null)
+  const arrivalKey = useRef(0)
+
+  const handleNotification = (notification: NotificationArrival) => {
+    arrivalKey.current += 1
+    const entry: NotificationArrivalEntry = { key: arrivalKey.current, arrival: notification }
+    setArrivals((current) => [...current, entry].slice(-20))
+  }
+
+  const streamStatus = useShellEvents(handleNotification)
 
   const projects = context.data?.projects ?? []
   const currentKey = activeKey ?? context.data?.activeProject?.key
@@ -78,40 +96,44 @@ export const AppShell = ({ children }: AppShellProps) => {
   }
 
   return (
-    <div className="p-shell">
-      <a className="p-skip-link p-shell__skip" href="#main-content" onClick={handleSkip}>
-        {t("common.skipToContent")}
-      </a>
-      <LiveRegions />
-      <TopBar
-        projects={summaries}
-        currentKey={currentKey}
-        currentName={current?.name}
-        role={role}
-        user={context.data?.user}
-        paletteOpen={paletteOpen}
-        paletteTriggerRef={paletteTriggerRef}
-        onOpenPalette={openPalette}
-        userMenuOpen={userMenuOpen}
-        onUserMenuOpenChange={setUserMenuOpen}
-        onLogout={handleLogout}
-      />
-      <Sidebar onNewIntent={() => void navigate({ to: "/intents" })} />
-      <Rail />
-      <main id="main-content" tabIndex={-1} className="p-shell__main">
-        {children ?? <Outlet />}
-      </main>
-      <BottomBar onOpenMore={() => setMoreOpen(true)} />
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-      <MoreSheet
-        open={moreOpen}
-        onOpenChange={setMoreOpen}
-        onOpenSearch={() => {
-          setMoreOpen(false)
-          setPaletteOpen(true)
-        }}
-        onLogout={handleLogout}
-      />
-    </div>
+    <ShellStreamProvider status={streamStatus}>
+      <div className="p-shell">
+        <a className="p-skip-link p-shell__skip" href="#main-content" onClick={handleSkip}>
+          {t("common.skipToContent")}
+        </a>
+        <LiveRegions />
+        <TopBar
+          projects={summaries}
+          currentKey={currentKey}
+          currentName={current?.name}
+          role={role}
+          user={context.data?.user}
+          paletteOpen={paletteOpen}
+          paletteTriggerRef={paletteTriggerRef}
+          onOpenPalette={openPalette}
+          userMenuOpen={userMenuOpen}
+          onUserMenuOpenChange={setUserMenuOpen}
+          onLogout={handleLogout}
+          bell={compact ? undefined : <NotificationBell />}
+        />
+        <Sidebar onNewIntent={() => void navigate({ to: "/intents" })} />
+        <Rail />
+        <main id="main-content" tabIndex={-1} className="p-shell__main">
+          {children ?? <Outlet />}
+        </main>
+        <BottomBar onOpenMore={() => setMoreOpen(true)} />
+        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+        <NotificationToasts arrivals={arrivals} />
+        <MoreSheet
+          open={moreOpen}
+          onOpenChange={setMoreOpen}
+          onOpenSearch={() => {
+            setMoreOpen(false)
+            setPaletteOpen(true)
+          }}
+          onLogout={handleLogout}
+        />
+      </div>
+    </ShellStreamProvider>
   )
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
@@ -21,13 +22,16 @@ import {
   findings,
   intents,
   jobs,
+  notifications,
   projectMembers,
+  projects,
   runners,
   specs,
   stages,
   verdicts,
   type IntentRow,
   type JobRow,
+  type NotificationRow,
   type ProjectRow,
   type StageRow,
   type UserRow,
@@ -35,6 +39,7 @@ import {
 import { writeArtifact } from '../src/intents/artifacts.js';
 import { type DecisionRecord, type EpisodeRecord } from '../src/memory/episodes.js';
 import type { MemoryApi } from '../src/memory/index.js';
+import { notifyRunnerOffline } from '../src/notifications/service.js';
 import { jobPayloadOf } from '../src/orchestrator/jobs.js';
 
 type WsMessage = Record<string, unknown>;
@@ -215,10 +220,14 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return { owner, project, cookie };
   };
 
-  const registerRunner = async (cookie: Record<string, string>, name = 'dsh-laptop') => {
+  const registerRunner = async (
+    cookie: Record<string, string>,
+    name = 'dsh-laptop',
+    projectKey = 'acme',
+  ) => {
     const tokenResponse = await harness.app.inject({
       method: 'POST',
-      url: '/api/projects/acme/runners/registration-token',
+      url: `/api/projects/${projectKey}/runners/registration-token`,
       headers: cookie,
     });
     expect(tokenResponse.statusCode).toBe(201);
@@ -1110,6 +1119,22 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(escalation?.question).toBe('Which store should back the queue?');
     if (escalation === undefined) throw new Error('escalation was not stored');
 
+    const escalationNotifications = async (): Promise<readonly NotificationRow[]> =>
+      harness.db
+        .select()
+        .from(notifications)
+        .where(and(eq(notifications.kind, 'escalation'), eq(notifications.sourceId, escalation.id)));
+    await expect.poll(async () => (await escalationNotifications()).length).toBe(1);
+    const [questionNotification] = await escalationNotifications();
+    expect(questionNotification).toMatchObject({
+      userId: owner.id,
+      projectId: project.id,
+      intentId: intent.id,
+      title: intent.title,
+      readAt: null,
+      resolvedAt: null,
+    });
+
     const answered = await harness.app.inject({
       method: 'POST',
       url: `/api/intents/${intent.id}/answer`,
@@ -1122,6 +1147,9 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       decision: { id: string; answer: string };
     }>();
     expect(answeredBody.escalation.status).toBe('answered');
+    await expect
+      .poll(async () => (await escalationNotifications())[0]?.resolvedAt?.getTime() ?? 0)
+      .toBeGreaterThan(0);
     expect(memorySpy.decisions).toEqual([
       expect.objectContaining({ decisionId: answeredBody.decision.id, answer: 'SQLite' }),
     ]);
@@ -1272,11 +1300,14 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       .poll(async () => (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status)
       .toBe('failed');
     expect((await currentJob(first.id)).status).toBe('failed');
-    expect((await currentJob(sibling.id)).status).toBe('cancelled');
+    await expect.poll(async () => (await currentJob(sibling.id)).status).toBe('cancelled');
 
-    const carried = await harness.db.select().from(findings).where(eq(findings.intentId, intent.id));
-    expect(carried.map((row) => row.status)).toEqual(['carried']);
-
+    await expect
+      .poll(async () => {
+        const rows = await harness.db.select().from(findings).where(eq(findings.intentId, intent.id));
+        return rows.map((row) => row.status);
+      })
+      .toEqual(['carried']);
     await expect
       .poll(
         async () =>
@@ -1454,4 +1485,187 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(response.body).toContain('intentra_runners_online 1');
     expect(response.body).toContain('intentra_job_attempts_total 1');
   }, 20_000);
+
+  it('runner disconnect notifies its owner and attached project owners once per episode', async () => {
+    const { owner, cookie } = await setupProject();
+    const alpha = await seedProject(harness.db, owner.id, 'alpha');
+    const otherOwner = await seedUser(harness.db, { name: 'Other Alpha Owner' });
+    await harness.db.insert(projectMembers).values({ projectId: alpha.id, userId: otherOwner.id, role: 'owner' });
+    const viewer = await seedUser(harness.db, { name: 'Alpha Viewer' });
+    await harness.db.insert(projectMembers).values({ projectId: alpha.id, userId: viewer.id, role: 'viewer' });
+
+    const runner = await registerRunner(cookie, 'build-box', 'alpha');
+    const mock = await createMockRunner(runner.runnerId, runner.token);
+    mock.send(HELLO);
+    await expect
+      .poll(async () => {
+        const [row] = await harness.db.select().from(runners).where(eq(runners.id, runner.runnerId));
+        return row?.status;
+      })
+      .toBe('online');
+
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: alpha.id,
+        title: 'Runner jobs',
+        statement: 'Two jobs are attached to the runner',
+        status: 'building',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (!intent) throw new Error('intent insert returned no row');
+    const [jobOne] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        runnerId: runner.runnerId,
+        runtime: 'test',
+        status: 'running',
+        attempt: 1,
+        startedAt: new Date(),
+        leaseUntil: new Date(Date.now() + 60_000),
+      })
+      .returning();
+    const [jobTwo] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        runnerId: runner.runnerId,
+        runtime: 'test',
+        status: 'offered',
+        attempt: 1,
+        leaseUntil: new Date(Date.now() + 60_000),
+      })
+      .returning();
+    if (!jobOne || !jobTwo) throw new Error('job insert returned no row');
+
+    const offlineRows = async (): Promise<readonly NotificationRow[]> =>
+      harness.db.select().from(notifications).where(eq(notifications.kind, 'runner_offline'));
+
+    mock.close();
+    await expect.poll(async () => (await offlineRows()).length, { timeout: 5000 }).toBe(2);
+
+    const episodeOne = await offlineRows();
+    const episodeOneKey = episodeOne[0]?.episodeKey;
+    if (episodeOneKey === undefined) throw new Error('episode key is missing');
+    expect(new Set(episodeOne.map((row) => row.episodeKey))).toEqual(new Set([episodeOneKey]));
+    const ownerEpisodeOne = episodeOne.filter((row) => row.userId === owner.id);
+    expect(ownerEpisodeOne).toHaveLength(1);
+    expect(ownerEpisodeOne[0]).toMatchObject({
+      projectId: null,
+      title: 'build-box',
+      runnerId: runner.runnerId,
+    });
+    expect(episodeOne.every((row) => row.runnerId === runner.runnerId)).toBe(true);
+    const otherEpisodeOne = episodeOne.filter((row) => row.userId === otherOwner.id);
+    expect(otherEpisodeOne).toHaveLength(1);
+    expect(otherEpisodeOne[0]).toMatchObject({ projectId: alpha.id, title: 'build-box' });
+    expect(episodeOne.filter((row) => row.userId === viewer.id)).toHaveLength(0);
+    const otherProjectId = otherEpisodeOne[0]?.projectId;
+    if (otherProjectId === null || otherProjectId === undefined) {
+      throw new Error('the attached-project row lost its project');
+    }
+    const [alphaRow] = await harness.db.select().from(projects).where(eq(projects.id, otherProjectId));
+    expect(alphaRow?.key).toBe('alpha');
+
+    const idle = await registerRunner(cookie, 'idle-box');
+    const idleMock = await createMockRunner(idle.runnerId, idle.token);
+    idleMock.close();
+    await expect.poll(() => harness.app.orchestrator.hub.online(idle.runnerId), { timeout: 5000 }).toBe(false);
+    expect(await offlineRows()).toHaveLength(2);
+    expect((await offlineRows()).filter((row) => row.userId === owner.id)).toHaveLength(1);
+    expect((await offlineRows()).filter((row) => row.userId === otherOwner.id)).toHaveLength(1);
+
+    await harness.db
+      .update(jobs)
+      .set({
+        status: 'running',
+        runnerId: runner.runnerId,
+        startedAt: new Date(),
+        leaseUntil: new Date(Date.now() + 60_000),
+      })
+      .where(eq(jobs.id, jobOne.id));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const later = await createMockRunner(runner.runnerId, runner.token);
+    later.close();
+    await expect.poll(async () => (await offlineRows()).length, { timeout: 5000 }).toBe(4);
+
+    const bothEpisodes = await offlineRows();
+    expect(bothEpisodes.filter((row) => row.userId === owner.id)).toHaveLength(2);
+    expect(bothEpisodes.filter((row) => row.userId === otherOwner.id)).toHaveLength(2);
+    expect(bothEpisodes.filter((row) => row.userId === viewer.id)).toHaveLength(0);
+    expect(new Set(bothEpisodes.map((row) => row.episodeKey)).size).toBe(2);
+
+    const episodeTwoKey = bothEpisodes.find((row) => row.episodeKey !== episodeOneKey)?.episodeKey;
+    if (episodeTwoKey === undefined) throw new Error('the second episode key is missing');
+    const redeliveredJob = await currentJob(jobOne.id);
+    await notifyRunnerOffline(
+      { db: harness.db, events: harness.events, now: harness.now },
+      {
+        runnerId: runner.runnerId,
+        runnerName: 'build-box',
+        runnerOwnerId: owner.id,
+        jobs: [redeliveredJob],
+        episodeAt: episodeTwoKey,
+      },
+    );
+    expect(await offlineRows()).toHaveLength(4);
+    expect((await offlineRows()).filter((row) => row.userId === owner.id)).toHaveLength(2);
+  }, 30_000);
+
+  it('runs the notification cleanup once per UTC day', async () => {
+    let clock = new Date('2026-11-28T00:00:00.000Z');
+    const cleanup = await createHarness({}, { memory: fakeMemory(), now: () => clock });
+    try {
+      const owner = await seedUser(cleanup.db, { name: 'Cleanup Owner' });
+      const project = await seedProject(cleanup.db, owner.id, 'alpha');
+      await cleanup.db.insert(notifications).values([
+        {
+          userId: owner.id,
+          projectId: project.id,
+          kind: 'escalation',
+          sourceId: randomUUID(),
+          title: 'From August 29',
+          createdAt: new Date('2026-08-29T00:00:00.000Z'),
+        },
+        {
+          userId: owner.id,
+          projectId: project.id,
+          kind: 'escalation',
+          sourceId: randomUUID(),
+          title: 'From August 30',
+          createdAt: new Date('2026-08-30T00:00:00.000Z'),
+        },
+        {
+          userId: owner.id,
+          projectId: project.id,
+          kind: 'escalation',
+          sourceId: randomUUID(),
+          title: 'From August 31',
+          createdAt: new Date('2026-08-31T00:00:00.000Z'),
+        },
+      ]);
+      const keptTitles = async (): Promise<readonly string[]> =>
+        (
+          await cleanup.db
+            .select({ title: notifications.title })
+            .from(notifications)
+            .orderBy(notifications.createdAt)
+        ).map((row) => row.title);
+
+      await cleanup.app.orchestrator.sweep();
+      expect(await keptTitles()).toEqual(['From August 30', 'From August 31']);
+
+      const sameDay = await keptTitles();
+      await cleanup.app.orchestrator.sweep();
+      expect(await keptTitles()).toEqual(sameDay);
+
+      clock = new Date('2026-11-29T00:00:00.000Z');
+      await cleanup.app.orchestrator.sweep();
+      expect(await keptTitles()).toEqual(['From August 31']);
+    } finally {
+      await cleanup.close();
+    }
+  }, 30_000);
 });

@@ -24,15 +24,19 @@ export const SHELL_ROUTES: readonly MiniRoute[] = [
   { path: "/runners", element: <h1>Runner’ы</h1> },
   { path: "/memory", element: <h1>Память</h1> },
   { path: "/settings", element: <h1>Настройки</h1> },
+  { path: "/notifications", element: <h1>Уведомления</h1> },
 ]
 
-export const installShellApi = (): void => {
+const emptyNotifications = { items: [], nextCursor: null, unreadCount: 0 }
+
+export const installShellApi = (): ReturnType<typeof installApiMock> =>
   installApiMock({
     "GET /api/me/context": () => jsonResponse(meContext),
     "GET /api/auth/me": () => jsonResponse(meContext.user),
     "GET /api/today": () => jsonResponse(today),
+    "GET /api/notifications": () => jsonResponse(emptyNotifications),
+    "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
   })
-}
 
 export const renderMiniRouter = async (
   initialPath: string,

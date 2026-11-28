@@ -1,4 +1,5 @@
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { act, configure, screen, waitFor, within } from "@testing-library/react"
+
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../i18n"
@@ -19,6 +20,8 @@ import {
 } from "../test/fixtures"
 import { installShellApi } from "../test/miniRouter"
 import { renderApp } from "../test/render"
+
+configure({ asyncUtilTimeout: 5_000 })
 
 type ApiMock = ReturnType<typeof installApiMock>
 
@@ -90,6 +93,19 @@ const bothRequiresYou = {
     awaitingAcceptance: [awaitingIntentSummary],
   },
   inMotion: [],
+}
+
+const installMedia = (matches: boolean): void => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("(max-width: 767px)") ? matches : false,
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }))
 }
 
 describe("TodayPage", () => {
@@ -396,6 +412,35 @@ describe("TodayPage", () => {
 
     await waitFor(() => {
       expect(calls(mock, "GET", "/api/today")).toHaveLength(2)
+    })
+  })
+
+  it("renders the mobile notification link and hides the top-bar bell", async () => {
+    installMedia(true)
+    install({
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 2 }),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 2 }),
+    })
+
+    const phoneView = renderApp("/today")
+
+    const link = await screen.findByRole("link", { name: "Уведомления" })
+    expect(link).toHaveAttribute("href", "/notifications")
+    expect(await within(link).findByText("2")).toBeInTheDocument()
+    expect(document.querySelector("header .p-topbar__bell")).toBeNull()
+    phoneView.unmount()
+
+    installMedia(false)
+    install({
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 2 }),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 2 }),
+    })
+    renderApp("/today")
+
+    await waitFor(() => {
+      expect(document.querySelector(".p-topbar__bell")).not.toBeNull()
     })
   })
 })

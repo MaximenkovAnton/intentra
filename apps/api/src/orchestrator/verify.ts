@@ -17,6 +17,7 @@ import {
 import { HttpError } from '../errors.js';
 import { resetAcceptance } from '../intents/acceptance.js';
 import { transitionIntent, type Actor } from '../intents/service.js';
+import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
 import { cancelIntentJobs, carryOpenFindings, type OrchestratorDeps } from './jobs.js';
 
@@ -106,6 +107,7 @@ export async function acceptIntent(
 ): Promise<AcceptResult> {
   const verified = await assertAcceptable(deps.db, intent);
   const accepted = await transitionIntent(deps, actor, intent, 'accepted');
+  await notifyAcceptanceResolved(deps, accepted.id);
   const wake = await humanWaitMs(deps.db, intent.id);
   const decisionRows = await deps.db
     .select({
@@ -163,6 +165,7 @@ export async function reworkIntent(
     await resetAcceptance(tx, intent.id);
     return transitionIntent(deps, actor, intent, target, tx);
   });
+  await notifyAcceptanceResolved(deps, updated.id);
   await recordAudit(deps.db, {
     actorKind: 'user',
     actorId: actor.id,

@@ -1,8 +1,6 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { useProjectEvents, useUserEvents } from "../api/events"
-import type { EventStreamStatus } from "../api/events"
 import { useIntentList, useMeContext } from "../api/readModels"
 import type { IntentFilters } from "../api/readModels"
 import { INTENT_STATUSES, STAGE_KINDS } from "../api/types"
@@ -10,6 +8,7 @@ import type { IntentStatus, StageKindValue } from "../api/types"
 import { canEdit } from "../auth/permissions"
 import { IntentCreateDialog } from "../components/IntentCreateDialog"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
+import { useShellStream } from "../components/shell/ShellStreamContext"
 import { formatDuration } from "../i18n/format"
 import { Badge, Banner, Button, DataTable, EmptyState, Select, Skeleton } from "../ui/primitives"
 import { intentTone } from "../ui/status"
@@ -22,41 +21,16 @@ type IntentsSearch = {
   stage?: StageKindValue
 }
 
-type StreamStatusListener = (status: EventStreamStatus) => void
-
-const UserStream = ({ onStatus }: { onStatus: StreamStatusListener }) => {
-  const status = useUserEvents()
-  useEffect(() => {
-    onStatus(status)
-  }, [onStatus, status])
-  return null
-}
-
-const ProjectStream = ({
-  projectKey,
-  onStatus,
-}: {
-  projectKey: string
-  onStatus: StreamStatusListener
-}) => {
-  const status = useProjectEvents(projectKey)
-  useEffect(() => {
-    onStatus(status)
-  }, [onStatus, status])
-  return null
-}
-
 export const IntentsPage = () => {
   const { t, i18n } = useTranslation()
   const search = useSearch({ strict: false }) as IntentsSearch
   const navigate = useNavigate()
   const context = useMeContext()
   const online = useOnline()
-  const [status, setStatus] = useState<EventStreamStatus>("connecting")
+  const status = useShellStream()
   const [cursor, setCursor] = useState<string | null>(null)
   const [isCreating, setIsCreating] = useState(false)
 
-  const projectKey = search.project ?? null
   const filters: IntentFilters = {
     project: search.project,
     status: search.status,
@@ -131,11 +105,6 @@ export const IntentsPage = () => {
 
   return (
     <section className="p-screen" aria-labelledby="intents-title">
-      {projectKey === null ? (
-        <UserStream onStatus={setStatus} />
-      ) : (
-        <ProjectStream projectKey={projectKey} onStatus={setStatus} />
-      )}
       <header className="p-screen__header">
         <div className="p-screen__heading">
           <h1 id="intents-title">{t("intents.title")}</h1>

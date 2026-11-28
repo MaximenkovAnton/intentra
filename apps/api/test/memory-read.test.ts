@@ -299,7 +299,7 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
   });
 
   it('publishes memory.updated on claim create and validate', async () => {
-    const events: { type: string; projectId: string; data?: Record<string, unknown> }[] = [];
+    const events: { type: string; projectId: string | null; data?: Record<string, unknown> }[] = [];
     const unsubscribe = harness.events.subscribe((event) => {
       if (event.type === 'memory.updated') events.push(event);
     });

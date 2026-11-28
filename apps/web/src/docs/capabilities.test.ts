@@ -17,6 +17,7 @@ const CAPABILITY_IDS = [
   "web-runners",
   "web-memory",
   "web-settings",
+  "web-notifications",
 ] as const
 
 const OWNERS = new Set([
@@ -98,7 +99,7 @@ describe("capability map", () => {
     expect(existsSync(join(repoRoot, indexPath))).toBe(true)
     const rows = parseRows(read(indexPath))
 
-    expect(rows).toHaveLength(9)
+    expect(rows).toHaveLength(10)
     expect(rows.map((row) => row.id)).toEqual([...CAPABILITY_IDS])
 
     for (const row of rows) {
@@ -179,5 +180,43 @@ describe("capability map", () => {
     ]) {
       expect(delivered).toContain(path)
     }
+  })
+
+  it("maps ten capabilities including web-notifications", () => {
+    const rows = parseRows(read(indexPath))
+    expect(rows).toHaveLength(10)
+
+    const notifications = rows.find((row) => row.id === "web-notifications")
+    expect(notifications).toBeDefined()
+    if (notifications === undefined) throw new Error("web-notifications row is missing")
+    expect(notifications.status).toBe("status: delivered")
+    expect(notifications.owner).toBe("pulse-notifications-inapp")
+    expect(notifications.file).toBe("web-notifications.md")
+
+    const markdown = read(`docs/capabilities/${notifications.file}`)
+    for (const path of [
+      "apps/web/src/pages/NotificationsPage.tsx",
+      "apps/web/src/components/shell/NotificationBell.tsx",
+      "apps/web/src/components/shell/NotificationRow.tsx",
+      "apps/web/src/components/shell/NotificationToasts.tsx",
+      "apps/web/src/components/shell/useIsCompact.ts",
+      "apps/api/src/routes/notifications.ts",
+      "apps/api/src/read-models/notifications.ts",
+      "apps/api/src/notifications/service.ts",
+      "packages/contracts/src/notifications.ts",
+      "apps/api/test/notifications.test.ts",
+      "apps/api/test/notifications-sse.test.ts",
+      "packages/contracts/test/notifications.test.ts",
+      "apps/web/src/components/shell/NotificationBell.test.tsx",
+      "apps/web/src/pages/NotificationsPage.test.tsx",
+    ]) {
+      expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
+    }
+
+    const shell = read("docs/capabilities/web-app-shell.md")
+    expect(shell).not.toContain("There is no bell")
+
+    const runners = read("docs/capabilities/web-runners.md")
+    expect(runners).toContain("/runners?runner=")
   })
 })

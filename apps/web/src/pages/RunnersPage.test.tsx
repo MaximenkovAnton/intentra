@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
+
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { i18n } from "../i18n"
@@ -16,6 +17,8 @@ import {
 } from "../test/fixtures"
 import { installShellApi } from "../test/miniRouter"
 import { renderApp } from "../test/render"
+
+configure({ asyncUtilTimeout: 5_000 })
 
 type FetchMock = ReturnType<typeof installApiMock>
 
@@ -273,5 +276,28 @@ describe("RunnersPage", () => {
     await waitFor(() => {
       expect(countPath(fetchMock, "/api/runners")).toBe(2)
     })
+  })
+
+  it("opens the runner detail from the runner query parameter", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const fetchMock = installApiMock(runnerRoutes())
+    const view = renderApp(`/runners?runner=${runnerId}`)
+
+    const sheet = await screen.findByRole("dialog")
+    expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
+    expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
+    view.unmount()
+
+    const unknownRunnerId = "00000000-0000-4000-8000-0000000000ff"
+    installShellApi()
+    const unknownMock = installApiMock(runnerRoutes())
+    renderApp(`/runners?runner=${unknownRunnerId}`)
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+    expect(countPath(unknownMock, `/api/runners/${unknownRunnerId}`)).toBe(0)
   })
 })

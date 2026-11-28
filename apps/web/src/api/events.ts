@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { QueryClient } from "@tanstack/react-query"
-import type { SseEvent } from "./types"
+import type { NotificationItem, SseEvent } from "./types"
 
 const SSE_EVENT_TYPES = [
   "intent.updated",
@@ -12,6 +12,8 @@ const SSE_EVENT_TYPES = [
   "finding.created",
   "runner.updated",
   "memory.updated",
+  "notification.created",
+  "notification.read",
 ] as const
 
 export const RECONNECT_BASE_MS = 1_000
@@ -19,16 +21,34 @@ export const RECONNECT_MAX_MS = 30_000
 
 export type EventStreamStatus = "connecting" | "open" | "error"
 
+export type NotificationArrival = {
+  id: string
+  kind: NotificationItem["kind"]
+  title: string
+  unreadCount: number
+  intentId: string | null
+  runnerId: string | null
+}
+
 const INVALIDATION_PREFIXES: Record<SseEvent["type"], readonly (readonly string[])[]> = {
-  "intent.updated": [["intents"], ["today"]],
-  "stage.updated": [["intents"], ["today"]],
-  "job.updated": [["intents"], ["today"]],
+  "intent.updated": [["intents"], ["today"], ["notifications"]],
+  "stage.updated": [["intents"], ["today"], ["notifications"]],
+  "job.updated": [["intents"], ["today"], ["notifications"]],
   "escalation.created": [["intents"], ["today"]],
-  "escalation.answered": [["intents"], ["today"]],
+  "escalation.answered": [["intents"], ["today"], ["notifications"]],
   "finding.created": [["intents"], ["today"]],
   "runner.updated": [["runners"], ["projects", "runners"], ["today"]],
   "memory.updated": [["memory"]],
+  "notification.created": [["notifications"]],
+  "notification.read": [["notifications"]],
 }
+
+const NOTIFICATION_KINDS: readonly NotificationItem["kind"][] = [
+  "escalation",
+  "acceptance",
+  "gate_failed",
+  "runner_offline",
+]
 
 const reload = (queryClient: QueryClient, type: SseEvent["type"]): void => {
   for (const queryKey of INVALIDATION_PREFIXES[type]) {
@@ -39,6 +59,36 @@ const reload = (queryClient: QueryClient, type: SseEvent["type"]): void => {
 const isSseType = (value: string): value is SseEvent["type"] =>
   SSE_EVENT_TYPES.some((type) => type === value)
 
+const isNotificationKind = (value: unknown): value is NotificationItem["kind"] =>
+  typeof value === "string" && NOTIFICATION_KINDS.some((kind) => kind === value)
+
+const optionalId = (value: unknown): string | null => (typeof value === "string" ? value : null)
+
+const parseNotificationArrival = (frame: SseEvent): NotificationArrival | null => {
+  if (frame.type !== "notification.created") return null
+  const data = frame.data ?? {}
+  const id = data["notificationId"]
+  const kind = data["kind"]
+  const title = data["title"]
+  const unreadCount = data["unreadCount"]
+  if (
+    typeof id !== "string" ||
+    !isNotificationKind(kind) ||
+    typeof title !== "string" ||
+    typeof unreadCount !== "number"
+  ) {
+    return null
+  }
+  return {
+    id,
+    kind,
+    title,
+    unreadCount,
+    intentId: optionalId(data["intentId"]),
+    runnerId: optionalId(data["runnerId"]),
+  }
+}
+
 const streamUrl = (projectKey: string | null, lastEventId: string | null): string => {
   const params = new URLSearchParams()
   if (projectKey !== null && projectKey.length > 0) params.set("project", projectKey)
@@ -47,9 +97,18 @@ const streamUrl = (projectKey: string | null, lastEventId: string | null): strin
   return query === "" ? "/api/events" : `/api/events?${query}`
 }
 
-const useEventStream = (projectKey: string | null, enabled: boolean): EventStreamStatus => {
+const useEventStream = (
+  projectKey: string | null,
+  enabled: boolean,
+  onNotification?: (notification: NotificationArrival) => void,
+): EventStreamStatus => {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<EventStreamStatus>("connecting")
+  const notificationHandler = useRef(onNotification)
+
+  useEffect(() => {
+    notificationHandler.current = onNotification
+  }, [onNotification])
 
   useEffect(() => {
     if (!enabled || typeof EventSource === "undefined") return
@@ -87,9 +146,13 @@ const useEventStream = (projectKey: string | null, enabled: boolean): EventStrea
           try {
             const parsed: unknown = JSON.parse(message.data)
             if (typeof parsed === "object" && parsed !== null && "type" in parsed) {
-              const eventType = (parsed as SseEvent).type
-              if (isSseType(eventType)) {
-                reload(queryClient, eventType)
+              const frame = parsed as SseEvent
+              if (isSseType(frame.type)) {
+                reload(queryClient, frame.type)
+                if (frame.type === "notification.created") {
+                  const arrival = parseNotificationArrival(frame)
+                  if (arrival !== null) notificationHandler.current?.(arrival)
+                }
                 return
               }
             }
@@ -116,5 +179,9 @@ const useEventStream = (projectKey: string | null, enabled: boolean): EventStrea
 
 export const useProjectEvents = (projectKey: string | null): EventStreamStatus =>
   useEventStream(projectKey, projectKey !== null && projectKey.length > 0)
+
+export const useShellEvents = (
+  onNotification?: (notification: NotificationArrival) => void,
+): EventStreamStatus => useEventStream(null, true, onNotification)
 
 export const useUserEvents = (): EventStreamStatus => useEventStream(null, true)

@@ -45,7 +45,8 @@ These are the routes registered in `src/router.tsx`:
 | `/projects/:key/runners` | project runners tab | `GET /api/projects/:key/runners`, registration-token mutation |
 | `/projects/:key/intents` | redirects to `/intents?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
-| `/runners` | all runners available to the user; detail loads on demand | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
+| `/runners` (`?runner=`) | all runners available to the user; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
+| `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
 | `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
 | `/settings` | profile, language, theme and the animation preference | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 
@@ -58,14 +59,10 @@ The intent subtree is `/intents/:id` plus `/intents/:id/spec`, `/intents/:id/cri
 
 ## Planned (owner)
 
-These routes are not registered yet; each row names the board task that owns it:
-
-| Route | Surface | Owner |
-|---|---|---|
-| `/notifications` | in-app notification centre, bell and unread counters | `pulse-notifications-inapp` |
-
-The intent overview case file and the `?office=1` drawer remain with `pulse-intent-workspace`; the
-index of `/intents/:id` keeps the current intent body until that task ships.
+No product route is planned: the notification inbox is registered (see the route table above) and
+owned by `pulse-notifications-inapp`. The intent overview case file and the `?office=1` drawer
+remain with `pulse-intent-workspace`; the index of `/intents/:id` keeps the current intent body
+until that task ships.
 
 ## Read-model APIs
 
@@ -86,6 +83,10 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
 | `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |
+| `GET /api/notifications` | the caller's inbox, newest-first pages of 50 (max) with `nextCursor` and `unreadCount`; `?unread=true` filters, `sort=unread_first` serves the bell |
+| `GET /api/notifications/unread-count` | the caller's unread count for the badge |
+| `PATCH /api/notifications/{id}/read` | mark one owned row read; idempotent, a non-owner or hidden row is `404` |
+| `POST /api/notifications/read-all` | mark every unread unresolved owned row read and return `updated` |
 | `GET /api/projects/:key/memory/bundle` | the project claims (newest first, `?status=`/`?intent=` narrow) and the newest decisions |
 | `GET /api/intents/:id/memory` | the claims and decisions attached to one intent |
 | `GET /api/memory/health` | per-service `falkordb`/`qdrant`/`ollama` state behind `degraded` |
@@ -111,7 +112,9 @@ sidebar (six sections plus «Новый интент»), the 72 px rail with ico
 five slots (Сегодня, Интенты, Runner’ы, Память, «Ещё») and three permanent polite live regions.
 The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
 `Ctrl+Enter` new-tab, `Escape` and a Tab trap; it stays closed while the «Ещё» sheet or the avatar
-menu is open. Bell and unread counters are intentionally absent until the read models exist.
+menu is open. Above the phone breakpoint the top bar carries the notification bell with the `99+`
+badge and a 360 px popover; below it the Today header carries the inbox link and the «Ещё» sheet
+lists the inbox (see Notifications).
 
 Preferences are local: `localStorage["intentra.theme"]` (`light`, `dark`, `system`; dark default,
 written before paint), `localStorage["intentra.language"]` (`ru`, `en`) and
@@ -142,15 +145,59 @@ authorisation.
 
 ## Realtime
 
-`src/api/events.ts` opens one `EventSource` per surface and never two. Global surfaces — Today,
-`/intents` without `?project=` and `/runners` — open the user-scoped stream `GET /api/events` (no
-`project` query); project-owned surfaces open `/api/events?project=<key>`. Both listen to every
-contract event type, invalidate the affected query prefixes (`intents*`, `today`, `runners`,
-`memory`) and reconnect with exponential backoff from 1 s to 30 s, passing the last event id.
-The hook returns the connection status, so a surface renders the honest «live updates paused»
-banner and writes the same line into `#live-connectivity` (the connectivity live region); the
-offline banner comes from `window` `online`/`offline` events. The stream is not cached across a
-project change.
+`src/api/events.ts` opens one `EventSource` per tab and the shell owns it: every authenticated route
+shares one user-scoped `GET /api/events` stream (no `project` query) and pages read its status from
+the shell context instead of opening their own. The project-scoped hook `useProjectEvents` stays in
+`src/api/events.ts` with its tests, but no page imports it. The stream listens to every contract
+event type, invalidates the affected query prefixes (`intents*`, `today`, `runners`, `memory`,
+`notifications`) and reconnects with exponential backoff from 1 s to 30 s, passing the last event
+id. Replay and live delivery apply the same server-side filters, including the recipient filter for
+the two notification types. The stream status drives the honest «live updates paused» banner and
+the `#live-connectivity` live region; the offline banner comes from `window` `online`/`offline`
+events. The stream is not cached across a project change.
+
+## Notifications
+
+The inbox is a durable per-user pointer to four decisions: escalation opened, acceptance ready,
+gate failed, runner offline. Recipients are the acting roles — escalation and gate failed: project
+`owner` + `editor`; acceptance: project `owner`; runner offline: the runner owner plus the owners of
+the attached projects — the actor is never notified of their own action, and viewers get nothing.
+Rows survive a restart, resolve on their decision (answered or expired escalation, accepted or
+reworked acceptance) and leave the unread count while staying in «Все». Retention is a fixed 90-day
+window cleaned up once per UTC day.
+
+| Method/path | Returns / use |
+|---|---|
+| `GET /api/notifications?cursor&limit&unread&sort` | `NotificationList` (`items`, `nextCursor`, `unreadCount`), newest-first pages of 50 (max); `?unread=true` filters, `sort=unread_first` serves the bell and never pages |
+| `GET /api/notifications/unread-count` | `{ count }` for the bell and the Today badge |
+| `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; idempotent (an already read row keeps its `readAt`), `404` for another user's row or a hidden project |
+| `POST /api/notifications/read-all` | `{ updated, unreadCount }`; a repeated call is `updated: 0` |
+
+All four require a session; there is no project role on an inbox row. Every read applies the
+recipient predicate and the 90-day window, so another user's row and an inaccessible project's row
+are both `404`, never `403`.
+
+The two SSE types are `notification.created` and `notification.read`. Notification frames are
+recipient-addressed: they carry `recipientUserId` and `projectId: null` (the row may point at a
+project, but the frame is not project-scoped), so the user stream delivers them only to their
+recipient — live and on SSE replay, fail-closed when `recipientUserId` is absent — and the
+project-scoped stream never carries them. `notification.read` is published only when a mark-read
+actually changed `readAt`, and resolving a row publishes no frame; the four state-changing types
+(`escalation.answered`, `intent.updated`, `job.updated`, `stage.updated`) invalidate
+`["notifications"]` instead.
+
+The shell owns the single `EventSource` for the whole tab. Above 768 px the top bar renders the
+bell: badge `99+`, a 360 px popover of five `sort=unread_first` rows, «Отметить всё прочитанным»,
+«Все уведомления →» and `Esc` returning focus. On the phone the top bar omits the bell; the Today
+header links to `/notifications` with the count and the «Ещё» sheet lists the inbox. Arrival toasts
+cover only `escalation` and `acceptance` (with «Открыть»); gate-failed and runner-offline arrivals
+only move the badge, and the toast stack caps at 3.
+
+The inbox renders a skeleton while loading, «Новых уведомлений нет…» when empty, an inline error
+with «Повторить» on a cold failure, and the cached last page with «Журнал уведомлений недоступен —
+показаны сохранённые данные» when a refetch fails. Offline it keeps the TanStack Query cache and
+shows «Нет связи. Показаны последние загруженные данные.»; the inbox is never assembled from SSE
+events.
 
 ## Diff summary and privacy
 
@@ -187,8 +234,8 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   `returnTo`, boot error, pending screen, every authenticated route in the shell, legacy redirects,
   intent deep links, titles and `h1` focus), `src/auth/returnTo.test.ts`,
   `src/components/{SignedInRedirect,SessionExpiryRedirect}.test.tsx`,
-  `src/pages/{LandingPage,LoginPage,AuthErrorPage,SettingsPage}.test.tsx`,
-  `src/components/shell/{AppShell,TopBar,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher}.test.tsx`,
+  `src/pages/{LandingPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
+  `src/components/shell/{AppShell,TopBar,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
   `src/motion/motion.test.tsx`, and the doc/design gates `src/docs/{docs,capabilities,deploy}.test.ts`,
   `src/styles/token-hygiene.test.ts`.
 - End-to-end (Playwright, mocked API and mocked Pocket ID redirect): `e2e/smoke.spec.ts` proves the

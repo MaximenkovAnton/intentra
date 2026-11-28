@@ -1,33 +1,110 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { screen, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
-import { installApiMock, jsonResponse } from "../../test/apiMock"
-import { meContext, today } from "../../test/fixtures"
+import { intentId, isoNow, userId } from "../../test/fixtures"
 import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { renderApp } from "../../test/render"
 import { AppShell } from "./AppShell"
 
+type Listener = (event: MessageEvent<string>) => void
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  readonly url: string
+  closed = false
+  onopen: (() => void) | null = null
+  onerror: (() => void) | null = null
+  private readonly listeners = new Map<string, Listener[]>()
+
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.instances.push(this)
+  }
+
+  addEventListener(type: string, listener: Listener): void {
+    const current = this.listeners.get(type) ?? []
+    current.push(listener)
+    this.listeners.set(type, current)
+  }
+
+  close(): void {
+    this.closed = true
+  }
+
+  emit(type: string, data: unknown, lastEventId = ""): void {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener({ data: JSON.stringify(data), lastEventId } as MessageEvent<string>)
+    }
+  }
+}
+
+const originalEventSource = globalThis.EventSource
+
+const stubEventSource = (): void => {
+  FakeEventSource.instances = []
+  globalThis.EventSource = FakeEventSource as unknown as typeof EventSource
+}
+
 const readStyles = (name: string): string =>
   readFileSync(resolve(process.cwd(), "src/styles", name), "utf8")
 
-const requestsTo = (fetchMock: ReturnType<typeof installApiMock>, method: string, path: string) =>
-  fetchMock.mock.calls.filter(([request]) => {
+const requestsTo = (fetchMock: ReturnType<typeof installShellApi>, method: string, path: string) =>  fetchMock.mock.calls.filter(([request]) => {
     const url = new URL(request.url, "http://localhost")
     return request.method.toUpperCase() === method && url.pathname === path
   })
 
+const mediaQuery = (matches: boolean): MediaQueryList =>
+  ({
+    matches,
+    media: "(max-width: 767px)",
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }) as MediaQueryList
+
+type Arrival = {
+  kind: "escalation" | "acceptance" | "gate_failed" | "runner_offline"
+  title: string
+  sequence: number
+}
+
+const arrivalFrame = ({ kind, title, sequence }: Arrival) => ({
+  id: `evt-${String(sequence)}`,
+  type: "notification.created",
+  projectId: null,
+  recipientUserId: userId,
+  at: isoNow,
+  data: {
+    notificationId: `00000000-0000-4000-8000-0000000002${String(sequence).padStart(2, "0")}`,
+    kind,
+    title,
+    unreadCount: sequence,
+    intentId,
+    runnerId: null,
+  },
+})
+
+const toastCount = (): number => document.querySelectorAll(".p-toast").length
+
 describe("AppShell", () => {
+  afterEach(() => {
+    if (originalEventSource === undefined) {
+      delete (globalThis as { EventSource?: typeof EventSource }).EventSource
+    } else {
+      globalThis.EventSource = originalEventSource
+    }
+    vi.restoreAllMocks()
+  })
+
   it("resolves the shell from /api/me/context once", async () => {
     await i18n.changeLanguage("ru")
-    installShellApi()
-    const fetchMock = installApiMock({
-      "GET /api/me/context": () => jsonResponse(meContext),
-      "GET /api/auth/me": () => jsonResponse(meContext.user),
-      "GET /api/today": () => jsonResponse(today),
-    })
+    const fetchMock = installShellApi()
     const user = userEvent.setup()
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Alpha/ })
@@ -72,7 +149,6 @@ describe("AppShell", () => {
     expect(screen.getByRole("button", { name: "Меню пользователя" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Alpha/ })).toHaveAttribute("aria-haspopup", "menu")
     expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(3)
-    expect(document.querySelector('a[href="/notifications"]')).toBeNull()
 
     const tokens = readStyles("tokens.css")
     expect(tokens).toContain("--sidebar-width: 240px")
@@ -105,5 +181,90 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: "Перейти к содержимому" })).toHaveFocus()
 
     view.unmount()
+  })
+
+  it("opens exactly one user EventSource for the whole shell", async () => {
+    await i18n.changeLanguage("ru")
+    stubEventSource()
+    installShellApi()
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(FakeEventSource.instances[0]?.url).toBe("/api/events")
+    expect(FakeEventSource.instances[0]?.url).not.toContain("project=")
+
+    await user.click(screen.getByRole("button", { name: "Уведомления" }))
+    await waitFor(() => {
+      expect(document.querySelector(".p-notification-popover")).not.toBeNull()
+    })
+
+    expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
+  it("renders the bell only above the phone breakpoint", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const matchMedia = vi.spyOn(window, "matchMedia").mockReturnValue(mediaQuery(true))
+
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+    expect(document.querySelector(".p-topbar__bell")).toBeNull()
+
+    cleanup()
+    matchMedia.mockReturnValue(mediaQuery(false))
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+    const topBar = document.querySelector(".p-topbar")
+    expect(topBar?.querySelector(".p-topbar__bell")).not.toBeNull()
+  })
+
+  it("toasts only escalation and acceptance arrivals", async () => {
+    await i18n.changeLanguage("ru")
+    stubEventSource()
+    installShellApi()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+
+    const source = FakeEventSource.instances[0]
+    if (source === undefined) throw new Error("expected the user EventSource")
+
+    const frames: Arrival[] = [
+      { kind: "escalation", title: "Alpha rollout", sequence: 1 },
+      { kind: "acceptance", title: "Хранить интенты", sequence: 2 },
+      { kind: "gate_failed", title: "Гейт сборки", sequence: 3 },
+      { kind: "runner_offline", title: "build-box", sequence: 4 },
+      { kind: "escalation", title: "Согласовать релиз", sequence: 5 },
+      { kind: "escalation", title: "Ответить по памяти", sequence: 6 },
+    ]
+    const expectedCounts = [1, 2, 2, 2, 3, 3]
+
+    frames.forEach((frame, index) => {
+      act(() => {
+        source.emit("notification.created", arrivalFrame(frame))
+      })
+      expect(toastCount(), `toast count after frame ${String(index + 1)}`).toBe(
+        expectedCounts[index],
+      )
+    })
+
+    const toasts = Array.from(document.querySelectorAll<HTMLElement>(".p-toast"))
+    expect(toasts).toHaveLength(3)
+    for (const toast of toasts) {
+      expect(toast).toHaveAttribute("role", "status")
+    }
+
+    const first = toasts[0]
+    expect(first?.textContent).toContain("Требует ответа")
+    expect(first?.textContent).toContain("Alpha rollout")
+    expect(within(first as HTMLElement).getByRole("button", { name: "Открыть" })).toBeInTheDocument()
+
+    const acceptance = toasts.find((toast) => toast.textContent?.includes("Хранить интенты"))
+    expect(acceptance).toBeDefined()
+    expect(
+      within(acceptance as HTMLElement).getByRole("button", { name: "Открыть" }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
   })
 })

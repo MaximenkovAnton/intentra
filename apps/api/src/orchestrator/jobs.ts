@@ -311,13 +311,20 @@ export async function requeueExpiredLeases(deps: OrchestratorDeps, now: Date): P
   return requeued;
 }
 
-export async function requeueRunnerJobs(deps: OrchestratorDeps, runnerId: string, now: Date): Promise<number> {
+export async function requeueRunnerJobs(
+  deps: OrchestratorDeps,
+  runnerId: string,
+  now: Date,
+): Promise<readonly JobRow[]> {
   const rows = await deps.db
     .select()
     .from(jobs)
     .where(and(eq(jobs.runnerId, runnerId), inArray(jobs.status, ['offered', 'running'])));
-  for (const job of rows) await requeueJob(deps, job, now, 'runner disconnected', true);
-  return rows.length;
+  const requeued: JobRow[] = [];
+  for (const job of rows) {
+    if ((await requeueJob(deps, job, now, 'runner disconnected', true)) === 'requeued') requeued.push(job);
+  }
+  return requeued;
 }
 
 export async function cancelIntentJobs(deps: OrchestratorDeps, intent: IntentRow): Promise<readonly JobRow[]> {

@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState } from "react"
 import type { FormEvent, KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useProjectEvents } from "../api/events"
 import {
   useAcceptIntent,
   useCancelIntent,
@@ -172,7 +171,6 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const cancelButtonRef = useRef<HTMLButtonElement>(null)
   const [isReworking, setIsReworking] = useState(false)
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false)
-  useProjectEvents(projectKey)
 
   const closeCancelConfirm = () => {
     setIsConfirmingCancel(false)

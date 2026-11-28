@@ -14,6 +14,9 @@ import { projectMembers } from '../db/schema.js';
 const formatEvent = (event: SseEvent): string =>
   `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
 
+const isNotificationEvent = (event: SseEvent): boolean =>
+  event.type === 'notification.created' || event.type === 'notification.read';
+
 export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
@@ -75,8 +78,12 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
       reply.raw.flushHeaders();
       for (const event of deps.events.replay(lastEventId)) {
         if (project !== null) {
-          if (event.projectId === project.id) reply.raw.write(formatEvent(event));
-        } else if (allowed.has(event.projectId)) {
+          if (!isNotificationEvent(event) && event.projectId === project.id) {
+            reply.raw.write(formatEvent(event));
+          }
+        } else if (isNotificationEvent(event)) {
+          if (event.recipientUserId === user.id) reply.raw.write(formatEvent(event));
+        } else if (event.projectId !== null && allowed.has(event.projectId)) {
           reply.raw.write(formatEvent(event));
         }
       }
@@ -98,7 +105,12 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
       };
       const send = (event: SseEvent): void => {
         if (closed) return;
-        if (project !== null && event.projectId !== project.id) return;
+        const notification = isNotificationEvent(event);
+        if (notification) {
+          if (project !== null || event.recipientUserId !== user.id) return;
+        } else if (project !== null && event.projectId !== project.id) {
+          return;
+        }
         enqueue(async () => {
           if (closed) return;
           if (project !== null) {
@@ -115,7 +127,11 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
             return;
           }
           allowed = current;
-          if (!allowed.has(event.projectId)) return;
+          if (notification) {
+            reply.raw.write(formatEvent(event));
+            return;
+          }
+          if (event.projectId === null || !allowed.has(event.projectId)) return;
           reply.raw.write(formatEvent(event));
         });
       };

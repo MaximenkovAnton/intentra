@@ -1,7 +1,17 @@
-import { act, render } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { RECONNECT_BASE_MS, RECONNECT_MAX_MS, useProjectEvents, useUserEvents } from "./events"
+import {
+  ShellStreamProvider,
+  useShellStream,
+} from "../components/shell/ShellStreamContext"
+import {
+  RECONNECT_BASE_MS,
+  RECONNECT_MAX_MS,
+  useProjectEvents,
+  useShellEvents,
+  useUserEvents,
+} from "./events"
 
 type Listener = (event: MessageEvent<string>) => void
 
@@ -232,5 +242,103 @@ describe("useUserEvents", () => {
       expect(FakeEventSource.instances, `reconnects at ${delay} ms`).toHaveLength(before + 1)
     }
     expect(RECONNECT_MAX_MS).toBe(30_000)
+  })
+})
+
+const shellFrame = (type: string) => ({
+  id: `evt-${type}`,
+  type,
+  projectId: null,
+  at: "2026-01-01T00:00:00.000Z",
+  data: {
+    notificationId: "00000000-0000-4000-8000-000000000021",
+    kind: "escalation",
+    title: "Alpha rollout",
+    unreadCount: 1,
+    intentId: null,
+    runnerId: null,
+  },
+})
+
+describe("useShellEvents", () => {
+  beforeEach(() => {
+    FakeEventSource.instances = []
+    vi.stubGlobal("EventSource", FakeEventSource)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it("invalidates the notifications query on notification and state-changing frames", () => {
+    const queryClient = createClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const ShellHook = () => {
+      useShellEvents()
+      return null
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ShellHook />
+      </QueryClientProvider>,
+    )
+    expect(FakeEventSource.instances[0]?.url).toBe("/api/events")
+    const source = FakeEventSource.instances[0]
+    if (source === undefined) throw new Error("expected the user EventSource")
+
+    const stateChanging = ["escalation.answered", "intent.updated", "job.updated", "stage.updated"]
+    const notificationTypes = ["notification.created", "notification.read"]
+    for (const type of [...notificationTypes, ...stateChanging]) {
+      invalidate.mockClear()
+      act(() => {
+        source.emit(type, shellFrame(type))
+      })
+      expect(invalidate, `${type} invalidates notifications`).toHaveBeenCalledWith({
+        queryKey: ["notifications"],
+      })
+      if (stateChanging.includes(type)) {
+        expect(invalidate, `${type} keeps intents`).toHaveBeenCalledWith({
+          queryKey: ["intents"],
+        })
+        expect(invalidate, `${type} keeps today`).toHaveBeenCalledWith({
+          queryKey: ["today"],
+        })
+      }
+    }
+  })
+
+  it("pages consume the shell stream status", () => {
+    const Page = () => {
+      const status = useShellStream()
+      return <p>{`stream:${status}`}</p>
+    }
+    const ShellHarness = () => {
+      const status = useShellEvents()
+      return (
+        <ShellStreamProvider status={status}>
+          <Page />
+        </ShellStreamProvider>
+      )
+    }
+    render(
+      <QueryClientProvider client={createClient()}>
+        <ShellHarness />
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByText("stream:connecting")).toBeInTheDocument()
+    const source = FakeEventSource.instances[0]
+    if (source === undefined) throw new Error("expected the user EventSource")
+
+    act(() => {
+      source.onopen?.()
+    })
+    expect(screen.getByText("stream:open")).toBeInTheDocument()
+
+    act(() => {
+      source.fireError()
+    })
+    expect(screen.getByText("stream:error")).toBeInTheDocument()
   })
 })

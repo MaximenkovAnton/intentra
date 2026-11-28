@@ -17,6 +17,7 @@ import { JobPayloadSchema, PlanSchema } from '@intentra/contracts';
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
+import { notifyEscalationCreated, notifyEscalationResolved } from '../notifications/service.js';
 import {
   artifacts,
   decisions,
@@ -494,6 +495,7 @@ export async function expireDueEscalations(
       projectId: intent.projectId,
       data: { id: updated.id, intentId: intent.id, status: 'expired', decisionId: decision.id },
     });
+    await notifyEscalationResolved(deps, updated.id);
   }
   if (expired.length > 0) {
     publishIntent(deps, intent);
@@ -553,6 +555,13 @@ export async function escalate(
     action: 'intent.escalate',
     target: intent.id,
     meta: { trigger: input.trigger, escalationId: created.id },
+  });
+  await notifyEscalationCreated(deps, {
+    escalationId: created.id,
+    intentId: intent.id,
+    projectId: intent.projectId,
+    title: intent.title,
+    actorUserId: actor.id,
   });
   return created;
 }
@@ -635,6 +644,7 @@ export async function answerEscalation(
     target: intent.id,
     meta: { escalationId: updated.id, decisionId: decision.id },
   });
+  await notifyEscalationResolved(deps, updated.id);
   return { escalation: toEscalationDto(updated), decision: toDecisionDto(decision) };
 }
 
