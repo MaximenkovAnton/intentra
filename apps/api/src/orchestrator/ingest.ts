@@ -79,6 +79,7 @@ const intentsDeps = (deps: OrchestratorDeps): IntentDeps => ({
   events: deps.events,
   memory: deps.memory,
   now: deps.now,
+  ...(deps.channels === undefined ? {} : { channels: deps.channels }),
 });
 export async function handleRunnerMessage(
   deps: OrchestratorDeps,

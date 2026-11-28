@@ -59,3 +59,14 @@ the one user EventSource every route shares; the phone surfaces reach the inbox 
 header link and the «Ещё» sheet. Details are in
 [`docs/development/web-ui.md`](../development/web-ui.md#notifications) and
 [`docs/adr/0006-in-app-notifications.md`](../adr/0006-in-app-notifications.md).
+
+## Push worker and sign-out
+
+The authenticated shell registers `/sw.js` exactly once on mount through
+`registerChannelWorker()` — with `?sw=1` in development or in a production build — and never in a
+public or signed-out render (`AC-CH-22`). The sign-out path revokes this browser's push
+subscription before the logout request through `revokeChannelPush()`: the `PushSubscription` is
+unsubscribed once and the sign-out still completes when that call rejects (`AC-CH-30`). Both
+helpers live in `apps/web/src/channels/push.ts`; the worker itself, the VAPID pair and the delivery
+semantics are recorded in
+[`docs/adr/0007-notification-channels.md`](../adr/0007-notification-channels.md).

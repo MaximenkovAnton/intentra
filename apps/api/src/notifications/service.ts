@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, lt } from 'drizzle-orm';
 import type { NotificationKind, ProjectRole } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
+import type { Channels } from '../channels/service.js';
 import type { Database } from '../db/client.js';
 import {
   NOTIFICATION_RETENTION_DAYS,
@@ -19,7 +20,9 @@ import {
 
 export { NOTIFICATION_RETENTION_DAYS, NOTIFICATION_RETENTION_MS };
 
-export type NotificationDeps = Pick<AppDeps, 'db' | 'events' | 'now'>;
+export type NotificationDeps = Pick<AppDeps, 'db' | 'events' | 'now'> & {
+  readonly channels?: Channels;
+};
 
 const RECIPIENT_ROLES: Record<NotificationKind, readonly ProjectRole[]> = {
   escalation: ['owner', 'editor'],
@@ -109,6 +112,7 @@ async function insertAndPublish(
       },
     });
   }
+  await deps.channels?.enqueue(inserted);
   return inserted;
 }
 

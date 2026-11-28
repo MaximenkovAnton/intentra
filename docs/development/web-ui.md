@@ -48,7 +48,8 @@ These are the routes registered in `src/router.tsx`:
 | `/runners` (`?runner=`) | all runners available to the user; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
 | `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
-| `/settings` | profile, language, theme and the animation preference | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
+| `/settings` | profile, language, theme, the animation preference and the «Каналы уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
+| `/settings/notifications` | notification channels: availability and browser-permission banners, the 4×3 matrix with read-only in-app cells, quiet hours (switch, start/end, IANA zone) and the push device list | `GET/PATCH /api/channels`, `PATCH /api/auth/me`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
@@ -199,6 +200,61 @@ with «Повторить» on a cold failure, and the cached last page with «�
 shows «Нет связи. Показаны последние загруженные данные.»; the inbox is never assembled from SSE
 events.
 
+## Notification channels
+
+Three out-of-band channels extend the inbox: Web Push (VAPID), Telegram through one operator bot
+and Email over SMTP. A notification is offered to every channel enabled for its kind in a 4×3
+matrix (the four kinds × `inApp`/`push`/`telegram`/`email`); the in-app cell is read-only, a
+channel the deployment has not configured is shown as unavailable, and delivery never blocks the
+request that produced the decision. An app-owned worker ticks every 5 s: a transient failure
+retries at `min(1000 * 2^attempts, 300000)` ms up to five attempts, a push endpoint answering
+`410`, `404` or `403` is deleted and the delivery failed, and only pending rows whose notification
+is still unread and unresolved are sent. A run of non-escalation rows is condensed into one 08:00
+digest per enabled channel (count, `kind · project · title` lines, one `/notifications` link).
+Details are in [`docs/adr/0007-notification-channels.md`](../adr/0007-notification-channels.md).
+
+Quiet hours are `22:00–08:00` in the profile IANA zone (`users.timezone`, `UTC` fallback),
+compared as a local `[start, end)` window that may cross midnight. An escalation passes through,
+the other three kinds are held and delivered at 08:00, not at the quiet-hours end. The zone has
+one writer: `PATCH /api/auth/me {timezone}`; `PATCH /api/channels` never stores it.
+
+| Method/path | Returns / use |
+|---|---|
+| `GET /api/channels` | `ChannelSettings`: four preferences with defaults merged, quiet hours `{enabled,start,end,timezone}`, `digestHour:"08:00"`, channel availability, the VAPID public key and the caller's push subscriptions |
+| `PATCH /api/channels` | `{preferences?, quietHours?}` (validated, no `timezone`) → merged `ChannelSettings`; never writes `users.timezone` |
+| `POST /api/channels/push/subscriptions` | `{endpoint, keys, label?}` → the caller's subscription `201`; same-endpoint upsert, another user's endpoint moves to the caller and the cap is 20 |
+| `DELETE /api/channels/push/subscriptions/{id}` | `{removed:true}`; another user's id is `404` |
+| `POST /api/channels/telegram/link` | a single-use 8-character code, the `t.me/<bot>?start=<code>` deep link and `expiresAt`; invalidates the previous unconsumed code, three issues per hour |
+| `DELETE /api/channels/telegram/link` | `{linked:false, username:null}`; delivery to the chat stops |
+| `POST /api/webhooks/telegram` | the Bot API update with `X-Telegram-Bot-Api-Secret-Token`; `/start <code>` links the chat, always `200 {ok:true}` once the secret matches, `401` without it and 60 requests/minute |
+| `GET /api/channels/email/unsubscribe?token=` | a session-less `text/html` confirmation page; turns all four `email_enabled` off idempotently |
+| `POST /api/channels/email/unsubscribe?token=` | the RFC 8058 one-click target, `{emailDisabled:true}` without a session |
+
+The channel configuration is optional and paired: an incomplete group is a startup `ConfigError`,
+an absent group means the channel is unavailable, and Web Push needs no environment at all — the
+first start generates and stores one VAPID pair.
+
+| Variable | Rule |
+|---|---|
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | both or neither; the 87-character public and 43-character private base64url pair; the environment pair wins over the generated one |
+| `VAPID_SUBJECT` | an `https:` or `mailto:` contact; defaults to `mailto:noreply@<PUBLIC_URL host>` |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | all three or none; username `[A-Za-z0-9_]{5,32}`; the 16–256 character secret is the `setWebhook` `secret_token`, compared in constant time |
+| `SMTP_URL`, `EMAIL_FROM`, `EMAIL_UNSUBSCRIBE_SECRET` | all three or none; an `smtp:`/`smtps:` URL, the sender address, and a secret of at least 32 characters that signs the one-click unsubscribe token |
+
+Payload privacy is one rule for all three channels: one builder emits the deep link, the kind, the
+project name and the title only. A push payload is exactly `{kind, projectName, title, deepLink}`
+(body `project · title`, at most 2048 bytes); the question, spec, answers, findings, paths, diffs,
+logs and tokens are never included. Email and Telegram render the same fields, and the API never
+serves the VAPID private key, the bot token, the webhook secret, the SMTP URL or the unsubscribe
+secret.
+
+`/settings/notifications` is a lazy route reached from the `/settings` link «Каналы уведомлений».
+The authenticated shell registers `/sw.js` exactly once (with `?sw=1` in development or in a
+production build) through `registerChannelWorker()`, and the sign-out path revokes this browser's
+push subscription before the logout request through `revokeChannelPush()`, best-effort: the
+sign-out completes even when the unsubscribe rejects. The worker shows the push notification with
+its deep link and closes and focuses or opens the matching route on click.
+
 ## Diff summary and privacy
 
 The Build tab renders `diffSummary` from the stored job result: file paths, statuses, additions
@@ -212,8 +268,9 @@ Some screens stay reachable and explain the state where the control plane has no
 
 - **Today.** `/today` renders the read-model sections; the `Today` contract carries no memory
   items, so the memory card links to `/memory?project=` instead of inventing data.
-- **Settings.** User and organisation management is delegated to Pocket ID; settings shows
-  identity, language, theme and animation only.
+- **Settings.** User and organisation management is delegated to Pocket ID; `/settings` shows
+  identity, language, theme and animation, plus the «Каналы уведомлений» link to
+  `/settings/notifications`, where the channel matrix, quiet hours and push devices live.
 - **Artifacts.** There is no artifacts endpoint; diff summary and links are read from `job.result`.
 - **AUTH_MODE=dev indicator.** `AUTH_MODE` is server-side only; `/api/auth/me` exposes no auth mode.
 

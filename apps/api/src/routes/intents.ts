@@ -75,7 +75,13 @@ const SYSTEM_ACTOR: Actor = { kind: 'system', id: 'system:expiry' };
 
 export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
-  const intentDeps: IntentDeps = { db: deps.db, events: deps.events, memory: deps.memory, now: deps.now };
+  const intentDeps: IntentDeps = {
+    db: deps.db,
+    events: deps.events,
+    memory: deps.memory,
+    now: deps.now,
+    channels: deps.channels,
+  };
 
   typed.get(
     '/api/intents',

@@ -8,6 +8,8 @@ import { buildApp } from '../src/app.js';
 import { createLogger } from '../src/logger.js';
 import { EventBus } from '../src/events/bus.js';
 import { createMemory, type MemoryApi } from '../src/memory/index.js';
+import { createChannels, type Channels } from '../src/channels/service.js';
+import type { ChannelTransportOverrides } from '../src/channels/transports.js';
 import { createOidcService, type OidcService } from '../src/auth/oidc.js';
 import { createSession, SESSION_COOKIE } from '../src/auth/session.js';
 import { provisionUser } from '../src/auth/provisioning.js';
@@ -32,6 +34,7 @@ export function baseEnv(overrides: Record<string, string> = {}): NodeJS.ProcessE
 
 export interface Harness {
   readonly app: FastifyInstance;
+  readonly channels: Channels;
   readonly db: Database;
   readonly pool: Pool;
   readonly config: AppConfig;
@@ -46,6 +49,7 @@ export interface HarnessOptions {
   readonly memory?: MemoryApi;
   readonly now?: () => Date;
   readonly sseHeartbeatMs?: number;
+  readonly channels?: ChannelTransportOverrides;
 }
 
 export async function createHarness(
@@ -62,7 +66,7 @@ export async function createHarness(
   if (options.memory !== undefined) memory = options.memory;
   else if (owned !== null) memory = owned;
   else throw new Error('memory services are required');
-  const app = await buildApp({
+  const base = {
     config,
     db,
     pool,
@@ -72,9 +76,12 @@ export async function createHarness(
     memory,
     now,
     sseHeartbeatMs: options.sseHeartbeatMs,
-  });
+  };
+  const channels = createChannels(base, { transports: options.channels });
+  const app = await buildApp({ ...base, channels });
   return {
     app,
+    channels,
     db,
     pool,
     config,

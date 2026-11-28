@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next"
 import { useMe } from "../api/queries"
 import { LanguageChoice, ThemeChoice } from "../components/shell/PreferenceControls"
 import { useMotion } from "../motion/MotionProvider"
-import { Card, Switch } from "../ui/primitives"
+import { Card, ListRow, Switch } from "../ui/primitives"
 
 export const SettingsPage = () => {
   const { t } = useTranslation()
@@ -48,6 +48,13 @@ export const SettingsPage = () => {
           label={t("settings.animation")}
         />
         <p className="p-field__hint">{t("settings.animationHint")}</p>
+      </Card>
+
+      <Card title={t("settings.notificationsTitle")}>
+        <ListRow
+          title={t("settings.notificationsLink")}
+          href="/settings/notifications"
+        />
       </Card>
 
       <Card title={t("settings.usersTitle")}>

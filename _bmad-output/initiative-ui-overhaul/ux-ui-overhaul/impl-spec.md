@@ -59,7 +59,7 @@ Email), PWA/offline — на реальных read-model API, с обеими т
 | pulse-memory | feature-delivery | pulse-entry-shell, pulse-read-models | Полная память: поиск, граф, claims, свежесть, degraded, память интента |
 | pulse-notifications-inapp | spec-driven-delivery | pulse-entry-shell, pulse-read-models, pulse-today-intents | Таблицы/read model, inbox, колокол, unread, user SSE, тосты |
 | pulse-channels | spec-driven-delivery | pulse-notifications-inapp | Web Push/VAPID, Telegram link/bot, Email SMTP, предпочтения, тихие часы, безопасность |
-| pulse-pwa | spec-driven-delivery | pulse-entry-shell, pulse-notifications-inapp, pulse-channels | Manifest, SW, install/update, offline shell, кэш, push handler, nginx/CSP |
+| pulse-pwa | spec-driven-delivery | pulse-entry-shell, pulse-notifications-inapp, pulse-channels | Manifest, install/update, offline shell, кэш, расширение `sw.js` (push-handler уже создан в `pulse-channels`), nginx/CSP |
 | pulse-e2e-hardening | test-authoring | pulse-intent-workspace, pulse-memory, pulse-channels, pulse-pwa | Три сценария, a11y/контраст/390/320/200%/reduced motion, редиректы, доки, bundle |
 
 ## DoD
@@ -72,10 +72,11 @@ Email), PWA/offline — на реальных read-model API, с обеими т
   bottom sheets, sticky actions.
 - Read-model API: OpenAPI, сгенерированный web-клиент, RBAC, миграции, тесты; никаких N+1
   на Today/Intents; AC/DoD статусы обновляются в verify/rework, приёмка правдива.
-- Уведомления: in-app inbox переживает рестарт; push доставляется на desktop и установленную
-  PWA; Telegram link одноразовый; email opt-out; тихие часы по таймзоне; payload без кода/диффов.
-- PWA: установка, offline shell, update-тост, кэш чистится при logout, nginx-заголовки и CSP
-  проверены в собранном образе, не только в dev.
+- Уведомления: in-app inbox переживает рестарт; push доставляется на desktop (обработчик SW,
+  deep link); Telegram link одноразовый; email opt-out; тихие часы по таймзоне; payload без
+  кода/диффов.
+- PWA: установка, offline shell, update-тост, push на установленной PWA, кэш чистится при logout,
+  nginx-заголовки и CSP проверены в собранном образе, не только в dev.
 - i18n RU/EN без захардкоженных строк; `lang`, плюрализация, aria-ключи.
 - Никаких raw hex/px для цветов/шрифтов вне токенов; `prefers-reduced-motion`.
 - `pnpm -w typecheck`, `lint`, `test`, `build`; `cargo fmt --check`, `cargo clippy -D warnings`,

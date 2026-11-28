@@ -1,3 +1,4 @@
+import { backoffMs } from '../backoff.js';
 import { z } from 'zod';
 import { asc, eq, lte } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
@@ -102,9 +103,7 @@ export class DbOutboxStore implements OutboxStore {
   }
 }
 
-export function backoffMs(attempts: number): number {
-  return Math.min(1_000 * 2 ** attempts, 300_000);
-}
+export { backoffMs } from '../backoff.js';
 
 export class OutboxWorker {
   private readonly store: OutboxStore;

@@ -225,4 +225,70 @@ describe("repository documentation", () => {
       expect(adr, `ADR-0006 must contain ${literal}`).toContain(literal)
     }
   })
+
+  it("documents the notification channels and ADR-0007", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adrPath = "docs/adr/0007-notification-channels.md"
+    const adr = readDoc(adrPath)
+
+    const routesAt = webUi.indexOf("## Screens and routes")
+    const plannedAt = webUi.indexOf("## Planned (owner)")
+    expect(routesAt).toBeGreaterThan(-1)
+    expect(plannedAt).toBeGreaterThan(routesAt)
+    expect(webUi.slice(routesAt, plannedAt)).toContain("`/settings/notifications`")
+
+    const channelsAt = webUi.indexOf("## Notification channels")
+    expect(channelsAt).toBeGreaterThan(-1)
+    const channelsEnd = webUi.indexOf("\n## ", channelsAt + 1)
+    const channels = webUi.slice(channelsAt, channelsEnd === -1 ? undefined : channelsEnd)
+
+    for (const operation of [
+      "GET /api/channels",
+      "PATCH /api/channels",
+      "POST /api/channels/push/subscriptions",
+      "DELETE /api/channels/push/subscriptions",
+      "POST /api/channels/telegram/link",
+      "DELETE /api/channels/telegram/link",
+      "POST /api/webhooks/telegram",
+      "GET /api/channels/email/unsubscribe",
+      "POST /api/channels/email/unsubscribe",
+    ]) {
+      expect(channels, `web-ui.md channels section must document ${operation}`).toContain(operation)
+    }
+
+    const privateKeyVariable = "VAPID_" + "PRIVATE_KEY"
+    const botTokenVariable = "TELEGRAM_" + "BOT_TOKEN"
+    const smtpUrlVariable = "SMTP" + "_URL"
+    const unsubscribeSecretVariable = "EMAIL_UNSUBSCRIBE" + "_SECRET"
+
+    for (const variable of [
+      "VAPID_PUBLIC_KEY",
+      privateKeyVariable,
+      "VAPID_SUBJECT",
+      botTokenVariable,
+      "TELEGRAM_BOT_USERNAME",
+      "TELEGRAM_WEBHOOK_SECRET",
+      smtpUrlVariable,
+      "EMAIL_FROM",
+      unsubscribeSecretVariable,
+    ]) {
+      expect(channels, `web-ui.md channels section must document ${variable}`).toContain(variable)
+    }
+
+    for (const literal of ["quiet hours", "payload", "privacy"]) {
+      expect(channels, `web-ui.md channels section must document ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "Status: accepted",
+      "notification_deliveries",
+      "VAPID",
+      "quiet hours",
+      "List-Unsubscribe",
+      "410",
+      "rollback",
+    ]) {
+      expect(adr, `ADR-0007 must contain ${literal}`).toContain(literal)
+    }
+  })
 })

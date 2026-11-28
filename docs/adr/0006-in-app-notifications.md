@@ -113,3 +113,15 @@ the existing one-endpoint SSE contract.
 - Preferences are written only by SQL in this increment; the settings matrix arrives with
   `pulse-channels`. The bundle budget (180 KB gzip JS, 30 KB CSS) still applies and
   `NotificationsPage` stays a dynamic import.
+
+## Addendum — notification channels (board task `pulse-channels`, 2026-11-28)
+
+`pulse-channels` adds the out-of-band channels without changing this inbox: the rows, the recipient
+matrix, the resolve paths, the 90-day window and the two SSE types stay exactly as decided above,
+and the new delivery queue, the 4×3 matrix, Web Push/VAPID, Telegram, Email, quiet hours and the
+privacy boundary are recorded in [`docs/adr/0007-notification-channels.md`](0007-notification-channels.md).
+The two limits named in Consequences close here: `PATCH /api/channels` writes
+`push_enabled`/`telegram_enabled`/`email_enabled` while `in_app_enabled` stays read-only (so the
+"preferences only by SQL" caveat no longer applies), and sub-30 s freshness is covered by the push
+channel instead of polling. A delivery row is derived for each enabled and targetable channel and
+never replaces a notification row.

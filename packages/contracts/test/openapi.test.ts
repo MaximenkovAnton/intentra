@@ -136,4 +136,40 @@ describe('OpenAPI 3.1 document', () => {
     expect(webTypes).toContain('MemoryBundle: {');
     expect(webTypes).toContain('MemoryHealth: {');
   });
+
+  it('documents every channel path', () => {
+    const channelPaths = [
+      '/api/channels',
+      '/api/channels/push/subscriptions',
+      '/api/channels/push/subscriptions/{id}',
+      '/api/channels/telegram/link',
+      '/api/webhooks/telegram',
+      '/api/channels/email/unsubscribe',
+    ];
+    for (const path of channelPaths) {
+      expect(document.paths?.[path]).toBeDefined();
+    }
+    expect(document.paths?.['/api/channels']?.get).toBeDefined();
+    expect(document.paths?.['/api/channels']?.patch).toBeDefined();
+    expect(document.paths?.['/api/channels/push/subscriptions']?.post).toBeDefined();
+    expect(document.paths?.['/api/channels/push/subscriptions/{id}']?.delete).toBeDefined();
+    expect(document.paths?.['/api/channels/telegram/link']?.post).toBeDefined();
+    expect(document.paths?.['/api/channels/telegram/link']?.delete).toBeDefined();
+    expect(document.paths?.['/api/webhooks/telegram']?.post).toBeDefined();
+    expect(document.paths?.['/api/channels/email/unsubscribe']?.get).toBeDefined();
+    expect(document.paths?.['/api/channels/email/unsubscribe']?.post).toBeDefined();
+    expect(document.components?.schemas?.ChannelSettings).toBeDefined();
+
+    const committed = JSON.parse(read('packages/contracts/openapi.json')) as typeof document;
+    expect(Object.keys(committed.paths ?? {})).toEqual(expect.arrayContaining(channelPaths));
+    expect(Object.keys(committed.components?.schemas ?? {})).toEqual(
+      expect.arrayContaining(['ChannelSettings']),
+    );
+
+    const webTypes = read('apps/web/src/api/schema.d.ts');
+    expect(webTypes).toContain('"/api/channels"');
+    expect(webTypes).toContain('"/api/channels/push/subscriptions"');
+    expect(webTypes).toContain('"/api/webhooks/telegram"');
+    expect(webTypes).toContain('ChannelSettings: {');
+  });
 });

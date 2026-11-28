@@ -307,10 +307,15 @@ describe.skipIf(!hasDatabase)('notifications migration', () => {
       const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
         entries: { tag: string }[];
       };
-      expect(journal.entries.at(-1)?.tag).toMatch(/^0006_/);
+      expect(journal.entries.some((entry) => /^0006_/.test(entry.tag))).toBe(true);
       expect(existsSync(join(drizzleDir, 'meta', '0006_snapshot.json'))).toBe(true);
 
-      // 3. The committed rollback drops both tables.
+      const laterUpSql = readFileSync(channelsMigrationFile(), 'utf8');
+      const laterDownSql = readFileSync(
+        join(drizzleDir, 'rollback', '0007_channels.down.sql'),
+        'utf8',
+      );
+      for (const statement of downStatements(laterDownSql)) await pool.query(statement);
       const downSql = readFileSync(
         join(drizzleDir, 'rollback', '0006_notifications.down.sql'),
         'utf8',
@@ -318,10 +323,188 @@ describe.skipIf(!hasDatabase)('notifications migration', () => {
       for (const statement of downStatements(downSql)) await pool.query(statement);
       for (const table of notificationTableNames) expect(await tableExists(pool, table)).toBe(false);
 
-      // 4. Re-apply the up SQL directly: both tables and the eight indexes return.
       for (const statement of statements) await pool.query(statement);
       for (const table of notificationTableNames) expect(await tableExists(pool, table)).toBe(true);
       expect((await notificationIndexDefs(pool)).size).toBe(Object.keys(notificationIndexes).length);
+      expect(upStatements(upSql)[0]).toBe("SET lock_timeout = '10s';");
+      for (const statement of upStatements(laterUpSql)) await pool.query(statement);
+      for (const table of channelTableNames) expect(await tableExists(pool, table)).toBe(true);
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+const channelTableNames = [
+  'notification_deliveries',
+  'push_subscriptions',
+  'telegram_link_codes',
+  'telegram_links',
+  'notification_settings',
+  'vapid_keys',
+] as const;
+
+const channelDropOrder = [
+  'notification_deliveries',
+  'telegram_link_codes',
+  'telegram_links',
+  'push_subscriptions',
+  'notification_settings',
+  'vapid_keys',
+] as const;
+
+const channelPreferenceColumns: Record<string, string> = {
+  push_enabled: 'true',
+  telegram_enabled: 'false',
+  email_enabled: 'false',
+};
+
+const channelUniqueIndexes: Record<string, string> = {
+  notification_deliveries_notification_channel_uq: '(notification_id, channel)',
+  push_subscriptions_endpoint_uq: '(endpoint)',
+  telegram_link_codes_code_hash_uq: '(code_hash)',
+  telegram_links_chat_id_uq: '(chat_id)',
+};
+
+async function preferenceColumns(pool: MigrationPool): Promise<UserColumn[]> {
+  const result = await pool.query<UserColumn>(
+    `select column_name, is_nullable, column_default
+       from information_schema.columns
+      where table_schema = 'public' and table_name = 'notification_preferences'
+        and column_name = any($1::text[])
+      order by column_name`,
+    [Object.keys(channelPreferenceColumns)],
+  );
+  return result.rows;
+}
+
+async function channelIndexDefs(pool: MigrationPool): Promise<ReadonlyMap<string, string>> {
+  const result = await pool.query<IndexRow>(
+    `select indexname, indexdef from pg_indexes
+      where schemaname = 'public' and indexname = any($1::text[])`,
+    [Object.keys(channelUniqueIndexes)],
+  );
+  return new Map(result.rows.map((row) => [row.indexname, row.indexdef]));
+}
+
+function channelsMigrationFile(): string {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0007_.*\.sql$/.test(file))
+    .sort();
+  expect(files).toHaveLength(1);
+  const [file] = files;
+  if (file === undefined) throw new Error('no 0007_*.sql migration found');
+  return join(drizzleDir, file);
+}
+
+async function inAppEnabled(pool: MigrationPool, userId: string): Promise<boolean | null> {
+  const result = await pool.query<{ in_app_enabled: boolean }>(
+    `select in_app_enabled from notification_preferences where user_id = $1 and kind = 'escalation'`,
+    [userId],
+  );
+  return result.rows[0]?.in_app_enabled ?? null;
+}
+
+describe.skipIf(!hasDatabase)('channels migration', () => {
+  it('applies, rolls back and re-applies the channels migration', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      for (const table of channelTableNames) expect(await tableExists(pool, table)).toBe(true);
+
+      const columns = await preferenceColumns(pool);
+      expect(columns.map((column) => column.column_name)).toEqual([
+        'email_enabled',
+        'push_enabled',
+        'telegram_enabled',
+      ]);
+      for (const [name, expectedDefault] of Object.entries(channelPreferenceColumns)) {
+        const column = columns.find((candidate) => candidate.column_name === name);
+        expect(column).toBeDefined();
+        expect(column?.is_nullable).toBe('NO');
+        expect(column?.column_default).toContain(expectedDefault);
+      }
+
+      const indexes = await channelIndexDefs(pool);
+      expect(indexes.size).toBe(Object.keys(channelUniqueIndexes).length);
+      for (const [name, expectedColumns] of Object.entries(channelUniqueIndexes)) {
+        const definition = indexes.get(name);
+        expect(definition).toBeDefined();
+        expect(definition).toContain('CREATE UNIQUE INDEX');
+        expect(definition).toContain(expectedColumns);
+      }
+
+      const deliveriesChannelCheck = await pool.query<{ definition: string }>(
+        `select pg_get_constraintdef(oid) as definition
+           from pg_constraint
+          where conname = 'notification_deliveries_channel_check'
+            and conrelid = 'public.notification_deliveries'::regclass`,
+      );
+      expect(deliveriesChannelCheck.rows).toHaveLength(1);
+      expect(deliveriesChannelCheck.rows[0]?.definition ?? '').toContain('push');
+
+      const deliveriesStatusCheck = await pool.query<{ definition: string }>(
+        `select pg_get_constraintdef(oid) as definition
+           from pg_constraint
+          where conname = 'notification_deliveries_status_check'
+            and conrelid = 'public.notification_deliveries'::regclass`,
+      );
+      expect(deliveriesStatusCheck.rows).toHaveLength(1);
+      for (const status of ['pending', 'held', 'sent', 'failed', 'skipped', 'digested']) {
+        expect(deliveriesStatusCheck.rows[0]?.definition ?? '').toContain(status);
+      }
+
+      const cascade = await pool.query<{ confdeltype: string }>(
+        `select confdeltype::text as confdeltype
+           from pg_constraint
+          where conname = 'notification_settings_user_id_users_id_fk' and contype = 'f'`,
+      );
+      expect(cascade.rows[0]?.confdeltype).toBe('c');
+
+      const upSql = readFileSync(channelsMigrationFile(), 'utf8');
+      const statements = upStatements(upSql);
+      expect(statements[0]).toBe("SET lock_timeout = '10s';");
+      for (const table of channelTableNames) expect(upSql).toContain(`"${table}"`);
+      expect(upSql).toMatch(/UPDATE "?notification_preferences"? SET "?in_app_enabled"? = true/);
+
+      const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+        entries: { tag: string }[];
+      };
+      expect(journal.entries.at(-1)?.tag).toMatch(/^0007_/);
+      expect(existsSync(join(drizzleDir, 'meta', '0007_snapshot.json'))).toBe(true);
+
+      const user = await pool.query<{ id: string }>(
+        `insert into users (idp_subject, email, name) values ($1, $2, $3)
+         on conflict (idp_subject) do update set name = excluded.name returning id`,
+        ['channels-migration-subject', 'channels-migration@example.com', 'Channels Migration'],
+      );
+      const userId = user.rows[0]?.id;
+      if (userId === undefined) throw new Error('preference seed inserted no user');
+      await pool.query(
+        `insert into notification_preferences (user_id, kind, in_app_enabled) values ($1, 'escalation', false)
+         on conflict (user_id, kind) do update set in_app_enabled = false`,
+        [userId],
+      );
+      expect(await inAppEnabled(pool, userId)).toBe(false);
+
+      const downSql = readFileSync(join(drizzleDir, 'rollback', '0007_channels.down.sql'), 'utf8');
+      const down = downStatements(downSql);
+      expect(down[0]).toBe("SET lock_timeout = '10s';");
+      const dropOrder = channelDropOrder.map((table) =>
+        down.findIndex((statement) => statement.includes(`"${table}"`)),
+      );
+      expect(dropOrder).toEqual([...dropOrder].sort((a, b) => a - b));
+      expect(down.findIndex((statement) => statement.includes('push_enabled'))).toBeGreaterThan(
+        dropOrder[dropOrder.length - 1] ?? -1,
+      );
+      for (const statement of down) await pool.query(statement);
+      for (const table of channelTableNames) expect(await tableExists(pool, table)).toBe(false);
+      expect(await preferenceColumns(pool)).toHaveLength(0);
+
+      for (const statement of statements) await pool.query(statement);
+      for (const table of channelTableNames) expect(await tableExists(pool, table)).toBe(true);
+      expect((await channelIndexDefs(pool)).size).toBe(Object.keys(channelUniqueIndexes).length);
+      expect(await preferenceColumns(pool)).toHaveLength(3);
+      expect(await inAppEnabled(pool, userId)).toBe(true);
       expect(upStatements(upSql)[0]).toBe("SET lock_timeout = '10s';");
     } finally {
       await pool.end();

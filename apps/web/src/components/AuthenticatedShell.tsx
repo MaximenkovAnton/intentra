@@ -1,6 +1,7 @@
 import { Outlet } from "@tanstack/react-router"
-import { lazy, Suspense } from "react"
+import { lazy, Suspense, useEffect } from "react"
 import { useTranslation } from "react-i18next"
+import { registerChannelWorker } from "../channels/push"
 import { SessionExpiryRedirect } from "./SessionExpiryRedirect"
 
 const LazyAppShell = lazy(() =>
@@ -9,6 +10,10 @@ const LazyAppShell = lazy(() =>
 
 export const AuthenticatedShell = () => {
   const { t } = useTranslation()
+
+  useEffect(() => {
+    void registerChannelWorker()
+  }, [])
 
   return (
     <>

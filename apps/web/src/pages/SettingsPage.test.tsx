@@ -33,4 +33,13 @@ describe("SettingsPage", () => {
     expect(window.localStorage.getItem("intentra.motion")).toBe("off")
     expect(document.documentElement.dataset.motion).toBe("off")
   })
+
+  it("links to the notification channel settings", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
+    renderWithProviders(<SettingsPage />)
+
+    const link = await screen.findByRole("link", { name: "Каналы уведомлений" })
+    expect(link).toHaveAttribute("href", "/settings/notifications")
+  })
 })
