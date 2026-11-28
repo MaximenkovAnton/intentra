@@ -14,6 +14,7 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import type {
+  Channel,
   ClaimStatus,
   DecisionStatus,
   EscalationOption,
@@ -558,9 +559,117 @@ export const notificationPreferences = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     kind: text('kind').$type<NotificationKind>().notNull(),
     inAppEnabled: boolean('in_app_enabled').notNull().default(true),
+    pushEnabled: boolean('push_enabled').notNull().default(true),
+    telegramEnabled: boolean('telegram_enabled').notNull().default(false),
+    emailEnabled: boolean('email_enabled').notNull().default(false),
     createdAt: createdAt(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.kind] })],
+);
+
+export type DeliveryState = 'pending' | 'held' | 'sent' | 'failed' | 'skipped' | 'digested';
+
+export const notificationSettings = pgTable('notification_settings', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  quietHoursEnabled: boolean('quiet_hours_enabled').notNull().default(true),
+  quietHoursStart: text('quiet_hours_start').notNull().default('22:00'),
+  quietHoursEnd: text('quiet_hours_end').notNull().default('08:00'),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    label: text('label'),
+    createdAt: createdAt(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('push_subscriptions_endpoint_uq').on(table.endpoint),
+    index('push_subscriptions_user_idx').on(table.userId),
+  ],
+);
+
+export const telegramLinkCodes = pgTable(
+  'telegram_link_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+    consumedAt: at('consumed_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('telegram_link_codes_code_hash_uq').on(table.codeHash),
+    index('telegram_link_codes_user_created_idx').on(table.userId, table.createdAt),
+  ],
+);
+
+export const telegramLinks = pgTable(
+  'telegram_links',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    chatId: text('chat_id').notNull(),
+    username: text('username'),
+    linkedAt: timestamp('linked_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('telegram_links_chat_id_uq').on(table.chatId)],
+);
+
+export const vapidKeys = pgTable('vapid_keys', {
+  id: text('id').primaryKey().default('default'),
+  publicKey: text('public_key').notNull(),
+  privateKey: text('private_key').notNull(),
+  createdAt: createdAt(),
+});
+
+export const notificationDeliveries = pgTable(
+  'notification_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    notificationId: uuid('notification_id')
+      .notNull()
+      .references(() => notifications.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    channel: text('channel').$type<Channel>().notNull(),
+    kind: text('kind').$type<NotificationKind>().notNull(),
+    status: text('status').$type<DeliveryState>().notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: at('next_attempt_at'),
+    heldUntil: at('held_until'),
+    sentAt: at('sent_at'),
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('notification_deliveries_notification_channel_uq').on(table.notificationId, table.channel),
+    index('notification_deliveries_status_next_idx').on(table.status, table.nextAttemptAt),
+    index('notification_deliveries_user_status_idx').on(table.userId, table.status),
+    check(
+      'notification_deliveries_channel_check',
+      sql`${table.channel} in ('push', 'telegram', 'email')`,
+    ),
+    check(
+      'notification_deliveries_status_check',
+      sql`${table.status} in ('pending', 'held', 'sent', 'failed', 'skipped', 'digested')`,
+    ),
+  ],
 );
 
 export type MemoryClaimRow = typeof memoryClaims.$inferSelect;
@@ -584,3 +693,10 @@ export type JobRow = typeof jobs.$inferSelect;
 export type FindingRow = typeof findings.$inferSelect;
 export type VerdictRow = typeof verdicts.$inferSelect;
 export type ArtifactRow = typeof artifacts.$inferSelect;
+
+export type NotificationSettingsRow = typeof notificationSettings.$inferSelect;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
+export type TelegramLinkCodeRow = typeof telegramLinkCodes.$inferSelect;
+export type TelegramLinkRow = typeof telegramLinks.$inferSelect;
+export type VapidKeyRow = typeof vapidKeys.$inferSelect;
+export type NotificationDeliveryRow = typeof notificationDeliveries.$inferSelect;

@@ -219,4 +219,52 @@ describe("capability map", () => {
     const runners = read("docs/capabilities/web-runners.md")
     expect(runners).toContain("/runners?runner=")
   })
+
+  it("keeps ten rows and names the channel entry points", () => {
+    const rows = parseRows(read(indexPath))
+    expect(rows).toHaveLength(10)
+
+    const notifications = rows.find((row) => row.id === "web-notifications")
+    expect(notifications).toBeDefined()
+    if (notifications === undefined) throw new Error("web-notifications row is missing")
+    expect(notifications.status).toBe("status: delivered")
+    expect(notifications.owner).toBe("pulse-notifications-inapp")
+
+    const markdown = read(`docs/capabilities/${notifications.file}`)
+    expect(markdown).toContain("AC-CH-01")
+    expect(markdown).toContain("AC-CH-29")
+
+    for (const path of [
+      "apps/api/src/channels/",
+      "apps/api/src/routes/channels.ts",
+      "apps/api/src/routes/telegram-webhook.ts",
+      "apps/api/src/routes/email-unsubscribe.ts",
+      "packages/contracts/src/channels.ts",
+      "apps/web/src/pages/NotificationSettingsPage.tsx",
+      "apps/web/src/channels/push.ts",
+      "apps/web/public/sw.js",
+      "apps/web/src/styles/channels.css",
+    ]) {
+      expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
+    }
+
+    for (const path of [
+      "apps/api/test/channels.test.ts",
+      "apps/api/test/channels-delivery.test.ts",
+      "apps/api/test/channels-quiet-hours.test.ts",
+      "apps/api/test/channels-telegram.test.ts",
+      "apps/api/test/channels-email.test.ts",
+      "apps/api/test/channels-vapid.test.ts",
+      "apps/api/test/channels-transports.test.ts",
+      "apps/api/test/channels-security.test.ts",
+      "packages/contracts/test/channels.test.ts",
+      "apps/web/src/pages/NotificationSettingsPage.test.tsx",
+      "apps/web/src/channels/sw.test.ts",
+      "apps/web/src/channels/push.test.ts",
+      "apps/web/src/components/shell/AppShell.test.tsx",
+      "apps/web/e2e/channels.spec.ts",
+    ]) {
+      expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
+    }
+  })
 })

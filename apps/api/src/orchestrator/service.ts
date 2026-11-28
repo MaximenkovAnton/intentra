@@ -49,7 +49,13 @@ export interface Orchestrator {
 }
 
 export function createOrchestrator(deps: AppDeps): Orchestrator {
-  const orchestratorDeps: OrchestratorDeps = { db: deps.db, events: deps.events, memory: deps.memory, now: deps.now };
+  const orchestratorDeps: OrchestratorDeps = {
+    db: deps.db,
+    events: deps.events,
+    memory: deps.memory,
+    now: deps.now,
+    channels: deps.channels,
+  };
   const hub = createRunnerHub(deps);
   let ticker: NodeJS.Timeout | null = null;
   let lastCleanupDay: string | null = null;

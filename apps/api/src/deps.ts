@@ -5,8 +5,9 @@ import type { Database } from './db/client.js';
 import type { OidcService } from './auth/oidc.js';
 import type { EventBus } from './events/bus.js';
 import type { MemoryApi } from './memory/index.js';
+import type { Channels } from './channels/service.js';
 
-export interface AppDeps {
+export interface BaseDeps {
   readonly config: AppConfig;
   readonly db: Database;
   readonly pool: Pool;
@@ -16,4 +17,8 @@ export interface AppDeps {
   readonly memory: MemoryApi;
   readonly now: () => Date;
   readonly sseHeartbeatMs?: number;
+}
+
+export interface AppDeps extends BaseDeps {
+  readonly channels: Channels;
 }

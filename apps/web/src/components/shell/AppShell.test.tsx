@@ -4,7 +4,8 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
-import { intentId, isoNow, userId } from "../../test/fixtures"
+import { installApiMock, jsonResponse } from "../../test/apiMock"
+import { intentId, isoNow, meContext, userId } from "../../test/fixtures"
 import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { renderApp } from "../../test/render"
 import { AppShell } from "./AppShell"
@@ -266,5 +267,49 @@ describe("AppShell", () => {
       within(acceptance as HTMLElement).getByRole("button", { name: "Открыть" }),
     ).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+  })
+
+  it("revokes the browser push before the logout request", async () => {
+    await i18n.changeLanguage("ru")
+    const order: string[] = []
+    const unsubscribe = vi.fn(async () => {
+      order.push("unsubscribe")
+      throw new Error("unsubscribe failed")
+    })
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        getRegistration: async () => ({
+          pushManager: { getSubscription: async () => ({ unsubscribe }) },
+        }),
+      },
+    })
+    try {
+      const fetchMock = installApiMock({
+        "GET /api/me/context": () => jsonResponse(meContext),
+        "GET /api/auth/me": () => jsonResponse(meContext.user),
+        "GET /api/notifications": () =>
+          jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+        "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+        "POST /api/auth/logout": () => {
+          order.push("logout")
+          return jsonResponse({ redirectUrl: "https://idp.example.com/logout" })
+        },
+      })
+      const user = userEvent.setup()
+      await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+      await screen.findByRole("button", { name: /Alpha/ })
+
+      await user.click(screen.getByRole("button", { name: "Меню пользователя" }))
+      await user.click(await screen.findByRole("button", { name: "Выйти" }))
+
+      await waitFor(() => {
+        expect(order).toEqual(["unsubscribe", "logout"])
+      })
+      expect(unsubscribe).toHaveBeenCalledTimes(1)
+      expect(requestsTo(fetchMock, "POST", "/api/auth/logout")).toHaveLength(1)
+    } finally {
+      Reflect.deleteProperty(navigator, "serviceWorker")
+    }
   })
 })

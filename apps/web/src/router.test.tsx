@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { screen, waitFor } from "@testing-library/react"
+import type { ChannelSettings } from "@intentra/contracts"
 import { i18n } from "./i18n"
 import { installApiMock, jsonResponse } from "./test/apiMock"
 import {
@@ -41,6 +42,27 @@ const contextFor = (role: "owner" | "editor" | "viewer") => ({
   ),
 })
 
+const channelSettings: ChannelSettings = {
+  channels: {
+    push: { available: true, reason: null },
+    telegram: { available: true, reason: null },
+    email: { available: false, reason: "not_configured" },
+  },
+  preferences: [
+    { kind: "escalation", inApp: true, push: true, telegram: false, email: false },
+    { kind: "acceptance", inApp: true, push: true, telegram: false, email: false },
+    { kind: "gate_failed", inApp: true, push: true, telegram: false, email: false },
+    { kind: "runner_offline", inApp: true, push: true, telegram: false, email: false },
+  ],
+  quietHours: { enabled: true, start: "22:00", end: "08:00", timezone: "Europe/Berlin" },
+  push: {
+    publicKey: Buffer.from(new Uint8Array(65).fill(3)).toString("base64url"),
+    subscriptions: [],
+  },
+  telegram: { linked: false, username: null },
+  digestHour: "08:00",
+}
+
 const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/auth/me": () => jsonResponse(user),
   "GET /api/me/context": () => jsonResponse(contextFor(role)),
@@ -63,6 +85,7 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   [`GET /api/intents/${intentId}/overview`]: () => jsonResponse(intentOverview),
   [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
   [`GET /api/intents/${intentId}/spec/versions`]: () => jsonResponse(specVersionList),
+  "GET /api/channels": () => jsonResponse(channelSettings),
   [`GET /api/intents/${intentId}/memory`]: () =>
     jsonResponse({
       claims: [
@@ -239,6 +262,7 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string }> = [
   { path: "/runners", heading: "Runner’ы" },
   { path: "/memory", heading: "Память" },
   { path: "/settings", heading: "Настройки" },
+  { path: "/settings/notifications", heading: "Каналы уведомлений" },
 ]
 
 describe("authenticated routes", () => {
@@ -359,5 +383,46 @@ describe("authenticated routes", () => {
     await waitFor(() => {
       expect(document.title).toBe("Хранить интенты — Спека — Intentra")
     })
+  })
+
+  it("registers the push worker once in the authenticated shell", async () => {
+    await i18n.changeLanguage("ru")
+    const register = vi.fn(async () => ({ scope: "/" }))
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: { register },
+    })
+    try {
+      window.history.replaceState(null, "", "/today")
+      installApiMock(appRoutes())
+      const withoutFlag = renderApp("/today")
+      expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+      await waitFor(() => {
+        expect(register).not.toHaveBeenCalled()
+      })
+      withoutFlag.unmount()
+
+      window.history.replaceState(null, "", "/today?sw=1")
+      installApiMock(appRoutes())
+      const withFlag = renderApp("/today?sw=1")
+      expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+      await waitFor(() => {
+        expect(register).toHaveBeenCalledTimes(1)
+      })
+      expect(register).toHaveBeenCalledWith("/sw.js")
+      withFlag.unmount()
+
+      window.history.replaceState(null, "", "/today?sw=1")
+      installApiMock(appRoutes())
+      const again = renderApp("/today?sw=1")
+      expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+      await waitFor(() => {
+        expect(register).toHaveBeenCalledTimes(1)
+      })
+      again.unmount()
+    } finally {
+      Reflect.deleteProperty(navigator, "serviceWorker")
+      window.history.replaceState(null, "", "/")
+    }
   })
 })

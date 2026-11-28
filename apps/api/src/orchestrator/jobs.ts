@@ -1,3 +1,4 @@
+import type { Channels } from '../channels/service.js';
 import { and, asc, eq, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import { JobPayloadSchema, type JobPayload, type StageKind } from '@intentra/contracts';
 import type { Database, QueryExecutor } from '../db/client.js';
@@ -19,6 +20,7 @@ export interface OrchestratorDeps {
   readonly events: EventBus;
   readonly memory: MemoryApi;
   readonly now: () => Date;
+  readonly channels?: Channels;
 }
 
 export const MAX_JOB_ATTEMPTS = 3;

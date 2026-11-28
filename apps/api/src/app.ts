@@ -2,7 +2,8 @@ import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import './fastify-augment.js';
-import type { AppDeps } from './deps.js';
+import type { AppDeps, BaseDeps } from './deps.js';
+import { createChannels } from './channels/service.js';
 import { createGuards } from './auth/rbac.js';
 import { SESSION_COOKIE } from './auth/session.js';
 import { HttpError, registerErrorHandler } from './errors.js';
@@ -17,10 +18,14 @@ import { registerProjectRoutes } from './routes/projects.js';
 import { registerRunnerRoutes } from './routes/runners.js';
 import { registerMetricsRoute } from './routes/metrics.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
+import { registerChannelRoutes } from './routes/channels.js';
+import { registerTelegramWebhookRoutes } from './routes/telegram-webhook.js';
+import { registerEmailUnsubscribeRoutes } from './routes/email-unsubscribe.js';
 import { registerReadModelRoutes } from './routes/read-models.js';
 import { createOrchestrator } from './orchestrator/service.js';
 
-export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstance> {
+  const deps: AppDeps = 'channels' in input ? input : { ...input, channels: createChannels(input) };
   const app = Fastify({
     loggerInstance: deps.logger,
     trustProxy: true,
@@ -68,8 +73,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   const guards = createGuards(deps.db, deps.config, deps.now);
+  app.decorate('channels', deps.channels);
   app.decorate('orchestrator', createOrchestrator(deps));
   app.addHook('onClose', async () => {
+    app.channels.stop();
     app.orchestrator.close();
   });
   app.server.on('upgrade', (request, socket, head) => {
@@ -81,6 +88,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAuthRoutes(app, deps, guards);
   registerReadModelRoutes(app, deps, guards);
   registerNotificationRoutes(app, deps, guards);
+  registerChannelRoutes(app, deps, guards);
+  registerTelegramWebhookRoutes(app, deps);
+  registerEmailUnsubscribeRoutes(app, deps);
   registerProjectRoutes(app, deps, guards);
   registerMemberRoutes(app, deps, guards);
   registerMemoryRoutes(app, deps, guards);

@@ -7,6 +7,7 @@ import { useShellEvents } from "../../api/events"
 import { useLogout } from "../../api/queries"
 import { useMeContext } from "../../api/readModels"
 import type { ProjectAccess } from "../../auth/permissions"
+import { revokeChannelPush } from "../../channels/push"
 import { BottomBar } from "./BottomBar"
 import { CommandPalette } from "./CommandPalette"
 import { LiveRegions } from "./LiveRegions"
@@ -78,16 +79,19 @@ export const AppShell = ({ children }: AppShellProps) => {
   }
 
   const handleLogout = () => {
-    void logout
-      .mutateAsync()
-      .then((result) => {
+    void (async () => {
+      await revokeChannelPush()
+      try {
+        const result = await logout.mutateAsync()
         if (result?.redirectUrl) {
           window.location.assign(result.redirectUrl)
           return
         }
         void navigate({ to: "/login", replace: true })
-      })
-      .catch(() => undefined)
+      } catch {
+        return
+      }
+    })()
   }
 
   const openPalette = () => {

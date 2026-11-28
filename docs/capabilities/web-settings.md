@@ -6,9 +6,10 @@ owner: pulse-entry-shell
 ## What it is
 
 The settings surface: identity shown from `GET /api/auth/me`, the language control, the
-three-mode theme control (`light`, `dark`, `system`) and the persisted «Анимация» preference
-(`localStorage["intentra.motion"]`, applied as `data-motion` on `<html>`). User and organisation
-management is delegated to Pocket ID.
+three-mode theme control (`light`, `dark`, `system`), the persisted «Анимация» preference
+(`localStorage["intentra.motion"]`, applied as `data-motion` on `<html>`), and one link row
+«Каналы уведомлений» to `/settings/notifications`. User and organisation management is delegated
+to Pocket ID.
 
 ## Entry points
 
@@ -27,5 +28,6 @@ tests:
 ## Rules
 
 Identity is read-only from the session API; the screen offers no password or user-management
-controls. The OS `prefers-reduced-motion` rules keep precedence over the stored animation
-preference.
+controls. The «Каналы уведомлений» link row is the only entry to `/settings/notifications`; that
+screen, its matrix, quiet hours and push devices are owned by `web-notifications`. The OS
+`prefers-reduced-motion` rules keep precedence over the stored animation preference.

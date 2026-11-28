@@ -1,3 +1,4 @@
+import type { Channels } from '../channels/service.js';
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import type {
@@ -72,6 +73,7 @@ export interface IntentDeps {
   readonly memory: MemoryApi;
   readonly now: () => Date;
   readonly testRefs?: TestRefChecker;
+  readonly channels?: Channels;
 }
 
 export interface Actor {

@@ -31,6 +31,19 @@ import {
   NotificationsQuerySchema,
 } from './notifications.js';
 import {
+  ChannelAvailabilitySchema,
+  ChannelPreferenceSchema,
+  ChannelSettingsSchema,
+  PushSubscriptionInputSchema,
+  PushSubscriptionViewSchema,
+  QuietHoursInputSchema,
+  QuietHoursSchema,
+  TelegramLinkCodeSchema,
+  TelegramLinkStateSchema,
+  UpdateChannelSettingsInputSchema,
+  UnsubscribeResultSchema,
+} from './channels.js';
+import {
   AnswerIntentInputSchema,
   CreateIntentInputSchema,
   IntentAnswerResultSchema,
@@ -134,8 +147,18 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('NotificationReadAck', NotificationReadAckSchema);
   registry.register('NotificationReadAll', NotificationReadAllSchema);
   registry.register('NotificationsQuery', NotificationsQuerySchema);
-  registry.register('MemorySearchResult', MemorySearchResultSchema);
-  registry.register('MemoryGraph', MemoryGraphSchema);
+  registry.register('ChannelSettings', ChannelSettingsSchema);
+  registry.register('ChannelAvailability', ChannelAvailabilitySchema);
+  registry.register('ChannelPreference', ChannelPreferenceSchema);
+  registry.register('QuietHours', QuietHoursSchema);
+  registry.register('QuietHoursInput', QuietHoursInputSchema);
+  registry.register('PushSubscription', PushSubscriptionViewSchema);
+  registry.register('PushSubscriptionInput', PushSubscriptionInputSchema);
+  registry.register('TelegramLinkCode', TelegramLinkCodeSchema);
+  registry.register('TelegramLinkState', TelegramLinkStateSchema);
+  registry.register('UpdateChannelSettingsInput', UpdateChannelSettingsInputSchema);
+  registry.register('UnsubscribeResult', UnsubscribeResultSchema);
+  registry.register('MemorySearchResult', MemorySearchResultSchema);  registry.register('MemoryGraph', MemoryGraphSchema);
   registry.register('Claim', ClaimSchema);
   registry.register('MemoryBundle', MemoryBundleSchema);
   registry.register('MemoryHealth', MemoryHealthSchema);
@@ -922,6 +945,142 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
 
   registry.registerPath({
     method: 'get',
+    path: '/api/channels',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Notification channel settings, preferences, quiet hours and push devices',
+    responses: {
+      200: {
+        description: 'Channel settings with the caller defaults merged',
+        content: { 'application/json': { schema: ChannelSettingsSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/channels',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Update the preference matrix and quiet hours',
+    request: { body: { content: { 'application/json': { schema: UpdateChannelSettingsInputSchema } } } },
+    responses: {
+      200: {
+        description: 'Updated channel settings',
+        content: { 'application/json': { schema: ChannelSettingsSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/channels/push/subscriptions',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Register a Web Push subscription for the caller',
+    request: { body: { content: { 'application/json': { schema: PushSubscriptionInputSchema } } } },
+    responses: {
+      201: {
+        description: 'Registered subscription',
+        content: { 'application/json': { schema: PushSubscriptionViewSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      409: errorResponse('Subscription limit reached'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/channels/push/subscriptions/{id}',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Delete one of the caller push subscriptions',
+    request: { params: z.object({ id: IdSchema }) },
+    responses: {
+      200: {
+        description: 'Subscription removed',
+        content: { 'application/json': { schema: z.object({ removed: z.boolean() }) } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      404: errorResponse('Subscription not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/channels/telegram/link',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Issue a single-use Telegram link code',
+    responses: {
+      200: {
+        description: 'Link code and deep link',
+        content: { 'application/json': { schema: TelegramLinkCodeSchema } },
+      },
+      401: errorResponse('Authentication required'),
+      429: errorResponse('Too many link codes'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/channels/telegram/link',
+    tags: ['channels'],
+    security: [{ session: [] }],
+    summary: 'Unlink the caller Telegram account',
+    responses: {
+      200: {
+        description: 'Unlinked state',
+        content: { 'application/json': { schema: TelegramLinkStateSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/webhooks/telegram',
+    tags: ['channels'],
+    summary: 'Telegram Bot API webhook verified by the shared secret header',
+    request: {
+      body: { content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+    },
+    responses: {
+      200: {
+        description: 'Update accepted',
+        content: { 'application/json': { schema: z.object({ ok: z.literal(true) }) } },
+      },
+      400: errorResponse('Malformed update'),
+      401: errorResponse('Invalid webhook secret'),
+      429: errorResponse('Too many updates'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/channels/email/unsubscribe',
+    tags: ['channels'],
+    summary: 'One-click email opt-out page from a signed mail link',
+    request: { query: z.object({ token: z.string() }) },
+    responses: {
+      200: { description: 'Unsubscribe confirmation page', content: { 'text/html': { schema: z.string() } } },
+      400: errorResponse('Invalid token'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/channels/email/unsubscribe',
+    tags: ['channels'],
+    summary: 'RFC 8058 one-click email opt-out from a signed mail link',
+    request: { query: z.object({ token: z.string() }) },
+    responses: {
+      200: {
+        description: 'Email notifications disabled for the caller',
+        content: { 'application/json': { schema: UnsubscribeResultSchema } },
+      },
+      400: errorResponse('Invalid token'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/healthz',
     tags: ['ops'],
     responses: { 200: { description: 'Process is alive' } },
@@ -951,6 +1110,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'runners' },
       { name: 'events' },
       { name: 'notifications' },
+      { name: 'channels' },
       { name: 'memory' },
       { name: 'read-models' },
       { name: 'search' },

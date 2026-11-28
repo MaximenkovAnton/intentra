@@ -23,6 +23,7 @@ async function main(): Promise<void> {
     now: () => new Date(),
   });
 
+  app.channels.start();
   app.orchestrator.start();
 
   const shutdown = async (signal: string): Promise<void> => {
