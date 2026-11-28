@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useEvidence } from "../api/queries"
+import { useEvidence, useSpec } from "../api/queries"
+import { AcceptanceCard } from "../components/intent/AcceptanceCard"
 import { readJobLinks } from "../api/results"
 import { StatusBadge } from "../components/StatusBadge"
 import { formatDateTime, formatDuration, formatNumber } from "../i18n/format"
@@ -9,6 +10,7 @@ import { gateTone } from "../ui/status"
 export const IntentEvidenceTab = ({ intentId }: { intentId: string }) => {
   const { t, i18n } = useTranslation()
   const evidence = useEvidence(intentId)
+  const spec = useSpec(intentId)
   const apiErrorMessage = useApiErrorMessage()
   const locale = i18n.resolvedLanguage ?? "ru"
 
@@ -31,6 +33,13 @@ export const IntentEvidenceTab = ({ intentId }: { intentId: string }) => {
 
   return (
     <div className="page">
+      <AcceptanceCard
+        intentId={intentId}
+        evidence={data}
+        bundle={spec.data}
+        canAccept={false}
+        readOnly
+      />
       <section className="section" aria-labelledby="evidence-metrics-title">
         <h2 id="evidence-metrics-title">{t("intent.evidence.metricsTitle")}</h2>
         <dl className="facts">

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react"
+import type { CSSProperties, ReactNode } from "react"
 
 export const railNodes = ["intake", "spec", "spec_critic", "plan", "build", "review", "accept"] as const
 
@@ -20,9 +20,10 @@ export type StageRailProps = {
   valueText: string
   variant?: "full" | "compact"
   className?: string
+  nodeLink?: (node: RailNode) => ReactNode
 }
 
-const railPosition = (current: StageKind): number => {
+export const railPosition = (current: StageKind): number => {
   if (current === "verify") return 6
   if (current === "accept") return 7
   return railNodes.indexOf(current) + 1
@@ -34,6 +35,7 @@ export const StageRail = ({
   valueText,
   variant = "full",
   className,
+  nodeLink,
 }: StageRailProps) => {
   const position = railPosition(current)
   const listClasses = [
@@ -65,7 +67,9 @@ export const StageRail = ({
               className={nodeClasses}
               aria-current={nodePosition === position ? "step" : undefined}
             >
-              <span className="p-stagerail__label">{labels[node]}</span>
+              <span className="p-stagerail__label">
+                {nodeLink === undefined ? labels[node] : nodeLink(node)}
+              </span>
             </li>
           )
         })}

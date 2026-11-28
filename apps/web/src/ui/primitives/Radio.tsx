@@ -1,11 +1,12 @@
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group"
 import { useId } from "react"
+import type { ReactNode } from "react"
 
 export type RadioGroupProps = {
   label: string
   value: string
   onChange: (value: string) => void
-  options: { value: string; label: string }[]
+  options: { value: string; label: string; detail?: ReactNode }[]
 }
 
 export const RadioGroup = ({ label, value, onChange, options }: RadioGroupProps) => {
@@ -32,6 +33,9 @@ export const RadioGroup = ({ label, value, onChange, options }: RadioGroupProps)
                 className="p-radio__control"
               />
               <label htmlFor={optionId}>{option.label}</label>
+              {option.detail === undefined ? null : (
+                <span className="p-radio__detail">{option.detail}</span>
+              )}
             </div>
           )
         })}

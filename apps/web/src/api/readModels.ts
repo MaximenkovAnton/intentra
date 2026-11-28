@@ -2,12 +2,15 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { api, unwrapResponse } from "./client"
 import { queryKeys } from "./queries"
 import type {
+  IntentMessagePage,
+  IntentOverview,
   IntentStatus,
   MeContext,
   RenameRunnerInput,
   RunnerDetail,
   RunnerList,
   RunnerSummaryList,
+  SpecVersionList,
   StageKindValue,
   UpdateMeInput,
 } from "./types"
@@ -28,6 +31,9 @@ export const readModelKeys = {
   runners: ["runners"] as const,
   projectRunners: (key: string) => ["projects", "runners", key] as const,
   runnerDetail: (id: string) => ["runners", "detail", id] as const,
+  intentOverview: (id: string) => ["intents", "overview", id] as const,
+  intentMessages: (id: string) => ["intents", "messages", id] as const,
+  specVersions: (id: string) => ["intents", "versions", id] as const,
 }
 
 export const meContextQueryOptions = queryOptions<MeContext>({
@@ -58,6 +64,36 @@ export const useIntentList = (filters: IntentFilters) =>
           params: { query: filters },
         }),
       ),
+  })
+
+export const useIntentOverview = (intentId: string) =>
+  useQuery<IntentOverview>({
+    queryKey: readModelKeys.intentOverview(intentId),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/intents/{id}/overview", { params: { path: { id: intentId } } }),
+      ),
+    enabled: intentId.length > 0,
+  })
+
+export const useIntentMessagePage = (intentId: string) =>
+  useQuery<IntentMessagePage>({
+    queryKey: readModelKeys.intentMessages(intentId),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/intents/{id}/messages", { params: { path: { id: intentId } } }),
+      ),
+    enabled: intentId.length > 0,
+  })
+
+export const useSpecVersions = (intentId: string) =>
+  useQuery<SpecVersionList>({
+    queryKey: readModelKeys.specVersions(intentId),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/intents/{id}/spec/versions", { params: { path: { id: intentId } } }),
+      ),
+    enabled: intentId.length > 0,
   })
 
 export const useSearch = (query: string) => {

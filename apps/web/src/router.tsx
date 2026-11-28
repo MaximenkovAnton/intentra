@@ -199,9 +199,14 @@ const intentsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/IntentsPage"), "IntentsPage"),
 })
 
+const intentSearch = (search: Record<string, unknown>): { office?: "1" } => ({
+  office: search.office === "1" || search.office === 1 ? "1" : undefined,
+})
+
 const intentRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/intents/$id",
+  validateSearch: intentSearch,
   staticData: { titleKey: "titles.intent" },
   component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentLayoutRoute"),
 })

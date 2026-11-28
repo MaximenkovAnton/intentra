@@ -1,19 +1,20 @@
-import { Link, Outlet } from "@tanstack/react-router"
-import { useEffect, useId, useRef, useState } from "react"
-import type { FormEvent, KeyboardEvent } from "react"
+import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router"
+import { useState } from "react"
+import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useProjectEvents } from "../api/events"
-import {
-  useAcceptIntent,
-  useCancelIntent,
-  useIntent,
-  useIntentRole,
-  useReworkIntent,
-} from "../api/queries"
+import { useCancelIntent, useIntent, useReworkIntent } from "../api/queries"
+import { useMeContext } from "../api/readModels"
 import type { ReworkIntentInput } from "../api/types"
 import { canEdit, canManage } from "../auth/permissions"
+import { FrontOfficeDrawer } from "../components/intent/FrontOfficeDrawer"
+import { IntentTabs } from "../components/intent/IntentTabs"
 import { StatusBadge } from "../components/StatusBadge"
+import { projectRole } from "./intentWorkspace"
+import { Button } from "../ui/primitives/Button"
+import { Dialog } from "../ui/primitives/Dialog"
+import { Select, Textarea } from "../ui/primitives/Field"
 import { intentTone } from "../ui/status"
 
 const TERMINAL = new Set(["accepted", "rejected", "cancelled"])
@@ -27,8 +28,6 @@ const ReworkForm = ({ intentId, onClose }: { intentId: string; onClose: () => vo
   const [reason, setReason] = useState("")
   const [target, setTarget] = useState<ReworkTarget>("build")
   const [error, setError] = useState<string | null>(null)
-  const reasonId = useId()
-  const targetId = useId()
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -42,54 +41,37 @@ const ReworkForm = ({ intentId, onClose }: { intentId: string; onClose: () => vo
   }
 
   return (
-    <form className="form" onSubmit={handleSubmit} aria-label={t("intent.actions.rework")} noValidate>
-      <div className="field">
-        <label className="field__label" htmlFor={reasonId}>
-          {t("intent.actions.reworkReason")}
-        </label>
-        <textarea
-          id={reasonId}
-          className="field__textarea"
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          aria-invalid={error !== null}
-        />
-        {error !== null ? (
-          <p className="field__error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
-      <div className="field">
-        <label className="field__label" htmlFor={targetId}>
-          {t("intent.actions.reworkTarget")}
-        </label>
-        <select
-          id={targetId}
-          className="field__select"
-          value={target}
-          onChange={(event) => {
-            if (event.target.value === "build" || event.target.value === "plan") {
-              setTarget(event.target.value)
-            }
-          }}
-        >
-          <option value="build">{t("intent.actions.targets.build")}</option>
-          <option value="plan">{t("intent.actions.targets.plan")}</option>
-        </select>
-      </div>
+    <form className="p-intent-rework" onSubmit={handleSubmit} noValidate>
+      <Textarea
+        label={t("intent.actions.reworkReason")}
+        value={reason}
+        error={error ?? undefined}
+        onChange={(event) => setReason(event.target.value)}
+      />
+      <Select
+        label={t("intent.actions.reworkTarget")}
+        value={target}
+        onChange={(event) => {
+          if (event.target.value === "build" || event.target.value === "plan") {
+            setTarget(event.target.value)
+          }
+        }}
+      >
+        <option value="build">{t("intent.actions.targets.build")}</option>
+        <option value="plan">{t("intent.actions.targets.plan")}</option>
+      </Select>
       {rework.isError ? (
         <p className="field__error" role="alert">
           {apiErrorMessage(rework.error)}
         </p>
       ) : null}
-      <div className="form__actions">
-        <button type="submit" className="button button--primary" disabled={rework.isPending}>
+      <div className="p-screen__actions">
+        <Button type="submit" variant="primary" loading={rework.isPending}>
           {t("intent.actions.reworkSubmit")}
-        </button>
-        <button type="button" className="button" onClick={onClose}>
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
           {t("common.cancel")}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -99,101 +81,73 @@ const CancelConfirm = ({ intentId, onClose }: { intentId: string; onClose: () =>
   const { t } = useTranslation()
   const cancel = useCancelIntent(intentId)
   const apiErrorMessage = useApiErrorMessage()
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const titleId = useId()
-
-  useEffect(() => {
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [onClose])
-
-  const handleTab = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab" || dialogRef.current === null) return
-    const focusable = Array.from(
-      dialogRef.current.querySelectorAll<HTMLButtonElement>("button:not([disabled])"),
-    )
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    if (first === undefined || last === undefined) return
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
 
   return (
-    <div className="dialog-backdrop">
-      <div
-        ref={dialogRef}
-        className="dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onKeyDown={handleTab}
-      >
-        <h2 id={titleId} className="dialog__title">
-          {t("intent.actions.cancelConfirm")}
-        </h2>
-        {cancel.isError ? (
-          <p className="field__error" role="alert">
-            {apiErrorMessage(cancel.error)}
-          </p>
-        ) : null}
-        <div className="form__actions">
-          <button
-            type="button"
-            className="button button--danger"
-            onClick={() => cancel.mutate(undefined, { onSuccess: onClose })}
-            disabled={cancel.isPending}
-          >
-            {t("intent.actions.cancelConfirmSubmit")}
-          </button>
-          <button type="button" className="button" onClick={onClose} autoFocus>
-            {t("common.close")}
-          </button>
-        </div>
-      </div>
-    </div>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+      title={t("intent.actions.cancelConfirm")}
+      closeLabel={t("common.close")}
+      footer={
+        <Button
+          variant="danger"
+          loading={cancel.isPending}
+          onClick={() => cancel.mutate(undefined, { onSuccess: onClose })}
+        >
+          {t("intent.actions.cancelConfirmSubmit")}
+        </Button>
+      }
+    >
+      {cancel.isError ? (
+        <p className="field__error" role="alert">
+          {apiErrorMessage(cancel.error)}
+        </p>
+      ) : null}
+    </Dialog>
   )
 }
 
 export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const { t } = useTranslation()
+  const navigate = useNavigate()
+  const search = useSearch({ strict: false }) as { office?: string }
   const intent = useIntent(intentId)
-  const { projectKey, role } = useIntentRole(intent.data?.intent.projectId)
-  const accept = useAcceptIntent(intentId)
-  const apiErrorMessage = useApiErrorMessage()
-  const cancelButtonRef = useRef<HTMLButtonElement>(null)
+  const context = useMeContext()
   const [isReworking, setIsReworking] = useState(false)
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false)
+
+  const projectId = intent.data?.intent.projectId
+  const project = context.data?.projects.find((entry) => entry.id === projectId)
+  const projectKey = project?.key ?? null
+  const role = projectRole(context.data, projectId)
   useProjectEvents(projectKey)
 
   const closeCancelConfirm = () => {
     setIsConfirmingCancel(false)
-    cancelButtonRef.current?.focus()
   }
 
-  if (intent.status === "pending") {
+  const closeOffice = () => {
+    void navigate({ to: "/intents/$id", params: { id: intentId }, search: {} })
+    window.setTimeout(() => document.getElementById("front-office-trigger")?.focus(), 0)
+  }
+
+  if (intent.isPending) {
     return (
-      <main className="status-screen" aria-busy="true">
+      <div className="p-intent-loading" aria-busy="true">
         <p role="status">{t("common.loading")}</p>
-      </main>
+      </div>
     )
   }
 
-  if (intent.status === "error") {
+  if (intent.isError) {
     return (
-      <section className="page">
+      <section className="p-screen">
         <p className="field__error" role="alert">
-          {apiErrorMessage(intent.error)}
+          {t("intent.loadError")}
         </p>
-        <Link className="button" to="/projects">
+        <Link className="p-button p-button--secondary p-button--md" to="/projects">
           {t("notFound.back")}
         </Link>
       </section>
@@ -206,129 +160,58 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const edit = canEdit(role)
 
   return (
-    <section className="page" aria-labelledby="intent-title">
-      <header className="page__header">
-        <div>
-          <h1 id="intent-title">{data.intent.title}</h1>
-          <p className="page__subtitle">
+    <section className="p-intent-shell">
+      <header className="p-intent-header">
+        <div className="p-intent-header__title">
+          <h1 id="intent-title" tabIndex={-1}>
+            {data.intent.title}
+          </h1>
+          <p className="p-intent-header__meta">
             <StatusBadge
               label={t(`intents.statuses.${data.intent.status}`)}
               tone={intentTone(data.intent.status)}
             />
-            {projectKey === null ? null : (
+            {project === undefined ? null : (
               <>
                 {" · "}
-                <Link to="/intents" search={{ project: projectKey }}>
-                  {t("intent.backToProject")}
+                <Link to="/intents" search={{ project: project.key }}>
+                  {project.name}
                 </Link>
               </>
             )}
           </p>
         </div>
-        <div className="button-row">
-          {manage && data.intent.status === "awaiting_acceptance" ? (
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={() => accept.mutate()}
-              disabled={accept.isPending}
-            >
-              {t("intent.actions.accept")}
-            </button>
-          ) : null}
-          {manage && data.intent.status === "awaiting_acceptance" ? (
-            <button
-              type="button"
-              className="button"
-              onClick={() => setIsReworking(true)}
-            >
+        <div className="p-screen__actions">
+          {manage && data.intent.status === "awaiting_acceptance" && !isReworking ? (
+            <Button variant="secondary" onClick={() => setIsReworking(true)}>
               {t("intent.actions.rework")}
-            </button>
+            </Button>
           ) : null}
           {edit && !terminal ? (
-            <button
-              ref={cancelButtonRef}
-              type="button"
-              className="button button--danger"
-              onClick={() => setIsConfirmingCancel(true)}
-            >
+            <Button variant="danger" onClick={() => setIsConfirmingCancel(true)}>
               {t("intent.actions.cancel")}
-            </button>
+            </Button>
           ) : null}
         </div>
       </header>
-      <p>{data.intent.statement}</p>
-      {accept.isError ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(accept.error)}
-        </p>
-      ) : null}
       {isReworking ? (
         <ReworkForm intentId={intentId} onClose={() => setIsReworking(false)} />
       ) : null}
       {isConfirmingCancel ? (
         <CancelConfirm intentId={intentId} onClose={closeCancelConfirm} />
       ) : null}
-      <nav className="tabs" aria-label={t("intent.tabsLabel")}>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          activeOptions={{ exact: true }}
-          to="/intents/$id"
-          params={{ id: intentId }}
-        >
-          {t("intent.tabs.office")}
-        </Link>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          to="/intents/$id/spec"
-          params={{ id: intentId }}
-        >
-          {t("intent.tabs.spec")}
-        </Link>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          to="/intents/$id/critic"
-          params={{ id: intentId }}
-        >
-          {t("intent.tabs.critic")}
-        </Link>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          to="/intents/$id/plan"
-          params={{ id: intentId }}
-        >
-          {t("intent.tabs.plan")}
-        </Link>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          to="/intents/$id/build"
-          params={{ id: intentId }}
-        >
-          {t("intent.tabs.build")}
-        </Link>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          to="/intents/$id/memory"
-          params={{ id: intentId }}
-        >
-          {t("intent.tabs.memory")}
-        </Link>
-        <Link
-          className="tab"
-          activeProps={{ "aria-current": "page" }}
-          to="/intents/$id/evidence"
-          params={{ id: intentId }}
-        >
-          {t("intent.tabs.evidence")}
-        </Link>
-      </nav>
-      <Outlet />
+      <IntentTabs intentId={intentId}>
+        <Outlet />
+      </IntentTabs>
+      <FrontOfficeDrawer
+        intentId={intentId}
+        detail={data}
+        open={search.office === "1"}
+        onOpenChange={(open) => {
+          if (!open) closeOffice()
+        }}
+        canWrite={edit}
+      />
     </section>
   )
 }

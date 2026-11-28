@@ -108,3 +108,9 @@ export const STAGE_KINDS: readonly StageKindValue[] = [
   "accept",
 ]
 export type ActiveJobRef = components["schemas"]["ActiveJobRef"]
+export type IntentOverview = components["schemas"]["IntentOverview"]
+export type SpecVersion = components["schemas"]["SpecVersion"]
+export type SpecVersionList = components["schemas"]["SpecVersionList"]
+export type Acceptance = components["schemas"]["Acceptance"]
+export type AcceptanceDodRow = Acceptance["dodRows"][number]
+export type IntentMessagePage = { items: IntentMessage[]; nextCursor: string | null }

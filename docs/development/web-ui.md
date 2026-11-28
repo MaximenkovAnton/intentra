@@ -37,7 +37,7 @@ These are the routes registered in `src/router.tsx`:
 | `/$` | public not-found surface | — |
 | `/today` (`?project=`) | daily pulse: greeting, «Требует вас», «В движении», «Раннеры», a memory entry card and the week pulse | today read model, user-scoped SSE |
 | `/intents` (`?project=`, `?status=`, `?stage=`) | global intents surface with URL filters and table→cards; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=` narrows), `POST /api/projects/:key/intents` |
-| `/intents/:id` (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent workspace, seven tabs | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
+| `/intents/:id` (`?office=1`) (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent case file overview and the seven deep-linked tabs; `?office=1` opens the front-office drawer | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
 | `/projects` | project list and creation from the shared context, with role and counts | `GET /api/me/context`, `POST /api/projects` |
 | `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
@@ -64,8 +64,8 @@ These routes are not registered yet; each row names the board task that owns it:
 |---|---|---|
 | `/notifications` | in-app notification centre, bell and unread counters | `pulse-notifications-inapp` |
 
-The intent overview case file and the `?office=1` drawer remain with `pulse-intent-workspace`; the
-index of `/intents/:id` keeps the current intent body until that task ships.
+The intent case file, the seven deep-linked tabs and the `?office=1` front-office drawer are
+delivered by `pulse-intent-workspace`; the index of `/intents/:id` renders the overview.
 
 ## Read-model APIs
 
@@ -165,8 +165,6 @@ Some screens stay reachable and explain the state where the control plane has no
 
 - **Today.** `/today` renders the read-model sections; the `Today` contract carries no memory
   items, so the memory card links to `/memory?project=` instead of inventing data.
-- **Intent overview.** The `/intents/:id` index keeps the current card, escalations and session chat;
-  the overview case file and `?office=1` drawer belong to `pulse-intent-workspace`.
 - **Settings.** User and organisation management is delegated to Pocket ID; settings shows
   identity, language, theme and animation only.
 - **Artifacts.** There is no artifacts endpoint; diff summary and links are read from `job.result`.

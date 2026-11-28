@@ -5,7 +5,6 @@ import type {
   CreateProjectInput,
   IntentAnswerResult,
   IntentDetail,
-  IntentMessage,
   JobList,
   AnswerIntentInput,
   PostIntentMessageInput,
@@ -26,7 +25,6 @@ export const queryKeys = {
   spec: (id: string) => ["intents", "spec", id] as const,
   findings: (id: string) => ["intents", "findings", id] as const,
   plan: (id: string) => ["intents", "plan", id] as const,
-  jobs: (id: string) => ["intents", "jobs", id] as const,
   evidence: (id: string) => ["intents", "evidence", id] as const,
   memorySearch: (key: string, q: string, kind: string) =>
     ["memory", "search", key, q, kind] as const,
@@ -65,28 +63,12 @@ export const useMembers = (key: string, enabled = true) =>
     enabled: enabled && key.length > 0,
   })
 
-export const useRunners = () =>
-  useQuery({
-    queryKey: queryKeys.runners,
-    queryFn: () => unwrapResponse(api.GET("/api/runners")),
-  })
-
 export const useMyProjectRole = (projectKey: string | undefined): ProjectAccess | null => {
   const me = useMe()
   const members = useMembers(projectKey ?? "", projectKey !== undefined)
   if (me.data?.isAdmin === true) return "admin"
   if (me.data === undefined || members.data === undefined) return null
   return members.data.items.find((member) => member.userId === me.data?.id)?.role ?? null
-}
-
-export const useIntentRole = (projectId: string | undefined) => {
-  const projects = useProjects()
-  const projectKey =
-    projectId === undefined
-      ? undefined
-      : projects.data?.items.find((project) => project.id === projectId)?.key
-  const role = useMyProjectRole(projectKey)
-  return { projectKey: projectKey ?? null, role }
 }
 
 export const intentQueryOptions = (intentId: string) =>
@@ -121,13 +103,6 @@ export const usePlan = (intentId: string) =>
       unwrapResponse(api.GET("/api/intents/{id}/plan", { params: { path: { id: intentId } } })),
   })
 
-export const useJobs = (intentId: string) =>
-  useQuery({
-    queryKey: queryKeys.jobs(intentId),
-    queryFn: () =>
-      unwrapResponse(api.GET("/api/intents/{id}/jobs", { params: { path: { id: intentId } } })),
-  })
-
 export const useEvidence = (intentId: string) =>
   useQuery({
     queryKey: queryKeys.evidence(intentId),
@@ -135,13 +110,6 @@ export const useEvidence = (intentId: string) =>
       unwrapResponse(
         api.GET("/api/intents/{id}/evidence", { params: { path: { id: intentId } } }),
       ),
-  })
-
-export const useIntentMessages = (intentId: string) =>
-  useQuery({
-    queryKey: queryKeys.messages(intentId),
-    queryFn: () => Promise.resolve<IntentMessage[]>([]),
-    staleTime: Number.POSITIVE_INFINITY,
   })
 
 export const useCreateProject = () => {
@@ -219,7 +187,7 @@ export const useCreateIntent = (projectKey: string) => {
   })
 }
 
-export const usePostMessage = (intentId: string) => {
+export const useSendIntentMessage = (intentId: string) => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: PostIntentMessageInput) =>
@@ -229,33 +197,8 @@ export const usePostMessage = (intentId: string) => {
           body: input,
         }),
       ),
-    onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.messages(intentId) })
-      const previous = queryClient.getQueryData<IntentMessage[]>(queryKeys.messages(intentId)) ?? []
-      const optimisticId = crypto.randomUUID()
-      const optimistic: IntentMessage = {
-        id: optimisticId,
-        intentId,
-        role: "user",
-        body: input.body,
-        createdAt: new Date().toISOString(),
-      }
-      queryClient.setQueryData<IntentMessage[]>(queryKeys.messages(intentId), [
-        ...previous,
-        optimistic,
-      ])
-      return { previous, optimisticId }
-    },
-    onSuccess: (message, _input, context) => {
-      queryClient.setQueryData<IntentMessage[]>(queryKeys.messages(intentId), (current = []) =>
-        current.map((item) => (item.id === context.optimisticId ? message : item)),
-      )
-    },
-    onError: (_error, _input, context) => {
-      queryClient.setQueryData<IntentMessage[]>(
-        queryKeys.messages(intentId),
-        context?.previous ?? [],
-      )
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(intentId) })
     },
   })
 }

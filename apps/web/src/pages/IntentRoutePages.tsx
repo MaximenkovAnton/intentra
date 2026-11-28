@@ -3,7 +3,7 @@ import { IntentBuildTab } from "./IntentBuildTab"
 import { IntentCriticTab } from "./IntentCriticTab"
 import { IntentEvidenceTab } from "./IntentEvidenceTab"
 import { IntentMemoryTab } from "./IntentMemoryTab"
-import { IntentOfficeTab } from "./IntentOfficeTab"
+import { IntentOverviewPage } from "./IntentOverviewPage"
 import { IntentPlanTab } from "./IntentPlanTab"
 import { IntentShellPage } from "./IntentShellPage"
 import { IntentSpecTab } from "./IntentSpecTab"
@@ -18,7 +18,7 @@ export const IntentLayoutRoute = () => {
 
 export const IntentIndexRoute = () => {
   const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentOfficeTab intentId={intentId} />
+  return intentId === undefined ? null : <IntentOverviewPage intentId={intentId} />
 }
 
 export const IntentSpecRoute = () => {

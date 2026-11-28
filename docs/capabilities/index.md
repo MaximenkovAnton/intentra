@@ -23,7 +23,7 @@ Rules:
 | 3 | `web-app-shell` | status: delivered | `pulse-entry-shell` | [`web-app-shell.md`](web-app-shell.md) |
 | 4 | `web-projects` | status: delivered | `pulse-today-intents` | [`web-projects.md`](web-projects.md) |
 | 5 | `web-project-workspace` | status: delivered | `pulse-today-intents` | [`web-project-workspace.md`](web-project-workspace.md) |
-| 6 | `web-intent-workspace` | status: planned | `pulse-intent-workspace` | [`web-intent-workspace.md`](web-intent-workspace.md) |
+| 6 | `web-intent-workspace` | status: delivered | `pulse-intent-workspace` | [`web-intent-workspace.md`](web-intent-workspace.md) |
 | 7 | `web-runners` | status: delivered | `pulse-today-intents` | [`web-runners.md`](web-runners.md) |
 | 8 | `web-memory` | status: delivered | `pulse-memory` | [`web-memory.md`](web-memory.md) |
 | 9 | `web-settings` | status: delivered | `pulse-entry-shell` | [`web-settings.md`](web-settings.md) |
