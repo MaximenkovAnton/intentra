@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Claim, MemoryHealth } from "../api/types"
 import { i18n } from "../i18n"
@@ -199,5 +199,27 @@ describe("MemorySurfacePage", () => {
         "Нет связи. Показаны последние загруженные данные.",
       )
     })
+  })
+
+  it("keeps the cached project list when a refetch fails", async () => {
+    await i18n.changeLanguage("ru")
+    let fail = false
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "GET /api/projects": () =>
+        fail ? Promise.reject(new Error("offline")) : jsonResponse({ items: [project], nextCursor: null }),
+    })
+    const view = renderApp("/memory")
+
+    expect(await screen.findByText("Alpha")).toBeInTheDocument()
+    fail = true
+    await act(async () => {
+      await view.queryClient.refetchQueries({ queryKey: ["projects"] })
+    })
+
+    expect(
+      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Alpha")).toBeInTheDocument()
   })
 })

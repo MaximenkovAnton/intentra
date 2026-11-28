@@ -17,7 +17,15 @@ const walk = (directory: string): string[] => {
 
 const isScannedSource = (file: string): boolean => /\.(css|ts|tsx)$/.test(file)
 const isExcluded = (file: string): boolean =>
-  file.endsWith("tokens.css") || file.endsWith("fonts.css") || /\.test\.(ts|tsx)$/.test(file)
+  file.endsWith("tokens.css") ||
+  file.endsWith("fonts.css") ||
+  file.endsWith("/theme/theme.ts") ||
+  /\.test\.(ts|tsx)$/.test(file)
+
+const indexHtml = readFileSync(resolve(webRoot, "index.html"), "utf8").replace(
+  /<meta name="theme-color"[^>]*\/>/,
+  "",
+)
 
 const scannedFiles = [...walk(srcDir), resolve(webRoot, "index.html")].filter(
   (file) => isScannedSource(file) && !isExcluded(file),
@@ -117,7 +125,7 @@ describe("token hygiene", () => {
     )
     for (const file of scannedFiles) {
       const label = relative(webRoot, file)
-      const content = readFileSync(file, "utf8")
+      const content = file.endsWith("index.html") ? indexHtml : readFileSync(file, "utf8")
       expect(content, `${label}: hex colour`).not.toMatch(/#[0-9a-fA-F]{3,8}/)
       expect(content, `${label}: rgb colour`).not.toMatch(/\brgba?\(/)
       expect(content, `${label}: hsl colour`).not.toMatch(/\bhsla?\(/)

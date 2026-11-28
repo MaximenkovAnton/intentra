@@ -1,7 +1,15 @@
+import { QueryClientProvider } from "@tanstack/react-query"
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router"
+import { render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { screen, waitFor } from "@testing-library/react"
 import type { ChannelSettings } from "@intentra/contracts"
+import { ApiRequestError } from "./api/errors"
 import { i18n } from "./i18n"
+import { MotionProvider } from "./motion/MotionProvider"
+import { createReadCache } from "./pwa/readCache"
+import type { ReadCacheStorage } from "./pwa/readCache"
+import { createAppRouter } from "./router"
+import { ThemeProvider } from "./theme/ThemeProvider"
 import { installApiMock, jsonResponse } from "./test/apiMock"
 import {
   buildEvidence,
@@ -18,7 +26,7 @@ import {
   today,
   user,
 } from "./test/fixtures"
-import { renderApp } from "./test/render"
+import { createTestQueryClient, renderApp } from "./test/render"
 
 const planFixture = {
   tasks: [
@@ -132,6 +140,73 @@ const AUTH_REQUIRED = () =>
 
 const expectNoShell = () => {
   expect(screen.queryByRole("navigation", { name: "Основная навигация" })).toBeNull()
+}
+
+type BootStorage = ReadCacheStorage & { seed: (value: unknown) => void; peek: () => unknown }
+
+const createBootStorage = (): BootStorage => {
+  let value: unknown
+  return {
+    load: async () => value,
+    save: async (next) => {
+      value = next
+    },
+    remove: async () => {
+      value = undefined
+    },
+    seed: (next) => {
+      value = next
+    },
+    peek: () => value,
+  }
+}
+
+const queryEntry = (queryKey: unknown[], data: unknown) => ({
+  dehydratedAt: Date.now(),
+  queryKey,
+  queryHash: JSON.stringify(queryKey),
+  state: {
+    data,
+    dataUpdatedAt: Date.now(),
+    dataUpdateCount: 1,
+    error: null,
+    errorUpdatedAt: 0,
+    errorUpdateCount: 0,
+    fetchFailureCount: 0,
+    fetchFailureReason: null,
+    fetchMeta: null,
+    isInvalidated: false,
+    status: "success",
+    fetchStatus: "idle",
+  },
+})
+
+const bootEnvelope = (ownerId: string, queries: unknown[]) => ({
+  buster: "intentra-pwa-v1",
+  ownerId,
+  createdAt: Date.now(),
+  timestamp: Date.now(),
+  clientState: { mutations: [], queries },
+})
+
+const renderBoot = async (storage: BootStorage, resolveOwner: () => Promise<string>) => {
+  const queryClient = createTestQueryClient()
+  const cache = createReadCache({ storage })
+  const restored = await cache.restore(queryClient, { resolveOwner })
+  const router = createAppRouter(
+    queryClient,
+    createMemoryHistory({ initialEntries: ["/today"] }),
+  )
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <MotionProvider>
+          <RouterProvider router={router} />
+        </MotionProvider>
+      </ThemeProvider>
+    </QueryClientProvider>,
+  )
+  return { restored, router, queryClient }
 }
 
 describe("public entry", () => {
@@ -424,5 +499,83 @@ describe("authenticated routes", () => {
       Reflect.deleteProperty(navigator, "serviceWorker")
       window.history.replaceState(null, "", "/")
     }
+  })
+})
+
+describe("persisted boot", () => {
+  it("boots the authenticated shell from the persisted cache when the offline boot request fails", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      "GET /api/auth/me": () => {
+        throw new Error("offline")
+      },
+      "GET /api/me/context": () => {
+        throw new Error("offline")
+      },
+      "GET /api/today": () => {
+        throw new Error("offline")
+      },
+      "GET /api/notifications/unread-count": () => {
+        throw new Error("offline")
+      },
+    })
+    const storage = createBootStorage()
+    storage.seed(
+      bootEnvelope(user.id, [
+        queryEntry(["me"], user),
+        queryEntry(["today", null], today),
+      ]),
+    )
+
+    const { restored } = await renderBoot(storage, async () => {
+      throw new Error("offline")
+    })
+    expect(restored).toBe(true)
+
+    expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+    expect(
+      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Не удалось загрузить приложение.")).toBeNull()
+  })
+
+  it("clears the persisted store when the boot request is unauthorized", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": AUTH_REQUIRED })
+    const storage = createBootStorage()
+    storage.seed(bootEnvelope(user.id, [queryEntry(["me"], user)]))
+
+    const { router } = await renderBoot(storage, async () => {
+      throw new ApiRequestError("expired", "AUTH_REQUIRED", 401)
+    })
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/login")
+    })
+    expect(storage.peek()).toBeUndefined()
+    expect(await screen.findByRole("heading", { name: "Вход в Intentra" })).toBeInTheDocument()
+  })
+
+  it("does not render the persisted reads of the previous account at boot", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "GET /api/me/context": () => jsonResponse(meContext),
+      "GET /api/today": () =>
+        jsonResponse({
+          ...today,
+          requiresYou: { escalations: [], awaitingAcceptance: [] },
+        }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+    })
+    const storage = createBootStorage()
+    storage.seed(bootEnvelope("user-a", [queryEntry(["today", null], today)]))
+
+    const { restored } = await renderBoot(storage, async () => user.id)
+    expect(restored).toBe(false)
+    expect(storage.peek()).toBeUndefined()
+
+    expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+    expect(screen.queryByText("Какую базу использовать?")).toBeNull()
   })
 })

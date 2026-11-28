@@ -2,6 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { XIcon } from "../icons/icons"
+import { useModalLayer } from "./modalStack"
 
 export type SheetProps = {
   open: boolean
@@ -28,6 +29,7 @@ export const Sheet = ({
   const [isBottomSheet, setIsBottomSheet] = useState(false)
   const openerRef = useRef<HTMLElement | null>(null)
   const wasOpenRef = useRef(false)
+  useModalLayer(open)
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {

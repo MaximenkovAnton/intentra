@@ -17,7 +17,28 @@ import { user } from "../test/fixtures"
 import { createTestQueryClient, renderApp } from "../test/render"
 import { ThemeProvider } from "../theme/ThemeProvider"
 import { MotionProvider } from "../motion/MotionProvider"
+import { createReadCache } from "../pwa/readCache"
+import type { ReadCache, ReadCacheStorage } from "../pwa/readCache"
 import { SessionExpiryRedirect } from "./SessionExpiryRedirect"
+
+type MemoryStorage = ReadCacheStorage & { seed: (value: unknown) => void; peek: () => unknown }
+
+const createMemoryStorage = (): MemoryStorage => {
+  let value: unknown
+  return {
+    load: async () => value,
+    save: async (next) => {
+      value = next
+    },
+    remove: async () => {
+      value = undefined
+    },
+    seed: (next) => {
+      value = next
+    },
+    peek: () => value,
+  }
+}
 
 const Failing = ({ id, delay }: { id: string; delay: number }) => {
   useQuery({
@@ -35,11 +56,11 @@ const Failing = ({ id, delay }: { id: string; delay: number }) => {
 
 type Resolved = { toLocation: { pathname: string; href: string } }
 
-const renderExpiring = () => {
+const renderExpiring = (cache?: ReadCache) => {
   const rootRoute = createRootRoute({
     component: () => (
       <>
-        <SessionExpiryRedirect />
+        <SessionExpiryRedirect readCache={cache} />
         <Failing id="late" delay={60} />
         <Outlet />
       </>
@@ -123,5 +144,27 @@ describe("SessionExpiryRedirect", () => {
     expect(loginAttempts).toHaveLength(1)
     expect(view.router.state.location.pathname).toBe("/login")
     expect(await screen.findByRole("heading", { name: "Вход в Intentra" })).toBeInTheDocument()
+  })
+
+  it("clears the persisted read cache when the session expires", async () => {
+    await i18n.changeLanguage("ru")
+    const storage = createMemoryStorage()
+    storage.seed({
+      buster: "intentra-pwa-v1",
+      ownerId: "user-a",
+      createdAt: Date.now(),
+      timestamp: Date.now(),
+      clientState: { mutations: [], queries: [] },
+    })
+    const cache = createReadCache({ storage })
+    const { router } = renderExpiring(cache)
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/login")
+    })
+    await waitFor(() => {
+      expect(storage.peek()).toBeUndefined()
+    })
+    expect(window.localStorage.getItem("intentra.read-cache.voided")).toBeNull()
   })
 })

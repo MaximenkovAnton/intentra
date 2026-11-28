@@ -2,6 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { useEffect, useRef } from "react"
 import type { ReactNode } from "react"
 import { XIcon } from "../icons/icons"
+import { useModalLayer } from "./modalStack"
 
 export type DialogProps = {
   open: boolean
@@ -22,6 +23,7 @@ export const Dialog = ({
 }: DialogProps) => {
   const openerRef = useRef<HTMLElement | null>(null)
   const wasOpenRef = useRef(false)
+  useModalLayer(open)
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {

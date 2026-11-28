@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
+import { PwaInstallRow } from "../pwa/PwaInstallRow"
 import { Button, Sheet } from "../../ui/primitives"
 import { LanguageChoice, ThemeChoice } from "./PreferenceControls"
 
@@ -41,6 +42,10 @@ export const MoreSheet = ({ open, onOpenChange, onOpenSearch, onLogout }: MoreSh
       <div className="p-more__section">
         <h3>{t("more.theme")}</h3>
         <ThemeChoice />
+      </div>
+      <div className="p-more__section">
+        <h3>{t("pwa.sectionTitle")}</h3>
+        <PwaInstallRow />
       </div>
       <Button variant="ghost" size="sm" onClick={onLogout}>
         {t("more.logout")}

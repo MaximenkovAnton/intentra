@@ -301,3 +301,50 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
 
 Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
 `pnpm --filter @intentra/web build`, and `pnpm --filter @intentra/web budget` (run after `build`).
+
+## PWA, offline and install
+
+The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url: "/today"`,
+`scope: "/"`, `display: "standalone"`, both theme colours and one self-contained SVG icon declared
+as `purpose: any` and `purpose: maskable`. `index.html` links the manifest and carries a default
+`theme-color`; `applyTheme` rewrites it to `#F5F8FA`/`#05070A` when the resolved theme changes.
+
+`public/sw.js` is the single worker for push (`pulse-channels`) and lifecycle (`pulse-pwa`). The
+build injects the precache list from `dist/.vite/manifest.json`, the shell files and the four
+woff2 fonts, and the build fails above 2097152 bytes. The worker also handles `SKIP_WAITING`,
+`pushsubscriptionchange`, a network-first navigation fallback to the precached `/index.html`
+(otherwise `/offline.html`), and a cache-first runtime cache for same-origin `/assets/` chunks.
+`/api/*`, cross-origin and non-GET requests never come from the cache. Cache names are
+`intentra-precache-<BUILD_ID>` and `intentra-runtime-<BUILD_ID>`, and activation removes every other
+`intentra-*` cache.
+
+Read data survives a reload through the persisted TanStack Query cache in IndexedDB
+`intentra.read-cache`: allow-listed root reads only, TTL 604800000 ms, serialized cap 4194304 bytes
+with oldest-query eviction, envelope `{buster, ownerId, createdAt, clientState}`. The snapshot is
+restored before the router is created, and its `ownerId` is compared with the network `/api/auth/me`
+id; another account's snapshot is discarded before the first authenticated render, a network failure
+keeps it for the offline shell, a 401 clears it. Root screens keep their data and show
+`Нет связи. Показаны последние загруженные данные.` when a refetch fails.
+
+`readCache.clear()` writes `localStorage["intentra.read-cache.voided"] = "1"` synchronously, deletes
+the snapshot, removes the marker only on success and disables further persistence; the marker blocks
+the next restore and retries the deletion. Sign-out runs it together with the runtime Cache Storage
+clear (precache and the worker registration stay), announces `{"type":"sign-out"}` on
+`BroadcastChannel("intentra.session")` and only then calls logout; the other tabs clear their query
+cache, persisted store and go to `/login`. A 401 query or boot request does the same clear. No IdP
+avatar origin is allowed: `img-src 'self' data:` stays and avatars are initials.
+
+`/settings` and the «Ещё» sheet are the only install entries (no automatic banner):
+`beforeinstallprompt` is captured at startup, iOS gets `Поделиться → На экран «Домой»`, and the
+update toast `Доступна новая версия`/`Обновить` appears for a waiting worker, defers on a dialog or
+dirty inline form, and stores its focus/scroll restore point in
+`sessionStorage["intentra.pwa.update"]`. The nginx image serves `Cache-Control: no-cache` for `/`,
+`/index.html`, the SPA routes, `/sw.js`, `/manifest.webmanifest`, `/offline.html` and
+`public, max-age=31536000, immutable` for `/assets/*`, and its CSP carries `worker-src 'self'`,
+`manifest-src 'self'` and `style-src-attr 'unsafe-inline'` with the unchanged hash-pinned
+`script-src`.
+
+The production proof runs on the built image: `pnpm -w e2e:pwa` builds the web Docker image, serves
+it on localhost with Playwright stubbing `/api`, and asserts `CDP Page.getInstallabilityErrors`,
+worker control, offline reload, header/CSP, the update toast and cross-tab sign-out; the actual
+install remains a manual Chrome checklist. See `docs/adr/0008-pwa-offline-shell.md`.

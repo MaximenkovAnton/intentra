@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
+import { startInstallCapture } from "../../pwa/install"
 import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
+import { createInstallEnvironment, installPromptEvent } from "../../test/pwaUpdate"
 import { AppShell } from "./AppShell"
 
 describe("MoreSheet", () => {
@@ -73,5 +75,30 @@ describe("MoreSheet", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Ещё" })).toBeNull()
     })
+  })
+
+  it("offers installation from the more sheet without an automatic banner", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const { environment, emit } = createInstallEnvironment()
+    startInstallCapture(environment)
+    emit(
+      "beforeinstallprompt",
+      installPromptEvent("accepted", {
+        prompt: vi.fn(async () => undefined),
+        preventDefault: vi.fn(),
+      }),
+    )
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+
+    expect(screen.queryByRole("button", { name: "Установить приложение" })).toBeNull()
+
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
+    const sheet = await screen.findByRole("dialog", { name: "Ещё" })
+    expect(
+      within(sheet).getByRole("button", { name: "Установить приложение" }),
+    ).toBeInTheDocument()
   })
 })

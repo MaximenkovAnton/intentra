@@ -14,7 +14,10 @@ import "./styles/channels.css"
 import "./styles/memory.css"
 import "./styles/screens.css"
 import "./styles/app.css"
+import { meQueryOptions } from "./api/queries"
 import { MotionProvider } from "./motion/MotionProvider"
+import { readCache } from "./pwa/readCache"
+import { startPwaRuntime } from "./pwa/runtime"
 import { createAppRouter } from "./router"
 import { ThemeProvider } from "./theme/ThemeProvider"
 
@@ -27,19 +30,35 @@ const queryClient = new QueryClient({
   },
 })
 
-const router = createAppRouter(queryClient)
+const resolveOwner = async (): Promise<string> => {
+  const me = await queryClient.fetchQuery({ ...meQueryOptions, staleTime: 0 })
+  return me.id
+}
 
-const container = document.getElementById("root")
-if (container === null) throw new Error("Root element not found")
+const bootstrap = async (): Promise<void> => {
+  await readCache.restore(queryClient, { resolveOwner })
+  const router = createAppRouter(queryClient)
+  startPwaRuntime({
+    queryClient,
+    onSignOut: () => {
+      void router.navigate({ to: "/login", replace: true })
+    },
+  })
 
-createRoot(container).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <MotionProvider>
-          <RouterProvider router={router} />
-        </MotionProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
-  </StrictMode>,
-)
+  const container = document.getElementById("root")
+  if (container === null) throw new Error("Root element not found")
+
+  createRoot(container).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <MotionProvider>
+            <RouterProvider router={router} />
+          </MotionProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </StrictMode>,
+  )
+}
+
+void bootstrap()

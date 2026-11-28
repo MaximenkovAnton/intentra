@@ -144,7 +144,7 @@ describe("NotificationsPage", () => {
       await cachedView.queryClient.refetchQueries({ queryKey: ["notifications", "list"] })
     })
     expect(
-      await screen.findByText("Журнал уведомлений недоступен — показаны сохранённые данные"),
+      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
     ).toBeInTheDocument()
     expect(screen.getByText("Alpha rollout")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Повторить" })).toBeInTheDocument()
@@ -266,5 +266,28 @@ describe("NotificationsPage", () => {
     await waitFor(() => {
       expect(view.router.state.location.pathname).toBe(`/intents/${intentId}`)
     })
+  })
+
+  it("keeps the cached inbox when a refetch fails", async () => {
+    let fail = false
+    install({
+      "GET /api/notifications": () =>
+        fail
+          ? jsonResponse({ code: "INTERNAL", message: "boom" }, 500)
+          : jsonResponse(inboxRows),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 2 }),
+    })
+    const view = renderApp("/notifications")
+
+    expect(await screen.findByText("Alpha rollout")).toBeInTheDocument()
+    fail = true
+    await act(async () => {
+      await view.queryClient.refetchQueries({ queryKey: ["notifications", "list"] })
+    })
+
+    expect(
+      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Alpha rollout")).toBeInTheDocument()
   })
 })

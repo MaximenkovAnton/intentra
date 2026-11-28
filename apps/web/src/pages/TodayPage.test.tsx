@@ -443,4 +443,24 @@ describe("TodayPage", () => {
       expect(document.querySelector(".p-topbar__bell")).not.toBeNull()
     })
   })
+
+  it("keeps the cached Today data when a refetch fails", async () => {
+    let fail = false
+    install({
+      "GET /api/today": () =>
+        fail ? Promise.reject(new Error("offline")) : jsonResponse(today),
+    })
+    const user = userEvent.setup()
+    renderApp("/today")
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Сегодня" })).toBeInTheDocument()
+    expect(await screen.findByText("Какую базу использовать?")).toBeInTheDocument()
+    fail = true
+    await user.click(screen.getByRole("button", { name: "Обновить" }))
+
+    expect(
+      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Какую базу использовать?")).toBeInTheDocument()
+  })
 })

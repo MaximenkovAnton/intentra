@@ -6,6 +6,7 @@ import { useProject, useUpdateProject } from "../api/queries"
 import type { Project } from "../api/types"
 import { canManage } from "../auth/permissions"
 import { formatDateTime } from "../i18n/format"
+import { useUnsavedWork } from "../pwa/unsavedWork"
 import { Banner, Button, Input, Skeleton, Textarea } from "../ui/primitives"
 import { useProjectContext } from "./ProjectShellPage"
 
@@ -24,6 +25,12 @@ const EditProjectForm = ({ project }: { project: Project }) => {
   const descriptionId = useId()
   const repoUrlId = useId()
   const branchId = useId()
+  const dirty =
+    name !== project.name ||
+    description !== (project.description ?? "") ||
+    repoUrl !== (project.repoUrl ?? "") ||
+    defaultBranch !== project.defaultBranch
+  useUnsavedWork(dirty)
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
