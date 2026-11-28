@@ -201,6 +201,27 @@ export const en: typeof ru = {
       offline: "Offline",
       revoked: "Revoked",
     },
+    updates: {
+      title: "Update",
+      statuses: {
+        actual: "Up to date",
+        available: "Update available",
+        updated: "Updated",
+        rolled_back: "Rolled back",
+        failed: "Update failed",
+      },
+      lastEvent: "Last event",
+      availableBadge: "Update available",
+      pinLabel: "Version pin",
+      pinPlaceholder: "0.2.0",
+      pin: "Pin",
+      reset: "Reset",
+      autoUpdate: "Auto-update",
+      autoUpdateOn: "on",
+      autoUpdateOff: "off",
+      pinned: "Pinned: {{version}}",
+      notPinned: "No version pinned",
+    },
     token: {
       title: "Runner registration",
       create: "Create registration token",
@@ -317,6 +338,10 @@ export const en: typeof ru = {
         build: "Build",
         plan: "Plan",
       },
+      retry: "Retry launch",
+    },
+    failure: {
+      title: "Why the intent is not running",
     },
     office: {
       cardTitle: "Intent card",
@@ -896,6 +921,8 @@ export const en: typeof ru = {
     LIMIT: "The limit was exceeded. Try again later.",
     RUNNER_OFFLINE: "The runner is offline. Try again later.",
     ESCALATION_EXPIRED: "The time to answer the question has expired.",
+    UPSTREAM_FAILED: "The update source is unavailable or returned invalid data.",
+    RELEASE_DISABLED: "Release publishing is not configured on this server.",
     UNKNOWN: "The request failed. Please try again.",
   },
 }

@@ -41,7 +41,7 @@ export function registerReadModelRoutes(app: FastifyInstance, deps: AppDeps, gua
     async (request) => {
       const user = currentUser(request);
       const projects = await allowedProjects(deps.db, user);
-      return buildToday(deps.db, user, projects, request.query.project ?? null, deps.now());
+      return buildToday(deps.db, deps.releases, user, projects, request.query.project ?? null, deps.now());
     },
   );
 

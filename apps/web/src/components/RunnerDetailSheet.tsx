@@ -1,8 +1,10 @@
 import { useTranslation } from "react-i18next"
-import { useRunnerDetail } from "../api/readModels"
+import { useMeContext, useRunnerDetail } from "../api/readModels"
+import { manageRunner } from "../auth/permissions"
 import { formatDuration } from "../i18n/format"
 import { Badge, Banner, Button, Sheet, Skeleton } from "../ui/primitives"
 import { runnerTone } from "../ui/status"
+import { RunnerUpdateCell } from "./RunnerUpdateCell"
 
 export type RunnerDetailSheetProps = {
   runnerId: string
@@ -13,6 +15,7 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
   const detail = useRunnerDetail(runnerId)
+  const context = useMeContext()
   const title =
     detail.data === undefined
       ? t("runners.detail")
@@ -57,6 +60,14 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
             </span>
             <span>{detail.data.runner.version}</span>
           </p>
+          <RunnerUpdateCell
+            runner={detail.data.runner}
+            canManage={manageRunner(
+              context.data?.user.isAdmin === true ? "admin" : null,
+              detail.data.runner.ownerUserId,
+              context.data?.user.id,
+            )}
+          />
           <p className="p-screen__meta">
             {detail.data.heartbeat.ageMs === null
               ? t("runners.never")

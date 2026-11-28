@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ChannelPreferenceSchema,
-  ChannelSchema,
+  NotificationChannelSchema,
   ChannelSettingsSchema,
   PushSubscriptionInputSchema,
   QuietHoursInputSchema,
@@ -66,8 +66,8 @@ const settings = () => ({
 
 describe('channel contracts', () => {
   it('parses the channel contracts and rejects invalid input', () => {
-    expect(ChannelSchema.options).toEqual(['push', 'telegram', 'email']);
-    expect(ChannelSchema.safeParse('inApp').success).toBe(false);
+    expect(NotificationChannelSchema.options).toEqual(['push', 'telegram', 'email']);
+    expect(NotificationChannelSchema.safeParse('inApp').success).toBe(false);
     expect(ChannelPreferenceSchema.safeParse({ ...preference('escalation'), push: 'yes' }).success).toBe(false);
     expect(ChannelSettingsSchema.safeParse(settings()).success).toBe(true);
     expect(ChannelSettingsSchema.parse(settings()).preferences).toHaveLength(4);

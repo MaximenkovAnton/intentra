@@ -6,6 +6,8 @@ import type { OidcService } from './auth/oidc.js';
 import type { EventBus } from './events/bus.js';
 import type { MemoryApi } from './memory/index.js';
 import type { Channels } from './channels/service.js';
+import type { ReleaseService } from './services/releases.js';
+import type { ReleaseArtifacts } from './services/release-artifacts.js';
 
 export interface BaseDeps {
   readonly config: AppConfig;
@@ -15,6 +17,8 @@ export interface BaseDeps {
   readonly oidc: OidcService | null;
   readonly events: EventBus;
   readonly memory: MemoryApi;
+  readonly releases: ReleaseService;
+  readonly releaseArtifacts: ReleaseArtifacts;
   readonly now: () => Date;
   readonly sseHeartbeatMs?: number;
 }

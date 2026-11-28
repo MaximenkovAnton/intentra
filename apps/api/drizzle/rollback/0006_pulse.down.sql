@@ -1,4 +1,15 @@
 SET lock_timeout = '10s';
+DROP TABLE IF EXISTS "notification_deliveries";
+DROP TABLE IF EXISTS "telegram_link_codes";
+DROP TABLE IF EXISTS "telegram_links";
+DROP TABLE IF EXISTS "push_subscriptions";
+DROP TABLE IF EXISTS "notification_settings";
+DROP TABLE IF EXISTS "vapid_keys";
+ALTER TABLE "notification_preferences" DROP COLUMN IF EXISTS "push_enabled";
+ALTER TABLE "notification_preferences" DROP COLUMN IF EXISTS "telegram_enabled";
+ALTER TABLE "notification_preferences" DROP COLUMN IF EXISTS "email_enabled";
+DROP TABLE IF EXISTS "notifications";
+DROP TABLE IF EXISTS "notification_preferences";
 DROP INDEX IF EXISTS intents_status_created_idx;
 DROP INDEX IF EXISTS stages_intent_started_idx;
 DROP INDEX IF EXISTS escalations_status_created_idx;

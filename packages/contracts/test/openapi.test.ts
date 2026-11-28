@@ -37,11 +37,18 @@ describe('OpenAPI 3.1 document', () => {
     '/api/intents/{id}/accept',
     '/api/intents/{id}/rework',
     '/api/intents/{id}/cancel',
+    '/api/intents/{id}/retry',
     '/api/intents/{id}/spec',
     '/api/intents/{id}/findings',
     '/api/intents/{id}/plan',
     '/api/intents/{id}/jobs',
     '/api/intents/{id}/evidence',
+    '/api/admin/releases',
+    '/api/admin/releases/{version}/yank',
+    '/api/runners/update',
+    '/api/runners/update/artifact/{fileName}',
+    '/api/runners/update/report',
+    '/api/runners/{id}/update-policy',
   ])('documents %s', (path) => {
     expect(document.paths?.[path]).toBeDefined();
   });
@@ -51,6 +58,14 @@ describe('OpenAPI 3.1 document', () => {
       type: 'apiKey',
       in: 'cookie',
       name: 'intentra_session',
+    });
+    expect(document.components?.securitySchemes?.releasePublish).toMatchObject({
+      type: 'http',
+      scheme: 'bearer',
+    });
+    expect(document.components?.securitySchemes?.runnerToken).toMatchObject({
+      type: 'http',
+      scheme: 'bearer',
     });
     expect(document.components?.schemas?.ApiError).toBeDefined();
   });
@@ -171,5 +186,35 @@ describe('OpenAPI 3.1 document', () => {
     expect(webTypes).toContain('"/api/channels/push/subscriptions"');
     expect(webTypes).toContain('"/api/webhooks/telegram"');
     expect(webTypes).toContain('ChannelSettings: {');
+  });
+
+  it('documents the release channel endpoints', () => {
+    expect(document.paths?.['/api/admin/releases']?.post).toBeDefined();
+    expect(document.paths?.['/api/admin/releases/{version}/yank']?.post).toBeDefined();
+    expect(document.paths?.['/api/runners/update']?.get).toBeDefined();
+    expect(document.paths?.['/api/runners/update/artifact/{fileName}']?.get).toBeDefined();
+    expect(document.paths?.['/api/runners/update/report']?.post).toBeDefined();
+    expect(document.paths?.['/api/runners/{id}/update-policy']?.put).toBeDefined();
+  });
+
+  it('registers the release schemas as OpenAPI components', () => {
+    for (const name of [
+      'UpdateAsset',
+      'UpdateManifest',
+      'ReleasePublishInput',
+      'RunnerUpdate',
+      'UpdatePolicyInput',
+      'UpdateReportInput',
+      'Release',
+      'ReleaseYankInput',
+      'RunnerLastUpdate',
+    ]) {
+      expect(document.components?.schemas?.[name]).toBeDefined();
+    }
+  });
+
+  it('keeps the committed openapi.json in sync with the generator', () => {
+    const committed = readFileSync(fileURLToPath(new URL('../openapi.json', import.meta.url)), 'utf8');
+    expect(committed).toBe(`${JSON.stringify(document, null, 2)}\n`);
   });
 });

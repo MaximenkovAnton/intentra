@@ -6,8 +6,9 @@ File: `docs/adr/0007-notification-channels.md`
 
 ## Rollback
 
-Migration `0007` is additive, so the rollback is one committed down SQL
-(`apps/api/drizzle/rollback/0007_channels.down.sql`): `SET lock_timeout = '10s';`, then drop
+The channel tables ship in the combined Pulse migration `0006` (the release line took `0005`), so
+the rollback is the committed down SQL (`apps/api/drizzle/rollback/0006_pulse.down.sql`):
+`SET lock_timeout = '10s';`, then drop
 `notification_deliveries`, `telegram_link_codes`, `telegram_links`, `push_subscriptions`,
 `notification_settings` and `vapid_keys`, then the three preference columns. Order: stop the new
 API, keep the previous image (it never reads the new tables), run the down SQL. Only data the

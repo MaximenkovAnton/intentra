@@ -3,7 +3,7 @@ import { useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useCancelIntent, useIntent, useReworkIntent } from "../api/queries"
+import { useCancelIntent, useEvidence, useIntent, useRetryIntent, useReworkIntent } from "../api/queries"
 import { useMeContext } from "../api/readModels"
 import type { ReworkIntentInput } from "../api/types"
 import { canEdit, canManage } from "../auth/permissions"
@@ -116,6 +116,9 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const search = useSearch({ strict: false }) as { office?: string }
   const intent = useIntent(intentId)
   const context = useMeContext()
+  const evidence = useEvidence(intentId)
+  const retry = useRetryIntent(intentId)
+  const apiErrorMessage = useApiErrorMessage()
   const [isReworking, setIsReworking] = useState(false)
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false)
   const projectId = intent.data?.intent.projectId
@@ -156,6 +159,18 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const terminal = TERMINAL.has(data.intent.status)
   const manage = canManage(role)
   const edit = canEdit(role)
+  const stages = evidence.data?.stages ?? []
+  const latestStage = stages.at(-1)
+  const hasActiveStage = stages.some(
+    (stage) => stage.status === "pending" || stage.status === "running",
+  )
+  const failureReason =
+    !terminal &&
+    !hasActiveStage &&
+    latestStage !== undefined &&
+    (latestStage.status === "failed" || latestStage.status === "blocked")
+      ? latestStage.error
+      : null
 
   return (
     <section className="p-intent-shell">
@@ -185,6 +200,15 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
               {t("intent.actions.rework")}
             </Button>
           ) : null}
+          {edit && data.intent.status === "draft" ? (
+            <Button
+              variant="primary"
+              loading={retry.isPending}
+              onClick={() => retry.mutate()}
+            >
+              {t("intent.actions.retry")}
+            </Button>
+          ) : null}
           {edit && !terminal ? (
             <Button variant="danger" onClick={() => setIsConfirmingCancel(true)}>
               {t("intent.actions.cancel")}
@@ -192,6 +216,17 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
           ) : null}
         </div>
       </header>
+      {failureReason === null ? null : (
+        <div className="p-intent-failure" role="alert">
+          <h2>{t("intent.failure.title")}</h2>
+          <p className="field__error">{failureReason}</p>
+        </div>
+      )}
+      {retry.isError ? (
+        <p className="field__error" role="alert">
+          {apiErrorMessage(retry.error)}
+        </p>
+      ) : null}
       {isReworking ? (
         <ReworkForm intentId={intentId} onClose={() => setIsReworking(false)} />
       ) : null}

@@ -19,8 +19,8 @@ operator's private infrastructure repository, not here.
 - The public origin `<public-url>` that web and api share, and HTTPS for Pocket ID (passkeys
   need a secure context; a private CA is acceptable).
 - Ports on the host that runs the control-plane compose file and the Playwright server: `8090`
-  (web/api origin) and `4173` (Playwright web server), plus `5432` for the optional local test
-  database.
+  (ingress origin; web and api are internal), `4173` (Playwright web server) and `5432` for the
+  optional local test database.
 
 ## 1. PostgreSQL
 
@@ -91,10 +91,23 @@ cp /path/to/idp-ca.crt infra/compose/idp-ca.crt
 cd infra/compose
 cp .env.example .env                  # fill in DATABASE_URL, SESSION_SECRET, memory URLs, OIDC values
 docker compose config --quiet         # validate interpolation
+../../scripts/install-docker-rollout.sh   # once per host; pinned docker-rollout v0.14
 IDP_CA_CERT=./idp-ca.crt docker compose \
   -f docker-compose.yml -f docker-compose.idp-ca.yml up -d --build
-docker compose ps                     # migrate exited 0; api and web healthy
+docker compose ps -a                  # migrate exited 0; api, web and ingress healthy
 ```
+
+The published origin is `ingress` (`${WEB_PORT:-8090}`); `api` and `web` publish no host ports.
+`docker compose up -d --build` is only the first bring-up. Updates use the rolling path, which
+keeps `api` and `web` reachable during the replace:
+
+```bash
+../../scripts/deploy.sh --check             # preflight only
+../../scripts/deploy.sh                     # build, migrate, drain-roll api and web, recreate ingress, verify
+```
+
+Details, the first cutover from the old single-port layout, rollback and limitations:
+[`operations/deploy.md`](operations/deploy.md).
 
 Plain-HTTP development runs `NODE_ENV=development`; `production` requires TLS on `PUBLIC_URL`
 and an https OIDC issuer. `migrate` applies the Drizzle migrations before `api` starts; `web`
@@ -103,7 +116,10 @@ waits for the api healthcheck.
 Checks:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' <public-url>/healthz      # 200 (nginx)
+set -eu
+[ "$(curl -s --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' <public-url>/healthz)" = 200 ]
+[ "$(curl -s --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' <public-url>/api/auth/me)" = 401 ]
+[ "$(cd infra/compose && docker compose ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' migrate)" = "migrate exited 0" ]
 docker compose exec api node -e \
   "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1))"
 ```
@@ -132,6 +148,11 @@ server_url = "ws://<public-host>/api/runners/ws"
 token_path = "~/.intentra/token"
 allow_roots = ["/path/to/projects"]
 max_concurrent_jobs = 1
+
+[update]
+enabled = true
+channel = "stable"
+check_interval_min = 360
 
 [workspaces]
 intentra = "/path/to/intentra"
@@ -165,6 +186,23 @@ with that message instead of reporting an empty success. Register with a one-tim
 WebSocket and the runner shows **online** in the UI. The centre receives only
 metadata (paths, symbol names, blob hashes, statuses, findings, diff summaries)
 — never file contents, diffs, logs or keys.
+
+The binary updates itself from the centre by default: after the first `hello` it checks the
+releases the centre offers, verifies the Ed25519 manifest signature and the archive SHA-256, and
+replaces itself only when no job is active, keeping `intentra-runner.prev` as the backup. A new
+binary that fails its self-check or does not confirm is restored from that backup. Check the
+current state at any time; `--apply` installs immediately but refuses while the daemon runs:
+
+```bash
+./target/release/intentra-runner update
+./target/release/intentra-runner update --apply   # daemon stopped
+```
+
+`[update] enabled = false` turns the automatic checks off (air-gapped hosts); `channel = "beta"`
+subscribes to prereleases; an admin can pin a version in the Runners screen. Releases are cut from
+a tag by the release workflow — see [`operations/releases.md`](operations/releases.md) — and the
+full update behaviour, rollback and offline path are in
+[`operations/updates.md`](operations/updates.md).
 
 ## 6. Self-dogfood
 

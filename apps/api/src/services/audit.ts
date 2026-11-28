@@ -15,6 +15,9 @@ export type AuditAction =
   | 'runner.register'
   | 'runner.rotate_token'
   | 'runner.revoke'
+  | 'runner.update_policy'
+  | 'release.publish'
+  | 'release.yank'
   | 'intent.create'
   | 'intent.message.create'
   | 'intent.card.submit'
@@ -31,7 +34,8 @@ export type AuditAction =
   | 'intent.rework'
   | 'intent.cancel'
   | 'runner.rename'
-  | 'user.profile.update';
+  | 'user.profile.update'
+  | 'intent.retry';
 
 export interface AuditEntry {
   readonly actorKind: 'user' | 'runner' | 'system';

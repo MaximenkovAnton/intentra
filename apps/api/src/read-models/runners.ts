@@ -1,10 +1,11 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type {
   ActiveJobRef,
   JobStatus,
   RunnerDetail,
   RunnerStatus,
   RunnerSummary,
+  RunnerUpdate,
   StageKind,
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
@@ -15,10 +16,14 @@ import {
   jobs,
   projects,
   projectRunners,
+  runnerUpdateEvents,
   runners,
   stages,
   type JobRow,
+  type RunnerRow,
+  type RunnerUpdateEventRow,
 } from '../db/schema.js';
+import type { ReleaseService } from '../services/releases.js';
 import { diffOf, linkOf, type ArtifactWithJob } from './intents.js';
 import { activeJobOrder, isActiveJob, latestJobOrder } from './ordering.js';
 
@@ -66,8 +71,24 @@ export type RunnerDetailResult =
   | { readonly kind: 'forbidden' }
   | { readonly kind: 'ok'; readonly detail: RunnerDetail };
 
+const updateViewOf = async (
+  db: Database,
+  releases: ReleaseService,
+  runner: RunnerRow,
+): Promise<{ latestVersion: string | null; updateAvailable: boolean; lastUpdate: RunnerUpdateEventRow | null }> => {
+  const update: RunnerUpdate = await releases.resolveUpdate({ runner, channel: 'stable', current: null });
+  const [lastUpdate] = await db
+    .select()
+    .from(runnerUpdateEvents)
+    .where(eq(runnerUpdateEvents.runnerId, runner.id))
+    .orderBy(desc(runnerUpdateEvents.createdAt))
+    .limit(1);
+  return { latestVersion: update.latestVersion, updateAvailable: update.available, lastUpdate: lastUpdate ?? null };
+};
+
 export async function runnerDetail(
   db: Database,
+  releases: ReleaseService,
   runnerId: string,
   allowedProjectIds: readonly string[],
   isAdmin: boolean,
@@ -111,10 +132,11 @@ export async function runnerDetail(
       .where(eq(artifacts.intentId, active.job.intentId));
   }
   const link = linkOf(detailArtifacts);
+  const view = await updateViewOf(db, releases, runner);
   return {
     kind: 'ok',
     detail: {
-      runner: toRunnerDto(runner),
+      runner: toRunnerDto(runner, view),
       projectKeys: visibleRows.map((row) => row.key),
       activeJob: activeJobRef(selection.activeJob),
       lastJob: activeJobRef(selection.lastJob),
@@ -141,6 +163,13 @@ type RunnerSummaryRow = {
   readonly status: RunnerStatus;
   readonly last_seen_at: string | Date | null;
   readonly revoked_at: string | Date | null;
+  readonly pinned_version: string | null;
+  readonly auto_update: boolean;
+  readonly update_from_version: string | null;
+  readonly update_to_version: string | null;
+  readonly update_status: string | null;
+  readonly update_reason: string | null;
+  readonly update_created_at: string | Date | null;
   readonly project_keys: string[];
   readonly job_id: string | null;
   readonly job_intent_id: string | null;
@@ -150,7 +179,7 @@ type RunnerSummaryRow = {
   readonly job_stage_kind: StageKind | null;
 };
 
-const runnerSummaryOf = (row: RunnerSummaryRow): RunnerSummary => ({
+const runnerSummaryOf = (row: RunnerSummaryRow, update: RunnerUpdate): RunnerSummary => ({
   id: row.id,
   name: row.name,
   ownerUserId: row.owner_user_id,
@@ -161,6 +190,20 @@ const runnerSummaryOf = (row: RunnerSummaryRow): RunnerSummary => ({
   status: row.status,
   lastSeenAt: isoOrNull(row.last_seen_at),
   revokedAt: isoOrNull(row.revoked_at),
+  pinnedVersion: row.pinned_version,
+  autoUpdate: row.auto_update,
+  latestVersion: update.latestVersion,
+  updateAvailable: update.available,
+  lastUpdate:
+    row.update_status === null || row.update_from_version === null || row.update_to_version === null
+      ? null
+      : {
+          fromVersion: row.update_from_version,
+          toVersion: row.update_to_version,
+          status: row.update_status as RunnerUpdateEventRow['status'],
+          reason: row.update_reason,
+          createdAt: isoOrNull(row.update_created_at) ?? '',
+        },
   projectKeys: row.project_keys,
   activeJob:
     row.job_id === null ||
@@ -193,10 +236,12 @@ const runnerSummaryRows = async (
   const result = await db.execute<RunnerSummaryRow>(sql`
     select
       r.id, r.name, r.owner_user_id, r.os, r.arch, r.version, r.capabilities, r.status,
-      r.last_seen_at, r.revoked_at,
+      r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
       array_agg(distinct p.key order by p.key) as project_keys,
       j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,
-      j.started_at as job_started_at, j.intent_title as job_intent_title, j.stage_kind as job_stage_kind
+      j.started_at as job_started_at, j.intent_title as job_intent_title, j.stage_kind as job_stage_kind,
+      u.from_version as update_from_version, u.to_version as update_to_version,
+      u.status as update_status, u.reason as update_reason, u.created_at as update_created_at
     from runners r
     join project_runners scope_pr on scope_pr.runner_id = r.id and scope_pr.project_id = ${query.projectId}::uuid
     join project_runners pr on pr.runner_id = r.id
@@ -212,12 +257,20 @@ const runnerSummaryRows = async (
       order by j.started_at desc nulls last, j.id desc
       limit 1
     ) j on true
+    left join lateral (
+      select e.from_version, e.to_version, e.status, e.reason, e.created_at
+      from runner_update_events e
+      where e.runner_id = r.id
+      order by e.created_at desc
+      limit 1
+    ) u on true
     where p.archived_at is null and p.id = any(${sql.param(query.allowedProjectIds)}::uuid[])
       and (${query.afterId}::uuid is null or r.id > ${query.afterId}::uuid)
     group by
       r.id, r.name, r.owner_user_id, r.os, r.arch, r.version, r.capabilities, r.status,
-      r.last_seen_at, r.revoked_at,
-      j.id, j.intent_id, j.status, j.started_at, j.intent_title, j.stage_kind
+      r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
+      j.id, j.intent_id, j.status, j.started_at, j.intent_title, j.stage_kind,
+      u.from_version, u.to_version, u.status, u.reason, u.created_at
     order by ${
       query.order === 'today'
         ? sql`(r.status = 'online') desc, r.last_seen_at desc nulls last, r.name asc, r.id asc`
@@ -228,8 +281,35 @@ const runnerSummaryRows = async (
   return result.rows;
 };
 
+const summarizeRows = async (
+  releases: ReleaseService,
+  rows: readonly RunnerSummaryRow[],
+): Promise<readonly RunnerSummary[]> => {
+  if (rows.length === 0) return [];
+  // decide() reads only version, pinnedVersion and autoUpdate; the summary SQL already carries them,
+  // so no second `runners` read is needed (the /api/today query budget).
+  const updates = await releases.resolveUpdates(
+    rows.map((row) => ({
+      runner: {
+        id: row.id,
+        version: row.version,
+        pinnedVersion: row.pinned_version,
+        autoUpdate: row.auto_update,
+      } as unknown as RunnerRow,
+      channel: 'stable',
+      current: null,
+    })),
+  );
+  return rows.map((row) => {
+    const update = updates.get(row.id);
+    if (update === undefined) throw new Error(`runner update resolution is missing for ${row.id}`);
+    return runnerSummaryOf(row, update);
+  });
+};
+
 export async function todayRunnerSummaries(
   db: Database,
+  releases: ReleaseService,
   projectId: string,
   allowedProjectIds: readonly string[],
 ): Promise<readonly RunnerSummary[]> {
@@ -240,26 +320,29 @@ export async function todayRunnerSummaries(
     order: 'today',
     limit: 20,
   });
-  return rows.map(runnerSummaryOf);
+  return summarizeRows(releases, rows);
 }
 
 export async function projectRunnerSummaries(
   db: Database,
+  releases: ReleaseService,
   projectId: string,
   allowedProjectIds: readonly string[],
   cursor: string | null,
   limit: number,
 ): Promise<{ readonly items: RunnerSummary[]; readonly nextCursor: string | null }> {
-  const rows = (
-    await runnerSummaryRows(db, {
-      projectId,
-      allowedProjectIds,
-      afterId: cursor,
-      order: 'id',
-      limit: limit + 1,
-    })
-  ).map(runnerSummaryOf);
-  const page: RunnerSummary[] = rows.slice(0, limit);
+  const rows = await runnerSummaryRows(db, {
+    projectId,
+    allowedProjectIds,
+    afterId: cursor,
+    order: 'id',
+    limit: limit + 1,
+  });
+  const summarized = await summarizeRows(releases, rows);
+  const page: RunnerSummary[] = summarized.slice(0, limit);
   const last = page.at(-1);
-  return { items: page, nextCursor: rows.length > limit && last !== undefined ? last.id : null };
+  return {
+    items: page,
+    nextCursor: summarized.length > limit && last !== undefined ? last.id : null,
+  };
 }

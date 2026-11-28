@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { IdSchema, IsoDateSchema } from './common.js';
 import { NotificationKindSchema } from './notifications.js';
 
-export const ChannelSchema = z.enum(['push', 'telegram', 'email']);
-export type Channel = z.infer<typeof ChannelSchema>;
+export const NotificationChannelSchema = z.enum(['push', 'telegram', 'email']);
+export type NotificationChannel = z.infer<typeof NotificationChannelSchema>;
 
 export interface VapidConfig {
   readonly publicKey: string;
@@ -133,7 +133,7 @@ export type ChannelSettings = z.infer<typeof ChannelSettingsSchema>;
 
 export const ChannelPreferenceInputSchema = z.object({
   kind: NotificationKindSchema,
-  channel: ChannelSchema,
+  channel: NotificationChannelSchema,
   enabled: z.boolean(),
 });
 export type ChannelPreferenceInput = z.infer<typeof ChannelPreferenceInputSchema>;

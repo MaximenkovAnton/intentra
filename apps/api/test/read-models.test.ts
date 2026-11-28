@@ -1270,10 +1270,13 @@ describe.skipIf(!hasDatabase)('read models', () => {
     };
 
     await budget('/api/intents', 1, 6);
-    await budget('/api/today', 1, 10);
+    // 11: the runner rows resolve their update state against the release pool (AC-RM-14 budget +1).
+    await budget('/api/today', 1, 11);
     await budget('/api/me/context', 1, 4);
-    await budget(`/api/runners/${fixture.runnerA.id}`, 1, 6);
-    await budget('/api/search?q=Alp', 1, 7);
+    // 8: runner detail now resolves the update state (release pool + last event) for the update cell.
+    await budget(`/api/runners/${fixture.runnerA.id}`, 1, 8);
+    // 8: the merged session guard touches the session row once per request (AC-RM-14 budget +1).
+    await budget('/api/search?q=Alp', 1, 8);
 
     // The control proves the counter is live: two raw statements must count.
     const control = await captureQueries(harness.pool, async () => {

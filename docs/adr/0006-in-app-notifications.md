@@ -6,9 +6,11 @@ File: `docs/adr/0006-in-app-notifications.md`
 
 ## Rollback
 
-Migration `0006` is additive, so the rollback is one committed down SQL
-(`apps/api/drizzle/rollback/0006_notifications.down.sql`): `SET lock_timeout = '10s';` then
-`DROP TABLE IF EXISTS "notifications";` and `DROP TABLE IF EXISTS "notification_preferences";`.
+The notification tables ship in the combined Pulse migration `0006` (the release line took
+`0005`), so the rollback is the committed down SQL (`apps/api/drizzle/rollback/0006_pulse.down.sql`):
+`SET lock_timeout = '10s';` then `DROP TABLE IF EXISTS "notifications";` and
+`DROP TABLE IF EXISTS "notification_preferences";`, plus the read-model and channel drops of the
+same migration.
 Order: stop the new API, run the down SQL, keep the previous image — it never reads the two tables.
 Only rows created after the deploy are lost; no other table, column or data is touched and there is
 no backfill. Reverting the board branch also removes the four routes, the two SSE types and the

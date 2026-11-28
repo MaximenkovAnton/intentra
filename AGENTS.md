@@ -12,9 +12,10 @@ Repository guide for coding agents working on Intentra. Read
 - `packages/contracts` — Zod REST schemas, OpenAPI 3.1 generation, WS runner protocol and adapter
   types; consumed by api and web.
 - `crates/runner-core` — Rust runner protocol structs shared with the centre; `crates/runner` —
-  the `intentra-runner` CLI binary (stubs in this scaffold).
+  the `intentra-runner` CLI binary: `register`/`start`/`status`/`doctor`/`mcp`/`update`.
 - `infra/compose` — Dockerfiles, nginx config, `docker-compose.yml`, `.env.example`.
-- `fixtures/runner` — JSON fixtures checked by the Rust contract tests.
+- `fixtures/runner` — JSON fixtures checked by the Rust contract tests; `fixtures/release` — the
+  shared update-manifest fixture and the test signing key (test only, never a release key).
 - `docs/` — architecture and development docs.
 
 Board/task automation state lives in `.agile/`, which is gitignored and not part of the
@@ -36,6 +37,11 @@ cargo test
 
 Other commands (dev servers, database migrations, OpenAPI, Playwright, Docker Compose) are
 documented in `docs/development/commands.md`; use those names instead of inventing new ones.
+Releases are cut by `.github/workflows/release.yml` from a `vX.Y.Z` tag and proven by
+`pnpm -w test:release`; the runner updates itself through the centre. Read
+[`docs/operations/releases.md`](docs/operations/releases.md) and
+[`docs/operations/updates.md`](docs/operations/updates.md) before touching either path, and keep
+`docs/capabilities/index.md` in the same diff when observable behaviour changes.
 
 ## Conventions — TypeScript
 
@@ -69,13 +75,32 @@ documented in `docs/development/commands.md`; use those names instead of inventi
 
 - Edition 2024 workspace (`crates/`); `cargo fmt --check` and `cargo clippy -- -D warnings` are
   gates. Keep dependencies minimal, and keep `fixtures/runner` in sync with the serialized
-  protocol structs.
+  protocol structs and `fixtures/release/manifest.json` in sync with `UpdateManifest`. The
+  release public key in `crates/runner-core/keys/release.pub` is committed; the signing seed is
+  only ever a CI secret.
 
 ## Conventions — infrastructure
 
-- Containers are non-root (api runs as uid 10001, web as the `nginx` user); there is one public
-  origin, with nginx proxying `/api` and `/api/events`; every long-running service has a
-  healthcheck.
+- Containers are non-root (api runs as uid 10001, web and ingress as the `nginx` user); every
+  long-running service has a healthcheck. Only `ingress` publishes a host port
+  (`${WEB_PORT:-8090}`); `api` and `web` have no `ports` and no `container_name`, because the
+  rolling deploy scales and replaces them with `docker compose up --scale`.
+- One public origin: ingress proxies to web, web proxies `/api`, `/api/events` and
+  `/api/runners/ws` to api. Ingress and web resolve their upstream through Docker DNS
+  (`resolver` + `zone` + `server ... resolve`), so a rolled container is picked up without
+  restarting the proxy. The deploy pins the new container's address in the consuming proxy
+  before it removes the old container, then restores the dynamic config.
+- On a live host, updates go through `scripts/deploy.sh` — it builds with
+  `INTENTRA_GIT_REVISION=$(git rev-parse HEAD)`, runs migrations once, rolls api then web with a
+  deterministic drain (`scripts/rollout.sh`: pin, verify, remove, restore), recreates ingress,
+  and verifies the endpoints and the revision label; never use `docker compose up -d --build`
+  for an update. `docker-rollout` v0.14 is installed by `scripts/install-docker-rollout.sh`;
+  the plugin has no hook between healthy and removal, so `scripts/rollout.sh` implements the
+  drain itself. `ingress` publishes the fixed port and its recreate is the only non-rolling
+  step (`stop_grace_period: 2s`).
+  ([`docs/operations/deploy.md`](docs/operations/deploy.md)).
+- Images carry `org.opencontainers.image.revision` = the commit whose bytes the image was built
+  from; the deploy refuses a dirty tree so the label stays true.
 - No secrets in `docker-compose.yml` or `.env.example`; runtime values come from
   `infra/compose/.env` (gitignored). Never commit `.env`.
 - The repository ships only portable deployment assets (`infra/compose`, `infra/memory`).

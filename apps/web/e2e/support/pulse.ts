@@ -208,6 +208,11 @@ export const runner = {
   status: "online",
   lastSeenAt: "2026-01-01T00:00:00.000Z",
   revokedAt: null,
+  pinnedVersion: null,
+  autoUpdate: true,
+  latestVersion: "0.1.0",
+  updateAvailable: false,
+  lastUpdate: null,
   projectKeys: ["alpha"],
   activeJob: {
     id: "00000000-0000-4000-8000-000000000006",

@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import type {
-  Channel,
+  NotificationChannel,
   NotificationKind,
   QuietHoursInput,
 } from "@intentra/contracts"
@@ -25,7 +25,7 @@ const KINDS: readonly NotificationKind[] = [
   "runner_offline",
 ]
 
-const CHANNELS: readonly Channel[] = ["push", "telegram", "email"]
+const CHANNELS: readonly NotificationChannel[] = ["push", "telegram", "email"]
 
 const supportedTimeZones = (): string[] => {
   try {
@@ -38,7 +38,7 @@ const supportedTimeZones = (): string[] => {
 const kindLabel = (t: (key: string) => string, kind: NotificationKind): string =>
   t(`channels.kinds.${kind}`)
 
-const channelLabel = (t: (key: string) => string, channel: Channel): string =>
+const channelLabel = (t: (key: string) => string, channel: NotificationChannel): string =>
   t(`channels.channels.${channel}`)
 
 export const NotificationSettingsPage = () => {
@@ -58,7 +58,7 @@ export const NotificationSettingsPage = () => {
 
   const settings = settingsQuery.data
 
-  const handleToggle = async (kind: NotificationKind, channel: Channel, enabled: boolean) => {
+  const handleToggle = async (kind: NotificationKind, channel: NotificationChannel, enabled: boolean) => {
     setSaveFailed(false)
     if (settings === undefined) return
     if (channel === "push" && enabled) {

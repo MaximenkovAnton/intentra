@@ -98,6 +98,11 @@ const runner = {
   status: 'online',
   lastSeenAt: '2026-11-27T22:29:57.000Z',
   revokedAt: null,
+  pinnedVersion: null,
+  autoUpdate: true,
+  latestVersion: '1.0.0',
+  updateAvailable: false,
+  lastUpdate: null,
 };
 
 const runnerSummary = {

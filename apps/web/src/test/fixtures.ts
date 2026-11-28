@@ -253,6 +253,11 @@ export const runner = {
   status: "online",
   lastSeenAt: twoMinutesAgo(),
   revokedAt: null,
+  pinnedVersion: null,
+  autoUpdate: true,
+  latestVersion: "1.4.0",
+  updateAvailable: false,
+  lastUpdate: null,
 }
 
 export const runnerSummary = {

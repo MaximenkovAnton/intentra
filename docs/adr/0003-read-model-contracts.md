@@ -144,9 +144,11 @@ Rollback is committed and rehearsed by the migration test, and it runs in this o
 
 1. **Stop the new API** (or deploy the previous image). The new image must not run once the columns
    are gone, because `findSession` selects them.
-2. **Run the committed down SQL** `apps/api/drizzle/rollback/0005_read_models.down.sql`
+2. **Run the committed down SQL** `apps/api/drizzle/rollback/0006_pulse.down.sql`
    (`SET lock_timeout = '10s'`, then `DROP INDEX IF EXISTS` for the eleven indexes, then the check
-   and FK constraints and the `active_project_id`, `timezone` and `theme` columns).
+   and FK constraints and the `active_project_id`, `timezone` and `theme` columns). The Pulse
+   migration is the combined `0006` after the release line took `0005`; the down SQL also removes
+   the notification and channel tables, so run it last in that order.
 3. **Keep the previous image running.** It never selects the new columns, so it is valid before and
    after the drop.
 

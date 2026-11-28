@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { IntentStatus, IntentSummary, Today } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
+import type { ReleaseService } from '../services/releases.js';
 import { toEscalationDto } from '../dto.js';
 import { escalations, intents, projects } from '../db/schema.js';
 import type { AuthUser } from '../auth/session.js';
@@ -102,6 +103,7 @@ const sortInMotion = (items: readonly IntentSummary[]): readonly IntentSummary[]
 
 export async function buildToday(
   db: Database,
+  releases: ReleaseService,
   user: AuthUser,
   allowed: readonly AllowedProject[],
   projectKey: string | null,
@@ -147,7 +149,7 @@ export async function buildToday(
           sql`${intents.acceptedAt} < ${weekEnd.toISOString()}::timestamptz`,
         ),
       ),
-    todayRunnerSummaries(db, scope.id, allowedIds),
+    todayRunnerSummaries(db, releases, scope.id, allowedIds),
   ]);
   const summaries = await projectIntentSummaries(db, intentRows, now);
   const counts = weekStarts.map((start, index) => {
