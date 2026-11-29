@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import type { CreateEscalationInput } from '@intentra/contracts';
 import {
   createHarness,
@@ -10,7 +10,7 @@ import {
   type Harness,
 } from './harness.js';
 import { INTENT_CARD } from './fixtures.js';
-import { auditLog, decisions, escalations, intentMessages, intents } from '../src/db/schema.js';
+import { auditLog, decisions, escalations, intentMessages, intents, jobs } from '../src/db/schema.js';
 import {
   answerEscalation,
   createIntent,
@@ -22,6 +22,7 @@ import {
 } from '../src/intents/service.js';
 import { resolveDecision } from '../src/intents/decisions.js';
 import { readArtifactMeta } from '../src/intents/artifacts.js';
+import { startSpec } from '../src/orchestrator/flow.js';
 
 const CARD_INPUT: CreateEscalationInput = {
   stage: 'intake',
@@ -137,17 +138,60 @@ describe.skipIf(!hasDatabase)('intent services', () => {
     expect(stored?.answeredBy).toBe(actor.id);
   });
 
-  it('rejects a repeated question and a third escalation', async () => {
+  it('rejects a repeated question but accepts any number of distinct escalations', async () => {
     const intent = await newIntent();
     await escalate(deps(), actor, intent, CARD_INPUT);
     await expect(
       escalate(deps(), actor, intent, { ...CARD_INPUT, options: CARD_INPUT.options, question: CARD_INPUT.question }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
 
-    await escalate(deps(), actor, intent, { ...CARD_INPUT, question: 'Which database stores sessions?' });
-    await expect(
-      escalate(deps(), actor, intent, { ...CARD_INPUT, question: 'Which CI runs the gates?' }),
-    ).rejects.toMatchObject({ code: 'LIMIT' });
+    for (const question of [
+      'Which database stores sessions?',
+      'Which CI runs the gates?',
+      'Which queue carries runner jobs?',
+    ]) {
+      const escalation = await escalate(deps(), actor, intent, { ...CARD_INPUT, question });
+      expect(escalation.status).toBe('open');
+    }
+
+    const rows = await harness.db
+      .select()
+      .from(escalations)
+      .where(eq(escalations.intentId, intent.id));
+    expect(rows).toHaveLength(4);
+  });
+
+  it('feeds an answered spec-critic question into the next spec writer prompt', async () => {
+    const created = await newIntent();
+    const clarified = (await postMessage(deps(), actor, created, { body: 'Hi' })).intent;
+    await submitIntentCard(deps(), actor, clarified, INTENT_CARD);
+    const question = await escalate(deps(), actor, clarified, {
+      ...CARD_INPUT,
+      stage: 'spec_critic',
+      question: 'Must the spec require offline use?',
+      options: [
+        { id: 'yes', label: 'Works offline' },
+        { id: 'no', label: 'Requires a connection' },
+      ],
+      recommendation: 'no',
+      defaultOption: 'no',
+    });
+
+    await answerEscalation(deps(), actor, clarified, {
+      escalationId: question.id,
+      optionId: 'yes',
+    });
+    await startSpec(deps(), clarified);
+
+    const [job] = await harness.db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.intentId, created.id))
+      .orderBy(desc(jobs.createdAt))
+      .limit(1);
+    expect(JSON.stringify(job?.payload)).toContain(
+      'Must the spec require offline use? -> Works offline',
+    );
   });
 
   it('rejects a card whose default is not an option', async () => {

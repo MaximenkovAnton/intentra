@@ -1,7 +1,6 @@
 import type { CreateEscalationInput, EscalationTrigger } from '@intentra/contracts';
 
 export const ESCALATION_TTL_MS = 30 * 60 * 1000;
-export const MAX_ESCALATIONS_PER_INTENT = 2;
 
 export interface EscalationTriggerInfo {
   readonly title: string;

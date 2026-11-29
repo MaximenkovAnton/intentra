@@ -208,9 +208,11 @@ full update behaviour, rollback and offline path are in
 
 1. Sign in, create the project `intentra` bound to the runner workspace.
 2. Create the intent **«В списке runners показывать версию и предупреждение при
-   несовпадении»**; answer the front office's single escalation.
+   несовпадении»**; answer the front office's questions.
 3. Run the spec stage; the mechanical spec-critic must approve without a human
-   reading the document.
+   reading the document. If it cannot resolve a contradiction or ambiguity from
+   accepted decisions, code or context, it asks the user directly; answer the
+   question and the critic continues on the recorded decision.
 4. Approve the plan (1–2 build tasks) and let the runner execute them: the
    runner creates a worktree, the DSH adapter edits code and tests, gates run,
    the runner reports status, claims, verdicts and a diff summary.

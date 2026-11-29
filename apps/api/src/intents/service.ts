@@ -42,7 +42,6 @@ import {
 import { HttpError } from '../errors.js';
 import {
   ESCALATION_TTL_MS,
-  MAX_ESCALATIONS_PER_INTENT,
   escalationCardProblems,
   sameQuestion,
 } from '../escalation/policy.js';
@@ -525,9 +524,6 @@ export async function escalate(
   const problems = escalationCardProblems(input);
   if (problems.length > 0) throw new HttpError('VALIDATION', 'Invalid escalation card', { problems });
   const existing = await deps.db.select().from(escalations).where(eq(escalations.intentId, intent.id));
-  if (existing.length >= MAX_ESCALATIONS_PER_INTENT) {
-    throw new HttpError('LIMIT', `An intent accepts at most ${MAX_ESCALATIONS_PER_INTENT} escalations`);
-  }
   const repeated = existing.find((row) => sameQuestion(row.question, input.question));
   if (repeated) {
     throw new HttpError('CONFLICT', `The question was already asked (${repeated.status})`, {
