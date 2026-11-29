@@ -44,8 +44,10 @@ import {
 } from '../intents/service.js';
 import { recordAudit } from '../services/audit.js';
 import { isTerminalStatus } from '../intents/state.js';
+import { planChoices } from '../agents/choices.js';
 import { EMPTY_CONTEXT_PACK } from '../prompts/context.js';
 import { frontOfficePrompt, specCriticPrompt, specWriterPrompt } from '../prompts/templates.js';
+import { EMPTY_AGENT_CONTEXT, resolveJobAgent, withJobAgent } from './agent-context.js';
 import { buildPrompt, planPrompt, reviewPrompt, verifyPrompt } from './prompts.js';
 import {
   DEFAULT_GATE_CRITERIA,
@@ -134,7 +136,11 @@ const latestSpecMd = async (deps: OrchestratorDeps, intentId: string): Promise<s
   return bundle?.spec.bodyMd ?? null;
 };
 
-const intakePrompt = async (deps: OrchestratorDeps, intent: IntentRow): Promise<string> => {
+const intakePrompt = async (
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  agentSection: string,
+): Promise<string> => {
   const messages = await deps.db
     .select({ role: intentMessages.role, body: intentMessages.body })
     .from(intentMessages)
@@ -147,12 +153,19 @@ const intakePrompt = async (deps: OrchestratorDeps, intent: IntentRow): Promise<
     messages: messages.toReversed(),
     contextPack: EMPTY_CONTEXT_PACK,
     capabilities: [],
+    agentSection,
   });
 };
 
 export async function startIntake(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
   const stage = await startStageRow(deps, intent, 'intake');
-  await enqueueJob(deps, intent, stage, payloadOf('intake', await intakePrompt(deps, intent)));
+  const agent = await resolveJobAgent(deps, { stage: 'intake' });
+  await enqueueJob(
+    deps,
+    intent,
+    stage,
+    payloadOf('intake', await intakePrompt(deps, intent, agent.agentSection), agent.payload),
+  );
 }
 
 const ACTIVE_STAGE_STATUSES = ['pending', 'running'] as const;
@@ -164,7 +177,12 @@ export async function retryIntake(
   intent: IntentRow,
 ): Promise<IntentRow> {
   const now = deps.now();
-  const payload = payloadOf('intake', await intakePrompt(deps, intent));
+  const agent = await resolveJobAgent(deps, { stage: 'intake' });
+  const payload = payloadOf(
+    'intake',
+    await intakePrompt(deps, intent, agent.agentSection),
+    agent.payload,
+  );
   const created = await deps.db.transaction(async (tx) => {
     const [current] = await tx.select().from(intents).where(eq(intents.id, intent.id)).for('update');
     if (!current) throw new HttpError('NOT_FOUND', 'Intent not found');
@@ -225,6 +243,7 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
     .where(
       and(eq(findings.intentId, intent.id), eq(findings.role, SPEC_CRITIC_ROLE), eq(findings.status, 'open')),
     );
+  const agent = await resolveJobAgent(deps, { stage: 'spec' });
   const stage = await startStageRow(deps, intent, 'spec');
   await enqueueJob(
     deps,
@@ -236,6 +255,7 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
         card,
         acceptedDecisions: await acceptedDecisions(deps, intent.projectId),
         contextPack: EMPTY_CONTEXT_PACK,
+        agentSection: agent.agentSection,
         findings: previous.map((row) => ({
           ...(row.acId === null ? {} : { acId: row.acId }),
           class: row.class,
@@ -245,6 +265,7 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
           ...(row.requiredChange === null ? {} : { requiredChange: row.requiredChange }),
         })),
       }),
+      agent.payload,
     ),
   );
 }
@@ -252,6 +273,7 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
 const specCriticPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise<JobPayload> => {
   const spec = await latestSpecRow(deps.db, intent.id);
   if (!spec) throw new HttpError('CONFLICT', 'A spec is required before spec_critic');
+  const agent = await resolveJobAgent(deps, { stage: 'spec_critic' });
   return payloadOf(
     'spec_critic',
     specCriticPrompt({
@@ -259,7 +281,9 @@ const specCriticPayload = async (deps: OrchestratorDeps, intent: IntentRow): Pro
       specSha256: spec.sha256,
       acceptedDecisions: await acceptedDecisions(deps, intent.projectId),
       contextPack: EMPTY_CONTEXT_PACK,
+      agentSection: agent.agentSection,
     }),
+    agent.payload,
   );
 };
 
@@ -272,12 +296,24 @@ export async function startSpecCritic(deps: OrchestratorDeps, intent: IntentRow)
 export async function startPlan(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
   const specMd = await latestSpecMd(deps, intent.id);
   if (specMd === null) throw new HttpError('CONFLICT', 'A spec is required before the plan');
+  const [choices, agent] = await Promise.all([
+    planChoices(deps),
+    resolveJobAgent(deps, { stage: 'plan' }),
+  ]);
   const stage = await startStageRow(deps, intent, 'plan');
   await enqueueJob(
     deps,
     intent,
     stage,
-    payloadOf('plan', planPrompt(specMd, await acIdsOf(deps, intent.id))),
+    payloadOf(
+      'plan',
+      planPrompt(specMd, await acIdsOf(deps, intent.id), {
+        stacks: choices.stacks,
+        lenses: choices.lenses,
+        agentSection: agent.agentSection,
+      }),
+      agent.payload,
+    ),
   );
 }
 
@@ -288,13 +324,18 @@ export async function startBuild(deps: OrchestratorDeps, intent: IntentRow): Pro
   const specMd = (await latestSpecMd(deps, current.id)) ?? '';
   const stage = await startStageRow(deps, current, 'build');
   for (const task of plan.tasks) {
+    const agent =
+      task.stack === undefined
+        ? EMPTY_AGENT_CONTEXT
+        : await resolveJobAgent(deps, { stage: 'build', stack: task.stack });
     await enqueueJob(
       deps,
       current,
       stage,
-      payloadOf('build', buildPrompt(task, specMd), {
+      payloadOf('build', buildPrompt(task, specMd, agent.agentSection), {
         taskId: task.id,
         dependsOn: task.dependsOn,
+        ...agent.payload,
       }),
     );
   }
@@ -325,8 +366,14 @@ const reviewPayloads = async (deps: OrchestratorDeps, intent: IntentRow): Promis
   if (!plan) throw new HttpError('CONFLICT', 'A plan is required before review');
   const specMd = (await latestSpecMd(deps, intent.id)) ?? '';
   const summaries = await diffSummaries(deps, intent.id);
-  return plan.tasks.map((task) =>
-    payloadOf('review', reviewPrompt(task, specMd, summaries), { taskId: task.id }),
+  return Promise.all(
+    plan.tasks.map(async (task) => {
+      const agent = await resolveJobAgent(deps, { stage: 'review', lens: task.reviewLens });
+      return payloadOf('review', reviewPrompt(task, specMd, summaries, agent.agentSection), {
+        taskId: task.id,
+        ...agent.payload,
+      });
+    }),
   );
 };
 
@@ -349,12 +396,14 @@ export async function startVerify(deps: OrchestratorDeps, intent: IntentRow): Pr
     testRef: row.testRef,
     probe: row.probe,
   }));
+  const agent = await resolveJobAgent(deps, { stage: 'verify' });
   await enqueueJob(
     deps,
     current,
     stage,
-    payloadOf('verify', verifyPrompt(DEFAULT_GATE_CRITERIA, dodRows), {
+    payloadOf('verify', verifyPrompt(DEFAULT_GATE_CRITERIA, dodRows, agent.agentSection), {
       gateCriteria: [...DEFAULT_GATE_CRITERIA],
+      ...agent.payload,
     }),
   );
 }
@@ -607,10 +656,12 @@ async function onSpecResult(
       .where(
         and(eq(findings.intentId, intent.id), eq(findings.role, SPEC_CRITIC_ROLE), eq(findings.status, 'open')),
       );
+    const agent = await resolveJobAgent(deps, { stage: 'spec' });
     const prompt = specWriterPrompt({
       card,
       acceptedDecisions: await acceptedDecisions(deps, intent.projectId),
       contextPack: EMPTY_CONTEXT_PACK,
+      agentSection: agent.agentSection,
       findings: open.map((row) => ({
         ...(row.acId === null ? {} : { acId: row.acId }),
         class: row.class,
@@ -620,7 +671,7 @@ async function onSpecResult(
         ...(row.requiredChange === null ? {} : { requiredChange: row.requiredChange }),
       })),
     });
-    await updateJobPayload(deps, job.id, { ...payload, prompt });
+    await updateJobPayload(deps, job.id, withJobAgent({ ...payload, prompt }, agent));
   }
   await retryOrBlock(deps, job, 'the mechanical spec critic rejected the spec');
 }

@@ -1,5 +1,6 @@
 import type { Channels } from '../channels/service.js';
 import { and, asc, eq, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
+import type { FastifyBaseLogger } from 'fastify';
 import { JobPayloadSchema, type JobPayload, type StageKind } from '@intentra/contracts';
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
@@ -20,6 +21,7 @@ export interface OrchestratorDeps {
   readonly events: EventBus;
   readonly memory: MemoryApi;
   readonly now: () => Date;
+  readonly logger: FastifyBaseLogger;
   readonly channels?: Channels;
   /**
    * Tell the hub to stop a job that the centre has just requeued, expired or cancelled, so the
@@ -142,7 +144,7 @@ export async function insertJob(
       stageId: stage.id,
       runtime: 'auto',
       status: 'queued',
-      payload,
+      payload: JobPayloadSchema.parse(payload),
       nextAttemptAt: now,
     })
     .returning();
@@ -446,7 +448,10 @@ export async function updateJobPayload(
   jobId: string,
   payload: JobPayload,
 ): Promise<void> {
-  await deps.db.update(jobs).set({ payload }).where(eq(jobs.id, jobId));
+  await deps.db
+    .update(jobs)
+    .set({ payload: JobPayloadSchema.parse(payload) })
+    .where(eq(jobs.id, jobId));
 }
 
 export const isRunnerSeqNew = (job: JobRow, seq: number): boolean =>
