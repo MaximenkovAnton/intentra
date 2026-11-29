@@ -279,6 +279,7 @@ export const specs = pgTable(
     bodyMd: text('body_md').notNull(),
     status: text('status').$type<SpecStatus>().notNull().default('draft'),
     sha256: text('sha256').notNull(),
+    jobId: uuid('job_id').references(() => jobs.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
   (table) => [

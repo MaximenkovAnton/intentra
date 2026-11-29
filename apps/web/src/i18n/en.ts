@@ -339,6 +339,10 @@ export const en: typeof ru = {
         plan: "Plan",
       },
       retry: "Retry launch",
+      resumeStage: "Resume stage",
+      acceptSpec: "Accept spec and continue",
+      resumeHint:
+        "The stage stopped at its round limit. Resume gives it another round of review; accepting the spec moves on to the plan with the current text.",
     },
     failure: {
       title: "Why the intent is not running",
@@ -480,6 +484,7 @@ export const en: typeof ru = {
         open: "Open",
         closed: "Closed",
         carried: "Carried",
+        waived: "Waived by a human",
       },
       verdictTitle: "Verdicts",
       verdictEmpty: "No verdicts yet.",

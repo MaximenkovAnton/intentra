@@ -823,6 +823,36 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
   registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/stages/resume',
+    tags: ['intents'],
+    security: [{ session: [] }],
+    summary: 'Resume a blocked stage with a fresh round budget',
+    description: 'A blocked spec_critic or review stage has no automated exit; a human decides to run it again.',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Intent whose blocked stage runs again', content: { 'application/json': { schema: IntentSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The latest stage is not blocked or a job is active'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/spec/accept',
+    tags: ['spec'],
+    security: [{ session: [] }],
+    summary: 'Accept a spec the critic blocked and continue to the plan',
+    description: 'The human is the final arbiter of the spec; open spec findings are kept as waived.',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Intent whose spec is approved and whose plan stage started', content: { 'application/json': { schema: IntentSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The spec critic stage is not blocked or a job is active'),
+    },
+  });
+  registry.registerPath({
     method: 'get',
     path: '/api/intents/{id}/spec',
     tags: ['spec'],

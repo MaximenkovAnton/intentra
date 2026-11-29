@@ -241,6 +241,7 @@ export async function submitSpec(
   actor: Actor,
   intent: IntentRow,
   input: SubmitSpecInput,
+  jobId?: string,
 ): Promise<SpecSubmission> {
   if (!['clarifying', 'specified', 'critiqued'].includes(intent.status)) {
     throw new HttpError('CONFLICT', `A spec cannot be submitted while the intent is ${intent.status}`);
@@ -281,6 +282,7 @@ export async function submitSpec(
         bodyMd: input.bodyMd,
         status: critic.verdict === 'approve' ? 'in_review' : 'draft',
         sha256,
+        jobId: jobId ?? null,
       })
       .returning();
     if (!spec) throw new Error('spec insert returned no row');

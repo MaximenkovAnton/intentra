@@ -35,7 +35,9 @@ export type AuditAction =
   | 'intent.cancel'
   | 'runner.rename'
   | 'user.profile.update'
-  | 'intent.retry';
+  | 'intent.retry'
+  | 'intent.stage.resume'
+  | 'intent.spec.accept';
 
 export interface AuditEntry {
   readonly actorKind: 'user' | 'runner' | 'system';
