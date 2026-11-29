@@ -37,7 +37,13 @@ export type AuditAction =
   | 'user.profile.update'
   | 'intent.retry'
   | 'intent.stage.resume'
-  | 'intent.spec.accept';
+  | 'intent.spec.accept'
+  | 'agent.create'
+  | 'agent.update'
+  | 'agent.delete'
+  | 'skill.create'
+  | 'skill.update'
+  | 'skill.delete';
 
 export interface AuditEntry {
   readonly actorKind: 'user' | 'runner' | 'system';

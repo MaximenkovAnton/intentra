@@ -17,6 +17,7 @@ import { registerOpenApiRoute } from './routes/openapi.js';
 import { registerProjectRoutes } from './routes/projects.js';
 import { registerRunnerRoutes } from './routes/runners.js';
 import { registerAdminReleaseRoutes } from './routes/admin-releases.js';
+import { registerAgentRoutes } from './routes/agents.js';
 import { registerRunnerUpdateRoutes } from './routes/runner-updates.js';
 import { registerMetricsRoute } from './routes/metrics.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
@@ -99,6 +100,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   registerMemoryRoutes(app, deps, guards);
   registerRunnerRoutes(app, deps, guards);
   registerAdminReleaseRoutes(app, deps);
+  registerAgentRoutes(app, deps, guards);
   registerRunnerUpdateRoutes(app, deps, guards);
   registerIntentRoutes(app, deps, guards);
   registerEventRoutes(app, deps, guards);
