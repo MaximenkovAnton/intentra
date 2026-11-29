@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
@@ -387,5 +387,83 @@ describe("repository documentation", () => {
     ]) {
       expect(adr, `ADR-0007 must contain ${literal}`).toContain(literal)
     }
+  })
+
+  it("documents the instance administrator and the AI agent team (ADR-0009)", () => {
+    const adr = readDoc("docs/adr/0009-intentra-administrator-and-agent-team.md")
+    const overview = readDoc("docs/architecture/overview.md")
+    const index = readDoc("docs/capabilities/index.md")
+    const changelog = readDoc("CHANGELOG.md")
+
+    expect(adr).toContain("Status: accepted")
+    for (const decision of ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"]) {
+      expect(adr, `ADR-0009 must record ${decision}`).toContain(decision)
+    }
+    for (const literal of [
+      "Scoped verification policy",
+      "does not bypass membership",
+      "last-owner guard",
+      "## Rollback",
+      "0008_agent_catalog.down.sql",
+      "48 KB",
+      "no agent section",
+      "reads and writes",
+      "stays wired and in use",
+    ]) {
+      expect(adr, `ADR-0009 must contain ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "agent and skill catalogue",
+      "selects an agent",
+      "skills_list",
+      "full unit/integration suite",
+      "requireAdmin",
+      "project_members",
+      "no agent section",
+    ]) {
+      expect(overview, `overview must describe ${literal}`).toContain(literal)
+    }
+
+    expect(index).toContain("AI agent team:")
+    expect(index).toContain("exec vitest run agents-admin agents-orchestration agents-seed prompt")
+    expect(index).toContain("../adr/0009-intentra-administrator-and-agent-team.md")
+    expect(changelog).toContain("AI agent team")
+    expect(changelog).toContain("docs/adr/0009-intentra-administrator-and-agent-team.md")
+  })
+
+  it("names only existing paths in the AI agent team capability row", () => {
+    const index = readDoc("docs/capabilities/index.md")
+    const row = index.split(/\r?\n/).find((line) => line.startsWith("| AI agent team:"))
+    expect(row).toBeDefined()
+    const paths = [...(row ?? "").matchAll(/`((?:apps|packages|crates|docs|scripts)\/[^`]+)`/g)].map(
+      (match) => match[1] ?? "",
+    )
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) {
+      expect(existsSync(join(repoRoot, path)), `${path} from the AI agent team row`).toBe(true)
+    }
+  })
+
+  it("keeps the relative links of the agent-team documents intact", () => {
+    const docs = [
+      "docs/adr/0009-intentra-administrator-and-agent-team.md",
+      "docs/architecture/overview.md",
+      "docs/capabilities/index.md",
+      "CHANGELOG.md",
+      "docs/operations/idp.md",
+      "docs/runbook.md",
+    ]
+    const missing: string[] = []
+    for (const file of docs) {
+      for (const match of readDoc(file).matchAll(/\]\(([^)\s]+)\)/g)) {
+        const target = match[1]?.split("#")[0]
+        if (target === undefined || target === "" || /^[a-z]+:/i.test(target)) continue
+        if (!existsSync(resolve(join(repoRoot, dirname(file)), target))) {
+          missing.push(`${file} -> ${target}`)
+        }
+      }
+    }
+    expect(missing).toEqual([])
   })
 })
