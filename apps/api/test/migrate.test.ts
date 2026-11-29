@@ -83,6 +83,10 @@ interface UserColumn {
   column_default: string | null;
 }
 
+interface CatalogueColumn extends UserColumn {
+  udt_name: string;
+}
+
 interface IndexRow {
   indexname: string;
   indexdef: string;
@@ -366,6 +370,139 @@ describe.skipIf(!hasDatabase)('migration client', () => {
       );
       expect((await indexDefs(pool, Object.keys(channelUniqueIndexes))).size).toBe(
         Object.keys(channelUniqueIndexes).length,
+      );
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('applies, rolls back and re-applies the agent catalogue migration 0008', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      for (const table of ['agents', 'skills', 'agent_skills']) {
+        expect(await tableExists(pool, table)).toBe(true);
+      }
+
+      const catalogueIndexes: Record<string, string> = {
+        agents_slug_uq: 'CREATE UNIQUE INDEX agents_slug_uq ON public.agents USING btree (slug)',
+        agents_fallback_uq:
+          'CREATE UNIQUE INDEX agents_fallback_uq ON public.agents USING btree (fallback) WHERE fallback',
+        agents_sort_idx: 'CREATE INDEX agents_sort_idx ON public.agents USING btree (sort_order, slug)',
+        skills_slug_uq: 'CREATE UNIQUE INDEX skills_slug_uq ON public.skills USING btree (slug)',
+        agent_skills_skill_idx: 'CREATE INDEX agent_skills_skill_idx ON public.agent_skills USING btree (skill_id)',
+      };
+      const indexDefinitions = await indexDefs(pool, Object.keys(catalogueIndexes));
+      expect(indexDefinitions.size).toBe(Object.keys(catalogueIndexes).length);
+      for (const [name, expected] of Object.entries(catalogueIndexes)) {
+        expect(indexDefinitions.get(name)).toBe(expected);
+      }
+
+      const primaryKeys = await pool.query<{ conname: string }>(
+        `select conname from pg_constraint
+          where conrelid = 'public.agent_skills'::regclass and contype = 'p'`,
+      );
+      expect(primaryKeys.rows.map((row) => row.conname)).toEqual(['agent_skills_agent_id_skill_id_pk']);
+      const primaryKeyColumns = await pool.query<{ attname: string }>(
+        `select a.attname
+           from pg_constraint c
+           cross join unnest(c.conkey) with ordinality as k(attnum, ord)
+           join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum
+          where c.conrelid = 'public.agent_skills'::regclass and c.contype = 'p'
+          order by k.ord`,
+      );
+      expect(primaryKeyColumns.rows.map((row) => row.attname)).toEqual(['agent_id', 'skill_id']);
+
+      const foreignKeys = await pool.query<{ conname: string; confdeltype: string }>(
+        `select conname, confdeltype::text as confdeltype from pg_constraint
+          where conrelid = 'public.agent_skills'::regclass and contype = 'f'
+          order by conname`,
+      );
+      expect(foreignKeys.rows).toEqual([
+        { conname: 'agent_skills_agent_id_agents_id_fk', confdeltype: 'c' },
+        { conname: 'agent_skills_skill_id_skills_id_fk', confdeltype: 'c' },
+      ]);
+
+      const catalogueColumns: Record<string, string[]> = {
+        agents: [
+          'id uuid NO gen_random_uuid()',
+          'slug text NO ∅',
+          'title text NO ∅',
+          "description text NO ''::text",
+          'goal text NO ∅',
+          "stages _text NO '{}'::text[]",
+          "stacks _text NO '{}'::text[]",
+          'enabled bool NO true',
+          'builtin bool NO false',
+          'fallback bool NO false',
+          'sort_order int4 NO 0',
+          'created_at timestamptz NO now()',
+          'updated_at timestamptz NO now()',
+        ],
+        skills: [
+          'id uuid NO gen_random_uuid()',
+          'slug text NO ∅',
+          'title text NO ∅',
+          "description text NO ''::text",
+          'body text NO ∅',
+          'builtin bool NO false',
+          'created_at timestamptz NO now()',
+          'updated_at timestamptz NO now()',
+        ],
+        agent_skills: ['agent_id uuid NO ∅', 'skill_id uuid NO ∅'],
+      };
+      for (const [table, expected] of Object.entries(catalogueColumns)) {
+        const columns = await pool.query<CatalogueColumn>(
+          `select column_name, udt_name, is_nullable, column_default
+             from information_schema.columns
+            where table_schema = 'public' and table_name = $1
+            order by ordinal_position`,
+          [table],
+        );
+        expect(
+          columns.rows.map(
+            (column) =>
+              `${column.column_name} ${column.udt_name} ${column.is_nullable} ${column.column_default ?? '∅'}`,
+          ),
+        ).toEqual(expected);
+      }
+
+      const migrationFiles = readdirSync(drizzleDir)
+        .filter((name) => /^0008_.*\.sql$/.test(name))
+        .sort();
+      expect(migrationFiles).toHaveLength(1);
+      const [migrationFile] = migrationFiles;
+      if (migrationFile === undefined) throw new Error('no 0008_*.sql migration found');
+      const upSql = readFileSync(join(drizzleDir, migrationFile), 'utf8');
+      const statements = upStatements(upSql);
+      expect(upSql.match(/CREATE TABLE/g)).toHaveLength(3);
+      expect(upSql.match(/CREATE UNIQUE INDEX/g)).toHaveLength(3);
+      expect(upSql.match(/CREATE INDEX/g)).toHaveLength(2);
+      expect(upSql.match(/FOREIGN KEY/g)).toHaveLength(2);
+
+      const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+        entries: { tag: string }[];
+      };
+      expect(journal.entries.some((entry) => /^0008_/.test(entry.tag))).toBe(true);
+      expect(existsSync(join(drizzleDir, 'meta', '0008_snapshot.json'))).toBe(true);
+
+      const insert = `insert into agents (slug, title, goal) values ('typescript-dev', 'TypeScript dev', 'Ship typed code')`;
+      await pool.query(insert);
+      await expect(pool.query(insert)).rejects.toMatchObject({ code: '23505' });
+
+      const downSql = readFileSync(join(drizzleDir, 'rollback', '0008_agent_catalog.down.sql'), 'utf8');
+      const down = downStatements(downSql);
+      expect(down[0]).toBe("SET lock_timeout = '10s';");
+      for (const statement of down) await pool.query(statement);
+      for (const table of ['agent_skills', 'skills', 'agents']) {
+        expect(await tableExists(pool, table)).toBe(false);
+      }
+
+      for (const statement of statements) await pool.query(statement);
+      for (const table of ['agents', 'skills', 'agent_skills']) {
+        expect(await tableExists(pool, table)).toBe(true);
+      }
+      expect((await indexDefs(pool, Object.keys(catalogueIndexes))).size).toBe(
+        Object.keys(catalogueIndexes).length,
       );
     } finally {
       await pool.end();

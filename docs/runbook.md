@@ -124,10 +124,12 @@ docker compose exec api node -e \
   "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1))"
 ```
 
-Open `<public-url>`, click **Войти через Pocket ID**, sign in with the passkey. The admin must
-land with the organisation admin role (member of `intentra-admins`). Degraded path: stop the
-memory services on the memory host (`docker compose -p intentra-memory stop`) and confirm the UI
-reports memory as degraded while intents still work; start them again and the outbox catches up.
+Open `<public-url>`, click **Войти через Pocket ID**, sign in with the passkey. The administrator
+must land with the instance-admin role (member of `intentra-admins`); the flag unlocks
+instance-wide surfaces only, and project data still requires project membership
+([ADR-0009](adr/0009-intentra-administrator-and-agent-team.md)). Degraded path: stop the memory
+services on the memory host (`docker compose -p intentra-memory stop`) and confirm the UI reports
+memory as degraded while intents still work; start them again and the outbox catches up.
 
 ## 5. Runner
 
@@ -199,10 +201,10 @@ current state at any time; `--apply` installs immediately but refuses while the 
 ```
 
 `[update] enabled = false` turns the automatic checks off (air-gapped hosts); `channel = "beta"`
-subscribes to prereleases; an admin can pin a version in the Runners screen. Releases are cut from
-a tag by the release workflow — see [`operations/releases.md`](operations/releases.md) — and the
-full update behaviour, rollback and offline path are in
-[`operations/updates.md`](operations/updates.md).
+subscribes to prereleases; the runner owner can pin a version in the Runners screen (an instance
+admin who does not own the runner cannot). Releases are cut from a tag by the release workflow —
+see [`operations/releases.md`](operations/releases.md) — and the full update behaviour, rollback
+and offline path are in [`operations/updates.md`](operations/updates.md).
 
 ## 6. Self-dogfood
 

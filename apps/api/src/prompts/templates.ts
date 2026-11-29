@@ -1,4 +1,5 @@
 import type { FindingInput, IntentCard } from '@intentra/contracts';
+import { withAgentSection } from '../agents/prompt.js';
 import type { AcceptedDecisionSummary } from '../spec/critic.js';
 import { renderContextPack, type ContextPack, type MemoryContext } from './context.js';
 
@@ -79,6 +80,7 @@ export interface FrontOfficePromptInput {
   readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
   readonly contextPack: ContextPack;
   readonly capabilities: readonly string[];
+  readonly agentSection?: string;
 }
 
 export function frontOfficePrompt(input: FrontOfficePromptInput): string {
@@ -86,7 +88,7 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
     .slice(-20)
     .map((message) => `${message.role}: ${message.body}`)
     .join('\n');
-  return [
+  return withAgentSection([
     'You are product_front_office, the product front office of Intentra.',
     'Gather evidence first: memory, capabilities and the local code outline.',
     'Ask every question you cannot answer from memory, capabilities or code; an abstract intent may need many clarifications and there is no limit on how many questions you ask.',
@@ -102,7 +104,9 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
     `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
     '',
     `## submit_intent_card input schema\n${INTENT_CARD_SCHEMA}`,
-  ].join('\n');
+    ].join('\n'),
+    input.agentSection ?? '',
+  );
 }
 
 export interface SpecWriterPromptInput {
@@ -110,6 +114,7 @@ export interface SpecWriterPromptInput {
   readonly acceptedDecisions: readonly AcceptedDecisionSummary[];
   readonly contextPack: ContextPack;
   readonly findings?: readonly FindingInput[];
+  readonly agentSection?: string;
 }
 
 const findingLine = (finding: FindingInput): string => {
@@ -134,26 +139,29 @@ const cardLines = (card: IntentCard): string =>
 
 export function specWriterPrompt(input: SpecWriterPromptInput): string {
   const findings = input.findings ?? [];
-  return [
-    'You are spec_writer for Intentra. Turn the intent card into a spec a mechanical critic can check.',
-    'Rules: AC ids are AC-1..n; every criterion has exactly one DoD row with a test_ref or a probe;',
-    'the acceptance criteria table has exactly the columns | AC | Text | Type | Priority |;',
-    'Type is exactly functional or nonfunctional and Priority is must, should or could — no other values;',
-    'never leave TBD, TODO or placeholder brackets; keep the whole spec under 24 KB;',
-    'the sections below are mandatory, in this order; call submit_spec with the finished markdown.',
-    '',
-    `## Intent card\n${cardLines(input.card)}`,
-    '',
-    `## Accepted decisions\n${decisionLines(input.acceptedDecisions)}`,
-    '',
-    `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
-    '',
-    `## Previous findings\n${findings.length === 0 ? '(none)' : findings.map(findingLine).join('\n')}`,
-    '',
-    `## Spec format\n${SPEC_FORMAT}`,
-    '',
-    '## submit_spec input schema\n{"bodyMd":"markdown spec in the format above"}',
-  ].join('\n');
+  return withAgentSection(
+    [
+      'You are spec_writer for Intentra. Turn the intent card into a spec a mechanical critic can check.',
+      'Rules: AC ids are AC-1..n; every criterion has exactly one DoD row with a test_ref or a probe;',
+      'the acceptance criteria table has exactly the columns | AC | Text | Type | Priority |;',
+      'Type is exactly functional or nonfunctional and Priority is must, should or could — no other values;',
+      'never leave TBD, TODO or placeholder brackets; keep the whole spec under 24 KB;',
+      'the sections below are mandatory, in this order; call submit_spec with the finished markdown.',
+      '',
+      `## Intent card\n${cardLines(input.card)}`,
+      '',
+      `## Accepted decisions\n${decisionLines(input.acceptedDecisions)}`,
+      '',
+      `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
+      '',
+      `## Previous findings\n${findings.length === 0 ? '(none)' : findings.map(findingLine).join('\n')}`,
+      '',
+      `## Spec format\n${SPEC_FORMAT}`,
+      '',
+      '## submit_spec input schema\n{"bodyMd":"markdown spec in the format above"}',
+    ].join('\n'),
+    input.agentSection ?? '',
+  );
 }
 
 export interface SpecCriticPromptInput {
@@ -161,27 +169,31 @@ export interface SpecCriticPromptInput {
   readonly specSha256: string;
   readonly acceptedDecisions: readonly AcceptedDecisionSummary[];
   readonly contextPack: ContextPack;
+  readonly agentSection?: string;
 }
 
 export function specCriticPrompt(input: SpecCriticPromptInput): string {
-  return [
-    'You are spec_critic for Intentra. The human does not review the whole spec: your findings are the review.',
-    'Read the spec against the accepted decisions and the context pack, then call submit_findings and submit_verdict.',
-    'When a contradiction or ambiguity cannot be resolved from the accepted decisions, the context pack or the code, ask the user a direct question with 2-4 concrete answer options instead of filing a blocking finding; the answer becomes an accepted decision, so apply it and continue. There is no limit on how many questions you ask.',
-    'Reserve blocking findings for defects you can prove against the spec, the decisions or the code; do not block on a decision only the user can make.',
-    'Blocking findings need evidence; a blocking finding without evidence is rejected by the control plane.',
-    'A verdict is bound to the sha256 of the spec you reviewed. At most two rounds.',
-    '',
-    `## Accepted decisions\n${decisionLines(input.acceptedDecisions)}`,
-    '',
-    `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
-    '',
-    `## Spec sha256\n${input.specSha256}`,
-    '',
-    `## Spec\n${input.specMd}`,
-    '',
-    `## submit_findings and submit_verdict input schema\n${SPEC_CRITIC_SCHEMA}`,
-  ].join('\n');
+  return withAgentSection(
+    [
+      'You are spec_critic for Intentra. The human does not review the whole spec: your findings are the review.',
+      'Read the spec against the accepted decisions and the context pack, then call submit_findings and submit_verdict.',
+      'When a contradiction or ambiguity cannot be resolved from the accepted decisions, the context pack or the code, ask the user a direct question with 2-4 concrete answer options instead of filing a blocking finding; the answer becomes an accepted decision, so apply it and continue. There is no limit on how many questions you ask.',
+      'Reserve blocking findings for defects you can prove against the spec, the decisions or the code; do not block on a decision only the user can make.',
+      'Blocking findings need evidence; a blocking finding without evidence is rejected by the control plane.',
+      'A verdict is bound to the sha256 of the spec you reviewed. At most two rounds.',
+      '',
+      `## Accepted decisions\n${decisionLines(input.acceptedDecisions)}`,
+      '',
+      `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
+      '',
+      `## Spec sha256\n${input.specSha256}`,
+      '',
+      `## Spec\n${input.specMd}`,
+      '',
+      `## submit_findings and submit_verdict input schema\n${SPEC_CRITIC_SCHEMA}`,
+    ].join('\n'),
+    input.agentSection ?? '',
+  );
 }
 
 export async function assembleFrontOfficePrompt(

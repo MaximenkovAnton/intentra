@@ -56,3 +56,6 @@ export const isAuthRequiredError = (error: unknown): boolean =>
 export const isNotFoundError = (error: unknown): boolean =>
   error instanceof ApiRequestError &&
   (error.code === "NOT_FOUND" || error.status === 404)
+
+export const isForbiddenError = (error: unknown): boolean =>
+  error instanceof ApiRequestError && (error.code === "FORBIDDEN" || error.status === 403)

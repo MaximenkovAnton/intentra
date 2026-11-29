@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
@@ -56,6 +56,39 @@ describe("MoreSheet", () => {
     expect(shell).toContain("min-block-size: var(--touch-target)")
     const tokens = readFileSync(resolve(process.cwd(), "src/styles/tokens.css"), "utf8")
     expect(tokens).toContain("--touch-target: 44px")
+  })
+
+  it("shows the agent team link for an instance admin only", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi({ isAdmin: true })
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    expect(bottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
+    const rail = document.querySelector(".p-shell__rail") as HTMLElement
+    expect(rail.querySelectorAll(".p-rail-nav__link")).toHaveLength(7)
+
+    await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
+    const sheet = await screen.findByRole("dialog", { name: "Ещё" })
+    expect(within(sheet).getByRole("link", { name: "Команда агентов" })).toHaveAttribute(
+      "href",
+      "/agents",
+    )
+
+    cleanup()
+    installShellApi()
+    const regular = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+    const regularBottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    expect(regularBottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
+    const regularRail = document.querySelector(".p-shell__rail") as HTMLElement
+    expect(regularRail.querySelectorAll(".p-rail-nav__link")).toHaveLength(6)
+    await regular.click(within(regularBottom).getByRole("button", { name: "Ещё" }))
+    const regularSheet = await screen.findByRole("dialog", { name: "Ещё" })
+    expect(within(regularSheet).queryByRole("link", { name: "Команда агентов" })).toBeNull()
   })
 
   it("lists the notification inbox in the phone sheet", async () => {

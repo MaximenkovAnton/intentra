@@ -32,9 +32,8 @@ export const RunnersPage = () => {
   const now = useHeartbeatClock(online)
 
   const user = context.data?.user
-  const isAdmin = user?.isAdmin === true
   const projects = context.data?.projects ?? []
-  const connectProjects = projects.filter((project) => isAdmin || project.role === "owner")
+  const connectProjects = projects.filter((project) => project.role === "owner")
   const items = runners.data?.items ?? []
   const queryDetailId =
     search.runner !== undefined && items.some((item) => item.id === search.runner)
@@ -150,7 +149,7 @@ export const RunnersPage = () => {
                   runner={runner}
                   now={now}
                   locale={locale}
-                  canManage={manageRunner(isAdmin ? "admin" : null, runner.ownerUserId, user?.id)}
+                  canManage={manageRunner(runner.ownerUserId, user?.id)}
                   onDetails={() => {
                     setDetailId(runner.id)
                   }}

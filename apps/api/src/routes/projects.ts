@@ -40,20 +40,13 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       const conditions = [isNull(projects.archivedAt)];
       if (cursor) conditions.push(afterCreatedAt(projects.createdAt, projects.id, cursor));
 
-      const rows = user.isAdmin
-        ? await deps.db
-            .select({ project: projects, cursorAt: createdAtText(projects.createdAt) })
-            .from(projects)
-            .where(and(...conditions))
-            .orderBy(desc(projects.createdAt), desc(projects.id))
-            .limit(limit + 1)
-        : await deps.db
-            .select({ project: projects, cursorAt: createdAtText(projects.createdAt) })
-            .from(projects)
-            .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
-            .where(and(...conditions, eq(projectMembers.userId, user.id)))
-            .orderBy(desc(projects.createdAt), desc(projects.id))
-            .limit(limit + 1);
+      const rows = await deps.db
+        .select({ project: projects, cursorAt: createdAtText(projects.createdAt) })
+        .from(projects)
+        .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
+        .where(and(...conditions, eq(projectMembers.userId, user.id)))
+        .orderBy(desc(projects.createdAt), desc(projects.id))
+        .limit(limit + 1);
 
       const { page, nextCursor } = pageOf(rows, limit, (row) =>
         encodeCursor({ createdAt: row.cursorAt, id: row.project.id }),

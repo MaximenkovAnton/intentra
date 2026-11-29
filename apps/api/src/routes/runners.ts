@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import {
   ApiErrorSchema,
   RegisterRunnerInputSchema,
@@ -25,6 +25,7 @@ import { projectRunnerSummaries, runnerDetail } from '../read-models/runners.js'
 import {
   projectMembers,
   projectRunners,
+  projects,
   runnerRegistrationTokens,
   runnerUpdateEvents,
   runners,
@@ -103,6 +104,23 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: AppDeps, guards
 
       const runnerToken = generateToken();
       const runner = await deps.db.transaction(async (tx) => {
+        const [project] = await tx
+          .select({ id: projects.id })
+          .from(projects)
+          .where(eq(projects.id, registration.projectId))
+          .for('share');
+        if (!project) throw new HttpError('AUTH_REQUIRED', 'Invalid or expired registration token');
+        const [membership] = await tx
+          .select({ userId: projectMembers.userId })
+          .from(projectMembers)
+          .where(
+            and(
+              eq(projectMembers.projectId, registration.projectId),
+              eq(projectMembers.userId, registration.createdBy),
+            ),
+          )
+          .limit(1);
+        if (!membership) throw new HttpError('AUTH_REQUIRED', 'Invalid or expired registration token');
         const [claimed] = await tx
           .update(runnerRegistrationTokens)
           .set({ usedAt: now })
@@ -161,27 +179,29 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: AppDeps, guards
       const { limit } = request.query;
       const cursor = request.query.cursor ? decodeIdCursor(request.query.cursor) : null;
       const conditions = cursor ? [afterId(runners.id, cursor)] : [];
-      const rows = user.isAdmin
-        ? await deps.db
-            .selectDistinct({ runner: runners })
-            .from(runners)
-            .where(conditions.length > 0 ? and(...conditions) : undefined)
-            .orderBy(asc(runners.id))
-            .limit(limit + 1)
-        : await deps.db
-            .selectDistinct({ runner: runners })
-            .from(runners)
-            .innerJoin(projectRunners, eq(projectRunners.runnerId, runners.id))
-            .innerJoin(
-              projectMembers,
-              and(
-                eq(projectMembers.projectId, projectRunners.projectId),
-                eq(projectMembers.userId, user.id),
-              ),
-            )
-            .where(conditions.length > 0 ? and(...conditions) : undefined)
-            .orderBy(asc(runners.id))
-            .limit(limit + 1);
+      const rows = await deps.db
+        .selectDistinct({ runner: runners })
+        .from(runners)
+        .leftJoin(projectRunners, eq(projectRunners.runnerId, runners.id))
+        .leftJoin(projects, eq(projects.id, projectRunners.projectId))
+        .leftJoin(
+          projectMembers,
+          and(
+            eq(projectMembers.projectId, projectRunners.projectId),
+            eq(projectMembers.userId, user.id),
+          ),
+        )
+        .where(
+          and(
+            ...conditions,
+            or(
+              eq(runners.ownerUserId, user.id),
+              and(eq(projectMembers.userId, user.id), isNull(projects.archivedAt)),
+            ),
+          ),
+        )
+        .orderBy(asc(runners.id))
+        .limit(limit + 1);
       const { page, nextCursor } = pageOf(rows, limit, (row) => encodeIdCursor(row.runner.id));
       const runnerIds = page.map((row) => row.runner.id);
       const events =
@@ -224,7 +244,14 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const user = currentUser(request);
       const allowedProjectIds = await guards.allowedProjectIds(user);
-      const result = await runnerDetail(deps.db, deps.releases, request.params.id, allowedProjectIds, user.isAdmin, deps.now());
+      const result = await runnerDetail(
+        deps.db,
+        deps.releases,
+        request.params.id,
+        allowedProjectIds,
+        user.id,
+        deps.now(),
+      );
       if (result.kind === 'not-found') throw new HttpError('NOT_FOUND', 'Runner not found');
       if (result.kind === 'forbidden') throw new HttpError('FORBIDDEN', 'Forbidden');
       return result.detail;

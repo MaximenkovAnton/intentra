@@ -26,11 +26,9 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
   const now = useHeartbeatClock(useOnline())
 
   const user = context.data?.user
-  const isAdmin = user?.isAdmin === true
-  const projectRole = isAdmin
-    ? "admin"
-    : (context.data?.projects.find((project) => project.key === projectKey)?.role ?? null)
-  const canManageProject = isAdmin || projectRole === "owner"
+  const projectRole =
+    context.data?.projects.find((project) => project.key === projectKey)?.role ?? null
+  const canManageProject = projectRole === "owner"
   const items = runners.data?.items ?? []
   const refresh = () => {
     void runners.refetch()
@@ -128,7 +126,7 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
                   activeJob={runner.activeJob}
                   now={now}
                   locale={locale}
-                  canManage={manageRunner(projectRole, runner.ownerUserId, user?.id)}
+                  canManage={manageRunner(runner.ownerUserId, user?.id)}
                   onDetails={() => {
                     setDetailId(runner.id)
                   }}

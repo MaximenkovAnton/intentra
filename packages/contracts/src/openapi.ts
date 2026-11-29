@@ -20,7 +20,7 @@ import {
   RunnerListSchema,
   RunnerSchema,
 } from './runner.js';
-import { CursorSchema, IdSchema, LimitSchema, ProjectKeySchema } from './common.js';
+import { CursorSchema, CatalogSlugSchema, IdSchema, LimitSchema, ProjectKeySchema } from './common.js';
 import { SseEventSchema, SseQuerySchema } from './events.js';
 import {
   NotificationItemSchema,
@@ -60,6 +60,17 @@ import {
 import { SpecBundleSchema, SpecVersionListSchema, SpecVersionSchema } from './spec.js';
 import { FindingListSchema, FindingSchema } from './finding.js';
 import { PlanSchema, PlanTaskSchema } from './plan.js';
+import {
+  AgentListSchema,
+  AgentSchema,
+  CatalogListQuerySchema,
+  CreateAgentInputSchema,
+  CreateSkillInputSchema,
+  SkillListSchema,
+  SkillSchema,
+  UpdateAgentInputSchema,
+  UpdateSkillInputSchema,
+} from './agent.js';
 import { JobListSchema, JobSchema, StageKindSchema, StageSchema } from './job.js';
 import { ClaimCheckSchema, DodResultSchema, GateStatusSchema, VerifyReportSchema } from './verify.js';
 import { DecisionSchema } from './decision.js';
@@ -114,6 +125,9 @@ const RunnerParams = z.object({ id: IdSchema });
 const MemberParams = z.object({ key: ProjectKeySchema, userId: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
 const NotificationParams = z.object({ id: IdSchema });
+const AgentParams = z.object({ id: IdSchema });
+const SkillParams = z.object({ id: IdSchema });
+const AgentSkillParams = z.object({ id: IdSchema, slug: CatalogSlugSchema });
 const CursorQuery = z.object({ cursor: CursorSchema, limit: LimitSchema });
 const IntentSummaryQuery = z.object({
   project: ProjectKeySchema.optional(),
@@ -239,6 +253,14 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('Release', ReleaseSchema);
   registry.register('ReleaseYankInput', ReleaseYankInputSchema);
   registry.register('RunnerLastUpdate', RunnerLastUpdateSchema);
+  registry.register('Agent', AgentSchema);
+  registry.register('AgentList', AgentListSchema);
+  registry.register('CreateAgentInput', CreateAgentInputSchema);
+  registry.register('UpdateAgentInput', UpdateAgentInputSchema);
+  registry.register('Skill', SkillSchema);
+  registry.register('SkillList', SkillListSchema);
+  registry.register('CreateSkillInput', CreateSkillInputSchema);
+  registry.register('UpdateSkillInput', UpdateSkillInputSchema);
 
   registry.registerPath({
     method: 'get',
@@ -518,7 +540,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/runners/{id}',
     tags: ['runners'],
     security: [{ session: [] }],
-    summary: 'Rename a runner; the owner or an admin only',
+    summary: 'Rename a runner; the owner only',
     request: {
       params: RunnerParams,
       body: { content: { 'application/json': { schema: RenameRunnerInputSchema } } },
@@ -1246,6 +1268,144 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
+    path: '/api/admin/agents',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'List the agent catalogue',
+    request: { query: CatalogListQuerySchema },
+    responses: {
+      200: { description: 'Agent catalogue page', content: { 'application/json': { schema: AgentListSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/admin/agents',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'Create an agent',
+    request: { body: { content: { 'application/json': { schema: CreateAgentInputSchema } } } },
+    responses: {
+      201: { description: 'Agent created', content: { 'application/json': { schema: AgentSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      409: errorResponse('Slug already in use'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/admin/agents/{id}',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'Update an agent; the slug cannot change',
+    request: {
+      params: AgentParams,
+      body: { content: { 'application/json': { schema: UpdateAgentInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Agent updated', content: { 'application/json': { schema: AgentSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The fallback agent cannot be disabled'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/admin/agents/{id}',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'Delete an agent; the fallback agent is protected',
+    request: { params: AgentParams },
+    responses: {
+      204: { description: 'Agent deleted' },
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The fallback agent cannot be deleted'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/admin/agents/{id}/skills/{slug}',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'Detach a skill from an agent',
+    request: { params: AgentSkillParams },
+    responses: {
+      204: { description: 'Skill detached' },
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/admin/skills',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'List the skill catalogue',
+    request: { query: CatalogListQuerySchema },
+    responses: {
+      200: { description: 'Skill catalogue page', content: { 'application/json': { schema: SkillListSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/admin/skills',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'Create a skill',
+    request: { body: { content: { 'application/json': { schema: CreateSkillInputSchema } } } },
+    responses: {
+      201: { description: 'Skill created', content: { 'application/json': { schema: SkillSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      409: errorResponse('Slug already in use'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/admin/skills/{id}',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'Update a skill; the slug cannot change',
+    request: {
+      params: SkillParams,
+      body: { content: { 'application/json': { schema: UpdateSkillInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Skill updated', content: { 'application/json': { schema: SkillSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/admin/skills/{id}',
+    tags: ['agents'],
+    security: [{ session: [] }],
+    summary: 'Delete a skill and its agent bindings',
+    request: { params: SkillParams },
+    responses: {
+      204: { description: 'Skill deleted' },
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/healthz',
     tags: ['ops'],
     responses: { 200: { description: 'Process is alive' } },
@@ -1279,6 +1439,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'memory' },
       { name: 'read-models' },
       { name: 'search' },
+      { name: 'agents' },
       { name: 'ops' },
     ],
   });

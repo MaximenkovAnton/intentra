@@ -68,14 +68,15 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
 
   const streamStatus = useShellEvents(handleNotification)
 
+  const isAdmin = context.data?.user.isAdmin === true
   const projects = context.data?.projects ?? []
   const currentKey = activeKey ?? context.data?.activeProject?.key
   const current = projects.find((project) => project.key === currentKey)
-  const role: ProjectAccess | null = context.data?.user.isAdmin === true ? "admin" : current?.role ?? null
+  const role: ProjectAccess | null = current?.role ?? null
   const summaries = projects.map((project) => ({
     key: project.key,
     name: project.name,
-    role: context.data?.user.isAdmin === true ? ("admin" as const) : project.role,
+    role: project.role,
     counts: project.counts,
   }))
 
@@ -150,13 +151,13 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
           onLogout={handleLogout}
           bell={compact ? undefined : <NotificationBell />}
         />
-        <Sidebar onNewIntent={() => void navigate({ to: "/intents" })} />
-        <Rail />
+        <Sidebar onNewIntent={() => void navigate({ to: "/intents" })} isAdmin={isAdmin} />
+        <Rail isAdmin={isAdmin} />
         <main id="main-content" tabIndex={-1} className="p-shell__main">
           {children ?? <Outlet />}
         </main>
         <BottomBar onOpenMore={() => setMoreOpen(true)} />
-        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} isAdmin={isAdmin} />
         <NotificationToasts arrivals={arrivals} />
         <PwaUpdateToast />
         <MoreSheet
@@ -167,6 +168,7 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
             setPaletteOpen(true)
           }}
           onLogout={handleLogout}
+          isAdmin={isAdmin}
         />
       </div>
     </ShellStreamProvider>

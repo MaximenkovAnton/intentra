@@ -50,6 +50,7 @@ These are the routes registered in `src/router.tsx`:
 | `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
 | `/settings` | profile, language, theme, the animation preference and the «Каналы уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 | `/settings/notifications` | notification channels: availability and browser-permission banners, the 4×3 matrix with read-only in-app cells, quiet hours (switch, start/end, IANA zone) and the push device list | `GET/PATCH /api/channels`, `PATCH /api/auth/me`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
+| `/agents` | instance-admin agent team catalogue: Agents/Skills tabs, CRUD sheets, optimistic enable switch and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
@@ -79,7 +80,7 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
-| `GET /api/runners/:id` | runner detail scoped to the caller's projects; `PATCH /api/runners/:id` renames it for the owner or an admin |
+| `GET /api/runners/:id` | runner detail scoped to the caller's projects; `PATCH /api/runners/:id` renames it for the runner owner only |
 | `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
@@ -109,7 +110,8 @@ is a statement count, not a latency SLO, and a per-row loop fails it.
 ## Shell and preferences
 
 `AppShell` composes the top bar (project switcher, command palette trigger, avatar menu), the
-sidebar (six sections plus «Новый интент»), the 72 px rail with icon tooltips, the bottom bar with
+sidebar (seven sections for an instance admin, six otherwise, plus «Новый интент»), the 72 px
+rail with icon tooltips, the bottom bar with
 five slots (Сегодня, Интенты, Runner’ы, Память, «Ещё») and three permanent polite live regions.
 The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
 `Ctrl+Enter` new-tab, `Escape` and a Tab trap; it stays closed while the «Ещё» sheet or the avatar
@@ -136,13 +138,19 @@ reads stay usable; offline keeps the TanStack Query cache and offers «Обно�
 
 ## Roles
 
-Roles come from `GET /api/projects/:key/members` (`owner`, `editor`, `viewer`); organisation
-admins are treated as `admin` from `GET /api/auth/me`. `src/auth/permissions.ts` is the single
-source of truth: viewers never get mutation controls, editors create intents, answer escalations,
-send messages and cancel; owners additionally accept, rework, manage members, project settings and
-runner registration tokens; only the runner owner or an admin rotates or revokes a runner. The API
+Roles come only from project membership (`GET /api/projects/:key/members` and the `projects` list
+of `GET /api/me/context`): `owner`, `editor`, `viewer`. The instance-admin flag in
+`GET /api/auth/me` (`isAdmin`) is not a project role and grants no project access; it labels the
+instance profile on the settings screen and unlocks the `/agents` agent team catalogue, whose
+`/api/admin/*` routes enforce the same rule with `requireAdmin` server-side. A non-admin who opens
+`/agents` directly sees «Нужны права администратора интентра.» and the page makes no admin
+request. `src/auth/permissions.ts` is the single source of
+truth: viewers never get mutation controls, editors create intents, answer escalations, send
+messages and cancel; owners additionally accept, rework, manage members, project settings and
+runner registration tokens; only the runner owner rotates, renames or revokes a runner. The API
 enforces the same rules server-side, so the UI hides controls but never relies on hiding for
-authorisation.
+authorisation. A `403` from `GET /api/projects/:key` renders «Нет доступа к проекту» with a link
+back to `/projects` and no retry action, because retrying cannot grant membership.
 
 ## Realtime
 
@@ -291,13 +299,16 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   `src/components/{SignedInRedirect,SessionExpiryRedirect}.test.tsx`,
   `src/pages/{LandingPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
   `src/components/shell/{AppShell,TopBar,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
+  `src/pages/AgentsPage.test.tsx`, `src/components/agents/{AgentFormSheet,SkillFormSheet}.test.tsx`,
   `src/motion/motion.test.tsx`, and the doc/design gates `src/docs/{docs,capabilities,deploy}.test.ts`,
   `src/styles/token-hygiene.test.ts`.
 - End-to-end (Playwright, mocked API and mocked Pocket ID redirect): `e2e/smoke.spec.ts` proves the
   public landing, the 401 `returnTo` round-trip, the shell at 1280/900/390 px, scroll restoration,
   language switch and logout; `e2e/full-flow.spec.ts` covers login → `/intents?project=alpha` →
   intent creation → escalation answer → spec → build diff summary → accept, the legacy URL
-  redirect, and the viewer read-only checks, asserting no console errors and no password fields.
+  redirect, and the viewer read-only checks, asserting no console errors and no password fields;
+  `e2e/agents.spec.ts` covers the instance-admin catalogue at 390/768/1200 px in RU and EN: the
+  zero-horizontal-scroll layout (including the phone create sheet) and the axe scan.
 
 Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
 `pnpm --filter @intentra/web build`, and `pnpm --filter @intentra/web budget` (run after `build`).

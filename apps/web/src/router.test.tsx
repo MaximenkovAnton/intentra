@@ -6,6 +6,7 @@ import type { ChannelSettings } from "@intentra/contracts"
 import { ApiRequestError } from "./api/errors"
 import { i18n } from "./i18n"
 import { MotionProvider } from "./motion/MotionProvider"
+import { READ_CACHE_BUSTER } from "./pwa/cacheNames"
 import { createReadCache } from "./pwa/readCache"
 import type { ReadCacheStorage } from "./pwa/readCache"
 import { createAppRouter } from "./router"
@@ -182,7 +183,7 @@ const queryEntry = (queryKey: unknown[], data: unknown) => ({
 })
 
 const bootEnvelope = (ownerId: string, queries: unknown[]) => ({
-  buster: "intentra-pwa-v1",
+  buster: READ_CACHE_BUSTER,
   ownerId,
   createdAt: Date.now(),
   timestamp: Date.now(),
@@ -338,6 +339,7 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string }> = [
   { path: "/memory", heading: "Память" },
   { path: "/settings", heading: "Настройки" },
   { path: "/settings/notifications", heading: "Каналы уведомлений" },
+  { path: "/agents", heading: "Команда агентов" },
 ]
 
 describe("authenticated routes", () => {

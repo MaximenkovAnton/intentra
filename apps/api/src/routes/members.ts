@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
   AddMemberInputSchema,
   ApiErrorSchema,
@@ -14,7 +14,7 @@ import { currentProject, currentUser } from '../auth/rbac.js';
 import { HttpError, isPgUniqueViolation } from '../errors.js';
 import { toMemberDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
-import { projectMembers, projects, users } from '../db/schema.js';
+import { projectMembers, projectRunners, projects, runners, users } from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
 
 export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
@@ -129,6 +129,22 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards
         await tx
           .delete(projectMembers)
           .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.userId, request.params.userId)));
+        await tx
+          .update(users)
+          .set({ activeProjectId: null })
+          .where(and(eq(users.id, request.params.userId), eq(users.activeProjectId, project.id)));
+        await tx.delete(projectRunners).where(
+          and(
+            eq(projectRunners.projectId, project.id),
+            inArray(
+              projectRunners.runnerId,
+              tx
+                .select({ id: runners.id })
+                .from(runners)
+                .where(eq(runners.ownerUserId, request.params.userId)),
+            ),
+          ),
+        );
         return member;
       });
       await recordAudit(deps.db, {

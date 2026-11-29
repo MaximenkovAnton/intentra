@@ -491,6 +491,37 @@ describe.skipIf(!hasDatabase)('notifications', () => {
     expect(stored).toHaveLength(1);
   });
 
+  it('counts unread only over member projects', async () => {
+    const fixture = await seedAlpha(harness.db);
+    const admin = await seedUser(harness.db, { isAdmin: true, name: 'Admin' });
+    const privateRow = await seedNotification(harness.db, {
+      userId: admin.id,
+      projectId: fixture.project.id,
+      title: 'Private alpha row',
+    });
+    const runnerRow = await seedNotification(harness.db, {
+      userId: admin.id,
+      projectId: null,
+      kind: 'runner_offline',
+      title: 'build-box',
+      episodeKey: CLOCK.toISOString(),
+    });
+
+    expect(await unreadCountOf(admin)).toBe(1);
+    const inbox = await notificationsOf(admin);
+    expect(inbox.map((item) => item.id)).toEqual([runnerRow.id]);
+    expect(inbox[0]?.project).toBeNull();
+    expect(inbox.map((item) => item.id)).not.toContain(privateRow.id);
+
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: fixture.project.id, userId: admin.id, role: 'viewer' });
+    expect(await unreadCountOf(admin)).toBe(2);
+    expect((await notificationsOf(admin)).map((item) => item.id).sort()).toEqual(
+      [runnerRow.id, privateRow.id].sort(),
+    );
+  });
+
   it('keeps the notification reads within the statement budget', async () => {
     const fixture = await seedAlpha(harness.db);
     const headers = await sessionHeaders(fixture.owner);

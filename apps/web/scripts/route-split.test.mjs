@@ -9,6 +9,7 @@ const TARGETS = [
   "src/components/shell/AppShell.tsx",
   "src/pages/SettingsPage.tsx",
   "src/pages/NotificationsPage.tsx",
+  "src/pages/AgentsPage.tsx",
 ]
 
 const collect = (manifest, roots, edgeKeys) => {

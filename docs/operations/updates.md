@@ -142,11 +142,12 @@ release with `autoUpdate: false` it exits 1 with
 centre before applying` and downloads nothing. `update` without `--apply` always prints the JSON,
 where the same gate shows as `available: false` with reason `auto-update is disabled`.
 
-## Channels, pinning and admin controls
+## Channels, pinning and yank
 
 - **Channels** are set per runner in `[update]`. Tag a beta release (`X.Y.Z-beta.N`) to publish to
   `beta`; stable runners never see it. There are no other channels.
-- **Pin** in the Runners screen (admin or project owner): `PUT /api/runners/:id/update-policy`
+- **Pin** in the Runners screen (only the runner owner; an instance admin who does not own the
+  runner cannot change it): `PUT /api/runners/:id/update-policy`
   with `{pinnedVersion: "0.2.0", autoUpdate: true}`. Clearing the pin is `pinnedVersion: null`.
   The route is audited and the Runners screen refreshes over SSE `runner.updated`. A pin does not
   override `autoUpdate`: with the flag off the pinned version is not offered and `--apply`

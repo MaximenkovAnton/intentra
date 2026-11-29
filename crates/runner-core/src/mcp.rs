@@ -195,7 +195,24 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use crate::daemon::{JobTools, McpServer, Registry};
+    use crate::daemon::{JobTools, McpServer, Registry, SkillMaterial};
+
+    fn catalogue() -> Vec<SkillMaterial> {
+        vec![
+            SkillMaterial {
+                slug: "rust-edition-2024".to_string(),
+                title: "Rust edition 2024".to_string(),
+                description: "Rust 2024 edition rules".to_string(),
+                body: "BODY-SENTINEL".to_string(),
+            },
+            SkillMaterial {
+                slug: "testing".to_string(),
+                title: "Testing".to_string(),
+                description: "Unit and integration tests".to_string(),
+                body: "TEST-SENTINEL".to_string(),
+            },
+        ]
+    }
 
     fn job() -> (tempfile::TempDir, JobTools) {
         let dir = tempfile::tempdir().unwrap();
@@ -210,6 +227,7 @@ mod tests {
             evidence_dir: repo_root.join(".intentra/evidence/job-1"),
             repo_root,
             role: None,
+            skills: catalogue(),
         };
         (dir, tools)
     }
@@ -242,29 +260,74 @@ mod tests {
         let exchanges = [
             (
                 json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}),
-                "protocolVersion",
+                vec!["protocolVersion"],
+                vec![],
+                None,
             ),
             (
                 json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
-                "repo_search",
+                vec!["repo_search", "skills_list", "skill_load"],
+                vec![],
+                Some(14),
             ),
             (
                 json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "repo_search", "arguments": {"query": "find"}}}),
-                "find_me",
+                vec!["find_me"],
+                vec![],
+                None,
             ),
             (
-                json!({"jsonrpc": "2.0", "id": 4, "method": "nope"}),
-                "-32601",
+                json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "skills_list", "arguments": {}}}),
+                vec!["\"isError\":false", "\"slug\": \"rust-edition-2024\""],
+                vec!["BODY-SENTINEL"],
+                None,
+            ),
+            (
+                json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "skill_load", "arguments": {"slug": "rust-edition-2024"}}}),
+                vec!["BODY-SENTINEL"],
+                vec![],
+                None,
+            ),
+            (
+                json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "skill_load", "arguments": {"slug": "no-such-skill"}}}),
+                vec!["\"isError\":true", "unknown skill no-such-skill"],
+                vec![],
+                None,
+            ),
+            (
+                json!({"jsonrpc": "2.0", "id": 7, "method": "nope"}),
+                vec!["-32601"],
+                vec![],
+                None,
             ),
         ];
-        for (request, needle) in exchanges {
+        for (request, needles, forbidden, expected_tools) in exchanges {
             client_write
                 .write_all(format!("{request}\n").as_bytes())
                 .await
                 .unwrap();
             let mut line = String::new();
             reader.read_line(&mut line).await.unwrap();
-            assert!(line.contains(needle), "expected {needle} in {line}");
+            let reply: Value = serde_json::from_str(line.trim_end()).unwrap();
+            let text = reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default();
+            let haystack = format!("{line}{text}");
+            for needle in needles {
+                assert!(haystack.contains(needle), "expected {needle} in {haystack}");
+            }
+            for needle in forbidden {
+                assert!(
+                    !haystack.contains(needle),
+                    "did not expect {needle} in {haystack}"
+                );
+            }
+            if let Some(expected) = expected_tools {
+                let tools = reply["result"]["tools"]
+                    .as_array()
+                    .expect("tools is a list");
+                assert_eq!(tools.len(), expected);
+            }
         }
         drop(client_write);
         server.await.unwrap().unwrap();

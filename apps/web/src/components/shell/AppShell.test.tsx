@@ -168,6 +168,42 @@ describe("AppShell", () => {
     }
   })
 
+  it("adds the agent team entry for an instance admin only", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi({ isAdmin: true })
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+
+    const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
+    expect(within(sidebar).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/today",
+      "/intents",
+      "/projects",
+      "/runners",
+      "/memory",
+      "/settings",
+      "/agents",
+    ])
+    expect(
+      within(sidebar).getByRole("link", { name: "Команда агентов" }),
+    ).toHaveAttribute("href", "/agents")
+    const rail = document.querySelector(".p-shell__rail") as HTMLElement
+    expect(rail.querySelectorAll(".p-rail-nav__link")).toHaveLength(7)
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    expect(bottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
+    expect(within(bottom).queryByRole("link", { name: "Команда агентов" })).toBeNull()
+
+    cleanup()
+    installShellApi()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Alpha/ })
+    const regularSidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
+    expect(within(regularSidebar).getAllByRole("link")).toHaveLength(6)
+    expect(
+      within(regularSidebar).queryByRole("link", { name: "Команда агентов" }),
+    ).toBeNull()
+  })
+
   it("leaves the skip link first on the first paint of the real route graph", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()

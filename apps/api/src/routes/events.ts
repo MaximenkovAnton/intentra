@@ -54,7 +54,6 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
         if (project === null) return true;
         const authenticated = await findSession(deps.db, token, deps.now());
         if (!authenticated) return false;
-        if (authenticated.user.isAdmin) return true;
         const [membership] = await deps.db
           .select({ userId: projectMembers.userId })
           .from(projectMembers)

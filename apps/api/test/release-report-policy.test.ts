@@ -111,33 +111,46 @@ describe.skipIf(!hasDatabase)('release reports and update policy', () => {
     expect(await harness.db.select().from(runnerUpdateEvents)).toHaveLength(0);
   });
 
-  it('lets the owner and an admin change the update policy and records the audit', async () => {
+  it('lets the owner change the update policy and refuses an admin who is not the owner', async () => {
     const { owner, runner, cookie } = await setup();
     const admin = await seedUser(harness.db, { isAdmin: true, name: 'Admin' });
     const adminCookie = authCookie(await seedSession(harness.db, admin.id));
+    await harness.db
+      .update(runners)
+      .set({ pinnedVersion: '0.1.0', autoUpdate: false })
+      .where(eq(runners.id, runner.runner.id));
 
-    expect((await changePolicy(runner.runner.id, cookie, { pinnedVersion: '0.1.0', autoUpdate: false })).statusCode).toBe(
-      204,
-    );
-    expect(
-      (await changePolicy(runner.runner.id, adminCookie, { pinnedVersion: '0.1.0', autoUpdate: false })).statusCode,
-    ).toBe(204);
+    const ownerChange = await changePolicy(runner.runner.id, cookie, {
+      pinnedVersion: null,
+      autoUpdate: true,
+    });
+    expect(ownerChange.statusCode).toBe(204);
 
     const [row] = await harness.db.select().from(runners).where(eq(runners.id, runner.runner.id));
-    expect(row?.pinnedVersion).toBe('0.1.0');
-    expect(row?.autoUpdate).toBe(false);
+    expect(row?.pinnedVersion).toBeNull();
+    expect(row?.autoUpdate).toBe(true);
 
     const audits = await harness.db
       .select()
       .from(auditLog)
       .where(eq(auditLog.action, 'runner.update_policy'))
       .orderBy(desc(auditLog.at));
-    expect(audits).toHaveLength(2);
-    for (const audit of audits) {
-      expect(audit).toMatchObject({ actorKind: 'user', target: runner.runner.id });
-      expect(audit.meta).toEqual({ pinnedVersion: '0.1.0', autoUpdate: false });
-    }
-    expect(new Set(audits.map((audit) => audit.actorId))).toEqual(new Set([owner.id, admin.id]));
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actorKind: 'user', actorId: owner.id, target: runner.runner.id });
+    expect(audits[0]?.meta).toEqual({ pinnedVersion: null, autoUpdate: true });
+
+    const denied = await changePolicy(runner.runner.id, adminCookie, {
+      pinnedVersion: null,
+      autoUpdate: true,
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      await harness.db.select().from(auditLog).where(eq(auditLog.action, 'runner.update_policy')),
+    ).toHaveLength(1);
+    const [unchanged] = await harness.db.select().from(runners).where(eq(runners.id, runner.runner.id));
+    expect(unchanged?.pinnedVersion).toBeNull();
+    expect(unchanged?.autoUpdate).toBe(true);
   });
 
   it('refuses a policy change from a foreign user', async () => {

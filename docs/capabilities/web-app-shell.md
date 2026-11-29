@@ -8,8 +8,9 @@ owner: pulse-entry-shell
 The authenticated shell around every screen: the 240 px sidebar at ≥1200 px, the 72 px icon rail
 at 768–1199 px, the 64 px bottom bar plus `env(safe-area-inset-bottom)` below 768 px, the top bar
 with the project switcher, the command palette trigger and the avatar menu, the six-section
-navigation, the «Ещё» sheet on the phone, the skip link to `#main-content`, and exactly three
-permanent polite live regions. Route titles, `h1` focus and scroll restoration are shell-wide.
+navigation for a regular user plus the instance-admin «Команда агентов» entry (seven sections) that
+is also listed in the rail, the phone «Ещё» sheet and the command palette, the «Ещё» sheet on the
+phone, the skip link to `#main-content`, and exactly three permanent polite live regions. Route titles, `h1` focus and scroll restoration are shell-wide.
 
 ## Entry points
 

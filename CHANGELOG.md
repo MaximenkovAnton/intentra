@@ -7,6 +7,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- AI agent team: the instance administrator edits a global catalogue of agents and skills in the
+  «Команда агентов» screen; the orchestrator selects an agent by stage and, for build tasks, by
+  stack (or by review lens), puts a matching agent section first in the job prompt and sends the
+  agent's skill catalogue in the payload, so the runner MCP tools `skills_list`/`skill_load` can
+  load only the skills the task needs.
+- Built-in catalogue: 23 agents (the agile pipeline team plus the Intentra stage agents
+  `product-front-office`, `spec-writer`, `planner`, `verifier`, `rust-dev` and the
+  `general-purpose` fallback) and 13 skills, seeded once into an empty database.
+
+### Changed
+
+- Dev agents, including the `general-purpose` fallback, verify a change with the linters and only
+  the unit/integration tests it touches; the full unit/integration suite, e2e and architecture
+  tests run once at the `verify` stage.
+
+### Security
+
+- The instance administrator (`users.is_admin`, members of the OIDC group `intentra-admins`) no
+  longer bypasses project membership: project, intent, memory, runner, notification and SSE
+  surfaces require a `project_members` row. Instance-wide administration, including the
+  `/api/admin/agents*` and `/api/admin/skills*` catalogue, is guarded by `requireAdmin`; release
+  publication stays behind the publish token. The decision, its consequences and the rollback are
+  in [ADR-0009](docs/adr/0009-intentra-administrator-and-agent-team.md).
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

@@ -8,9 +8,11 @@ transcripts or keys (privacy boundary, spec §3.3).
 Status: the v1 slice is implemented. The contracts package, the control plane (OIDC + RBAC,
 projects/members, intents and the front office, specs with AC/DoD and the mechanical critic that
 asks the user when a contradiction cannot be resolved from decisions or code, the
-planner, the orchestrator with jobs/leases/verify/accept, memory, SSE, the RU/EN UI) and the Rust
-runner (transport, worktree/git, index, MCP, claims/gates/diff summary, DSH/generic-CLI/mock
-adapters) are in the tree. Deployment and operating steps are in `docs/runbook.md`.
+planner, the orchestrator with jobs/leases/verify/accept, the global agent and skill catalogue
+that selects an agent per stage and, for build tasks, per stack, memory, SSE, the RU/EN UI) and
+the Rust runner (transport, worktree/git, index, MCP, claims/gates/diff summary,
+DSH/generic-CLI/mock adapters) are in the tree. Deployment and operating steps are in
+`docs/runbook.md`.
 
 ## Components
 
@@ -20,7 +22,7 @@ adapters) are in the tree. Deployment and operating steps are in `docs/runbook.m
 | --- | --- | --- | --- |
 | web | `apps/web` | React 19, Vite 7, TanStack Router/Query, react-i18next (ru/en), CSS tokens | Product front office: identity, projects/members, runners, intents; talks to the API over HTTP/SSE on one origin. |
 | ingress | `infra/compose/ingress.conf` | nginx 1.29, Docker DNS resolver | The only published port (`${WEB_PORT:-8090}`); proxies to the web upstream and re-resolves it so a rolled web container is picked up without a restart. |
-| api | `apps/api` | Fastify 5, Node 24, TypeScript strict, Zod, Drizzle + `pg`, pino, `openid-client`, SSE | OIDC login/session, RBAC, projects/members/runners; the resting place for orchestration (stages, jobs, leases, retries, budgets), memory context API and the WSS runner hub. |
+| api | `apps/api` | Fastify 5, Node 24, TypeScript strict, Zod, Drizzle + `pg`, pino, `openid-client`, SSE | OIDC login/session, RBAC, projects/members/runners; the resting place for orchestration (stages, jobs, leases, retries, budgets), the global agent/skill catalogue with agent selection, memory context API and the WSS runner hub. |
 | contracts | `packages/contracts` | Zod, OpenAPI 3.1 via `@asteasolutions/zod-to-openapi`, WS protocol and adapter types | Single source of REST/WS shapes; emits the OpenAPI document consumed by web via `openapi-typescript`. |
 | Postgres 18 | external instance | — | Users, sessions, projects, members, runners, and the planned intent/spec/job/finding tables. |
 
@@ -53,16 +55,29 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 2. Login: web redirects to `/api/auth/login`; api performs OIDC authorization code + PKCE with
    Pocket ID and returns to `/api/auth/callback`; api stores a server-side session and sets an
    httpOnly, Secure, SameSite=Lax cookie. Intentra has no passwords, registration or reset.
-3. Authenticated requests carry the session cookie; api resolves the user and the project RBAC
-   role (admin/owner/editor/viewer).
+3. Authenticated requests carry the session cookie; api resolves the user and the project role
+   from `project_members` (`owner`, `editor`, `viewer`). The instance-admin flag (`users.is_admin`)
+   is not a project role and grants no project access: an instance admin who is not a member is
+   treated like any non-member (`403` on project surfaces). The flag only unlocks instance-wide
+   administration — the agent and skill catalogue under `/api/admin/*` is guarded by
+   `requireAdmin` — and labels the instance profile in the UI.
 4. Intent flow: the user creates an intent → api runs stages (`intake`, `spec`, `spec_critic`,
    `plan`, `build`, `review`, `verify`, `accept`) and offers jobs to a runner → the runner
    executes locally with the configured agent runtime; the front office and the spec critic ask
    the user a question when a contradiction or ambiguity cannot be resolved from memory, code or
    accepted decisions, and an intent may ask as many questions as it needs → statuses, findings,
-   verdicts and a content-free diff summary come back → the human accepts. A `draft` intent whose
-   intake failed or expired is restarted through `POST /api/intents/{id}/retry`, which enqueues a
-   fresh intake stage and job. A job carries a 90 s lease that the runner renews with its heartbeat;
+   verdicts and a content-free diff summary come back → the human accepts. When a job is created,
+   the orchestrator selects an agent from the global catalogue by stage — a build task also by its
+   plan `stack`, review by an optional `reviewLens` — except a build task whose plan entry has no
+   `stack`, which runs with no agent section and the unchanged stage prompt. A matching agent
+   section is prepended to the stage prompt and the agent's skill catalogue goes into the payload;
+   the runner exposes the catalogue through the MCP tools `skills_list` and `skill_load`, and the
+   agent loads the skills the task needs. Dev agents verify their change with the linters and the
+   unit/integration tests it touches; the full unit/integration suite, e2e and architecture tests
+   run once at `verify`.
+   A `draft` intent whose intake
+   failed or expired is restarted through `POST /api/intents/{id}/retry`, which enqueues a fresh
+   intake stage and job. A job carries a 90 s lease that the runner renews with its heartbeat;
    the centre renews the lease while the runner's live connection still claims the job instead
    of requeueing it, and every job it requeues, expires or cancels is also cancelled on the
    runner. A late heartbeat therefore cannot discard finished work or leave the connection
@@ -95,4 +110,6 @@ Self-hosted self-dogfood on the slice: the runner executes build jobs on the mac
 repository, and only statuses, findings, metadata and a content-free diff summary leave it.
 
 See `docs/development/commands.md` for commands, `docs/capabilities/index.md` for the capability
-rows with their entry points and tests, and `AGENTS.md` for coding conventions.
+rows with their entry points and tests, and `AGENTS.md` for coding conventions. The administrator
+RBAC change and the agent team are recorded in
+[`docs/adr/0009-intentra-administrator-and-agent-team.md`](../adr/0009-intentra-administrator-and-agent-team.md).

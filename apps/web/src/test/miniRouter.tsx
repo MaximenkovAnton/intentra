@@ -11,7 +11,7 @@ import type { ReactNode } from "react"
 import { MotionProvider } from "../motion/MotionProvider"
 import { ThemeProvider } from "../theme/ThemeProvider"
 import { installApiMock, jsonResponse } from "./apiMock"
-import { meContext, today } from "./fixtures"
+import { adminMeContext, meContext, today } from "./fixtures"
 import { createTestQueryClient } from "./render"
 
 export type MiniRoute = { path: string; element?: ReactNode }
@@ -24,19 +24,24 @@ export const SHELL_ROUTES: readonly MiniRoute[] = [
   { path: "/runners", element: <h1>Runner’ы</h1> },
   { path: "/memory", element: <h1>Память</h1> },
   { path: "/settings", element: <h1>Настройки</h1> },
+  { path: "/agents", element: <h1>Команда агентов</h1> },
   { path: "/notifications", element: <h1>Уведомления</h1> },
 ]
 
 const emptyNotifications = { items: [], nextCursor: null, unreadCount: 0 }
 
-export const installShellApi = (): ReturnType<typeof installApiMock> =>
-  installApiMock({
-    "GET /api/me/context": () => jsonResponse(meContext),
-    "GET /api/auth/me": () => jsonResponse(meContext.user),
+export const installShellApi = (
+  options: { isAdmin?: boolean } = {},
+): ReturnType<typeof installApiMock> => {
+  const context = options.isAdmin === true ? adminMeContext : meContext
+  return installApiMock({
+    "GET /api/me/context": () => jsonResponse(context),
+    "GET /api/auth/me": () => jsonResponse(context.user),
     "GET /api/today": () => jsonResponse(today),
     "GET /api/notifications": () => jsonResponse(emptyNotifications),
     "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
   })
+}
 
 export const renderMiniRouter = async (
   initialPath: string,

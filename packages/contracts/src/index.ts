@@ -16,6 +16,7 @@ export * from './finding.js';
 export * from './plan.js';
 export * from './evidence.js';
 export * from './job.js';
+export * from './agent.js';
 export * from './verify.js';
 export * from './memory.js';
 export * from './events.js';

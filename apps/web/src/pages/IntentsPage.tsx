@@ -59,16 +59,12 @@ export const IntentsPage = () => {
   }
 
   const projects = context.data?.projects ?? []
-  const isAdmin = context.data?.user.isAdmin === true
-  const editableProjects = projects.filter((project) =>
-    canEdit(isAdmin ? "admin" : project.role),
-  )
+  const editableProjects = projects.filter((project) => canEdit(project.role))
   const selectedProject = projects.find((project) => project.key === search.project)
   const createProject =
     selectedProject ??
     (search.project === undefined ? editableProjects[0] : undefined)
-  const canCreate =
-    createProject !== undefined && canEdit(isAdmin ? "admin" : createProject.role)
+  const canCreate = createProject !== undefined && canEdit(createProject.role)
   const createProjectKey =
     createProject !== undefined && canCreate ? createProject.key : null
 

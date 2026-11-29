@@ -67,7 +67,6 @@ export const useMembers = (key: string, enabled = true) =>
 export const useMyProjectRole = (projectKey: string | undefined): ProjectAccess | null => {
   const me = useMe()
   const members = useMembers(projectKey ?? "", projectKey !== undefined)
-  if (me.data?.isAdmin === true) return "admin"
   if (me.data === undefined || members.data === undefined) return null
   return members.data.items.find((member) => member.userId === me.data?.id)?.role ?? null
 }

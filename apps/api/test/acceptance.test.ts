@@ -28,6 +28,7 @@ import {
   type UserRow,
 } from '../src/db/schema.js';
 import { writeArtifact } from '../src/intents/artifacts.js';
+import { createLogger } from '../src/logger.js';
 import { onJobResult } from '../src/orchestrator/flow.js';
 import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
 
@@ -155,6 +156,7 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     events: harness.events,
     memory: harness.memory,
     now: harness.now,
+    logger: createLogger('silent'),
   });
 
   const seedVerifyJob = async (intentId: string): Promise<{ jobId: string }> => {

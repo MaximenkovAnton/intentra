@@ -91,7 +91,7 @@ export async function runnerDetail(
   releases: ReleaseService,
   runnerId: string,
   allowedProjectIds: readonly string[],
-  isAdmin: boolean,
+  ownerUserId: string,
   now: Date,
 ): Promise<RunnerDetailResult> {
   const [runner] = await db.select().from(runners).where(eq(runners.id, runnerId)).limit(1);
@@ -110,7 +110,7 @@ export async function runnerDetail(
             ),
           )
           .orderBy(asc(projects.key));
-  if (visibleRows.length === 0 && !isAdmin) return { kind: 'forbidden' };
+  if (visibleRows.length === 0 && runner.ownerUserId !== ownerUserId) return { kind: 'forbidden' };
   const visibleProjectIds = visibleRows.map((row) => row.projectId);
   const jobRows =
     visibleProjectIds.length === 0

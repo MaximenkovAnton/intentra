@@ -16,7 +16,7 @@ import {
 
 const ROLE_RANK = { viewer: 1, editor: 2, owner: 3 } as const satisfies Record<ProjectRole, number>;
 
-export type ProjectAccess = ProjectRole | 'admin';
+export type ProjectAccess = ProjectRole;
 
 export interface IntentAccessOptions {
   readonly hidden?: 'forbidden' | 'notfound';
@@ -50,11 +50,11 @@ export function currentIntent(request: FastifyRequest): IntentRow {
 }
 
 export function isAtLeast(role: ProjectAccess, minimum: ProjectRole): boolean {
-  return role === 'admin' || ROLE_RANK[role] >= ROLE_RANK[minimum];
+  return ROLE_RANK[role] >= ROLE_RANK[minimum];
 }
 
-export function canManageRunner(runner: RunnerRow, user: { id: string; isAdmin: boolean }): boolean {
-  return user.isAdmin || runner.ownerUserId === user.id;
+export function canManageRunner(runner: RunnerRow, user: { id: string }): boolean {
+  return runner.ownerUserId === user.id;
 }
 
 function readPathKey(request: FastifyRequest): string | null {
@@ -107,18 +107,8 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
     if (!request.user) throw new HttpError('AUTH_REQUIRED', 'Authentication required');
     const key = readProjectKey(request);
     const [project] = await db.select().from(projects).where(eq(projects.key, key)).limit(1);
-    if (!project) {
-      if (request.user.isAdmin) throw new HttpError('NOT_FOUND', 'Project not found');
-      throw new HttpError('FORBIDDEN', 'Forbidden');
-    }
-    if (project.archivedAt) {
-      if (request.user.isAdmin) throw new HttpError('NOT_FOUND', 'Project archived');
-      throw new HttpError('FORBIDDEN', 'Forbidden');
-    }
-    if (request.user.isAdmin) {
-      request.project = project;
-      return;
-    }
+    if (!project) throw new HttpError('FORBIDDEN', 'Forbidden');
+    if (project.archivedAt) throw new HttpError('FORBIDDEN', 'Forbidden');
     const [membership] = await db
       .select()
       .from(projectMembers)
@@ -143,18 +133,12 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
         .where(eq(intents.id, parsed.data))
         .limit(1);
       if (!row) {
-        if (request.user.isAdmin || hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
-        throw new HttpError('FORBIDDEN', 'Forbidden');
-      }
-      if (row.project.archivedAt) {
-        if (request.user.isAdmin) throw new HttpError('NOT_FOUND', 'Project archived');
         if (hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
         throw new HttpError('FORBIDDEN', 'Forbidden');
       }
-      if (request.user.isAdmin) {
-        request.intent = row.intent;
-        request.project = row.project;
-        return;
+      if (row.project.archivedAt) {
+        if (hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
+        throw new HttpError('FORBIDDEN', 'Forbidden');
       }
       const [membership] = await db
         .select()
@@ -180,13 +164,6 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
     };
 
   const allowedProjectIds = async (user: AuthUser): Promise<readonly string[]> => {
-    if (user.isAdmin) {
-      const rows = await db
-        .select({ id: projects.id })
-        .from(projects)
-        .where(isNull(projects.archivedAt));
-      return rows.map((row) => row.id);
-    }
     const rows = await db
       .select({ id: projects.id })
       .from(projects)

@@ -1,17 +1,17 @@
 import { Link, Outlet } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
+import { isForbiddenError } from "../api/errors"
 import { useProject } from "../api/queries"
 import { useMeContext } from "../api/readModels"
 import type { ProjectAccess } from "../auth/permissions"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
 import { useShellStream } from "../components/shell/ShellStreamContext"
-import { Badge, Banner, Button, Skeleton } from "../ui/primitives"
+import { Badge, Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
 
 export const useProjectContext = (projectKey: string) => {
   const query = useMeContext()
   const project = query.data?.projects.find((item) => item.key === projectKey) ?? null
-  const access: ProjectAccess | null =
-    query.data?.user.isAdmin === true ? "admin" : project?.role ?? null
+  const access: ProjectAccess | null = project?.role ?? null
   return { query, project, access }
 }
 
@@ -69,6 +69,24 @@ export const ProjectShellPage = ({ projectKey }: { projectKey: string }) => {
       <div className="p-screen" aria-busy="true">
         <Skeleton lines={2} />
         <Skeleton lines={4} />
+      </div>
+    )
+  }
+
+  if (project.isError && isForbiddenError(project.error)) {
+    return (
+      <div className="p-screen">
+        <LiveStatusBanner stream={stream} online={online} />
+        <h1>{projectKey}</h1>
+        <EmptyState
+          title={t("projects.noAccess")}
+          description={t("projects.noAccessHint")}
+          action={
+            <Link className="p-button p-button--secondary p-button--md" to="/projects">
+              {t("projects.backToProjects")}
+            </Link>
+          }
+        />
       </div>
     )
   }

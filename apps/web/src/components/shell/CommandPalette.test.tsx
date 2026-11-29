@@ -1,21 +1,22 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { UserEvent } from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
 import type { RouteHandler } from "../../test/apiMock"
 import { installApiMock, jsonResponse } from "../../test/apiMock"
-import { meContext, searchResponse, today } from "../../test/fixtures"
+import { adminMeContext, meContext, searchResponse, today } from "../../test/fixtures"
 import { renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { AppShell } from "./AppShell"
 
 const PALETTE = "Команда или переход"
 const INPUT = "Поиск или команда"
 
-const mount = async (search?: RouteHandler) => {
+const mount = async (search?: RouteHandler, isAdmin = false) => {
+  const context = isAdmin ? adminMeContext : meContext
   const fetchMock = installApiMock({
-    "GET /api/me/context": () => jsonResponse(meContext),
-    "GET /api/auth/me": () => jsonResponse(meContext.user),
+    "GET /api/me/context": () => jsonResponse(context),
+    "GET /api/auth/me": () => jsonResponse(context.user),
     "GET /api/today": () => jsonResponse(today),
     ...(search === undefined ? {} : { "GET /api/search": search }),
   })
@@ -65,6 +66,24 @@ describe("CommandPalette", () => {
     }
     expect(within(dialog).getByRole("option", { name: "Alpha" })).toBeInTheDocument()
     expect(searchCalls(fetchMock)[0]?.[0]).toBeDefined()
+  })
+
+  it("lists the agent team command for an instance admin only", async () => {
+    await i18n.changeLanguage("ru")
+    const admin = await mount(undefined, true)
+    await screen.findByRole("button", { name: /Alpha/ })
+    const adminPalette = await openPalette(admin.user)
+    expect(
+      within(adminPalette.dialog).getByRole("option", { name: "Команда агентов" }),
+    ).toBeInTheDocument()
+
+    cleanup()
+    const regular = await mount()
+    await screen.findByRole("button", { name: /Alpha/ })
+    const regularPalette = await openPalette(regular.user)
+    expect(
+      within(regularPalette.dialog).queryByRole("option", { name: "Команда агентов" }),
+    ).toBeNull()
   })
 
   it("waits 150 ms of quiet before searching", async () => {

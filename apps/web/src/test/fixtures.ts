@@ -1,3 +1,5 @@
+import type { Agent, Skill } from "../api/types"
+
 export const userId = "00000000-0000-4000-8000-000000000002"
 export const projectId = "00000000-0000-4000-8000-000000000001"
 export const intentId = "00000000-0000-4000-8000-000000000003"
@@ -14,6 +16,61 @@ export const user = {
   timezone: "UTC",
   activeProject: "alpha",
 }
+
+export const adminUser = { ...user, isAdmin: true }
+
+export const agentId = "00000000-0000-4000-8000-000000000030"
+export const skillId = "00000000-0000-4000-8000-000000000031"
+
+export const agent: Agent = {
+  id: agentId,
+  slug: "java-dev",
+  title: "Java dev",
+  description: "Java service developer",
+  goal: "Write Java services",
+  stages: ["build"],
+  stacks: ["java"],
+  skillSlugs: ["spring-boot"],
+  enabled: true,
+  builtin: false,
+  fallback: false,
+  sortOrder: 0,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+}
+
+export const fallbackAgent: Agent = {
+  ...agent,
+  id: "00000000-0000-4000-8000-000000000032",
+  slug: "fallback",
+  title: "Fallback",
+  builtin: true,
+  fallback: true,
+}
+
+export const skill: Skill = {
+  id: skillId,
+  slug: "spring-boot",
+  title: "Spring Boot",
+  description: "Spring rules",
+  body: "Use beans.",
+  builtin: false,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+}
+
+export const reactSkill: Skill = {
+  ...skill,
+  id: "00000000-0000-4000-8000-000000000033",
+  slug: "react-19",
+  title: "React 19",
+  description: "React rules",
+  body: "Use hooks.",
+}
+
+export const agentList = { items: [agent], nextCursor: null }
+
+export const skillList = { items: [skill], nextCursor: null }
 
 export const runnerId = "00000000-0000-4000-8000-000000000007"
 export const jobId = "00000000-0000-4000-8000-000000000006"
@@ -241,6 +298,8 @@ export const meContext = {
   activeProject: { key: "alpha", name: "Alpha", role: "owner" },
   projects: [alphaContextProject, betaContextProject],
 }
+
+export const adminMeContext = { ...meContext, user: adminUser }
 
 export const runner = {
   id: runnerId,

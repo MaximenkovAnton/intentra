@@ -197,6 +197,43 @@ export const evidence = (gateStatus: "pass" | "fail") => ({
   },
 })
 
+export const agent = {
+  id: "00000000-0000-4000-8000-000000000030",
+  slug: "java-dev",
+  title: "Java dev",
+  description: "Java service developer",
+  goal: "Write Java services",
+  stages: ["build"],
+  stacks: ["java"],
+  skillSlugs: ["spring-boot"],
+  enabled: true,
+  builtin: false,
+  fallback: false,
+  sortOrder: 0,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+}
+
+export const fallbackAgent = {
+  ...agent,
+  id: "00000000-0000-4000-8000-000000000032",
+  slug: "fallback",
+  title: "Fallback",
+  builtin: true,
+  fallback: true,
+}
+
+export const agentSkill = {
+  id: "00000000-0000-4000-8000-000000000031",
+  slug: "spring-boot",
+  title: "Spring Boot",
+  description: "Spring rules",
+  body: "Use beans.",
+  builtin: false,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+}
+
 export const runner = {
   id: runnerId,
   name: "macbook-antona",
@@ -261,6 +298,8 @@ export type PulseOptions = {
   todayMode?: "data" | "empty" | "error"
   todayDelayMs?: number
   todayFailsAfterFirst?: boolean
+  isAdmin?: boolean
+  noProjects?: boolean
 }
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -271,6 +310,8 @@ export const installPulseApi = async (
   options: PulseOptions = {},
 ): Promise<PulseState> => {
   const role = options.role ?? "owner"
+  const isAdmin = options.isAdmin ?? false
+  const noProjects = options.noProjects ?? false
   const state: PulseState = {
     signedIn: options.signedIn ?? true,
     intentStatus: options.intentStatus ?? intent.status,
@@ -296,7 +337,8 @@ export const installPulseApi = async (
     state.signedIn
       ? json(route, {
           ...user,
-          activeProject: user.activeProject,
+          isAdmin,
+          activeProject: noProjects ? null : user.activeProject,
           theme: user.theme,
           timezone: user.timezone,
         })
@@ -307,17 +349,26 @@ export const installPulseApi = async (
     return route.fulfill({ status: 302, headers: { location: "/today" } })
   })
   await page.route("**/api/me/context*", (route) =>
-    json(route, {
-      user,
-      activeProject: { key: "alpha", name: "Alpha", role },
-      projects: [
-        {
-          ...project,
-          role,
-          counts: { intents: 1, members: 1, runners: 1, openEscalations: 1 },
-        },
-      ],
-    }),
+    json(
+      route,
+      noProjects
+        ? {
+            user: { ...user, isAdmin, activeProject: null },
+            activeProject: null,
+            projects: [],
+          }
+        : {
+            user: { ...user, isAdmin },
+            activeProject: { key: "alpha", name: "Alpha", role },
+            projects: [
+              {
+                ...project,
+                role,
+                counts: { intents: 1, members: 1, runners: 1, openEscalations: 1 },
+              },
+            ],
+          },
+    ),
   )
   await page.route("**/api/memory/health", (route) =>
     json(route, {
@@ -341,6 +392,14 @@ export const installPulseApi = async (
     }),
   )
   await page.route("**/api/projects/alpha/memory/search*", (route) => json(route, { items: [] }))
+  if (isAdmin) {
+    await page.route("**/api/admin/agents*", (route) =>
+      json(route, { items: [agent, fallbackAgent], nextCursor: null }),
+    )
+    await page.route("**/api/admin/skills*", (route) =>
+      json(route, { items: [agentSkill], nextCursor: null }),
+    )
+  }
   await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
@@ -390,7 +449,7 @@ export const installPulseApi = async (
   )
   await page.route("**/api/projects/alpha", (route) => json(route, project))
   await page.route("**/api/projects", (route) =>
-    json(route, { items: [project], nextCursor: null }),
+    json(route, { items: noProjects ? [] : [project], nextCursor: null }),
   )
   await page.route("**/api/runners", (route) =>
     json(route, { items: [runner], nextCursor: null }),

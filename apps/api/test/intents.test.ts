@@ -23,6 +23,8 @@ import {
 import { resolveDecision } from '../src/intents/decisions.js';
 import { readArtifactMeta } from '../src/intents/artifacts.js';
 import { startSpec } from '../src/orchestrator/flow.js';
+import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
+import { createLogger } from '../src/logger.js';
 
 const CARD_INPUT: CreateEscalationInput = {
   stage: 'intake',
@@ -61,6 +63,11 @@ describe.skipIf(!hasDatabase)('intent services', () => {
     events: harness.events,
     memory: harness.memory,
     now: () => new Date(),
+  });
+
+  const orchestratorDeps = (): OrchestratorDeps => ({
+    ...deps(),
+    logger: createLogger('silent'),
   });
 
   const newIntent = () =>
@@ -181,7 +188,7 @@ describe.skipIf(!hasDatabase)('intent services', () => {
       escalationId: question.id,
       optionId: 'yes',
     });
-    await startSpec(deps(), clarified);
+    await startSpec(orchestratorDeps(), clarified);
 
     const [job] = await harness.db
       .select()

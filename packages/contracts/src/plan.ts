@@ -8,6 +8,7 @@ export const PlanTaskSchema = z.object({
   paths: z.array(z.string().min(1)).default([]),
   acceptance: z.array(z.string().min(1)).min(1),
   reviewLens: z.string().min(1),
+  stack: z.string().min(1).max(32).optional(),
 });
 export type PlanTask = z.infer<typeof PlanTaskSchema>;
 
