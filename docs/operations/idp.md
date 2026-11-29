@@ -11,7 +11,7 @@ volume; the control plane and the runner never see a password.
 | Data | SQLite + uploads in the `pocket-id-data` volume (`/app/data`) |
 | Public URL | `https://<idp-public-host>` (HTTPS is required for passkeys) |
 | OIDC client | `intentra`, redirect `<public-url>/api/auth/callback` |
-| Admin group | `intentra-admins` (members become organisation admins) |
+| Admin group | `intentra-admins` (members become instance administrators; the flag grants no project access without project membership) |
 
 Passkeys are bound to the host in `APP_URL`, and browsers only allow them on
 HTTPS origins (or `localhost`). Use a publicly trusted certificate, or serve
@@ -54,7 +54,9 @@ Fill in the first user and register its passkey — the setup page disappears on
 an account exists. This is the human sign-in proof for the slice.
 
 Add the account to the admin group with the admin API; members of
-`intentra-admins` become organisation admins in Intentra:
+`intentra-admins` become instance administrators in Intentra (instance-wide surfaces such as the
+agent team catalogue; project data still requires project membership — see
+[`docs/adr/0009-intentra-administrator-and-agent-team.md`](../adr/0009-intentra-administrator-and-agent-team.md)):
 
 ```bash
 KEY=$(ssh user@<idp-host> 'grep ^STATIC_API_KEY= /opt/intentra-idp/.env | cut -d= -f2-')
@@ -117,5 +119,5 @@ in the operator's private infrastructure repository.
 | Passkey setup fails in the browser | The page is not a secure context. Use the HTTPS origin in `APP_URL`, not a plain-HTTP address, and trust the certificate. |
 | `certificate is not trusted` in api logs | The CA overlay is not applied; copy the IdP CA to `infra/compose/idp-ca.crt` and set `IDP_CA_CERT`. |
 | Login redirects back with `invalid_redirect_uri` | `OIDC_REDIRECT_URI` must exactly match one of the client's callback URLs; update the client and retry. |
-| Sign-in works but the user is not org-admin | The user is not a member of `intentra-admins`; add it with `PUT /api/user-groups/<id>/users`. |
+| Sign-in works but the user is not an instance administrator | The user is not a member of `intentra-admins`; add it with `PUT /api/user-groups/<id>/users`. |
 | Pocket ID restart loses accounts | The compose file was started without the `pocket-id-data` volume or with a different project directory. Keep `/opt/intentra-idp` as the project directory. |
