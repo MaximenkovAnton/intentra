@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
 import {
+  ContextRoleSchema,
   DodResultSchema,
   EvidenceSchema,
   IntentOverviewSchema,
@@ -312,5 +313,10 @@ describe('read-model contracts', () => {
     expect('testRef' in dodResult).toBe(false);
 
     expect(EvidenceSchema.parse(evidence).acceptance).toBeNull();
+  });
+
+  it('ContextRoleSchema excludes the admin project role', () => {
+    expect(ContextRoleSchema.options).toEqual(['owner', 'editor', 'viewer']);
+    expect(ContextRoleSchema.safeParse('admin').success).toBe(false);
   });
 });

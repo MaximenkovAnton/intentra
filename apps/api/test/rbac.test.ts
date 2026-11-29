@@ -11,7 +11,8 @@ import {
   waitForLockWaiters,
   type Harness,
 } from './harness.js';
-import { projectMembers } from '../src/db/schema.js';
+import { bindRunner, seedRunner } from './release-helpers.js';
+import { projectMembers, projectRunners, runners, users } from '../src/db/schema.js';
 
 describe.skipIf(!hasDatabase)('RBAC', () => {
   let harness: Harness;
@@ -114,7 +115,7 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     expect(existing.json()).toEqual(missing.json());
   });
 
-  it('lets an org-admin read any project and returns 404 for missing ones', async () => {
+  it('denies an instance admin a project it does not belong to', async () => {
     const { admin } = await setupProject();
     const token = await seedSession(harness.db, admin.id);
     const existing = await harness.app.inject({
@@ -122,13 +123,56 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
       url: '/api/projects/acme',
       headers: authCookie(token),
     });
-    expect(existing.statusCode).toBe(200);
+    expect(existing.statusCode).toBe(403);
+    expect(existing.json()).toMatchObject({ code: 'FORBIDDEN' });
     const missing = await harness.app.inject({
       method: 'GET',
       url: '/api/projects/does-not-exist',
       headers: authCookie(token),
     });
-    expect(missing.statusCode).toBe(404);
+    expect(missing.statusCode).toBe(403);
+    expect(missing.json()).toEqual(existing.json());
+    const runnersRoute = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/runners',
+      headers: authCookie(token),
+    });
+    expect(runnersRoute.statusCode).toBe(403);
+    expect(runnersRoute.json()).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('lets a member instance admin act with its role', async () => {
+    const { project } = await setupProject();
+    const editor = await seedUser(harness.db, { isAdmin: true, name: 'Admin Editor' });
+    const viewer = await seedUser(harness.db, { isAdmin: true, name: 'Admin Viewer' });
+    await harness.db.insert(projectMembers).values([
+      { projectId: project.id, userId: editor.id, role: 'editor' },
+      { projectId: project.id, userId: viewer.id, role: 'viewer' },
+    ]);
+    const editorHeaders = authCookie(await seedSession(harness.db, editor.id));
+    const viewerHeaders = authCookie(await seedSession(harness.db, viewer.id));
+    const createIntent = async (headers: { cookie: string; origin: string }) =>
+      harness.app.inject({
+        method: 'POST',
+        url: '/api/projects/acme/intents',
+        headers,
+        payload: { title: 'Member admin intent', statement: 'Act with the project role' },
+      });
+
+    expect((await createIntent(editorHeaders)).statusCode).toBe(201);
+    const patch = await harness.app.inject({
+      method: 'PATCH',
+      url: '/api/projects/acme',
+      headers: editorHeaders,
+      payload: { name: 'Editor admin rename' },
+    });
+    expect(patch.statusCode).toBe(403);
+    expect(patch.json()).toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      (await harness.app.inject({ method: 'GET', url: '/api/projects/acme', headers: editorHeaders }))
+        .statusCode,
+    ).toBe(200);
+    expect((await createIntent(viewerHeaders)).statusCode).toBe(403);
   });
 
   it('lets an owner add and remove members and refuses to remove the last owner', async () => {
@@ -192,12 +236,12 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
   });
 
   it('keeps one owner when two owner removals race', async () => {
-    const { admin, owner, project } = await setupProject();
+    const { owner, project } = await setupProject();
     const secondOwner = await seedUser(harness.db, { name: 'Second Owner' });
     await harness.db
       .insert(projectMembers)
       .values({ projectId: project.id, userId: secondOwner.id, role: 'owner' });
-    const headers = authCookie(await seedSession(harness.db, admin.id));
+    const headers = authCookie(await seedSession(harness.db, owner.id));
     const client = await harness.pool.connect();
     const observer = await harness.pool.connect();
     await client.query('begin');
@@ -220,5 +264,54 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
       .from(projectMembers)
       .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.role, 'owner')));
     expect(owners).toHaveLength(1);
+  });
+
+  it("clears the removed member's active project", async () => {
+    const { owner, viewer, project } = await setupProject();
+    await harness.db
+      .update(users)
+      .set({ activeProjectId: project.id })
+      .where(eq(users.id, viewer.id));
+    const headers = authCookie(await seedSession(harness.db, owner.id));
+    const removed = await harness.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/acme/members/${viewer.id}`,
+      headers,
+    });
+    expect(removed.statusCode).toBe(204);
+    const [row] = await harness.db.select().from(users).where(eq(users.id, viewer.id));
+    expect(row?.activeProjectId).toBeNull();
+  });
+
+  it("unbinds the removed member's runners from the project", async () => {
+    const { owner, viewer, editor, project } = await setupProject();
+    const viewerRunner = await seedRunner(harness.db, { ownerUserId: viewer.id });
+    const editorRunner = await seedRunner(harness.db, { ownerUserId: editor.id });
+    await bindRunner(harness.db, project.id, viewerRunner.runner.id);
+    await bindRunner(harness.db, project.id, editorRunner.runner.id);
+
+    const headers = authCookie(await seedSession(harness.db, owner.id));
+    const removed = await harness.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/acme/members/${viewer.id}`,
+      headers,
+    });
+    expect(removed.statusCode).toBe(204);
+
+    const viewerBindings = await harness.db
+      .select()
+      .from(projectRunners)
+      .where(eq(projectRunners.runnerId, viewerRunner.runner.id));
+    expect(viewerBindings).toHaveLength(0);
+    const editorBindings = await harness.db
+      .select()
+      .from(projectRunners)
+      .where(eq(projectRunners.runnerId, editorRunner.runner.id));
+    expect(editorBindings).toHaveLength(1);
+    const [runnerRow] = await harness.db
+      .select()
+      .from(runners)
+      .where(eq(runners.id, viewerRunner.runner.id));
+    expect(runnerRow?.id).toBe(viewerRunner.runner.id);
   });
 });

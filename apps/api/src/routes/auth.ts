@@ -24,12 +24,33 @@ import { openOidcState, safeRedirectPath, sealOidcState } from '../auth/state.js
 import { provisionUser } from '../auth/provisioning.js';
 import { provisionDevUser } from '../auth/dev.js';
 import { recordAudit } from '../services/audit.js';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { projectMembers, projects, users } from '../db/schema.js';
 
 const requestMeta = (request: { ip: string; headers: Record<string, string | string[] | undefined> }) => {
   const agent = request.headers['user-agent'];
   return { ip: request.ip, userAgent: typeof agent === 'string' ? agent : null };
+};
+
+const membershipProjectKey = async (
+  db: AppDeps['db'],
+  key: string | null,
+  userId: string,
+): Promise<string | null> => {
+  if (key === null) return null;
+  const [row] = await db
+    .select({ key: projects.key })
+    .from(projects)
+    .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
+    .where(
+      and(
+        eq(projects.key, key),
+        eq(projectMembers.userId, userId),
+        isNull(projects.archivedAt),
+      ),
+    )
+    .limit(1);
+  return row?.key ?? null;
 };
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
@@ -148,7 +169,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
         },
       },
     },
-    async (request) => currentUser(request),
+    async (request) => {
+      const user = currentUser(request);
+      return { ...user, activeProject: await membershipProjectKey(deps.db, user.activeProject, user.id) };
+    },
   );
 
   typed.patch(
@@ -188,14 +212,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
             .where(eq(projects.key, body.activeProject))
             .limit(1);
           if (!project || project.archivedAt !== null) throw new HttpError('FORBIDDEN', 'Forbidden');
-          if (!user.isAdmin) {
-            const [membership] = await deps.db
-              .select({ userId: projectMembers.userId })
-              .from(projectMembers)
-              .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.userId, user.id)))
-              .limit(1);
-            if (membership === undefined) throw new HttpError('FORBIDDEN', 'Forbidden');
-          }
+          const [membership] = await deps.db
+            .select({ userId: projectMembers.userId })
+            .from(projectMembers)
+            .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.userId, user.id)))
+            .limit(1);
+          if (membership === undefined) throw new HttpError('FORBIDDEN', 'Forbidden');
           activeProjectId = project.id;
           activeProjectKey = project.key;
         }
@@ -217,7 +239,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
         action: 'user.profile.update',
         meta: { fields: Object.keys(body) },
       });
-      return toAuthUser(updated, activeProjectKey === undefined ? user.activeProject : activeProjectKey);
+      return toAuthUser(
+        updated,
+        activeProjectKey === undefined
+          ? await membershipProjectKey(deps.db, user.activeProject, user.id)
+          : activeProjectKey,
+      );
     },
   );
 }

@@ -362,6 +362,27 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect(forbidden.statusCode).toBe(403);
   });
 
+  it('denies a non-member admin intent detail and messages', async () => {
+    const { owner, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(owner.user), {
+      projectId: project.id,
+      title: 'Hidden intent',
+      statement: 'Only the project members may read this.',
+    });
+    const admin = await seedUser(harness.db, { isAdmin: true, name: 'Admin' });
+    const adminHeaders = authCookie(await seedSession(harness.db, admin.id));
+
+    const detail = await call(adminHeaders, 'GET', `/api/intents/${created.id}`);
+    expect(detail.statusCode).toBe(403);
+    expect(detail.json()).toMatchObject({ code: 'FORBIDDEN' });
+    const messages = await call(adminHeaders, 'GET', `/api/intents/${created.id}/messages`);
+    expect(messages.statusCode).toBe(403);
+    expect(messages.json()).toMatchObject({ code: 'FORBIDDEN' });
+    const retry = await call(adminHeaders, 'POST', `/api/intents/${created.id}/retry`);
+    expect(retry.statusCode).toBe(404);
+    expect(retry.json()).toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   it('publishes an intent.updated event to the shared bus', async () => {
     const { editor, project } = await setupProject();
     const seen: { type: string; projectId: string | null }[] = [];

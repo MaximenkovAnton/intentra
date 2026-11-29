@@ -110,7 +110,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
       return listIntents(
         deps.db,
         {
-          viewer: { id: user.id, isAdmin: user.isAdmin },
+          viewer: { id: user.id },
           projectId: project?.id,
           status: request.query.status,
           stage: request.query.stage,

@@ -71,11 +71,11 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const projects = context.data?.projects ?? []
   const currentKey = activeKey ?? context.data?.activeProject?.key
   const current = projects.find((project) => project.key === currentKey)
-  const role: ProjectAccess | null = context.data?.user.isAdmin === true ? "admin" : current?.role ?? null
+  const role: ProjectAccess | null = current?.role ?? null
   const summaries = projects.map((project) => ({
     key: project.key,
     name: project.name,
-    role: context.data?.user.isAdmin === true ? ("admin" as const) : project.role,
+    role: project.role,
     counts: project.counts,
   }))
 

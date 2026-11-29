@@ -8,6 +8,7 @@ import type {
   IntentSummaryList,
   Me,
   MeContext,
+  NotificationList,
   RunnerDetail,
   RunnerSummaryList,
   SearchResponse,
@@ -722,6 +723,41 @@ describe.skipIf(!hasDatabase)('read models', () => {
     expect(empty.activeProject).toBeNull();
   });
 
+  it('scopes an instance admin to its memberships in context, intents, today, search, notifications', async () => {
+    const adminHeaders = await sessionHeaders(fixture.admin);
+
+    const intentsPage = (await get(adminHeaders, '/api/intents')).json<IntentSummaryList>();
+    expect(intentsPage.items).toEqual([]);
+    const searchResponse = (await get(adminHeaders, '/api/search?q=Alp')).json<SearchResponse>();
+    expect(searchResponse.total).toBe(0);
+    const inbox = (await get(adminHeaders, '/api/notifications')).json<NotificationList>();
+    expect(inbox.items).toEqual([]);
+    const today = (await get(adminHeaders, '/api/today')).json<Today>();
+    expect(today.project).toBeNull();
+
+    const context = (await get(adminHeaders, '/api/me/context')).json<MeContext>();
+    expect(context.projects).toEqual([]);
+    expect(context.activeProject).toBeNull();
+    expect(context.user.activeProject).toBeNull();
+
+    await setActiveProject(fixture.admin.id, fixture.alpha.id);
+    const staleContext = (await get(adminHeaders, '/api/me/context')).json<MeContext>();
+    expect(staleContext.activeProject).toBeNull();
+    expect(staleContext.user.activeProject).toBeNull();
+
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: fixture.alpha.id, userId: fixture.admin.id, role: 'viewer' });
+    const memberPage = (await get(adminHeaders, '/api/intents')).json<IntentSummaryList>();
+    expect(new Set(memberPage.items.map((item) => item.project.key))).toEqual(new Set(['alpha']));
+    const memberContext = (await get(adminHeaders, '/api/me/context')).json<MeContext>();
+    expect(memberContext.projects.map((project) => ({ key: project.key, role: project.role }))).toEqual([
+      { key: 'alpha', role: 'viewer' },
+    ]);
+    expect(memberContext.activeProject).toEqual({ key: 'alpha', name: 'Alpha', role: 'viewer' });
+    expect(memberContext.user.activeProject).toBe('alpha');
+  });
+
   it('lists intents across exactly the accessible projects', async () => {
     const memberHeaders = await sessionHeaders(fixture.member);
     const memberResponse = await get(memberHeaders, '/api/intents');
@@ -748,10 +784,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
 
     const adminHeaders = await sessionHeaders(fixture.admin);
     const adminPage = (await get(adminHeaders, '/api/intents')).json<IntentSummaryList>();
-    expect(adminPage.items).toHaveLength(8);
-    expect(adminPage.items.some((item) => item.project.key === 'gamma')).toBe(true);
-    expect(adminPage.items.some((item) => item.id === fixture.i9.id)).toBe(false);
-    expect(adminPage.items.some((item) => item.project.key === 'omega')).toBe(false);
+    expect(adminPage.items).toEqual([]);
 
     const firstPage = (await get(memberHeaders, '/api/intents?limit=2')).json<IntentSummaryList>();
     expect(firstPage.items).toHaveLength(2);
@@ -910,15 +943,6 @@ describe.skipIf(!hasDatabase)('read models', () => {
       unsubscribe();
     }
 
-    const adminHeaders = await sessionHeaders(fixture.admin);
-    const adminRename = await harness.app.inject({
-      method: 'PATCH',
-      url: `/api/runners/${fixture.runnerD.id}`,
-      headers: adminHeaders,
-      payload: { name: 'admin-renamed' },
-    });
-    expect(adminRename.statusCode).toBe(200);
-
     const alphaOnlyHeaders = await sessionHeaders(fixture.alphaOnly);
     const forbidden = await harness.app.inject({
       method: 'PATCH',
@@ -943,6 +967,23 @@ describe.skipIf(!hasDatabase)('read models', () => {
       payload: { name: '' },
     });
     expect(empty.statusCode).toBe(400);
+  });
+
+  it('refuses a rename from an instance admin who is not the owner', async () => {
+    const adminHeaders = await sessionHeaders(fixture.admin);
+    const response = await harness.app.inject({
+      method: 'PATCH',
+      url: `/api/runners/${fixture.runnerD.id}`,
+      headers: adminHeaders,
+      payload: { name: 'admin-renamed' },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: 'FORBIDDEN' });
+    const [runnerD] = await harness.db
+      .select()
+      .from(runners)
+      .where(eq(runners.id, fixture.runnerD.id));
+    expect(runnerD?.name).toBe('alpha-ops');
   });
 
   it('lists the runners of one project', async () => {
@@ -1009,6 +1050,25 @@ describe.skipIf(!hasDatabase)('read models', () => {
     expect(foreign.statusCode).toBe(403);
     const unknown = await patch({ activeProject: 'nope' });
     expect(unknown.statusCode).toBe(403);
+  });
+
+  it('refuses active project for a non-member admin', async () => {
+    const adminHeaders = await sessionHeaders(fixture.admin);
+    const response = await harness.app.inject({
+      method: 'PATCH',
+      url: '/api/auth/me',
+      headers: adminHeaders,
+      payload: { activeProject: 'alpha' },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('does not echo a non-member active project in the profile', async () => {
+    await setActiveProject(fixture.admin.id, fixture.alpha.id);
+    const adminHeaders = await sessionHeaders(fixture.admin);
+    const profile = (await get(adminHeaders, '/api/auth/me')).json<Me>();
+    expect(profile.activeProject).toBeNull();
   });
 
   it('pages message history newest first', async () => {
@@ -1099,14 +1159,11 @@ describe.skipIf(!hasDatabase)('read models', () => {
     const adminResponse = await search(adminHeaders, 'Alp');
     expect(adminResponse.statusCode).toBe(200);
     const admin = adminResponse.json<SearchResponse>();
-    expect(admin.projects.map((hit) => hit.title)).toContain('Alpha Gamma');
-    expect(admin.intents).toContainEqual(expect.objectContaining({ title: 'Alpha gamma leak', projectKey: 'gamma' }));
-    expect(admin.runners.map((hit) => hit.title)).toContain('alpha-runner-gamma');
-    expect(admin.memory.map((hit) => hit.title)).toContain('alpha-gamma');
-    expect(admin.projects.map((hit) => hit.title)).not.toContain('Alpha Omega');
-    expect(admin.intents.map((hit) => hit.title)).not.toContain('Alpha omega archive');
-    expect(admin.runners.map((hit) => hit.title)).not.toContain('alpha-runner-omega');
-    expect(admin.memory.map((hit) => hit.title)).not.toContain('alpha-omega');
+    expect(admin.total).toBe(0);
+    expect(admin.projects).toEqual([]);
+    expect(admin.intents).toEqual([]);
+    expect(admin.runners).toEqual([]);
+    expect(admin.memory).toEqual([]);
 
     // Escaped LIKE metacharacters: two-character queries are admitted by the schema.
     for (const literalQuery of ['a%', '%%', 'a_']) {
@@ -1150,6 +1207,15 @@ describe.skipIf(!hasDatabase)('read models', () => {
     expect(
       capped.projects.length + capped.intents.length + capped.runners.length + capped.memory.length,
     ).toBe(50);
+  });
+
+  it('does not stream project events to a non-member admin', async () => {
+    const adminHeaders = await sessionHeaders(fixture.admin);
+    const response = await fetch(`${address}/api/events?project=gamma`, {
+      headers: { cookie: adminHeaders.cookie },
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('streams all user projects and filters the rest', async () => {

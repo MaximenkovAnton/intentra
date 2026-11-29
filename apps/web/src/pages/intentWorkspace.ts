@@ -132,7 +132,6 @@ export const projectRole = (
   projectId: string | undefined,
 ): ProjectAccess | null => {
   if (context === undefined) return null
-  if (context.user.isAdmin) return "admin"
   if (projectId === undefined) return null
   return context.projects.find((project) => project.id === projectId)?.role ?? null
 }

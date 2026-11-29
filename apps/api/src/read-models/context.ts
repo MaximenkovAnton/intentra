@@ -15,7 +15,7 @@ type ProjectContextRow = {
 };
 
 const roleOf = (value: unknown): ContextRole =>
-  value === 'owner' || value === 'editor' || value === 'viewer' || value === 'admin' ? value : 'viewer';
+  value === 'owner' || value === 'editor' || value === 'viewer' ? value : 'viewer';
 
 export async function meContext(db: Database, user: AuthUser): Promise<MeContext> {
   const result = await db.execute<ProjectContextRow>(sql`
@@ -23,7 +23,7 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
       p.id,
       p.key,
       p.name,
-      case when ${user.isAdmin} then 'admin' else pm.role end as role,
+      pm.role as role,
       (select count(*)::int from intents i where i.project_id = p.id) as intents,
       (select count(*)::int from project_members m where m.project_id = p.id) as members,
       (select count(*)::int from project_runners pr where pr.project_id = p.id) as runners,
@@ -32,8 +32,8 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
          join intents i on i.id = e.intent_id
         where i.project_id = p.id and e.status = 'open') as open_escalations
     from projects p
-    left join project_members pm on pm.project_id = p.id and pm.user_id = ${user.id}
-    where p.archived_at is null and (${user.isAdmin} or pm.user_id is not null)
+    join project_members pm on pm.project_id = p.id and pm.user_id = ${user.id}
+    where p.archived_at is null
     order by p.key asc
   `);
   const projects: MeContextProject[] = result.rows.map((row) => ({
@@ -48,8 +48,12 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
       openEscalations: Number(row.open_escalations),
     },
   }));
-  const active =
-    projects.find((project) => project.key === user.activeProject) ?? projects[0] ?? null;
+  const stored =
+    user.activeProject === null
+      ? null
+      : (projects.find((project) => project.key === user.activeProject) ?? null);
+  const active = stored ?? projects[0] ?? null;
+  const activeProject = stored?.key ?? null;
   return {
     user: {
       id: user.id,
@@ -60,7 +64,7 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
       isAdmin: user.isAdmin,
       theme: user.theme,
       timezone: user.timezone,
-      activeProject: user.activeProject,
+      activeProject,
     },
     activeProject: active === null ? null : { key: active.key, name: active.name, role: active.role },
     projects,
@@ -87,11 +91,11 @@ export async function allowedProjects(db: Database, user: AuthUser): Promise<rea
       p.id,
       p.key,
       p.name,
-      case when ${user.isAdmin} then 'admin' else pm.role end as role,
+      pm.role as role,
       p.created_at
     from projects p
-    left join project_members pm on pm.project_id = p.id and pm.user_id = ${user.id}
-    where p.archived_at is null and (${user.isAdmin} or pm.user_id is not null)
+    join project_members pm on pm.project_id = p.id and pm.user_id = ${user.id}
+    where p.archived_at is null
     order by p.key asc
   `);
   return result.rows.map((row) => ({

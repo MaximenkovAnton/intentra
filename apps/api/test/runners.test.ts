@@ -12,8 +12,19 @@ import {
   sha256,
   type Harness,
 } from './harness.js';
-import { MANIFEST, SIGNATURE, seedRunner } from './release-helpers.js';
-import { auditLog, projectRunners, releases, runnerRegistrationTokens, runners } from '../src/db/schema.js';
+import { MANIFEST, SIGNATURE, bindRunner, seedRunner } from './release-helpers.js';
+import {
+  artifacts,
+  auditLog,
+  intents,
+  jobs,
+  projectMembers,
+  projectRunners,
+  projects,
+  releases,
+  runnerRegistrationTokens,
+  runners,
+} from '../src/db/schema.js';
 
 describe.skipIf(!hasDatabase)('runner registry', () => {
   let harness: Harness;
@@ -115,6 +126,39 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     expect(forged.statusCode).toBe(401);
   });
 
+  it('refuses registration with a token issued by a removed member', async () => {
+    const { admin, project, cookie } = await setup();
+    const second = await seedUser(harness.db, { name: 'Second Owner' });
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: project.id, userId: second.id, role: 'owner' });
+    const secondCookie = authCookie(await seedSession(harness.db, second.id));
+    const token1 = await createRegistrationToken(cookie);
+    const removed = await harness.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/acme/members/${admin.id}`,
+      headers: secondCookie,
+    });
+    expect(removed.statusCode).toBe(204);
+
+    const rejected = await register(token1);
+    expect(rejected.statusCode).toBe(401);
+    expect(rejected.json()).toEqual({
+      code: 'AUTH_REQUIRED',
+      message: 'Invalid or expired registration token',
+    });
+    expect(await harness.db.select().from(runners)).toHaveLength(0);
+    expect(await harness.db.select().from(projectRunners)).toHaveLength(0);
+
+    const token2 = await createRegistrationToken(secondCookie);
+    const accepted = await register(token2);
+    expect(accepted.statusCode).toBe(201);
+    const created = (await harness.db.select().from(runners)).at(0);
+    expect(created?.ownerUserId).toBe(second.id);
+    const bindings = await harness.db.select().from(projectRunners);
+    expect(bindings).toEqual([{ projectId: project.id, runnerId: created?.id }]);
+  });
+
   it('lists runners for project members only', async () => {
     const { project, cookie } = await setup();
     const registrationToken = await createRegistrationToken(cookie);
@@ -133,6 +177,179 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     });
     expect(outsiderList.json<{ items: unknown[] }>().items).toHaveLength(0);
     expect(project.id).toBeTruthy();
+  });
+
+  it('lists a runner for a project member who does not own it', async () => {
+    const runnerOwner = await seedUser(harness.db, { name: 'Runner Owner' });
+    const project = await seedProject(harness.db, runnerOwner.id, 'acme');
+    const runner = await seedRunner(harness.db, { ownerUserId: runnerOwner.id });
+    await bindRunner(harness.db, project.id, runner.runner.id);
+    const member = await seedUser(harness.db, { name: 'Member' });
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: project.id, userId: member.id, role: 'editor' });
+    const memberCookie = authCookie(await seedSession(harness.db, member.id));
+
+    const listed = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: memberCookie });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json<{ items: { id: string }[] }>().items.map((item) => item.id)).toEqual([
+      runner.runner.id,
+    ]);
+  });
+
+  it('hides a runner bound only to an archived project from its member', async () => {
+    const runnerOwner = await seedUser(harness.db, { name: 'Runner Owner' });
+    const project = await seedProject(harness.db, runnerOwner.id, 'acme');
+    await harness.db.update(projects).set({ archivedAt: new Date() }).where(eq(projects.id, project.id));
+    const runner = await seedRunner(harness.db, { ownerUserId: runnerOwner.id });
+    await bindRunner(harness.db, project.id, runner.runner.id);
+    const member = await seedUser(harness.db, { name: 'Member' });
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: project.id, userId: member.id, role: 'viewer' });
+
+    const ownerCookie = authCookie(await seedSession(harness.db, runnerOwner.id));
+    const ownerList = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: ownerCookie });
+    expect(ownerList.json<{ items: { id: string }[] }>().items.map((item) => item.id)).toEqual([
+      runner.runner.id,
+    ]);
+
+    const memberCookie = authCookie(await seedSession(harness.db, member.id));
+    const memberList = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: memberCookie });
+    expect(memberList.statusCode).toBe(200);
+    expect(memberList.json<{ items: unknown[] }>().items).toEqual([]);
+  });
+
+  it('hides runners from a non-member admin and shows an owned runner to its owner', async () => {
+    const owner = await seedUser(harness.db, { name: 'Owner' });
+    const project = await seedProject(harness.db, owner.id, 'acme');
+    const boundRunner = await seedRunner(harness.db, { ownerUserId: owner.id });
+    await bindRunner(harness.db, project.id, boundRunner.runner.id);
+
+    const admin = await seedUser(harness.db, { isAdmin: true, name: 'Admin' });
+    const adminCookie = authCookie(await seedSession(harness.db, admin.id));
+    const hiddenList = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: adminCookie });
+    expect(hiddenList.statusCode).toBe(200);
+    expect(hiddenList.json<{ items: unknown[] }>().items).toEqual([]);
+    const hiddenDetail = await harness.app.inject({
+      method: 'GET',
+      url: `/api/runners/${boundRunner.runner.id}`,
+      headers: adminCookie,
+    });
+    expect(hiddenDetail.statusCode).toBe(403);
+
+    const owned = await seedRunner(harness.db, { ownerUserId: admin.id });
+    const ownedList = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: adminCookie });
+    expect(ownedList.json<{ items: { id: string }[] }>().items.map((item) => item.id)).toEqual([
+      owned.runner.id,
+    ]);
+    const ownedDetail = await harness.app.inject({
+      method: 'GET',
+      url: `/api/runners/${owned.runner.id}`,
+      headers: adminCookie,
+    });
+    expect(ownedDetail.statusCode).toBe(200);
+    expect(ownedDetail.json<{ projectKeys: string[] }>().projectKeys).toEqual([]);
+  });
+
+  it('lists an owned runner bound to a foreign project without its key or jobs', async () => {
+    const outsider = await seedUser(harness.db, { name: 'Outsider' });
+    const beta = await seedProject(harness.db, outsider.id, 'beta');
+    const admin = await seedUser(harness.db, { isAdmin: true, name: 'Admin' });
+    const runner = await seedRunner(harness.db, { ownerUserId: admin.id });
+    await bindRunner(harness.db, beta.id, runner.runner.id);
+
+    const intent = await harness.db
+      .insert(intents)
+      .values({
+        projectId: beta.id,
+        title: 'Beta private intent',
+        statement: 'The beta project is foreign to the runner owner.',
+        status: 'building',
+        createdBy: outsider.id,
+      })
+      .returning();
+    const intentRow = intent[0];
+    if (!intentRow) throw new Error('beta intent insert returned no row');
+    const job = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intentRow.id,
+        stageId: null,
+        runnerId: runner.runner.id,
+        runtime: 'test',
+        status: 'running',
+        payload: {
+          kind: 'build',
+          prompt: 'fixture prompt',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          dependsOn: [],
+          gateCriteria: [],
+        },
+        attempt: 1,
+        startedAt: new Date(),
+      })
+      .returning();
+    const jobRow = job[0];
+    if (!jobRow) throw new Error('beta job insert returned no row');
+    await harness.db.insert(artifacts).values([
+      {
+        intentId: intentRow.id,
+        jobId: jobRow.id,
+        kind: 'link:api',
+        uri: 'artifact://beta/link:api',
+        meta: { branch: 'feat/beta-private', commit: 'abc1234', prUrl: 'https://github.com/acme/beta/pull/1' },
+      },
+      {
+        intentId: intentRow.id,
+        jobId: jobRow.id,
+        kind: 'diff_summary:api',
+        uri: 'artifact://beta/diff_summary:api',
+        meta: { files: [{ path: 'beta.ts', additions: 9, deletions: 2 }] },
+      },
+    ]);
+
+    const adminCookie = authCookie(await seedSession(harness.db, admin.id));
+    const detail = await harness.app.inject({
+      method: 'GET',
+      url: `/api/runners/${runner.runner.id}`,
+      headers: adminCookie,
+    });
+    expect(detail.statusCode).toBe(200);
+    const body = detail.json<{
+      projectKeys: string[];
+      activeJob: unknown;
+      lastJob: unknown;
+      branch: unknown;
+      commit: unknown;
+      prUrl: unknown;
+      diff: { files: number; additions: number; deletions: number };
+    }>();
+    expect(body.projectKeys).toEqual([]);
+    expect(body.activeJob).toBeNull();
+    expect(body.lastJob).toBeNull();
+    expect(body.branch).toBeNull();
+    expect(body.commit).toBeNull();
+    expect(body.prUrl).toBeNull();
+    expect(body.diff).toEqual({ files: 0, additions: 0, deletions: 0 });
+    const serialized = JSON.stringify(body);
+    expect(serialized).not.toContain('"beta"');
+    expect(serialized).not.toContain('Beta private intent');
+
+    const outsiderCookie = authCookie(await seedSession(harness.db, outsider.id));
+    const memberDetail = await harness.app.inject({
+      method: 'GET',
+      url: `/api/runners/${runner.runner.id}`,
+      headers: outsiderCookie,
+    });
+    expect(memberDetail.statusCode).toBe(200);
+    const memberBody = memberDetail.json<{
+      projectKeys: string[];
+      activeJob: { intentTitle: string } | null;
+    }>();
+    expect(memberBody.projectKeys).toEqual(['beta']);
+    expect(memberBody.activeJob?.intentTitle).toBe('Beta private intent');
   });
 
   it('lists runners without a per-runner releases query', async () => {

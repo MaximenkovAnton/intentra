@@ -12,8 +12,6 @@ const roleTone = (role: MeContextProject["role"]): Tone => {
   switch (role) {
     case "owner":
       return "info"
-    case "admin":
-      return "warning"
     default:
       return "neutral"
   }

@@ -70,7 +70,6 @@ export interface IntentSummaryCursor {
 
 export interface IntentSummaryViewer {
   readonly id: string;
-  readonly isAdmin: boolean;
 }
 
 export interface IntentSummaryFilter {
@@ -298,7 +297,7 @@ export async function listIntents(
 ): Promise<IntentSummaryPage> {
   const conditions = [
     isNull(projects.archivedAt),
-    filter.viewer.isAdmin ? sql`true` : sql`${projectMembers.userId} is not null`,
+    sql`${projectMembers.userId} is not null`,
   ];
   if (filter.projectId !== undefined) conditions.push(eq(intents.projectId, filter.projectId));
   if (filter.status !== undefined) conditions.push(eq(intents.status, filter.status));

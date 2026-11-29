@@ -25,10 +25,13 @@ tests:
 
 The global page reads exactly one `GET /api/runners` list and loads `GET /api/runners/:id` only
 when the detail sheet opens; the project tab reads one `GET /api/projects/:key/runners` summary
-list that carries `activeJob`. Rename, token rotation and revocation follow
-`manageRunner` (runner owner or organisation admin), which is stricter than the project role;
+list that carries `activeJob`. Rename, token rotation, revocation and the update policy follow
+`manageRunner` (the runner owner only), which is stricter than the project role;
 registration tokens require the project `owner` role and use
-`POST /api/projects/:key/runners/registration-token`.
+`POST /api/projects/:key/runners/registration-token`. A registration token registers a runner only
+while its `created_by` is still a project member: once that user is removed from the project,
+`POST /api/runners/register` answers `401` `AUTH_REQUIRED` (`Invalid or expired registration
+token`) and creates no runner or project binding.
 
 ## Deep links
 

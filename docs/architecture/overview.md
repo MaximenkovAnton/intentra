@@ -52,8 +52,10 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 2. Login: web redirects to `/api/auth/login`; api performs OIDC authorization code + PKCE with
    Pocket ID and returns to `/api/auth/callback`; api stores a server-side session and sets an
    httpOnly, Secure, SameSite=Lax cookie. Intentra has no passwords, registration or reset.
-3. Authenticated requests carry the session cookie; api resolves the user and the project RBAC
-   role (admin/owner/editor/viewer).
+3. Authenticated requests carry the session cookie; api resolves the user and the project role
+   from `project_members` (`owner`, `editor`, `viewer`). The instance-admin flag (`users.is_admin`)
+   is not a project role and grants no project access: an instance admin who is not a member is
+   treated like any non-member (`403` on project surfaces).
 4. Intent flow: the user creates an intent → api runs stages (`intake`, `spec`, `spec_critic`,
    `plan`, `build`, `review`, `verify`, `accept`) and offers jobs to a runner → the runner
    executes locally with the configured agent runtime → statuses, findings, verdicts and a

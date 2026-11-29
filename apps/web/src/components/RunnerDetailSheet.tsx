@@ -63,7 +63,6 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
           <RunnerUpdateCell
             runner={detail.data.runner}
             canManage={manageRunner(
-              context.data?.user.isAdmin === true ? "admin" : null,
               detail.data.runner.ownerUserId,
               context.data?.user.id,
             )}

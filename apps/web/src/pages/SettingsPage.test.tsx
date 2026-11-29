@@ -19,7 +19,7 @@ describe("SettingsPage", () => {
 
     expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument()
     expect(screen.getByText("ada@example.com")).toBeInTheDocument()
-    expect(screen.getByText("Администратор организации")).toBeInTheDocument()
+    expect(screen.getByText("Администратор интентра")).toBeInTheDocument()
     expect(screen.getByText("Язык")).toBeInTheDocument()
     expect(screen.getByText("Тема")).toBeInTheDocument()
     expect(screen.getByText("Анимация")).toBeInTheDocument()
