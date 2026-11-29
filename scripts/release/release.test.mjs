@@ -108,7 +108,11 @@ test('manifest.mjs writes a manifest the shared schema accepts and signs it', ()
   assert.equal(manifest.channel, 'stable');
   assert.equal(manifest.protocolVersion, PROTOCOL_VERSION);
   assert.equal(manifest.publishedAt, '2026-11-27T18:00:00Z');
-  assert.match(manifest.notes, /Signed runner releases/);
+  // The notes are the changelog section of the current workspace version, so assert the shape of
+  // the extraction rather than the wording of one release.
+  assert.ok(manifest.notes.length > 0);
+  assert.match(manifest.notes, /^### /);
+  assert.doesNotMatch(manifest.notes, /^## \[/m);
   assert.doesNotMatch(manifest.notes, /^\[[^\]]+\]:/m);
 
   assert.deepEqual(
