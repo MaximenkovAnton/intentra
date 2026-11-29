@@ -108,9 +108,12 @@ export async function handleRunnerMessage(
         await finishSeq(deps, job, message.seq);
         return;
       }
+      // The runner reported a terminal status, so it owns no running job any more: free the
+      // connection before the flow possibly requeues the job, or a retry would find the session
+      // busy and the job would wait forever.
+      control.setActiveJob(null);
       await onJobResult(deps, job, message.status, undefined, message.detail);
       await finishSeq(deps, job, message.seq);
-      control.setActiveJob(null);
       await control.dispatch();
       return;
     }
@@ -210,9 +213,11 @@ export async function handleRunnerMessage(
       const seq = message.seq ?? (job.runnerSeq ?? 0) + 1;
       if (!requireSeq(job, seq)) return;
       const status: JobResultStatus = message.status;
+      // Free the connection first for the same reason as `job.status`: a requeued result must
+      // not leave the session claimed by a job that no longer runs.
+      control.setActiveJob(null);
       await onJobResult(deps, job, status, message.result, message.error);
       await finishSeq(deps, job, seq);
-      control.setActiveJob(null);
       await control.dispatch();
       return;
     }

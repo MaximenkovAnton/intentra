@@ -59,7 +59,11 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    executes locally with the configured agent runtime → statuses, findings, verdicts and a
    content-free diff summary come back → the human accepts. A `draft` intent whose intake
    failed or expired is restarted through `POST /api/intents/{id}/retry`, which enqueues a fresh
-   intake stage and job.
+   intake stage and job. A job carries a 90 s lease that the runner renews with its heartbeat;
+   the centre renews the lease while the runner's live connection still claims the job instead
+   of requeueing it, and every job it requeues, expires or cancels is also cancelled on the
+   runner. A late heartbeat therefore cannot discard finished work or leave the connection
+   claimed by a job the queue has taken back, which would stall every following stage.
 5. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.

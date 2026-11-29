@@ -21,13 +21,30 @@ export interface OrchestratorDeps {
   readonly memory: MemoryApi;
   readonly now: () => Date;
   readonly channels?: Channels;
+  /**
+   * Tell the hub to stop a job that the centre has just requeued, expired or cancelled, so the
+   * runner does not keep working on work the queue has taken back and the connection can take
+   * the next offer.
+   */
+  readonly cancelJob?: (runnerId: string, jobId: string, reason: string) => void;
 }
 
 export const MAX_JOB_ATTEMPTS = 3;
-export const LEASE_MS = 30_000;
+// The runner renews a running job's lease every heartbeat (`DEFAULT_HEARTBEAT_SECONDS` = 30 s
+// in `crates/runner-core/src/transport.rs`). Keep the centre's lease at three heartbeats so one
+// late or queued heartbeat cannot requeue a job the runner is still working on.
+export const LEASE_MS = 90_000;
+// Self-healing renewal is bounded by the job's own timeout plus this grace: past that deadline
+// the job is treated as dead even if the connection still claims it.
+export const LEASE_RENEWAL_GRACE_MS = 5 * 60_000;
 
 export const backoffFor = (attempt: number): number =>
   Math.min(30_000, 1_000 * 2 ** Math.max(0, attempt - 1));
+
+const releaseClaim = (deps: OrchestratorDeps, job: JobRow, reason: string): void => {
+  if (job.runnerId === null) return;
+  deps.cancelJob?.(job.runnerId, job.id, reason);
+};
 
 export function jobPayloadOf(job: JobRow): JobPayload {
   const parsed = JobPayloadSchema.safeParse(job.payload);
@@ -302,6 +319,7 @@ export async function requeueJob(
   if (job.attempt >= MAX_JOB_ATTEMPTS) {
     await finishJob(deps, job, 'expired');
     await failStageForJob(deps, job, reason);
+    releaseClaim(deps, job, reason);
     return 'expired';
   }
   const [updated] = await deps.db
@@ -319,17 +337,39 @@ export async function requeueJob(
   if (updated) {
     const intent = await loadIntent(deps.db, updated.intentId);
     if (intent) publishJob(deps, intent, updated);
+    releaseClaim(deps, job, reason);
   }
   return 'requeued';
 }
 
-export async function requeueExpiredLeases(deps: OrchestratorDeps, now: Date): Promise<number> {
+const withinRenewalDeadline = (job: JobRow, now: Date): boolean => {
+  if (job.startedAt === null) return false;
+  const parsed = JobPayloadSchema.safeParse(job.payload);
+  const timeoutSeconds = parsed.success ? parsed.data.limits.timeoutSeconds : 3600;
+  return now.getTime() <= job.startedAt.getTime() + timeoutSeconds * 1_000 + LEASE_RENEWAL_GRACE_MS;
+};
+
+/**
+ * Requeue every job whose lease expired. A job that a live runner connection still claims is
+ * renewed instead of requeued: the heartbeat that should have renewed it can be late (or queued
+ * behind other messages) while the runner is still working, and requeueing it would throw the
+ * work away and wedge the connection. Past the job's own timeout the claim is not trusted.
+ */
+export async function requeueExpiredLeases(
+  deps: OrchestratorDeps,
+  now: Date,
+  heldByLiveRunner: (job: JobRow) => boolean = () => false,
+): Promise<number> {
   const rows = await deps.db
     .select()
     .from(jobs)
     .where(and(inArray(jobs.status, ['offered', 'running']), lt(jobs.leaseUntil, now)));
   let requeued = 0;
   for (const job of rows) {
+    if (job.runnerId !== null && heldByLiveRunner(job) && withinRenewalDeadline(job, now)) {
+      await renewJobLease(deps, job.id, job.runnerId, now);
+      continue;
+    }
     await requeueJob(deps, job, now, 'lease expired');
     requeued += 1;
   }
@@ -352,7 +392,11 @@ export async function requeueRunnerJobs(
   return requeued;
 }
 
-export async function cancelIntentJobs(deps: OrchestratorDeps, intent: IntentRow): Promise<readonly JobRow[]> {
+export async function cancelIntentJobs(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  reason = 'intent cancelled',
+): Promise<readonly JobRow[]> {
   const now = deps.now();
   const running = await deps.db
     .select()
@@ -368,6 +412,7 @@ export async function cancelIntentJobs(deps: OrchestratorDeps, intent: IntentRow
     if (!updated) continue;
     cancelled.push(updated);
     publishJob(deps, intent, updated);
+    releaseClaim(deps, updated, reason);
   }
   const stageRows = await deps.db
     .update(stages)
@@ -389,7 +434,10 @@ export async function cancelStageJobs(
     .set({ status: 'cancelled', finishedAt: now, leaseUntil: null })
     .where(and(eq(jobs.stageId, stageId), inArray(jobs.status, ['queued', 'offered', 'running'])))
     .returning();
-  for (const job of rows) publishJob(deps, intent, job);
+  for (const job of rows) {
+    publishJob(deps, intent, job);
+    releaseClaim(deps, job, 'stage cancelled');
+  }
   return rows.length;
 }
 

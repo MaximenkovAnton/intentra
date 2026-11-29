@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { AnswerIntentInput, IntentAnswerResult, ReworkIntentInput } from '@intentra/contracts';
@@ -50,14 +50,17 @@ export interface Orchestrator {
 }
 
 export function createOrchestrator(deps: AppDeps): Orchestrator {
+  const hub = createRunnerHub(deps);
   const orchestratorDeps: OrchestratorDeps = {
     db: deps.db,
     events: deps.events,
     memory: deps.memory,
     now: deps.now,
     channels: deps.channels,
+    cancelJob: (runnerId, jobId, reason) => {
+      hub.cancelJob(runnerId, jobId, reason);
+    },
   };
-  const hub = createRunnerHub(deps);
   let ticker: NodeJS.Timeout | null = null;
   let lastCleanupDay: string | null = null;
 
@@ -98,17 +101,59 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     }
   };
 
+  const activeSessions = (): { readonly runnerId: string; readonly jobId: string }[] =>
+    hub.sessions().flatMap((session) =>
+      session.activeJobId === null ? [] : [{ runnerId: session.runnerId, jobId: session.activeJobId }],
+    );
+
+  /**
+   * A connection may keep claiming a job that the centre already requeued, expired or cancelled
+   * (a lost result, a stage cancellation, a previous control-plane process). Such a session would
+   * never take another offer, so clear the dead claim and stop the runner's copy of the job.
+   */
+  const reconcileSessions = async (): Promise<void> => {
+    const claimed = activeSessions();
+    if (claimed.length === 0) return;
+    const rows = await deps.db
+      .select({ id: jobs.id, runnerId: jobs.runnerId })
+      .from(jobs)
+      .where(
+        and(
+          inArray(jobs.id, claimed.map((session) => session.jobId)),
+          inArray(jobs.status, ['offered', 'running']),
+        ),
+      );
+    const live = new Set(
+      rows.flatMap((row) => (row.runnerId === null ? [] : [`${row.runnerId}:${row.id}`])),
+    );
+    for (const session of claimed) {
+      if (!live.has(`${session.runnerId}:${session.jobId}`)) {
+        hub.cancelJob(session.runnerId, session.jobId, 'job is no longer assigned to this runner');
+      }
+    }
+  };
+
   hub.setHandler({
     onMessage: async (runnerId, message, control) => {
-      await handleRunnerMessage(orchestratorDeps, runnerId, message, {
-        setActiveJob: (jobId) => {
-          control.setActiveJob(jobId);
-        },
-        dispatch,
-        answer: (answer) => {
-          hub.sendAnswer(runnerId, answer);
-        },
-      });
+      try {
+        await handleRunnerMessage(orchestratorDeps, runnerId, message, {
+          setActiveJob: (jobId) => {
+            control.setActiveJob(jobId);
+          },
+          dispatch,
+          answer: (answer) => {
+            hub.sendAnswer(runnerId, answer);
+          },
+        });
+      } catch (error: unknown) {
+        // A runner that reports on a job the centre no longer assigns it is still working on a
+        // copy the centre has forgotten: stop it; the sweep frees the claim and re-dispatches
+        // once the runner has acknowledged the cancel.
+        if (error instanceof HttpError && error.code === 'NOT_FOUND' && 'jobId' in message) {
+          hub.cancelJob(runnerId, message.jobId, 'job is no longer assigned to this runner');
+        }
+        throw error;
+      }
     },
     onReady: async () => {
       await dispatch();
@@ -130,7 +175,16 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
 
   const sweep = async (): Promise<number> => {
     const now = deps.now();
-    const requeued = await requeueExpiredLeases(orchestratorDeps, now);
+    await reconcileSessions();
+    const claims = new Map(activeSessions().map((session) => [session.runnerId, session.jobId] as const));
+    // A job whose lease ran out while its live connection still claims it is renewed, not
+    // requeued: the heartbeat may simply have been late, and requeueing would discard the work
+    // and leave the connection claimed by a job the queue has already taken back.
+    const requeued = await requeueExpiredLeases(
+      orchestratorDeps,
+      now,
+      (job) => job.runnerId !== null && claims.get(job.runnerId) === job.id,
+    );
     await dispatch();
     const day = now.toISOString().slice(0, 10);
     if (day !== lastCleanupDay) {
@@ -210,10 +264,7 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
       return updated;
     },
     cancel: async (actor, intent) => {
-      const { intent: updated, cancelledJobs } = await cancelIntent(orchestratorDeps, actor, intent);
-      for (const job of cancelledJobs) {
-        if (job.runnerId !== null) hub.sendCancel(job.runnerId, job.id, 'intent cancelled');
-      }
+      const { intent: updated } = await cancelIntent(orchestratorDeps, actor, intent);
       return updated;
     },
     evidence: (intent) => buildEvidence(deps.db, intent, deps.now()),
