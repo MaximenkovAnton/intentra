@@ -4,6 +4,23 @@
   "intentId": "00000000-0000-4000-8000-000000000001",
   "stage": "build",
   "runtime": "dsh",
-  "payload": { "task": "add-thing" },
+  "payload": {
+    "task": "add-thing",
+    "agent": { "slug": "rust-dev", "title": "Rust developer" },
+    "skills": [
+      {
+        "slug": "rust-edition-2024",
+        "title": "Rust edition 2024",
+        "description": "Rust 2024 edition rules",
+        "body": "BODY-SENTINEL"
+      },
+      {
+        "slug": "testing",
+        "title": "Testing",
+        "description": "Unit and integration tests",
+        "body": "TEST-SENTINEL"
+      }
+    ]
+  },
   "leaseUntil": "2026-11-26T10:00:00.000Z"
 }

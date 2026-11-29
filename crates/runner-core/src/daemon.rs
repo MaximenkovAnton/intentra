@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -14,6 +15,33 @@ use crate::protocol::{JobFindings, JobSpecMessage, JobVerdict, RunnerMessage};
 use crate::util::{random_token, validate_job_id};
 use crate::verify::{self, Claim, GateSpec};
 
+pub const MAX_SKILLS: usize = 20;
+pub const MAX_SKILL_TITLE_CHARS: usize = 200;
+pub const MAX_SKILL_DESCRIPTION_CHARS: usize = 200;
+pub const MAX_SKILL_BODY_CHARS: usize = 8192;
+pub const MAX_SKILL_BODY_TOTAL_CHARS: usize = 49152;
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillMaterial {
+    pub slug: String,
+    pub title: String,
+    pub description: String,
+    pub body: String,
+}
+
+impl std::fmt::Debug for SkillMaterial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SkillMaterial")
+            .field("slug", &self.slug)
+            .field("title", &self.title)
+            .field("description", &self.description)
+            .field("body_chars", &self.body.chars().count())
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct JobTools {
     pub job_id: String,
@@ -21,6 +49,7 @@ pub struct JobTools {
     pub repo_root: PathBuf,
     pub evidence_dir: PathBuf,
     pub role: Option<String>,
+    pub skills: Vec<SkillMaterial>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -392,6 +421,30 @@ pub async fn call_tool(
             }));
             Ok(json!({"accepted": "verdict"}))
         }
+        "skills_list" => Ok(json!({
+            "skills": tools
+                .skills
+                .iter()
+                .map(|skill| json!({
+                    "slug": skill.slug,
+                    "title": skill.title,
+                    "description": skill.description,
+                }))
+                .collect::<Vec<_>>()
+        })),
+        "skill_load" => {
+            let slug = required_str(args, "slug")?;
+            let skill = tools
+                .skills
+                .iter()
+                .find(|skill| skill.slug == slug)
+                .ok_or_else(|| format!("unknown skill {slug}"))?;
+            Ok(json!({
+                "slug": skill.slug,
+                "title": skill.title,
+                "body": skill.body,
+            }))
+        }
         other => Err(format!("unknown tool {other}")),
     }
 }
@@ -653,6 +706,25 @@ pub fn tool_definitions() -> Value {
                 "required": ["decision"],
                 "additionalProperties": false
             }
+        },
+        {
+            "name": "skills_list",
+            "description": "List this job's skill catalogue: slug, title and description. Load a body with skill_load.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "skill_load",
+            "description": "Load the full body of one skill of this job's catalogue.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"slug": {"type": "string"}},
+                "required": ["slug"],
+                "additionalProperties": false
+            }
         }
     ])
 }
@@ -675,6 +747,23 @@ mod tests {
         Ok(reply.get("ok").and_then(Value::as_bool).unwrap_or(false))
     }
 
+    fn catalogue() -> Vec<SkillMaterial> {
+        vec![
+            SkillMaterial {
+                slug: "rust-edition-2024".to_string(),
+                title: "Rust edition 2024".to_string(),
+                description: "Rust 2024 edition rules".to_string(),
+                body: "BODY-SENTINEL".to_string(),
+            },
+            SkillMaterial {
+                slug: "testing".to_string(),
+                title: "Testing".to_string(),
+                description: "Unit and integration tests".to_string(),
+                body: "TEST-SENTINEL".to_string(),
+            },
+        ]
+    }
+
     fn worktree() -> (tempfile::TempDir, JobTools) {
         let dir = tempfile::tempdir().unwrap();
         crate::git::tests_support::init_repo(dir.path());
@@ -688,6 +777,7 @@ mod tests {
             evidence_dir: repo_root.join(".intentra/evidence/job-1"),
             repo_root,
             role: None,
+            skills: Vec::new(),
         };
         (dir, tools)
     }
@@ -742,15 +832,121 @@ mod tests {
         assert!(!local_auth(&mut stream, "job-1", "nope").await.unwrap());
     }
 
+    #[tokio::test]
+    async fn skills_list_returns_names_and_descriptions_only() {
+        let (_dir, mut tools) = worktree();
+        tools.skills = catalogue();
+        let registry = Registry::new();
+        let result = call_tool(&registry, &tools, "skills_list", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(
+            result,
+            json!({"skills": [
+                {"slug": "rust-edition-2024", "title": "Rust edition 2024", "description": "Rust 2024 edition rules"},
+                {"slug": "testing", "title": "Testing", "description": "Unit and integration tests"}
+            ]})
+        );
+        let encoded = result.to_string();
+        assert!(!encoded.contains("BODY-SENTINEL"), "{encoded}");
+        assert!(!encoded.contains("TEST-SENTINEL"), "{encoded}");
+        for skill in result["skills"].as_array().unwrap() {
+            assert!(skill.get("body").is_none(), "{skill}");
+        }
+    }
+
+    #[tokio::test]
+    async fn skill_load_returns_the_body_and_refuses_an_unknown_skill() {
+        let (_dir, mut tools) = worktree();
+        tools.skills = catalogue();
+        let registry = Registry::new();
+        let loaded = call_tool(
+            &registry,
+            &tools,
+            "skill_load",
+            &json!({"slug": "rust-edition-2024"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            loaded,
+            json!({"slug": "rust-edition-2024", "title": "Rust edition 2024", "body": "BODY-SENTINEL"})
+        );
+        assert_eq!(loaded.as_object().unwrap().len(), 3);
+        let unknown = call_tool(
+            &registry,
+            &tools,
+            "skill_load",
+            &json!({"slug": "no-such-skill"}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(unknown, "unknown skill no-such-skill");
+        let missing = call_tool(&registry, &tools, "skill_load", &json!({}))
+            .await
+            .unwrap_err();
+        assert!(missing.contains("slug"), "{missing}");
+    }
+
+    #[tokio::test]
+    async fn no_skills_is_an_empty_list() {
+        let (_dir, tools) = worktree();
+        let registry = Registry::new();
+        let result = call_tool(&registry, &tools, "skills_list", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(result, json!({"skills": []}));
+        let error = call_tool(
+            &registry,
+            &tools,
+            "skill_load",
+            &json!({"slug": "no-such-skill"}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error, "unknown skill no-such-skill");
+    }
+
+    #[test]
+    fn debug_output_hides_the_skill_body() {
+        let debug = format!(
+            "{:?}",
+            SkillMaterial {
+                slug: "rust-edition-2024".to_string(),
+                title: "Rust edition 2024".to_string(),
+                description: "Rust 2024 edition rules".to_string(),
+                body: "BODY-SENTINEL".to_string(),
+            }
+        );
+        assert!(debug.contains("rust-edition-2024"), "{debug}");
+        assert!(debug.contains("body_chars"), "{debug}");
+        assert!(!debug.contains("BODY-SENTINEL"), "{debug}");
+    }
+
     #[test]
     fn tool_definitions_are_json_schemas() {
         let definitions = tool_definitions();
         let array = definitions.as_array().expect("tool definitions is a list");
-        assert_eq!(array.len(), 12);
+        assert_eq!(array.len(), 14);
+        let names: Vec<&str> = array
+            .iter()
+            .filter_map(|definition| definition["name"].as_str())
+            .collect();
+        assert!(names.contains(&"skills_list"), "{names:?}");
+        assert!(names.contains(&"skill_load"), "{names:?}");
         for definition in array {
             assert!(definition["name"].is_string());
             assert_eq!(definition["inputSchema"]["type"], "object");
         }
+        let skill_load = array
+            .iter()
+            .find(|definition| definition["name"] == "skill_load")
+            .expect("skill_load is declared");
+        assert_eq!(skill_load["inputSchema"]["required"], json!(["slug"]));
+        assert_eq!(
+            skill_load["inputSchema"]["properties"]["slug"]["type"],
+            "string"
+        );
     }
 
     #[test]
