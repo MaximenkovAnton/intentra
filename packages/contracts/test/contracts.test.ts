@@ -5,6 +5,7 @@ import {
   ErrorCodeSchema,
   EscalationSchema,
   IntentStatusSchema,
+  JobPayloadSchema,
   RegisterRunnerInputSchema,
   UpdateProjectInputSchema,
 } from '../src/index.js';
@@ -104,6 +105,14 @@ describe('escalation contract', () => {
     { count: 5, valid: false },
   ])('requires 2-4 options, got $count', ({ count, valid }) => {
     expect(EscalationSchema.safeParse(escalation(count)).success).toBe(valid);
+  });
+});
+
+describe('job payload contract', () => {
+  it('still parses a legacy payload without an agent or skills', () => {
+    const parsed = JobPayloadSchema.parse({ kind: 'build', prompt: 'do the task' });
+    expect(parsed.agent).toBeUndefined();
+    expect(parsed.skills).toBeUndefined();
   });
 });
 

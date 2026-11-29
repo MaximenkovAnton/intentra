@@ -32,6 +32,7 @@ import type {
   SpecStatus,
   StageKind,
   StageStatus,
+  StackId,
   Theme,
   UpdateStatus,
   VerdictDecision,
@@ -713,6 +714,65 @@ export const notificationDeliveries = pgTable(
 export type MemoryClaimRow = typeof memoryClaims.$inferSelect;
 export type NotificationRow = typeof notifications.$inferSelect;
 export type NotificationPreferenceRow = typeof notificationPreferences.$inferSelect;
+
+export const agents = pgTable(
+  'agents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    goal: text('goal').notNull(),
+    stages: text('stages').array().$type<StageKind[]>().notNull().default(sql`'{}'::text[]`),
+    stacks: text('stacks').array().$type<StackId[]>().notNull().default(sql`'{}'::text[]`),
+    enabled: boolean('enabled').notNull().default(true),
+    builtin: boolean('builtin').notNull().default(false),
+    fallback: boolean('fallback').notNull().default(false),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('agents_slug_uq').on(table.slug),
+    uniqueIndex('agents_fallback_uq').on(table.fallback).where(sql`${table.fallback}`),
+    index('agents_sort_idx').on(table.sortOrder, table.slug),
+  ],
+);
+
+export const skills = pgTable(
+  'skills',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    body: text('body').notNull(),
+    builtin: boolean('builtin').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('skills_slug_uq').on(table.slug)],
+);
+
+export const agentSkills = pgTable(
+  'agent_skills',
+  {
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id, { onDelete: 'cascade' }),
+    skillId: uuid('skill_id')
+      .notNull()
+      .references(() => skills.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.skillId] }),
+    index('agent_skills_skill_idx').on(table.skillId),
+  ],
+);
+
+export type AgentRow = typeof agents.$inferSelect;
+export type SkillRow = typeof skills.$inferSelect;
+export type AgentSkillRow = typeof agentSkills.$inferSelect;
 
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;

@@ -213,6 +213,151 @@ describe('OpenAPI 3.1 document', () => {
     }
   });
 
+  const agentPathMethods = {
+    '/api/admin/agents': ['get', 'post'],
+    '/api/admin/agents/{id}': ['patch', 'delete'],
+    '/api/admin/agents/{id}/skills/{slug}': ['delete'],
+    '/api/admin/skills': ['get', 'post'],
+    '/api/admin/skills/{id}': ['patch', 'delete'],
+  } as const;
+
+  type AgentMethod = 'get' | 'post' | 'patch' | 'delete';
+
+  const agentOperation = (path: string, method: AgentMethod) => {
+    const operation = document.paths?.[path]?.[method];
+    expect(operation).toBeDefined();
+    return operation;
+  };
+
+  const requestSchema = (path: string, method: AgentMethod) => {
+    const body = agentOperation(path, method)?.requestBody;
+    return body === undefined || !('content' in body) ? undefined : body.content['application/json']?.schema;
+  };
+
+  const responseSchema = (path: string, method: AgentMethod, status: string) => {
+    const response = agentOperation(path, method)?.responses?.[status];
+    return response === undefined || !('content' in response)
+      ? undefined
+      : response.content?.['application/json']?.schema;
+  };
+
+  it('documents every agent catalogue admin path', () => {
+    const apiError = document.components?.schemas?.ApiError;
+    expect(apiError).toBeDefined();
+    expect(apiError).toMatchObject({
+      required: ['code', 'message'],
+      properties: {
+        code: {
+          enum: expect.arrayContaining(['VALIDATION', 'AUTH_REQUIRED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT']),
+        },
+      },
+    });
+    expect(document.tags).toContainEqual({ name: 'agents' });
+
+    for (const [path, methods] of Object.entries(agentPathMethods)) {
+      expect(Object.keys(document.paths?.[path] ?? {}).sort()).toEqual([...methods].sort());
+      for (const method of methods) {
+        const operation = agentOperation(path, method);
+        expect(operation?.tags).toEqual(['agents']);
+        expect(operation?.security).toEqual([{ session: [] }]);
+        for (const [status, response] of Object.entries(operation?.responses ?? {})) {
+          if (response === undefined || Number(status) < 400) continue;
+          const schema = 'content' in response ? response.content?.['application/json']?.schema : undefined;
+          expect(schema).toEqual(apiError);
+        }
+      }
+    }
+
+    expect(requestSchema('/api/admin/agents', 'post')).toEqual(document.components?.schemas?.CreateAgentInput);
+    expect(requestSchema('/api/admin/skills', 'post')).toEqual(document.components?.schemas?.CreateSkillInput);
+    expect(requestSchema('/api/admin/agents/{id}', 'patch')).toEqual(
+      document.components?.schemas?.UpdateAgentInput,
+    );
+    expect(requestSchema('/api/admin/skills/{id}', 'patch')).toEqual(
+      document.components?.schemas?.UpdateSkillInput,
+    );
+    expect(agentOperation('/api/admin/agents/{id}', 'patch')?.parameters).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'id', in: 'path', required: true })]),
+    );
+    expect(
+      (agentOperation('/api/admin/agents/{id}/skills/{slug}', 'delete')?.parameters ?? []).map(
+        (parameter) => ('name' in parameter ? parameter.name : undefined),
+      ),
+    ).toEqual(['id', 'slug']);
+
+    const listParameters = agentOperation('/api/admin/agents', 'get')?.parameters ?? [];
+    expect(listParameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'cursor',
+          in: 'query',
+          required: false,
+          schema: expect.objectContaining({ minLength: 1, maxLength: 200 }),
+        }),
+        expect.objectContaining({
+          name: 'limit',
+          in: 'query',
+          required: false,
+          schema: expect.objectContaining({ maximum: 50, default: 50 }),
+        }),
+      ]),
+    );
+    expect(agentOperation('/api/admin/skills', 'get')?.parameters).toEqual(listParameters);
+
+    expect(responseSchema('/api/admin/agents', 'get', '200')).toEqual(document.components?.schemas?.AgentList);
+    expect(responseSchema('/api/admin/skills', 'get', '200')).toEqual(document.components?.schemas?.SkillList);
+    expect(responseSchema('/api/admin/agents', 'post', '201')).toEqual(document.components?.schemas?.Agent);
+    expect(responseSchema('/api/admin/skills', 'post', '201')).toEqual(document.components?.schemas?.Skill);
+    expect(responseSchema('/api/admin/agents/{id}', 'patch', '200')).toEqual(document.components?.schemas?.Agent);
+    expect(responseSchema('/api/admin/skills/{id}', 'patch', '200')).toEqual(document.components?.schemas?.Skill);
+
+    for (const [path, method] of [
+      ['/api/admin/agents/{id}', 'delete'],
+      ['/api/admin/agents/{id}/skills/{slug}', 'delete'],
+      ['/api/admin/skills/{id}', 'delete'],
+    ] as const) {
+      const response = agentOperation(path, method)?.responses?.['204'];
+      expect(response).toBeDefined();
+      expect(response !== undefined && 'content' in response).toBe(false);
+    }
+
+    for (const [path, method, statuses] of [
+      ['/api/admin/agents', 'get', ['200', '400', '401', '403']],
+      ['/api/admin/agents', 'post', ['201', '400', '401', '403', '409']],
+      ['/api/admin/agents/{id}', 'patch', ['200', '400', '401', '403', '404', '409']],
+      ['/api/admin/agents/{id}', 'delete', ['204', '401', '403', '404', '409']],
+      ['/api/admin/agents/{id}/skills/{slug}', 'delete', ['204', '401', '403', '404']],
+      ['/api/admin/skills', 'get', ['200', '400', '401', '403']],
+      ['/api/admin/skills', 'post', ['201', '400', '401', '403', '409']],
+      ['/api/admin/skills/{id}', 'patch', ['200', '400', '401', '403', '404']],
+      ['/api/admin/skills/{id}', 'delete', ['204', '401', '403', '404']],
+    ] as const) {
+      expect(Object.keys(agentOperation(path, method)?.responses ?? {}).sort()).toEqual([...statuses].sort());
+    }
+  });
+
+  it('registers the agent catalogue schemas', () => {
+    for (const name of [
+      'Agent',
+      'AgentList',
+      'CreateAgentInput',
+      'UpdateAgentInput',
+      'Skill',
+      'SkillList',
+      'CreateSkillInput',
+      'UpdateSkillInput',
+    ]) {
+      expect(document.components?.schemas?.[name]).toBeDefined();
+    }
+    expect(document.components?.schemas?.PlanTask).toEqual(
+      expect.objectContaining({
+        properties: expect.objectContaining({
+          stack: { type: 'string', minLength: 1, maxLength: 32 },
+        }),
+      }),
+    );
+  });
+
   it('keeps the committed openapi.json in sync with the generator', () => {
     const committed = readFileSync(fileURLToPath(new URL('../openapi.json', import.meta.url)), 'utf8');
     expect(committed).toBe(`${JSON.stringify(document, null, 2)}\n`);

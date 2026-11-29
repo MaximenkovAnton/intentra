@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './common.js';
+import { CatalogSlugSchema, IdSchema, IsoDateSchema } from './common.js';
 
 export const JobStatusSchema = z.enum([
   'queued',
@@ -39,6 +39,33 @@ export const JobLimitsSchema = z.object({
 });
 export type JobLimits = z.infer<typeof JobLimitsSchema>;
 
+export const AgentRefSchema = z.object({
+  slug: CatalogSlugSchema,
+  title: z.string().min(1).max(120),
+});
+export type AgentRef = z.infer<typeof AgentRefSchema>;
+
+export const SkillMaterialSchema = z.object({
+  slug: CatalogSlugSchema,
+  title: z.string().min(1).max(200),
+  description: z.string().max(200),
+  body: z.string().max(8192),
+});
+export type SkillMaterial = z.infer<typeof SkillMaterialSchema>;
+
+export const SkillCatalogueSchema = z
+  .array(SkillMaterialSchema)
+  .max(20)
+  .refine(
+    (skills) => new Set(skills.map((skill) => skill.slug)).size === skills.length,
+    'skill slugs must be unique',
+  )
+  .refine(
+    (skills) => skills.reduce((sum, skill) => sum + skill.body.length, 0) <= 48 * 1024,
+    'skill bodies must stay under 48 KB',
+  );
+export type SkillCatalogue = z.infer<typeof SkillCatalogueSchema>;
+
 export const JobPayloadSchema = z.object({
   kind: StageKindSchema,
   prompt: z.string().min(1),
@@ -47,6 +74,8 @@ export const JobPayloadSchema = z.object({
   taskId: z.string().min(1).max(64).optional(),
   dependsOn: z.array(z.string().min(1).max(64)).default([]),
   gateCriteria: z.array(z.string().min(1).max(100)).default([]),
+  agent: AgentRefSchema.optional(),
+  skills: SkillCatalogueSchema.optional(),
 });
 export type JobPayload = z.infer<typeof JobPayloadSchema>;
 
