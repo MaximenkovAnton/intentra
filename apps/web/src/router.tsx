@@ -360,6 +360,13 @@ const settingsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/SettingsPage"), "SettingsPage"),
 })
 
+const agentsRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/agents",
+  staticData: { titleKey: "titles.agents" },
+  component: lazyRouteComponent(() => import("./pages/AgentsPage"), "AgentsPage"),
+})
+
 const notificationChannelsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/settings/notifications",
@@ -403,6 +410,7 @@ export const routeTree = rootRoute.addChildren([
     runnersRoute,
     memoryRoute,
     settingsRoute,
+    agentsRoute,
     notificationChannelsRoute,
   ]),
 ])

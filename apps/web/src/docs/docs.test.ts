@@ -62,6 +62,7 @@ describe("repository documentation", () => {
       "`/memory`",
       "`/memory?project=`",
       "`/settings`",
+      "`/agents`",
       "`/$`",
     ]) {
       expect(webUi, `web-ui.md must document ${route}`).toContain(route)
@@ -234,6 +235,9 @@ describe("repository documentation", () => {
     const index = readDoc("docs/capabilities/index.md")
 
     expect(index).toContain("| 11 | `web-pwa` | status: delivered | `pulse-pwa` |")
+    expect(index).toContain("| 12 | `web-agent-team` | status: delivered | `web-agent-team` |")
+    expect(webUi).toContain("/agents")
+    expect(webUi).toContain("seven sections")
     expect(capability).toContain("status: delivered")
     expect(capability).toContain("owner: pulse-pwa")
     for (const entry of [

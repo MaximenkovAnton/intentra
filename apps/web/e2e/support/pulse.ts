@@ -197,6 +197,43 @@ export const evidence = (gateStatus: "pass" | "fail") => ({
   },
 })
 
+export const agent = {
+  id: "00000000-0000-4000-8000-000000000030",
+  slug: "java-dev",
+  title: "Java dev",
+  description: "Java service developer",
+  goal: "Write Java services",
+  stages: ["build"],
+  stacks: ["java"],
+  skillSlugs: ["spring-boot"],
+  enabled: true,
+  builtin: false,
+  fallback: false,
+  sortOrder: 0,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+}
+
+export const fallbackAgent = {
+  ...agent,
+  id: "00000000-0000-4000-8000-000000000032",
+  slug: "fallback",
+  title: "Fallback",
+  builtin: true,
+  fallback: true,
+}
+
+export const agentSkill = {
+  id: "00000000-0000-4000-8000-000000000031",
+  slug: "spring-boot",
+  title: "Spring Boot",
+  description: "Spring rules",
+  body: "Use beans.",
+  builtin: false,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+}
+
 export const runner = {
   id: runnerId,
   name: "macbook-antona",
@@ -355,6 +392,14 @@ export const installPulseApi = async (
     }),
   )
   await page.route("**/api/projects/alpha/memory/search*", (route) => json(route, { items: [] }))
+  if (isAdmin) {
+    await page.route("**/api/admin/agents*", (route) =>
+      json(route, { items: [agent, fallbackAgent], nextCursor: null }),
+    )
+    await page.route("**/api/admin/skills*", (route) =>
+      json(route, { items: [agentSkill], nextCursor: null }),
+    )
+  }
   await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),

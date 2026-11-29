@@ -23,7 +23,7 @@ at that moment, and later tasks update only their row and file.
 
 Rules:
 
-- Exactly 11 capability ids; every id has a file named after it in this directory.
+- Exactly 12 capability ids; every id has a file named after it in this directory.
 - A row is `status: delivered` only when every path in its `entry points:` and `tests:` lists
   exists in the repository.
 - A row is `status: planned` while the capability has no finished surface; it names the board
@@ -45,6 +45,7 @@ Rules:
 | 9 | `web-settings` | status: delivered | `pulse-entry-shell` | [`web-settings.md`](web-settings.md) |
 | 10 | `web-notifications` | status: delivered | `pulse-notifications-inapp` | [`web-notifications.md`](web-notifications.md) |
 | 11 | `web-pwa` | status: delivered | `pulse-pwa` | [`web-pwa.md`](web-pwa.md) |
+| 12 | `web-agent-team` | status: delivered | `web-agent-team` | [`web-agent-team.md`](web-agent-team.md) |
 
 ## Verification
 

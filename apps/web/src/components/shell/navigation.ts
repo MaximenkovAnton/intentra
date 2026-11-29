@@ -5,15 +5,17 @@ import {
   ProjectIcon,
   RunnerIcon,
   SettingsIcon,
+  SparkIcon,
   TodayIcon,
 } from "../../ui/icons"
 
 type IconComponent = typeof IntentIcon
 
 export type NavSection = {
-  to: "/today" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings"
+  to: "/today" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
   labelKey: string
   Icon: IconComponent
+  adminOnly?: true
 }
 
 export const NAV_SECTIONS: readonly NavSection[] = [
@@ -23,8 +25,15 @@ export const NAV_SECTIONS: readonly NavSection[] = [
   { to: "/runners", labelKey: "nav.runners", Icon: RunnerIcon },
   { to: "/memory", labelKey: "nav.memory", Icon: MemoryIcon },
   { to: "/settings", labelKey: "nav.settings", Icon: SettingsIcon },
+  { to: "/agents", labelKey: "nav.agentTeam", Icon: SparkIcon, adminOnly: true },
 ]
 
+export const visibleSections = (
+  sections: readonly NavSection[],
+  isAdmin: boolean,
+): readonly NavSection[] =>
+  sections.filter((section) => section.adminOnly !== true || isAdmin)
+
 export const MOBILE_SECTIONS: readonly NavSection[] = NAV_SECTIONS.filter(
-  (section) => section.to !== "/projects" && section.to !== "/settings",
+  (section) => section.adminOnly !== true && section.to !== "/projects" && section.to !== "/settings",
 )
