@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test } from "@playwright/test"
 import type { Page } from "@playwright/test"
-import { installPulseApi } from "./support/pulse"
+import { agent, fallbackAgent, installPulseApi } from "./support/pulse"
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
@@ -71,3 +71,140 @@ for (const width of [390, 768, 1200]) {
     })
   }
 }
+
+test("shows the catalogue entry to an instance admin and keeps five bottom slots", async ({
+  page,
+}) => {
+  await installPulseApi(page, { isAdmin: true })
+  await page.goto("/today")
+
+  const sidebar = page.locator(".p-shell__sidebar")
+  const entry = sidebar.getByRole("link", { name: "Команда агентов" })
+  await expect(entry).toHaveAttribute("href", "/agents")
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator(".p-bottom-nav__link")).toHaveCount(5)
+  await expect(
+    page.locator(".p-shell__bottom").getByRole("link", { name: "Команда агентов" }),
+  ).toHaveCount(0)
+
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await entry.click()
+  await expect(page).toHaveURL(/\/agents$/)
+  await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
+})
+
+test("hides the catalogue from a non-admin and refuses the route", async ({ page }) => {
+  await installPulseApi(page)
+  await page.goto("/today")
+  await expect(page.getByRole("heading", { name: "Сегодня", level: 1 })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Команда агентов" })).toHaveCount(0)
+
+  await page.goto("/agents")
+  await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
+  await expect(page.getByText("Нужны права администратора интентра.")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Создать агента" })).toHaveCount(0)
+  await expect(page.locator(".p-table")).toHaveCount(0)
+})
+
+test("administrator creates, updates and deletes an agent through the catalogue", async ({
+  page,
+}) => {
+  await installPulseApi(page, { isAdmin: true })
+  type Call = { method: string; path: string; body: unknown }
+  const calls: Call[] = []
+  const created = {
+    ...agent,
+    id: "00000000-0000-4000-8000-000000000033",
+    slug: "ts-dev",
+    title: "TS dev",
+    description: "TypeScript service developer",
+    goal: "Write TypeScript services",
+    stages: ["build"],
+    stacks: ["typescript"],
+    skillSlugs: ["spring-boot"],
+  }
+  let items = [agent, fallbackAgent]
+
+  await page.route(/\/api\/admin\/agents(\/.*)?(\?.*)?$/, (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    const body: unknown = request.postDataJSON()
+    calls.push({ method, path, body })
+    if (method === "POST") {
+      items = [...items, created]
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify(created),
+      })
+    }
+    if (method === "PATCH") {
+      const id = path.split("/").at(-1)
+      items = items.map((item) =>
+        item.id === id ? { ...item, ...(body as Record<string, unknown>) } : item,
+      )
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(items.find((item) => item.id === id)),
+      })
+    }
+    if (method === "DELETE") {
+      const id = path.split("/").at(-1)
+      items = items.filter((item) => item.id !== id)
+      return route.fulfill({ status: 204, body: "" })
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items, nextCursor: null }),
+    })
+  })
+
+  await page.goto("/agents")
+  await page.getByRole("button", { name: "Создать агента" }).click()
+  const sheet = page.getByRole("dialog", { name: "Новый агент" })
+  await sheet.getByLabel("Slug").fill("ts-dev")
+  await sheet.getByLabel("Название").fill("TS dev")
+  await sheet.getByLabel("Описание").fill("TypeScript service developer")
+  await sheet.getByLabel("Цель").fill("Write TypeScript services")
+  await sheet.getByRole("checkbox", { name: "Сборка" }).check()
+  await sheet.getByRole("checkbox", { name: "TypeScript" }).check()
+  await sheet.getByRole("checkbox", { name: "Spring Boot" }).check()
+  await sheet.getByRole("button", { name: "Сохранить" }).click()
+
+  await expect(page.getByText("TS dev")).toBeVisible()
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+    slug: "ts-dev",
+    title: "TS dev",
+    description: "TypeScript service developer",
+    goal: "Write TypeScript services",
+    stages: ["build"],
+    stacks: ["typescript"],
+    skillSlugs: ["spring-boot"],
+    enabled: true,
+  })
+
+  const row = page.getByRole("row", { name: /TS dev/ })
+  await row.getByRole("button", { name: "Изменить" }).click()
+  const editSheet = page.getByRole("dialog", { name: "Агент TS dev" })
+  await editSheet.getByLabel("Название").fill("TS developer")
+  await editSheet.getByRole("button", { name: "Сохранить" }).click()
+
+  await expect(page.getByText("TS developer")).toBeVisible()
+  const patch = calls.find((call) => call.method === "PATCH")
+  expect(patch?.path).toBe(`/api/admin/agents/${created.id}`)
+  expect(patch?.body).toMatchObject({ title: "TS developer" })
+
+  const editedRow = page.getByRole("row", { name: /TS developer/ })
+  await editedRow.getByRole("button", { name: "Удалить" }).click()
+  const dialog = page.getByRole("dialog", { name: "Удалить агента?" })
+  await dialog.getByRole("button", { name: "Удалить" }).click()
+
+  await expect(page.getByText("TS developer")).toHaveCount(0)
+  expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual([
+    `/api/admin/agents/${created.id}`,
+  ])
+})
