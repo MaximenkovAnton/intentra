@@ -1,15 +1,19 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
-use serde_json::{Value, json};
+use regex::Regex;
+use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
 use crate::adapter::{
     AdapterRegistry, AgentAdapter, AgentResult, JobLimits, JobSpec, McpEndpoint, Permission,
 };
 use crate::adapters::host::RunnerHost;
-use crate::daemon::{JobTools, McpServer};
+use crate::daemon::{
+    JobTools, MAX_SKILL_BODY_CHARS, MAX_SKILL_BODY_TOTAL_CHARS, MAX_SKILL_DESCRIPTION_CHARS,
+    MAX_SKILL_TITLE_CHARS, MAX_SKILLS, McpServer, SkillMaterial,
+};
 use crate::git::{GitError, Repo, Worktree};
 use crate::protocol::{
     JobDiffEntry, JobDiffSummary, JobLink, JobOffer, JobResult, JobResultStatus, JobStatus,
@@ -19,6 +23,84 @@ use crate::util::{self, slug, validate_job_id};
 use crate::verify;
 
 pub const DEFAULT_JOB_TIMEOUT_SECONDS: u64 = 3600;
+
+static SKILL_SLUG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new("^[a-z0-9][a-z0-9-]{0,63}$").expect("skill slug regex"));
+
+fn skill_field<'a>(
+    entry: &'a Map<String, Value>,
+    name: &str,
+    position: usize,
+) -> Result<&'a str, String> {
+    entry.get(name).and_then(Value::as_str).ok_or_else(|| {
+        format!("skill catalogue: skill {position} is malformed: {name} is missing or not a string")
+    })
+}
+
+fn parse_skill_catalogue(value: Option<&Value>) -> Result<Vec<SkillMaterial>, String> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let entries = value
+        .as_array()
+        .ok_or_else(|| "skill catalogue: skills must be an array".to_string())?;
+    if entries.len() > MAX_SKILLS {
+        return Err(format!(
+            "skill catalogue: {} skills exceed the limit of {MAX_SKILLS}",
+            entries.len()
+        ));
+    }
+    let mut skills = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        let position = index + 1;
+        let Some(entry) = entry.as_object() else {
+            return Err(format!("skill catalogue: skill {position} is malformed"));
+        };
+        let skill = SkillMaterial {
+            slug: skill_field(entry, "slug", position)?.to_string(),
+            title: skill_field(entry, "title", position)?.to_string(),
+            description: skill_field(entry, "description", position)?.to_string(),
+            body: skill_field(entry, "body", position)?.to_string(),
+        };
+        if !SKILL_SLUG.is_match(&skill.slug) {
+            return Err(format!(
+                "skill catalogue: skill {position} has an invalid slug"
+            ));
+        }
+        let title_chars = skill.title.chars().count();
+        if !(1..=MAX_SKILL_TITLE_CHARS).contains(&title_chars) {
+            return Err(format!(
+                "skill catalogue: skill {position} title has {title_chars} chars, the limit is 1..={MAX_SKILL_TITLE_CHARS}"
+            ));
+        }
+        let description_chars = skill.description.chars().count();
+        if description_chars > MAX_SKILL_DESCRIPTION_CHARS {
+            return Err(format!(
+                "skill catalogue: skill {position} description has {description_chars} chars, the limit is {MAX_SKILL_DESCRIPTION_CHARS}"
+            ));
+        }
+        let body_chars = skill.body.chars().count();
+        if body_chars > MAX_SKILL_BODY_CHARS {
+            return Err(format!(
+                "skill catalogue: skill {position} body has {body_chars} chars, the limit is {MAX_SKILL_BODY_CHARS}"
+            ));
+        }
+        skills.push(skill);
+    }
+    let mut seen: HashSet<&str> = HashSet::new();
+    for skill in &skills {
+        if !seen.insert(skill.slug.as_str()) {
+            return Err(format!("skill catalogue: duplicate slug {}", skill.slug));
+        }
+    }
+    let total: usize = skills.iter().map(|skill| skill.body.chars().count()).sum();
+    if total > MAX_SKILL_BODY_TOTAL_CHARS {
+        return Err(format!(
+            "skill catalogue: skill bodies total {total} chars, the limit is {MAX_SKILL_BODY_TOTAL_CHARS}"
+        ));
+    }
+    Ok(skills)
+}
 
 fn contract_status(status: &str) -> &str {
     match status {
@@ -59,6 +141,7 @@ pub struct AcceptedOffer {
     pub prompt: String,
     pub timeout_seconds: u64,
     pub rework: bool,
+    pub skills: Vec<SkillMaterial>,
     adapter: Arc<dyn AgentAdapter>,
 }
 
@@ -72,6 +155,7 @@ impl std::fmt::Debug for AcceptedOffer {
             .field("intent_short", &self.intent_short)
             .field("timeout_seconds", &self.timeout_seconds)
             .field("rework", &self.rework)
+            .field("skills", &self.skills.len())
             .field("adapter", &self.adapter.info().id)
             .finish()
     }
@@ -204,6 +288,7 @@ impl JobManager {
             .get("rework")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let skills = parse_skill_catalogue(payload.get("skills"))?;
         {
             let mut state = self.state.lock().expect("job lock");
             if state.updating {
@@ -226,6 +311,7 @@ impl JobManager {
             prompt,
             timeout_seconds,
             rework,
+            skills,
             adapter,
         })
     }
@@ -323,6 +409,7 @@ impl JobManager {
             repo_root: accepted.repo.root.clone(),
             evidence_dir,
             role,
+            skills: accepted.skills.clone(),
         };
         let token = self.mcp.registry.register(&offer.job_id, tools);
         let spec = JobSpec {
@@ -489,8 +576,10 @@ impl JobManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapter::{AdapterCapabilities, AdapterError, AdapterFuture, DetectResult, Usage};
     use crate::adapters::mock::MockAdapter;
     use crate::daemon::{McpServer, Registry};
+    use crate::protocol::AdapterInfo;
     use crate::protocol::JobOffer;
 
     async fn manager(max_concurrent_jobs: u32) -> (tempfile::TempDir, Arc<JobManager>) {
@@ -742,5 +831,330 @@ mod tests {
             worktree.join("agent-output.txt").is_file(),
             "the agent's work was deleted"
         );
+    }
+
+    fn catalogue() -> Vec<SkillMaterial> {
+        vec![
+            SkillMaterial {
+                slug: "rust-edition-2024".to_string(),
+                title: "Rust edition 2024".to_string(),
+                description: "Rust 2024 edition rules".to_string(),
+                body: "BODY-SENTINEL".to_string(),
+            },
+            SkillMaterial {
+                slug: "testing".to_string(),
+                title: "Testing".to_string(),
+                description: "Unit and integration tests".to_string(),
+                body: "TEST-SENTINEL".to_string(),
+            },
+        ]
+    }
+
+    fn skill(slug: &str, title: &str, description: &str, body: &str) -> Value {
+        json!({"slug": slug, "title": title, "description": description, "body": body})
+    }
+
+    fn skills_json() -> Value {
+        json!([
+            skill(
+                "rust-edition-2024",
+                "Rust edition 2024",
+                "Rust 2024 edition rules",
+                "BODY-SENTINEL"
+            ),
+            skill(
+                "testing",
+                "Testing",
+                "Unit and integration tests",
+                "TEST-SENTINEL"
+            ),
+        ])
+    }
+
+    fn payload_with_skills(skills: Value) -> Value {
+        json!({"projectKey": "p", "task": "demo", "skills": skills})
+    }
+
+    #[tokio::test]
+    async fn accept_carries_the_skill_catalogue() {
+        let (_dir, jobs) = manager(2).await;
+        let mut skills = skills_json();
+        skills[0]["futureField"] = json!(true);
+        let accepted = jobs
+            .accept(&offer(
+                "job-1",
+                "mock",
+                payload_with_skills(skills),
+                &lease(),
+            ))
+            .unwrap();
+        assert_eq!(accepted.skills, catalogue());
+        jobs.release("job-1");
+    }
+
+    #[tokio::test]
+    async fn accept_accepts_a_payload_without_skills() {
+        let (_dir, jobs) = manager(2).await;
+        let accepted = jobs
+            .accept(&offer(
+                "job-1",
+                "mock",
+                json!({"projectKey": "p"}),
+                &lease(),
+            ))
+            .unwrap();
+        assert!(accepted.skills.is_empty());
+        jobs.release("job-1");
+    }
+
+    #[tokio::test]
+    async fn accepted_offer_debug_hides_the_skill_bodies() {
+        let (_dir, jobs) = manager(2).await;
+        let accepted = jobs
+            .accept(&offer(
+                "job-1",
+                "mock",
+                payload_with_skills(skills_json()),
+                &lease(),
+            ))
+            .unwrap();
+        let debug = format!("{accepted:?}");
+        assert!(debug.contains("skills: 2"), "{debug}");
+        assert!(!debug.contains("BODY-SENTINEL"), "{debug}");
+        assert!(!debug.contains("TEST-SENTINEL"), "{debug}");
+        jobs.release("job-1");
+    }
+
+    #[tokio::test]
+    async fn accept_declines_an_oversized_catalogue() {
+        let (_dir, jobs) = manager(2).await;
+        let many: Vec<Value> = (0..21)
+            .map(|index| {
+                let body = if index == 20 { "BODY-SENTINEL" } else { "" };
+                skill(&format!("skill-{index}"), "Title", "", body)
+            })
+            .collect();
+        let bodies: Vec<Value> = (0..7)
+            .map(|index| skill(&format!("skill-{index}"), "Title", "", &"x".repeat(8192)))
+            .collect();
+        let cases = vec![
+            (json!(many), vec!["20", "21"]),
+            (
+                json!([skill("rust-edition-2024", &"x".repeat(201), "", "")]),
+                vec!["title", "200"],
+            ),
+            (
+                json!([skill("rust-edition-2024", "Title", &"x".repeat(201), "")]),
+                vec!["description", "200"],
+            ),
+            (
+                json!([skill("rust-edition-2024", "Title", "", &"x".repeat(8193))]),
+                vec!["body", "8192"],
+            ),
+            (json!(bodies), vec!["49152"]),
+        ];
+        for (skills, needles) in cases {
+            let error = jobs
+                .accept(&offer(
+                    "job-1",
+                    "mock",
+                    payload_with_skills(skills),
+                    &lease(),
+                ))
+                .unwrap_err();
+            assert!(error.starts_with("skill catalogue: "), "{error}");
+            for needle in needles {
+                assert!(error.contains(needle), "expected {needle} in {error}");
+            }
+            assert!(!error.contains("BODY-SENTINEL"), "{error}");
+        }
+        let boundaries = vec![
+            json!([skill("rust-edition-2024", &"я".repeat(200), "", "")]),
+            json!([skill("rust-edition-2024", "Title", &"я".repeat(200), "")]),
+            json!([skill("rust-edition-2024", "Title", "", &"я".repeat(8192))]),
+            json!(
+                (0..6)
+                    .map(|index| skill(&format!("skill-{index}"), "Title", "", &"я".repeat(8192)))
+                    .collect::<Vec<_>>()
+            ),
+        ];
+        for skills in boundaries {
+            jobs.accept(&offer(
+                "job-1",
+                "mock",
+                payload_with_skills(skills),
+                &lease(),
+            ))
+            .unwrap();
+            jobs.release("job-1");
+        }
+    }
+
+    #[tokio::test]
+    async fn accept_declines_a_malformed_catalogue() {
+        let (_dir, jobs) = manager(2).await;
+        let duplicate = json!([
+            skill(
+                "rust-edition-2024",
+                "Rust edition 2024",
+                "Rust 2024 edition rules",
+                "BODY-SENTINEL"
+            ),
+            skill(
+                "rust-edition-2024",
+                "Rust edition 2024",
+                "Rust 2024 edition rules",
+                "BODY-SENTINEL"
+            ),
+        ]);
+        let cases = vec![
+            (
+                json!([{"slug": "rust-edition-2024", "title": "Title", "description": ""}]),
+                vec!["body"],
+            ),
+            (
+                json!([skill("rust-edition-2024", "", "", "")]),
+                vec!["title", "1"],
+            ),
+            (duplicate, vec!["duplicate"]),
+            (json!([skill("Rust", "Title", "", "")]), vec!["slug"]),
+            (
+                json!([skill(&"a".repeat(65), "Title", "", "")]),
+                vec!["slug"],
+            ),
+            (json!("nope"), vec!["skill catalogue"]),
+            (Value::Null, vec!["skill catalogue"]),
+            (json!([42]), vec!["skill catalogue"]),
+            (json!(["BODY-SENTINEL"]), vec!["skill catalogue"]),
+            (
+                json!([[
+                    "rust-edition-2024",
+                    "Rust edition 2024",
+                    "Rust 2024 edition rules",
+                    "BODY-SENTINEL"
+                ]]),
+                vec!["skill catalogue"],
+            ),
+            (
+                json!([{
+                    "slug": "rust-edition-2024",
+                    "title": "Title",
+                    "description": "",
+                    "body": ["BODY-SENTINEL"]
+                }]),
+                vec!["body"],
+            ),
+        ];
+        for (skills, needles) in cases {
+            let error = jobs
+                .accept(&offer(
+                    "job-1",
+                    "mock",
+                    payload_with_skills(skills),
+                    &lease(),
+                ))
+                .unwrap_err();
+            assert!(error.starts_with("skill catalogue: "), "{error}");
+            for needle in needles {
+                assert!(error.contains(needle), "expected {needle} in {error}");
+            }
+            assert!(!error.contains("BODY-SENTINEL"), "{error}");
+            assert!(
+                error.chars().count() <= 4000,
+                "decline reason is {} chars: {error}",
+                error.chars().count()
+            );
+        }
+    }
+
+    struct CatalogueAdapter {
+        registry: Arc<Registry>,
+        spec: Mutex<Option<JobSpec>>,
+        skills: Mutex<Option<Vec<SkillMaterial>>>,
+    }
+
+    impl AgentAdapter for CatalogueAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "catalogue".to_string(),
+                label: "Catalogue".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let captured = self.registry.tools(&spec.id).map(|tools| tools.skills);
+                *self.skills.lock().unwrap() = captured;
+                *self.spec.lock().unwrap() = Some(spec);
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("catalogue captured".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn run_job_registers_the_skill_catalogue() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        let registry = Registry::new();
+        let host = RunnerHost::new(Arc::clone(&registry));
+        let mcp = Arc::new(McpServer::bind(Arc::clone(&registry)).await.unwrap());
+        let adapter = Arc::new(CatalogueAdapter {
+            registry: Arc::clone(&registry),
+            spec: Mutex::new(None),
+            skills: Mutex::new(None),
+        });
+        let adapter_for_jobs: Arc<dyn AgentAdapter> = adapter.clone();
+        let config = ExecutorConfig {
+            roots: vec![root.clone()],
+            workspaces: BTreeMap::from([("p".to_string(), root)]),
+            max_concurrent_jobs: 2,
+        };
+        let jobs = JobManager::new(
+            config,
+            AdapterRegistry::new(vec![adapter_for_jobs]),
+            mcp,
+            host,
+        );
+        let offer = offer(
+            "job-1",
+            "catalogue",
+            payload_with_skills(skills_json()),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        assert_eq!(accepted.skills, catalogue());
+        let (sender, _receiver) = tokio::sync::mpsc::channel(64);
+        jobs.mcp.registry.set_outbox(sender);
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        jobs.run_job(offer, accepted, cancel_rx).await;
+        assert_eq!(adapter.skills.lock().unwrap().clone(), Some(catalogue()));
+        let spec = adapter.spec.lock().unwrap().clone().expect("adapter ran");
+        assert!(!spec.prompt.contains("BODY-SENTINEL"));
+        let encoded = serde_json::to_value(&spec).unwrap().to_string();
+        assert!(!encoded.contains("BODY-SENTINEL"), "{encoded}");
+        assert!(!encoded.contains("TEST-SENTINEL"), "{encoded}");
     }
 }

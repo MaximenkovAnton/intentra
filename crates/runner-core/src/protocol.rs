@@ -336,6 +336,7 @@ impl CenterMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn fixture(name: &str) -> &'static str {
         match name {
@@ -380,6 +381,32 @@ mod tests {
             let original: Value = serde_json::from_str(raw).expect("fixture is JSON");
             assert_eq!(encoded, original, "{name} must round-trip");
         }
+        let CenterMessage::JobOffer(offer) =
+            serde_json::from_str(fixture("job-offer.json")).expect("job offer parses")
+        else {
+            panic!("job-offer.json must decode as a job offer");
+        };
+        assert_eq!(
+            offer.payload["agent"],
+            json!({"slug": "rust-dev", "title": "Rust developer"})
+        );
+        assert_eq!(
+            offer.payload["skills"],
+            json!([
+                {
+                    "slug": "rust-edition-2024",
+                    "title": "Rust edition 2024",
+                    "description": "Rust 2024 edition rules",
+                    "body": "BODY-SENTINEL"
+                },
+                {
+                    "slug": "testing",
+                    "title": "Testing",
+                    "description": "Unit and integration tests",
+                    "body": "TEST-SENTINEL"
+                }
+            ])
+        );
     }
 
     #[test]

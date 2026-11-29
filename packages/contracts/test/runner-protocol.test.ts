@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  AgentRefSchema,
   CenterToRunnerMessageSchema,
   JobOfferSchema,
   PROTOCOL_VERSION,
   RunnerToCenterMessageSchema,
+  SkillCatalogueSchema,
 } from '../src/index.js';
 
 const fixture = (name: string): unknown =>
@@ -23,6 +25,29 @@ describe('runner WS protocol', () => {
   it.each(['job-offer.json', 'job-cancel.json', 'job-answer.json'])('parses the shared Rust center fixture %s', (name) => {
     const parsed = CenterToRunnerMessageSchema.safeParse(fixture(name));
     expect(parsed.success).toBe(true);
+    if (name !== 'job-offer.json') return;
+    const message = CenterToRunnerMessageSchema.parse(fixture(name));
+    if (message.type !== 'job.offer') throw new Error('job-offer.json must be a job offer');
+    const agent = AgentRefSchema.safeParse(message.payload.agent);
+    expect(agent.success).toBe(true);
+    if (agent.success) expect(agent.data).toEqual({ slug: 'rust-dev', title: 'Rust developer' });
+    const skills = SkillCatalogueSchema.safeParse(message.payload.skills);
+    expect(skills.success).toBe(true);
+    if (skills.success)
+      expect(skills.data).toEqual([
+        {
+          slug: 'rust-edition-2024',
+          title: 'Rust edition 2024',
+          description: 'Rust 2024 edition rules',
+          body: 'BODY-SENTINEL',
+        },
+        {
+          slug: 'testing',
+          title: 'Testing',
+          description: 'Unit and integration tests',
+          body: 'TEST-SENTINEL',
+        },
+      ]);
   });
 
   it('stamps the hello fixture with the protocol version', () => {
