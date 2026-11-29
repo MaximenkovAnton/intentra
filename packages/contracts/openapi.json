@@ -5393,8 +5393,7 @@
         "enum": [
           "owner",
           "editor",
-          "viewer",
-          "admin"
+          "viewer"
         ]
       },
       "MeContextProject": {
@@ -5416,8 +5415,7 @@
             "enum": [
               "owner",
               "editor",
-              "viewer",
-              "admin"
+              "viewer"
             ]
           },
           "counts": {
@@ -5541,8 +5539,7 @@
                 "enum": [
                   "owner",
                   "editor",
-                  "viewer",
-                  "admin"
+                  "viewer"
                 ]
               }
             },
@@ -5573,8 +5570,7 @@
                   "enum": [
                     "owner",
                     "editor",
-                    "viewer",
-                    "admin"
+                    "viewer"
                   ]
                 },
                 "counts": {
@@ -7055,8 +7051,7 @@
                 "enum": [
                   "owner",
                   "editor",
-                  "viewer",
-                  "admin"
+                  "viewer"
                 ]
               }
             },
@@ -10094,8 +10089,7 @@
                           "enum": [
                             "owner",
                             "editor",
-                            "viewer",
-                            "admin"
+                            "viewer"
                           ]
                         }
                       },
@@ -10126,8 +10120,7 @@
                             "enum": [
                               "owner",
                               "editor",
-                              "viewer",
-                              "admin"
+                              "viewer"
                             ]
                           },
                           "counts": {
@@ -10264,8 +10257,7 @@
                           "enum": [
                             "owner",
                             "editor",
-                            "viewer",
-                            "admin"
+                            "viewer"
                           ]
                         }
                       },
@@ -13987,7 +13979,7 @@
             "session": []
           }
         ],
-        "summary": "Rename a runner; the owner or an admin only",
+        "summary": "Rename a runner; the owner only",
         "parameters": [
           {
             "schema": {

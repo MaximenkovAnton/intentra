@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { READ_CACHE_VOIDED_KEY, READ_CACHE_TTL_MS } from "./cacheNames"
+import { READ_CACHE_BUSTER, READ_CACHE_VOIDED_KEY, READ_CACHE_TTL_MS } from "./cacheNames"
 import { createReadCache } from "./readCache"
 import type { ReadCacheEnvelope, ReadCacheStorage } from "./readCache"
 
@@ -166,7 +166,7 @@ describe("persisted read cache", () => {
 
     await foreign.restore(writer, { resolveOwner: async () => "user-b" })
     storage.seed({
-      buster: "intentra-pwa-v1",
+      buster: READ_CACHE_BUSTER,
       ownerId: "user-b",
       createdAt: Date.now(),
       timestamp: Date.now(),
@@ -197,6 +197,54 @@ describe("persisted read cache", () => {
       await foreign.restore(sameOwner, { resolveOwner: async () => "user-b" }),
     ).toBe(true)
     expect(sameOwner.getQueryData(["today", "alpha"])).toEqual({ project: { key: "alpha" } })
+  })
+
+  it("discards the pre-release v1 envelope and restores the current buster", async () => {
+    expect(READ_CACHE_BUSTER).toBe("intentra-pwa-v2")
+    const storage = createStorage()
+    const cache = createReadCache({ storage })
+    const seed = (buster: string): void => {
+      storage.seed({
+        buster,
+        ownerId: "user-a",
+        createdAt: Date.now(),
+        timestamp: Date.now(),
+        clientState: {
+          mutations: [],
+          queries: [
+            {
+              queryKey: ["today", "alpha"],
+              queryHash: '["today","alpha"]',
+              state: {
+                data: { project: { key: "alpha" } },
+                dataUpdatedAt: Date.now(),
+                error: null,
+                errorUpdatedAt: 0,
+                fetchFailureCount: 0,
+                fetchFailureReason: null,
+                fetchMeta: null,
+                isInvalidated: false,
+                status: "success",
+                fetchStatus: "idle",
+              },
+            },
+          ],
+        },
+      })
+    }
+
+    seed("intentra-pwa-v1")
+    const v1Client = clientWith()
+    expect(await cache.restore(v1Client, { resolveOwner: async () => "user-a" })).toBe(false)
+    expect(storage.peek()).toBeUndefined()
+    expect(v1Client.getQueryData(["today", "alpha"])).toBeUndefined()
+
+    seed(READ_CACHE_BUSTER)
+    const currentClient = clientWith()
+    expect(await cache.restore(currentClient, { resolveOwner: async () => "user-a" })).toBe(true)
+    expect(currentClient.getQueryData(["today", "alpha"])).toEqual({
+      project: { key: "alpha" },
+    })
   })
 
   it("disables persistence after the read cache is cleared", async () => {

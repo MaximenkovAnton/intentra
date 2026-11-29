@@ -1,6 +1,6 @@
 export type ProjectRole = "owner" | "editor" | "viewer"
 
-export type ProjectAccess = ProjectRole | "admin"
+export type ProjectAccess = ProjectRole
 
 const ROLE_RANK: Record<ProjectRole, number> = {
   viewer: 1,
@@ -9,15 +9,10 @@ const ROLE_RANK: Record<ProjectRole, number> = {
 }
 
 export const canEdit = (access: ProjectAccess | null): boolean =>
-  access !== null && (access === "admin" || ROLE_RANK[access] >= ROLE_RANK.editor)
+  access !== null && ROLE_RANK[access] >= ROLE_RANK.editor
 
 export const canManage = (access: ProjectAccess | null): boolean =>
-  access !== null && (access === "admin" || ROLE_RANK[access] >= ROLE_RANK.owner)
+  access !== null && ROLE_RANK[access] >= ROLE_RANK.owner
 
-export const isAdmin = (access: ProjectAccess | null): boolean => access === "admin"
-
-export const manageRunner = (
-  access: ProjectAccess | null,
-  runnerOwnerId: string,
-  userId: string | undefined,
-): boolean => isAdmin(access) || (userId !== undefined && runnerOwnerId === userId)
+export const manageRunner = (runnerOwnerId: string, userId: string | undefined): boolean =>
+  userId !== undefined && runnerOwnerId === userId

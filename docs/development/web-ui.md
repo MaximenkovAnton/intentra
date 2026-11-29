@@ -79,7 +79,7 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
-| `GET /api/runners/:id` | runner detail scoped to the caller's projects; `PATCH /api/runners/:id` renames it for the owner or an admin |
+| `GET /api/runners/:id` | runner detail scoped to the caller's projects; `PATCH /api/runners/:id` renames it for the runner owner only |
 | `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
@@ -136,13 +136,16 @@ reads stay usable; offline keeps the TanStack Query cache and offers «Обно�
 
 ## Roles
 
-Roles come from `GET /api/projects/:key/members` (`owner`, `editor`, `viewer`); organisation
-admins are treated as `admin` from `GET /api/auth/me`. `src/auth/permissions.ts` is the single
-source of truth: viewers never get mutation controls, editors create intents, answer escalations,
-send messages and cancel; owners additionally accept, rework, manage members, project settings and
-runner registration tokens; only the runner owner or an admin rotates or revokes a runner. The API
+Roles come only from project membership (`GET /api/projects/:key/members` and the `projects` list
+of `GET /api/me/context`): `owner`, `editor`, `viewer`. The instance-admin flag in
+`GET /api/auth/me` (`isAdmin`) is not a project role and grants no project access; it only labels
+the instance profile on the settings screen. `src/auth/permissions.ts` is the single source of
+truth: viewers never get mutation controls, editors create intents, answer escalations, send
+messages and cancel; owners additionally accept, rework, manage members, project settings and
+runner registration tokens; only the runner owner rotates, renames or revokes a runner. The API
 enforces the same rules server-side, so the UI hides controls but never relies on hiding for
-authorisation.
+authorisation. A `403` from `GET /api/projects/:key` renders «Нет доступа к проекту» with a link
+back to `/projects` and no retry action, because retrying cannot grant membership.
 
 ## Realtime
 

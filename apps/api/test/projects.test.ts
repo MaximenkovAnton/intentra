@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { desc, eq, sql } from 'drizzle-orm';
 import { authCookie, createHarness, hasDatabase, resetDatabase, seedSession, seedUser, type Harness } from './harness.js';
-import { auditLog, projects } from '../src/db/schema.js';
+import { auditLog, projectMembers, projects } from '../src/db/schema.js';
 import { encodeCursor } from '../src/pagination.js';
 
 describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
@@ -98,19 +98,27 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
   });
 
   it('paginates rows created within the same millisecond without losing one', async () => {
-    const { user, cookie } = await sessionFor(true);
-    await harness.db.insert(projects).values({
-      key: 'alpha',
-      name: 'Alpha',
-      createdBy: user.id,
-      createdAt: sql`'2026-01-01 00:00:00.123100+00'::timestamptz`,
-    });
-    await harness.db.insert(projects).values({
-      key: 'bravo',
-      name: 'Bravo',
-      createdBy: user.id,
-      createdAt: sql`'2026-01-01 00:00:00.123900+00'::timestamptz`,
-    });
+    const { user, cookie } = await sessionFor();
+    const createdIds: string[] = [];
+    for (const [key, createdAt] of [
+      ['alpha', '2026-01-01 00:00:00.123100+00'],
+      ['bravo', '2026-01-01 00:00:00.123900+00'],
+    ] as const) {
+      const [row] = await harness.db
+        .insert(projects)
+        .values({
+          key,
+          name: key === 'alpha' ? 'Alpha' : 'Bravo',
+          createdBy: user.id,
+          createdAt: sql`${createdAt}::timestamptz`,
+        })
+        .returning();
+      if (!row) throw new Error(`project ${key}: insert returned no row`);
+      createdIds.push(row.id);
+    }
+    await harness.db
+      .insert(projectMembers)
+      .values(createdIds.map((projectId) => ({ projectId, userId: user.id, role: 'owner' as const })));
     const first = await harness.app.inject({ method: 'GET', url: '/api/projects?limit=1', headers: cookie });
     const firstPage = first.json<{ items: { key: string }[]; nextCursor: string | null }>();
     expect(firstPage.items.map((item) => item.key)).toEqual(['bravo']);
@@ -164,17 +172,22 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     expect(again.statusCode).toBe(403);
   });
 
-  it('shows all projects to an org-admin', async () => {
+  it('lists only member projects for an instance admin', async () => {
     const owner = await seedUser(harness.db);
     const ownerCookie = authCookie(await seedSession(harness.db, owner.id));
-    await harness.app.inject({
+    const created = await harness.app.inject({
       method: 'POST',
       url: '/api/projects',
       headers: ownerCookie,
-      payload: { key: 'owned', name: 'Owned' },
+      payload: { key: 'acme', name: 'Acme' },
     });
-    const { cookie: adminCookie } = await sessionFor(true);
-    const list = await harness.app.inject({ method: 'GET', url: '/api/projects', headers: adminCookie });
-    expect(list.json<{ items: { key: string }[] }>().items.map((item) => item.key)).toEqual(['owned']);
+    expect(created.statusCode).toBe(201);
+    const { user: admin, cookie: adminCookie } = await sessionFor(true);
+    const emptyList = await harness.app.inject({ method: 'GET', url: '/api/projects', headers: adminCookie });
+    expect(emptyList.json<{ items: unknown[] }>().items).toEqual([]);
+
+    await harness.db.insert(projectMembers).values({ projectId: created.json<{ id: string }>().id, userId: admin.id, role: 'viewer' });
+    const memberList = await harness.app.inject({ method: 'GET', url: '/api/projects', headers: adminCookie });
+    expect(memberList.json<{ items: { key: string }[] }>().items.map((item) => item.key)).toEqual(['acme']);
   });
 });

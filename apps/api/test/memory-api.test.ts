@@ -334,6 +334,28 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     expect(filtered.json().items).toEqual([]);
   });
 
+  it('denies project memory to a non-member admin', async () => {
+    const member = await seed();
+    const memberHeaders = cookie;
+    const admin = await seedUser(harness.db, { isAdmin: true, name: 'Admin' });
+    const adminHeaders = authCookie(await seedSession(harness.db, admin.id));
+    const urls = [
+      '/api/projects/memory/memory/bundle',
+      '/api/projects/memory/memory/search?q=Qdrant',
+      '/api/projects/memory/memory/graph',
+    ];
+    for (const url of urls) {
+      const denied = await harness.app.inject({ method: 'GET', url, headers: adminHeaders });
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json()).toMatchObject({ code: 'FORBIDDEN' });
+    }
+    for (const url of urls) {
+      const allowed = await harness.app.inject({ method: 'GET', url, headers: memberHeaders });
+      expect(allowed.statusCode).toBe(200);
+    }
+    expect(member.id).toBeTruthy();
+  });
+
   it('builds a deterministic context pack within the byte budget', async () => {
     const user = await seed();
     await harness.db.insert(intents).values({

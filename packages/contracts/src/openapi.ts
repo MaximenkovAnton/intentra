@@ -540,7 +540,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/runners/{id}',
     tags: ['runners'],
     security: [{ session: [] }],
-    summary: 'Rename a runner; the owner or an admin only',
+    summary: 'Rename a runner; the owner only',
     request: {
       params: RunnerParams,
       body: { content: { 'application/json': { schema: RenameRunnerInputSchema } } },

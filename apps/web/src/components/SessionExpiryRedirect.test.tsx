@@ -17,6 +17,7 @@ import { user } from "../test/fixtures"
 import { createTestQueryClient, renderApp } from "../test/render"
 import { ThemeProvider } from "../theme/ThemeProvider"
 import { MotionProvider } from "../motion/MotionProvider"
+import { READ_CACHE_BUSTER } from "../pwa/cacheNames"
 import { createReadCache } from "../pwa/readCache"
 import type { ReadCache, ReadCacheStorage } from "../pwa/readCache"
 import { SessionExpiryRedirect } from "./SessionExpiryRedirect"
@@ -150,7 +151,7 @@ describe("SessionExpiryRedirect", () => {
     await i18n.changeLanguage("ru")
     const storage = createMemoryStorage()
     storage.seed({
-      buster: "intentra-pwa-v1",
+      buster: READ_CACHE_BUSTER,
       ownerId: "user-a",
       createdAt: Date.now(),
       timestamp: Date.now(),

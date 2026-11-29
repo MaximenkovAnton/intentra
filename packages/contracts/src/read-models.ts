@@ -4,6 +4,7 @@ import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 import { EscalationSchema } from './escalation.js';
 import { IntentSchema, IntentStatusSchema } from './intent.js';
 import { JobStatusSchema, StageKindSchema, StageSchema, StageStatusSchema } from './job.js';
+import { ProjectRoleSchema } from './member.js';
 import { RunnerSchema } from './runner.js';
 
 export const ProjectRefSchema = z.object({
@@ -12,7 +13,7 @@ export const ProjectRefSchema = z.object({
 });
 export type ProjectRef = z.infer<typeof ProjectRefSchema>;
 
-export const ContextRoleSchema = z.enum(['owner', 'editor', 'viewer', 'admin']);
+export const ContextRoleSchema = ProjectRoleSchema;
 export type ContextRole = z.infer<typeof ContextRoleSchema>;
 
 const ContextProjectRefSchema = ProjectRefSchema.extend({

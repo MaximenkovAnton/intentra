@@ -62,11 +62,9 @@ export const TodayPage = () => {
   const user = me.data?.user
   const projectKey = data?.project?.key ?? project ?? null
   const role =
-    me.data?.user.isAdmin === true
-      ? "admin"
-      : projectKey === null
-        ? null
-        : (me.data?.projects.find((entry) => entry.key === projectKey)?.role ?? null)
+    projectKey === null
+      ? null
+      : (me.data?.projects.find((entry) => entry.key === projectKey)?.role ?? null)
   const editable = canEdit(role)
 
   const statusBanner = (

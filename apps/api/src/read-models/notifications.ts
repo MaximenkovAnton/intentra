@@ -14,7 +14,6 @@ import {
   notifications,
   projectMembers,
   projects,
-  users,
   type NotificationRow,
 } from '../db/schema.js';
 
@@ -94,8 +93,6 @@ export async function countUnreadForUser(db: Database, userId: string, now: Date
     .from(projects)
     .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
     .where(and(isNull(projects.archivedAt), eq(projectMembers.userId, userId)));
-  const allProjects = db.select({ id: projects.id }).from(projects).where(isNull(projects.archivedAt));
-  const isAdmin = sql<boolean>`exists (select 1 from ${users} u where u.id = ${userId} and u.is_admin)`;
   return countUnreadRows(
     db,
     and(
@@ -105,7 +102,6 @@ export async function countUnreadForUser(db: Database, userId: string, now: Date
       or(
         isNull(notifications.projectId),
         inArray(notifications.projectId, memberProjects),
-        and(isAdmin, inArray(notifications.projectId, allProjects)) as SQL,
       ) as SQL,
     ) as SQL,
   );

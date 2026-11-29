@@ -269,4 +269,46 @@ describe("ProjectWorkspace", () => {
     expect(screen.queryByRole("link", { name: "javascript:alert(1)" })).toBeNull()
     expect(screen.getAllByText("Нет данных").length).toBeGreaterThanOrEqual(1)
   })
+
+  it("shows the membership role for an instance admin instead of the admin role", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...baseRoutes,
+      "GET /api/auth/me": () => jsonResponse({ ...meContext.user, isAdmin: true }),
+      "GET /api/me/context": () =>
+        jsonResponse({ ...meContext, user: { ...meContext.user, isAdmin: true } }),
+      "GET /api/intents": () => jsonResponse(intentSummaryList),
+    })
+    renderApp("/projects/alpha")
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Alpha" })).toBeInTheDocument()
+    expect(screen.getAllByText("Владелец").length).toBeGreaterThan(0)
+    expect(screen.queryByText("Администратор")).toBeNull()
+  })
+
+  it("shows no access instead of a retry banner on a 403 project", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...baseRoutes,
+      "GET /api/projects/alpha": () =>
+        jsonResponse({ code: "FORBIDDEN", message: "Forbidden" }, 403),
+    })
+    const view = renderApp("/projects/alpha")
+
+    expect(await screen.findByText("Нет доступа к проекту")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "К проектам" })).toHaveAttribute(
+      "href",
+      "/projects",
+    )
+    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull()
+
+    view.unmount()
+    installApiMock({
+      ...baseRoutes,
+      "GET /api/projects/alpha": () => jsonResponse({ code: "INTERNAL", message: "boom" }, 500),
+    })
+    renderApp("/projects/alpha")
+
+    expect(await screen.findByRole("button", { name: "Повторить" })).toBeInTheDocument()
+  })
 })

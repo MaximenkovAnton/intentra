@@ -261,6 +261,8 @@ export type PulseOptions = {
   todayMode?: "data" | "empty" | "error"
   todayDelayMs?: number
   todayFailsAfterFirst?: boolean
+  isAdmin?: boolean
+  noProjects?: boolean
 }
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -271,6 +273,8 @@ export const installPulseApi = async (
   options: PulseOptions = {},
 ): Promise<PulseState> => {
   const role = options.role ?? "owner"
+  const isAdmin = options.isAdmin ?? false
+  const noProjects = options.noProjects ?? false
   const state: PulseState = {
     signedIn: options.signedIn ?? true,
     intentStatus: options.intentStatus ?? intent.status,
@@ -296,7 +300,8 @@ export const installPulseApi = async (
     state.signedIn
       ? json(route, {
           ...user,
-          activeProject: user.activeProject,
+          isAdmin,
+          activeProject: noProjects ? null : user.activeProject,
           theme: user.theme,
           timezone: user.timezone,
         })
@@ -307,17 +312,26 @@ export const installPulseApi = async (
     return route.fulfill({ status: 302, headers: { location: "/today" } })
   })
   await page.route("**/api/me/context*", (route) =>
-    json(route, {
-      user,
-      activeProject: { key: "alpha", name: "Alpha", role },
-      projects: [
-        {
-          ...project,
-          role,
-          counts: { intents: 1, members: 1, runners: 1, openEscalations: 1 },
-        },
-      ],
-    }),
+    json(
+      route,
+      noProjects
+        ? {
+            user: { ...user, isAdmin, activeProject: null },
+            activeProject: null,
+            projects: [],
+          }
+        : {
+            user: { ...user, isAdmin },
+            activeProject: { key: "alpha", name: "Alpha", role },
+            projects: [
+              {
+                ...project,
+                role,
+                counts: { intents: 1, members: 1, runners: 1, openEscalations: 1 },
+              },
+            ],
+          },
+    ),
   )
   await page.route("**/api/memory/health", (route) =>
     json(route, {
@@ -390,7 +404,7 @@ export const installPulseApi = async (
   )
   await page.route("**/api/projects/alpha", (route) => json(route, project))
   await page.route("**/api/projects", (route) =>
-    json(route, { items: [project], nextCursor: null }),
+    json(route, { items: noProjects ? [] : [project], nextCursor: null }),
   )
   await page.route("**/api/runners", (route) =>
     json(route, { items: [runner], nextCursor: null }),
