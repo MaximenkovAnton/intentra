@@ -17,7 +17,14 @@ import {
 } from './jobs.js';
 import { createRunnerHub, type RunnerConnectionView, type RunnerHub } from './hub.js';
 import { handleRunnerMessage } from './ingest.js';
-import { retryIntake, startBuild, startIntake, startPlan } from './flow.js';
+import {
+  acceptBlockedSpec,
+  resumeBlockedStage,
+  retryIntake,
+  startBuild,
+  startIntake,
+  startPlan,
+} from './flow.js';
 import { cleanupNotifications } from '../notifications/service.js';
 import { acceptIntent, cancelIntent, reworkIntent, type AcceptResult } from './verify.js';
 import { buildEvidence, renderPrometheusMetrics } from './metrics.js';
@@ -37,6 +44,8 @@ export interface Orchestrator {
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   startIntake(intent: IntentRow): Promise<void>;
   retry(actor: Actor, intent: IntentRow): Promise<IntentRow>;
+  resumeStage(actor: Actor, intent: IntentRow): Promise<IntentRow>;
+  acceptSpec(actor: Actor, intent: IntentRow): Promise<IntentRow>;
   startPlan(intent: IntentRow): Promise<void>;
   startBuild(intent: IntentRow): Promise<StageRow>;
   dispatch(): Promise<void>;
@@ -223,6 +232,16 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
       const retried = await retryIntake(orchestratorDeps, actor, intent);
       await dispatch();
       return retried;
+    },
+    resumeStage: async (actor, intent) => {
+      const resumed = await resumeBlockedStage(orchestratorDeps, actor, intent);
+      await dispatch();
+      return resumed;
+    },
+    acceptSpec: async (actor, intent) => {
+      const accepted = await acceptBlockedSpec(orchestratorDeps, actor, intent);
+      await dispatch();
+      return accepted;
     },
     startPlan: async (intent) => {
       await startPlan(orchestratorDeps, intent);

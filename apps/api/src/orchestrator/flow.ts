@@ -14,12 +14,14 @@ import { HttpError } from '../errors.js';
 import { notifyVerifyOutcome } from '../notifications/service.js';
 import {
   artifacts,
+  auditLog,
   decisions,
   findings,
   intentMessages,
   intents,
   jobs,
   requirements,
+  specs,
   stages,
   verdicts,
   type IntentRow,
@@ -41,6 +43,7 @@ import {
   type Actor,
 } from '../intents/service.js';
 import { recordAudit } from '../services/audit.js';
+import { isTerminalStatus } from '../intents/state.js';
 import { EMPTY_CONTEXT_PACK } from '../prompts/context.js';
 import { frontOfficePrompt, specCriticPrompt, specWriterPrompt } from '../prompts/templates.js';
 import { buildPrompt, planPrompt, reviewPrompt, verifyPrompt } from './prompts.js';
@@ -246,24 +249,24 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
   );
 }
 
-export async function startSpecCritic(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
+const specCriticPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise<JobPayload> => {
   const spec = await latestSpecRow(deps.db, intent.id);
   if (!spec) throw new HttpError('CONFLICT', 'A spec is required before spec_critic');
-  const stage = await startStageRow(deps, intent, 'spec_critic');
-  await enqueueJob(
-    deps,
-    intent,
-    stage,
-    payloadOf(
-      'spec_critic',
-      specCriticPrompt({
-        specMd: spec.bodyMd,
-        specSha256: spec.sha256,
-        acceptedDecisions: await acceptedDecisions(deps, intent.projectId),
-        contextPack: EMPTY_CONTEXT_PACK,
-      }),
-    ),
+  return payloadOf(
+    'spec_critic',
+    specCriticPrompt({
+      specMd: spec.bodyMd,
+      specSha256: spec.sha256,
+      acceptedDecisions: await acceptedDecisions(deps, intent.projectId),
+      contextPack: EMPTY_CONTEXT_PACK,
+    }),
   );
+};
+
+export async function startSpecCritic(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
+  const payload = await specCriticPayload(deps, intent);
+  const stage = await startStageRow(deps, intent, 'spec_critic');
+  await enqueueJob(deps, intent, stage, payload);
 }
 
 export async function startPlan(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
@@ -317,20 +320,20 @@ const diffSummaries = async (deps: OrchestratorDeps, intentId: string): Promise<
   });
 };
 
-export async function startReview(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
+const reviewPayloads = async (deps: OrchestratorDeps, intent: IntentRow): Promise<readonly JobPayload[]> => {
   const plan = await readPlan(deps.db, intent.id);
   if (!plan) throw new HttpError('CONFLICT', 'A plan is required before review');
   const specMd = (await latestSpecMd(deps, intent.id)) ?? '';
   const summaries = await diffSummaries(deps, intent.id);
+  return plan.tasks.map((task) =>
+    payloadOf('review', reviewPrompt(task, specMd, summaries), { taskId: task.id }),
+  );
+};
+
+export async function startReview(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
+  const payloads = await reviewPayloads(deps, intent);
   const stage = await startStageRow(deps, intent, 'review');
-  for (const task of plan.tasks) {
-    await enqueueJob(
-      deps,
-      intent,
-      stage,
-      payloadOf('review', reviewPrompt(task, specMd, summaries), { taskId: task.id }),
-    );
-  }
+  for (const payload of payloads) await enqueueJob(deps, intent, stage, payload);
 }
 
 export async function startVerify(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
@@ -356,6 +359,130 @@ export async function startVerify(deps: OrchestratorDeps, intent: IntentRow): Pr
   );
 }
 
+const latestStageRow = async (deps: OrchestratorDeps, intentId: string): Promise<StageRow | null> => {
+  const [row] = await deps.db
+    .select()
+    .from(stages)
+    .where(eq(stages.intentId, intentId))
+    .orderBy(desc(stages.startedAt), desc(stages.finishedAt))
+    .limit(1);
+  return row ?? null;
+};
+
+const assertNoActiveJob = async (deps: OrchestratorDeps, intentId: string): Promise<void> => {
+  const [active] = await deps.db
+    .select({ id: jobs.id, status: jobs.status })
+    .from(jobs)
+    .where(and(eq(jobs.intentId, intentId), inArray(jobs.status, ['queued', 'offered', 'running'])))
+    .limit(1);
+  if (active !== undefined) {
+    throw new HttpError('CONFLICT', 'A job is active for this intent', {
+      jobId: active.id,
+      status: active.status,
+    });
+  }
+};
+
+// A blocked stage has no automated exit. A human resume starts the stage again and, through
+// `lastStageResume`, restarts its round budget without bypassing the gate.
+export async function resumeBlockedStage(
+  deps: OrchestratorDeps,
+  actor: Actor,
+  intent: IntentRow,
+): Promise<IntentRow> {
+  const current = await reload(deps, intent.id);
+  if (isTerminalStatus(current.status)) throw new HttpError('CONFLICT', `Intent is ${current.status}`);
+  const stage = await latestStageRow(deps, current.id);
+  if (stage === null || stage.status !== 'blocked') {
+    throw new HttpError('CONFLICT', 'The latest stage is not blocked');
+  }
+  if (stage.kind !== 'spec_critic' && stage.kind !== 'review') {
+    throw new HttpError('CONFLICT', `Stage ${stage.kind} cannot be resumed`);
+  }
+  await assertNoActiveJob(deps, current.id);
+  const payloads =
+    stage.kind === 'spec_critic'
+      ? [await specCriticPayload(deps, current)]
+      : await reviewPayloads(deps, current);
+  const now = deps.now();
+  await recordAudit(deps.db, {
+    actorKind: 'user',
+    actorId: actor.id,
+    action: 'intent.stage.resume',
+    target: current.id,
+    meta: { stageId: stage.id, kind: stage.kind },
+  });
+  const [updated] = await deps.db
+    .update(stages)
+    .set({ status: 'running', startedAt: now, finishedAt: null, error: null, attempt: stage.attempt + 1 })
+    .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
+    .returning();
+  if (!updated) throw new HttpError('CONFLICT', 'The stage was resumed concurrently');
+  publishStage(deps, current, updated);
+  const resumed = await reload(deps, current.id);
+  for (const payload of payloads) await enqueueJob(deps, resumed, updated, payload);
+  return resumed;
+}
+
+// The human is the final arbiter of the spec: when the critic blocks it, they may accept it as
+// written. The open spec findings are kept as `waived`, the spec becomes the approved version and
+// the pipeline continues to the plan.
+export async function acceptBlockedSpec(
+  deps: OrchestratorDeps,
+  actor: Actor,
+  intent: IntentRow,
+): Promise<IntentRow> {
+  const current = await reload(deps, intent.id);
+  if (current.status !== 'specified' && current.status !== 'critiqued') {
+    throw new HttpError('CONFLICT', `The spec cannot be accepted while ${current.status}`);
+  }
+  const stage = await latestStageRow(deps, current.id);
+  if (stage === null || stage.kind !== 'spec_critic' || stage.status !== 'blocked') {
+    throw new HttpError('CONFLICT', 'The spec critic stage is not blocked');
+  }
+  const spec = await latestSpecRow(deps.db, current.id);
+  if (spec === null || spec.status === 'draft') {
+    throw new HttpError('CONFLICT', 'A mechanically accepted spec is required');
+  }
+  await assertNoActiveJob(deps, current.id);
+  const now = deps.now();
+  const result = await deps.db.transaction(async (tx) => {
+    const waivedRows = await tx
+      .update(findings)
+      .set({ status: 'waived' })
+      .where(
+        and(
+          eq(findings.intentId, current.id),
+          eq(findings.role, SPEC_CRITIC_ROLE),
+          inArray(findings.status, ['open', 'carried']),
+        ),
+      )
+      .returning({ id: findings.id });
+    await tx.update(specs).set({ status: 'approved' }).where(eq(specs.id, spec.id));
+    const [finished] = await tx
+      .update(stages)
+      .set({ status: 'succeeded', finishedAt: now, error: null })
+      .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
+      .returning();
+    if (!finished) throw new HttpError('CONFLICT', 'The spec critic stage was resolved concurrently');
+    return { stage: finished, waived: waivedRows.map((row) => row.id) };
+  });
+  if (current.status === 'specified') {
+    await transitionIntent(deps, actor, current, 'critiqued');
+  }
+  publishStage(deps, await reload(deps, current.id), result.stage);
+  await recordAudit(deps.db, {
+    actorKind: 'user',
+    actorId: actor.id,
+    action: 'intent.spec.accept',
+    target: current.id,
+    meta: { stageId: stage.id, specSha256: spec.sha256, waivedFindings: result.waived },
+  });
+  const accepted = await reload(deps, current.id);
+  await startPlan(deps, accepted);
+  return accepted;
+}
+
 const retryOrBlock = async (deps: OrchestratorDeps, job: JobRow, reason: string): Promise<void> => {
   await requeueJob(deps, job, deps.now(), reason);
 };
@@ -376,33 +503,41 @@ const reportOf = (result: Record<string, unknown> | undefined): VerifyReport | n
   return parsed.success ? parsed.data : null;
 };
 
-const reviewPassRound = async (deps: OrchestratorDeps, intentId: string): Promise<number> => {
+const lastStageResume = async (deps: OrchestratorDeps, intentId: string): Promise<Date | null> => {
+  const [row] = await deps.db
+    .select({ at: auditLog.at })
+    .from(auditLog)
+    .where(and(eq(auditLog.action, 'intent.stage.resume'), eq(auditLog.target, intentId)))
+    .orderBy(desc(auditLog.at))
+    .limit(1);
+  return row?.at ?? null;
+};
+
+// A human resume restarts the round budget: only stages finished after the last resume count.
+const stagePassRound = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+  kind: StageKind,
+): Promise<number> => {
+  const since = await lastStageResume(deps, intentId);
+  const filters = [
+    eq(stages.intentId, intentId),
+    eq(stages.kind, kind),
+    inArray(stages.status, ['failed', 'blocked']),
+  ];
+  if (since !== null) filters.push(sql`${stages.finishedAt} > ${since}`);
   const [row] = await deps.db
     .select({ value: sql<number>`count(*)` })
     .from(stages)
-    .where(
-      and(
-        eq(stages.intentId, intentId),
-        eq(stages.kind, 'review'),
-        inArray(stages.status, ['failed', 'blocked']),
-      ),
-    );
+    .where(and(...filters));
   return Number(row?.value ?? 0) + 1;
 };
 
-const specCriticPassRound = async (deps: OrchestratorDeps, intentId: string): Promise<number> => {
-  const [row] = await deps.db
-    .select({ value: sql<number>`count(*)` })
-    .from(stages)
-    .where(
-      and(
-        eq(stages.intentId, intentId),
-        eq(stages.kind, 'spec_critic'),
-        inArray(stages.status, ['failed', 'blocked']),
-      ),
-    );
-  return Number(row?.value ?? 0) + 1;
-};
+const reviewPassRound = (deps: OrchestratorDeps, intentId: string): Promise<number> =>
+  stagePassRound(deps, intentId, 'review');
+
+const specCriticPassRound = (deps: OrchestratorDeps, intentId: string): Promise<number> =>
+  stagePassRound(deps, intentId, 'spec_critic');
 
 const verifyFinding = (report: VerifyReport): string[] => {
   const gates = report.gates
@@ -448,11 +583,19 @@ async function onSpecResult(
   stage: StageRow,
   intent: IntentRow,
 ): Promise<void> {
-  const spec = await latestSpecRow(deps.db, intent.id);
-  if (spec && spec.status !== 'draft') {
+  const latest = await latestSpecRow(deps.db, intent.id);
+  // Only a spec this job submitted counts: the stage used to accept any non-draft spec, so a job
+  // that returned without calling submit_spec re-ran the critic on the previous spec and silently
+  // burned the round.
+  const submitted = latest !== null && latest.jobId === job.id ? latest : null;
+  if (submitted !== null && submitted.status !== 'draft') {
     if ((await finishJob(deps, job, 'succeeded')) === null) return;
     if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
     await startSpecCritic(deps, await reload(deps, intent.id));
+    return;
+  }
+  if (submitted === null) {
+    await retryOrBlock(deps, job, 'the spec job finished without submitting a spec');
     return;
   }
   const payload = jobPayloadOf(job);
@@ -681,7 +824,7 @@ export async function onJobSpec(
 ): Promise<void> {
   const intent = await reload(deps, job.intentId);
   if (intent.status !== 'clarifying' && intent.status !== 'specified') return;
-  await submitSpec(deps, ORCHESTRATOR, intent, { bodyMd });
+  await submitSpec(deps, ORCHESTRATOR, intent, { bodyMd }, job.id);
   const reloaded = await reload(deps, job.intentId);
   publishJob(deps, reloaded, job);
 }

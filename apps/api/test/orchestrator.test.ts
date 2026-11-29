@@ -287,6 +287,60 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return offer.jobId;
   };
 
+  const seedBlockedSpecCritic = async (project: ProjectRow, createdBy: string): Promise<string> => {
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Blocked spec',
+        statement: 'A spec the critic rejected twice',
+        status: 'specified',
+        createdBy,
+      })
+      .returning();
+    if (!intent) throw new Error('intent insert returned no row');
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: INTENT_CARD });
+    await harness.db.insert(specs).values({
+      intentId: intent.id,
+      version: 1,
+      bodyMd: VALID_SPEC,
+      status: 'in_review',
+      sha256: sha256(VALID_SPEC),
+    });
+    await harness.db.insert(findings).values({
+      intentId: intent.id,
+      role: 'spec-critic',
+      class: 'ambiguous',
+      severity: 'blocking',
+      requirement: 'AC-1 is ambiguous',
+      evidence: 'AC-1: do it properly',
+      requiredChange: 'Name the observable behaviour',
+      round: 2,
+      status: 'open',
+    });
+    const firstRound = new Date(Date.now() - 120_000);
+    const secondRound = new Date(Date.now() - 60_000);
+    await harness.db.insert(stages).values([
+      {
+        intentId: intent.id,
+        kind: 'spec_critic',
+        status: 'failed',
+        startedAt: firstRound,
+        finishedAt: new Date(firstRound.getTime() + 1_000),
+        error: 'spec_critic requested changes',
+      },
+      {
+        intentId: intent.id,
+        kind: 'spec_critic',
+        status: 'blocked',
+        startedAt: new Date(secondRound.getTime() - 1_000),
+        finishedAt: secondRound,
+        error: 'spec_critic round limit reached',
+      },
+    ]);
+    return intent.id;
+  };
+
   const seedAwaitingIntent = async (project: ProjectRow, createdBy: string): Promise<IntentRow> => {
     const [row] = await harness.db
       .insert(intents)
@@ -640,6 +694,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       bodyMd: VALID_SPEC,
       status: 'draft',
       sha256: sha256(VALID_SPEC),
+      jobId: specJob,
     });
     await harness.db.insert(findings).values({
       intentId,
@@ -662,6 +717,95 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(prompt).toContain('(evidence: contract)');
     expect(prompt).toContain('-> fix: Use functional or nonfunctional');
     expect(prompt).toContain('Type is exactly functional or nonfunctional');
+  }, 20_000);
+
+  it('retries a spec job that finishes without submitting a spec', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: INTENT_CARD },
+    });
+
+    const firstSpec = await offerFor(mock, 'spec');
+    mock.send({ type: 'job.spec', seq: 1, jobId: firstSpec, bodyMd: VALID_SPEC });
+    mock.send({ type: 'job.result', seq: 2, jobId: firstSpec, status: 'succeeded' });
+
+    const criticJob = await offerFor(mock, 'spec_critic');
+    mock.send({ type: 'job.verdict', seq: 1, jobId: criticJob, role: 'spec_critic', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 2, jobId: criticJob, status: 'succeeded' });
+
+    const secondSpec = await offerFor(mock, 'spec');
+    // The writer returned without calling submit_spec: the stage must retry the job, not hand the
+    // previous spec to the critic again.
+    mock.send({ type: 'job.result', seq: 1, jobId: secondSpec, status: 'succeeded' });
+
+    await expect.poll(async () => (await currentJob(secondSpec)).status).toBe('queued');
+    const stageRows = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
+    expect(stageRows.filter((row) => row.kind === 'spec_critic')).toHaveLength(1);
+    const specRows = await harness.db.select().from(specs).where(eq(specs.intentId, intentId));
+    expect(specRows).toHaveLength(1);
+  }, 20_000);
+
+  it('resumes a blocked spec_critic stage with a fresh round budget', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const intentId = await seedBlockedSpecCritic(project, owner.id);
+    const mock = await connectRunner(cookie);
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const criticJob = await offerFor(mock, 'spec_critic');
+    const running = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.status, 'running')));
+    expect(running.map((row) => row.kind)).toEqual(['spec_critic']);
+    const audit = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'intent.stage.resume'), eq(auditLog.target, intentId)));
+    expect(audit).toHaveLength(1);
+
+    // The first rejection after a human resume is not the limit: the spec goes back to the writer.
+    mock.send({ type: 'job.verdict', seq: 1, jobId: criticJob, role: 'spec_critic', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 2, jobId: criticJob, status: 'succeeded' });
+    const next = await nextOffer(mock);
+    expect(next.stage).toBe('spec');
+  }, 20_000);
+
+  it('accepts a blocked spec as written and continues to the plan', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const intentId = await seedBlockedSpecCritic(project, owner.id);
+    const mock = await connectRunner(cookie);
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/spec/accept`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json<{ status: string }>().status).toBe('critiqued');
+
+    const [intentRow] = await harness.db.select().from(intents).where(eq(intents.id, intentId));
+    expect(intentRow?.status).toBe('critiqued');
+    const specRows = await harness.db.select().from(specs).where(eq(specs.intentId, intentId));
+    expect(specRows.map((row) => row.status)).toEqual(['approved']);
+    const findingRows = await harness.db.select().from(findings).where(eq(findings.intentId, intentId));
+    expect(findingRows.map((row) => row.status)).toEqual(['waived']);
+
+    const offer = await nextOffer(mock);
+    expect(offer.stage).toBe('plan');
   }, 20_000);
 
   it('expires an offered lease, backs off and finally expires the job and its stage', async () => {

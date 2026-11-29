@@ -63,7 +63,13 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    the centre renews the lease while the runner's live connection still claims the job instead
    of requeueing it, and every job it requeues, expires or cancels is also cancelled on the
    runner. A late heartbeat therefore cannot discard finished work or leave the connection
-   claimed by a job the queue has taken back, which would stall every following stage.
+   claimed by a job the queue has taken back, which would stall every following stage. A spec
+   stage is done only when its own job submitted a spec: a job that returns without calling
+   `submit_spec` retries instead of running the critic on the old text. When `spec_critic` or
+   `review` reaches its round limit the stage becomes `blocked` and the human decides:
+   `POST /api/intents/{id}/stages/resume` runs the stage again with a fresh round budget, and
+   `POST /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open spec findings
+   as `waived` and continues to the plan.
 5. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.

@@ -3,7 +3,15 @@ import { useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useCancelIntent, useEvidence, useIntent, useRetryIntent, useReworkIntent } from "../api/queries"
+import {
+  useAcceptSpec,
+  useCancelIntent,
+  useEvidence,
+  useIntent,
+  useResumeStage,
+  useRetryIntent,
+  useReworkIntent,
+} from "../api/queries"
 import { useMeContext } from "../api/readModels"
 import type { ReworkIntentInput } from "../api/types"
 import { canEdit, canManage } from "../auth/permissions"
@@ -118,6 +126,8 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const context = useMeContext()
   const evidence = useEvidence(intentId)
   const retry = useRetryIntent(intentId)
+  const resumeStage = useResumeStage(intentId)
+  const acceptSpec = useAcceptSpec(intentId)
   const apiErrorMessage = useApiErrorMessage()
   const [isReworking, setIsReworking] = useState(false)
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false)
@@ -171,6 +181,10 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
     (latestStage.status === "failed" || latestStage.status === "blocked")
       ? latestStage.error
       : null
+  const blockedStage =
+    !terminal && latestStage !== undefined && latestStage.status === "blocked"
+      ? latestStage
+      : null
 
   return (
     <section className="p-intent-shell">
@@ -220,6 +234,39 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
         <div className="p-intent-failure" role="alert">
           <h2>{t("intent.failure.title")}</h2>
           <p className="field__error">{failureReason}</p>
+          {blockedStage !== null && edit ? (
+            <>
+              <p className="p-intent-failure__hint">{t("intent.actions.resumeHint")}</p>
+              <div className="p-screen__actions">
+                <Button
+                  variant="primary"
+                  loading={resumeStage.isPending}
+                  onClick={() => resumeStage.mutate()}
+                >
+                  {t("intent.actions.resumeStage")}
+                </Button>
+                {blockedStage.kind === "spec_critic" ? (
+                  <Button
+                    variant="secondary"
+                    loading={acceptSpec.isPending}
+                    onClick={() => acceptSpec.mutate()}
+                  >
+                    {t("intent.actions.acceptSpec")}
+                  </Button>
+                ) : null}
+              </div>
+              {resumeStage.isError ? (
+                <p className="field__error" role="alert">
+                  {apiErrorMessage(resumeStage.error)}
+                </p>
+              ) : null}
+              {acceptSpec.isError ? (
+                <p className="field__error" role="alert">
+                  {apiErrorMessage(acceptSpec.error)}
+                </p>
+              ) : null}
+            </>
+          ) : null}
         </div>
       )}
       {retry.isError ? (

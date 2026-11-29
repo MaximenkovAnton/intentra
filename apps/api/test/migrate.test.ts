@@ -322,7 +322,7 @@ describe.skipIf(!hasDatabase)('migration client', () => {
       const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
         entries: { tag: string }[];
       };
-      expect(journal.entries.at(-1)?.tag).toMatch(/^0006_/);
+      expect(journal.entries.some((entry) => /^0006_/.test(entry.tag))).toBe(true);
       expect(existsSync(join(drizzleDir, 'meta', '0006_snapshot.json'))).toBe(true);
 
       const schemaSource = readFileSync(schemaPath, 'utf8').split('\n');

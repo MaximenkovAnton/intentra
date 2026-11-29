@@ -284,6 +284,42 @@ export const useReworkIntent = (intentId: string) => {
   })
 }
 
+export const useResumeStage = (intentId: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrapResponse(
+        api.POST("/api/intents/{id}/stages/resume", { params: { path: { id: intentId } } }),
+      ),
+    onSuccess: (intent) => {
+      queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), (current) =>
+        current === undefined ? current : { ...current, intent },
+      )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.evidence(intentId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+    },
+  })
+}
+
+export const useAcceptSpec = (intentId: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrapResponse(
+        api.POST("/api/intents/{id}/spec/accept", { params: { path: { id: intentId } } }),
+      ),
+    onSuccess: (intent) => {
+      queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), (current) =>
+        current === undefined ? current : { ...current, intent },
+      )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.evidence(intentId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.findings(intentId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.spec(intentId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+    },
+  })
+}
+
 export const useCancelIntent = (intentId: string) => {
   const queryClient = useQueryClient()
   return useMutation({

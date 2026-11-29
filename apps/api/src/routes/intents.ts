@@ -357,6 +357,48 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     },
   );
 
+  typed.post(
+    '/api/intents/:id/stages/resume',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('editor')],
+      schema: {
+        params: IntentParams,
+        response: {
+          200: IntentSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      return toIntentDto(await app.orchestrator.resumeStage({ kind: 'user', id: user.id }, intent));
+    },
+  );
+
+  typed.post(
+    '/api/intents/:id/spec/accept',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('owner')],
+      schema: {
+        params: IntentParams,
+        response: {
+          200: IntentSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      return toIntentDto(await app.orchestrator.acceptSpec({ kind: 'user', id: user.id }, intent));
+    },
+  );
+
   typed.get(
     '/api/intents/:id/spec',
     {

@@ -14,7 +14,7 @@ export type FindingClass = z.infer<typeof FindingClassSchema>;
 export const FindingSeveritySchema = z.enum(['blocking', 'nit']);
 export type FindingSeverity = z.infer<typeof FindingSeveritySchema>;
 
-export const FindingStatusSchema = z.enum(['open', 'closed', 'carried']);
+export const FindingStatusSchema = z.enum(['open', 'closed', 'carried', 'waived']);
 export type FindingStatus = z.infer<typeof FindingStatusSchema>;
 
 export const FindingSchema = z.object({
