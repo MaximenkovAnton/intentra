@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Added
 
 - AI agent team: the instance administrator edits a global catalogue of agents and skills in the
@@ -23,6 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Dev agents, including the `general-purpose` fallback, verify a change with the linters and only
   the unit/integration tests it touches; the full unit/integration suite, e2e and architecture
   tests run once at the `verify` stage.
+- The workspace version is now `0.3.0`; `intentra-runner --version` and the `hello` message report it.
 
 ### Security
 
@@ -48,5 +51,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace version is now `0.2.0`; `intentra-runner --version` and the `hello` message report it.
 
-[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.1.0...v0.2.0
