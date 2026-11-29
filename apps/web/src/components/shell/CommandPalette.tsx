@@ -6,8 +6,9 @@ import { useSearch as useSearchQuery } from "../../api/readModels"
 import type { SearchHit } from "../../api/types"
 import { useTheme } from "../../theme/ThemeProvider"
 import { Dialog } from "../../ui/primitives"
+import { NAV_SECTIONS, visibleSections } from "./navigation"
 
-type PaletteTarget = "/today" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings"
+type PaletteTarget = "/today" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
 
 const HREFS: Record<PaletteTarget, string> = {
   "/today": "/today",
@@ -16,6 +17,7 @@ const HREFS: Record<PaletteTarget, string> = {
   "/runners": "/runners",
   "/memory": "/memory",
   "/settings": "/settings",
+  "/agents": "/agents",
 }
 
 type NavigationCommand = {
@@ -53,9 +55,10 @@ const GROUP_LABEL_KEYS = {
 type CommandPaletteProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
+  isAdmin: boolean
 }
 
-export const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
+export const CommandPalette = ({ open, onOpenChange, isAdmin }: CommandPaletteProps) => {
   const { t, i18n } = useTranslation()
   const { setMode } = useTheme()
   const navigate = useNavigate()
@@ -107,12 +110,12 @@ export const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
         void i18n.changeLanguage("ru")
       },
     },
-    { id: "nav-today", group: "navigation", label: t("nav.today"), to: "/today" },
-    { id: "nav-intents", group: "navigation", label: t("nav.intents"), to: "/intents" },
-    { id: "nav-projects", group: "navigation", label: t("nav.projects"), to: "/projects" },
-    { id: "nav-runners", group: "navigation", label: t("nav.runners"), to: "/runners" },
-    { id: "nav-memory", group: "navigation", label: t("nav.memory"), to: "/memory" },
-    { id: "nav-settings", group: "navigation", label: t("nav.settings"), to: "/settings" },
+    ...visibleSections(NAV_SECTIONS, isAdmin).map((section) => ({
+      id: `nav-${section.to.slice(1)}`,
+      group: "navigation" as const,
+      label: t(section.labelKey),
+      to: section.to,
+    })),
   ]
 
   const hits: HitCommand[] =

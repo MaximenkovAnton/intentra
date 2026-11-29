@@ -4,6 +4,9 @@ import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
   acceptanceEvidence,
+  adminMeContext,
+  adminUser,
+  agentList,
   alphaContextProject,
   betaContextProject,
   intentDetail,
@@ -15,8 +18,10 @@ import {
   meContext,
   member,
   project,
+  reactSkill,
   runnerList,
   runnerSummaryList,
+  skill,
   specBundle,
   specVersionList,
   today,
@@ -100,6 +105,7 @@ const routes = [
   { path: `/intents/${intentId}/build`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/memory`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/evidence`, heading: "Хранить интенты" },
+  { path: "/agents", heading: "Команда агентов" },
 ] as const
 
 describe("owned surfaces", () => {
@@ -124,4 +130,30 @@ describe("owned surfaces", () => {
       view.unmount()
     }
   })
+
+  it("renders the admin catalogue with one h1 and named controls", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...appRoutes,
+      "GET /api/auth/me": () => jsonResponse(adminUser),
+      "GET /api/me/context": () => jsonResponse(adminMeContext),
+      "GET /api/admin/agents": () => jsonResponse(agentList),
+      "GET /api/admin/skills": () =>
+        jsonResponse({ items: [skill, reactSkill], nextCursor: null }),
+    })
+    const view = renderApp("/agents")
+
+    await screen.findByRole("heading", { name: "Команда агентов", level: 1 })
+    await screen.findByText("Java dev")
+    expect(document.querySelectorAll("h1")).toHaveLength(1)
+
+    const controls = [...document.querySelectorAll("button, a[href], input, select, textarea")].filter(
+      (element) => element.getAttribute("aria-hidden") !== "true",
+    )
+    for (const control of controls) {
+      expect(accessibleName(control), `unnamed ${control.tagName}`).not.toBe("")
+    }
+    view.unmount()
+  })
 })
+

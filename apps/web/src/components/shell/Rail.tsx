@@ -1,15 +1,15 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { Tooltip } from "../../ui/primitives"
-import { NAV_SECTIONS } from "./navigation"
+import { NAV_SECTIONS, visibleSections } from "./navigation"
 
-export const Rail = () => {
+export const Rail = ({ isAdmin }: { isAdmin: boolean }) => {
   const { t } = useTranslation()
 
   return (
     <nav className="p-shell__rail" aria-label={t("nav.primary")}>
       <ul className="p-rail-nav">
-        {NAV_SECTIONS.map((section) => (
+        {visibleSections(NAV_SECTIONS, isAdmin).map((section) => (
           <li key={section.to}>
             <Tooltip content={t(section.labelKey)}>
               <Link

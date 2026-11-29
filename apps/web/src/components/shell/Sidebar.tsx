@@ -2,13 +2,14 @@ import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { PlusIcon } from "../../ui/icons"
 import { Button } from "../../ui/primitives"
-import { NAV_SECTIONS } from "./navigation"
+import { NAV_SECTIONS, visibleSections } from "./navigation"
 
 type SidebarProps = {
   onNewIntent: () => void
+  isAdmin: boolean
 }
 
-export const Sidebar = ({ onNewIntent }: SidebarProps) => {
+export const Sidebar = ({ onNewIntent, isAdmin }: SidebarProps) => {
   const { t } = useTranslation()
 
   return (
@@ -19,7 +20,7 @@ export const Sidebar = ({ onNewIntent }: SidebarProps) => {
       </Button>
       <nav aria-label={t("nav.primary")}>
         <ul className="p-nav">
-          {NAV_SECTIONS.map((section) => (
+          {visibleSections(NAV_SECTIONS, isAdmin).map((section) => (
             <li key={section.to}>
               <Link
                 to={section.to}

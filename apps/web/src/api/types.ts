@@ -68,6 +68,28 @@ export type SearchResponse = components["schemas"]["SearchResponse"]
 export type SearchHit = components["schemas"]["SearchHit"]
 export type UpdateMeInput = components["schemas"]["UpdateMeInput"]
 export type RenameRunnerInput = components["schemas"]["RenameRunnerInput"]
+export type Agent = components["schemas"]["Agent"]
+export type AgentList = components["schemas"]["AgentList"]
+export type CreateAgentInput = components["schemas"]["CreateAgentInput"]
+export type CreateAgentBody = Omit<CreateAgentInput, "sortOrder">
+export type UpdateAgentInput = components["schemas"]["UpdateAgentInput"]
+export type Skill = components["schemas"]["Skill"]
+export type SkillList = components["schemas"]["SkillList"]
+export type CreateSkillInput = components["schemas"]["CreateSkillInput"]
+export type UpdateSkillInput = components["schemas"]["UpdateSkillInput"]
+export type StackId = Agent["stacks"][number]
+export const STACK_IDS: readonly StackId[] = [
+  "typescript",
+  "react",
+  "node",
+  "rust",
+  "java",
+  "kotlin",
+  "infra",
+  "tests",
+  "docs",
+  "other",
+]
 export type IntentStatus =
   | "draft"
   | "clarifying"

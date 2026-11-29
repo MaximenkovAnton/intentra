@@ -9,9 +9,10 @@ type MoreSheetProps = {
   onOpenChange: (open: boolean) => void
   onOpenSearch: () => void
   onLogout: () => void
+  isAdmin: boolean
 }
 
-export const MoreSheet = ({ open, onOpenChange, onOpenSearch, onLogout }: MoreSheetProps) => {
+export const MoreSheet = ({ open, onOpenChange, onOpenSearch, onLogout, isAdmin }: MoreSheetProps) => {
   const { t } = useTranslation()
 
   return (
@@ -31,6 +32,11 @@ export const MoreSheet = ({ open, onOpenChange, onOpenSearch, onLogout }: MoreSh
         <Link className="p-more__link" to="/settings" onClick={() => onOpenChange(false)}>
           {t("more.settings")}
         </Link>
+        {isAdmin ? (
+          <Link className="p-more__link" to="/agents" onClick={() => onOpenChange(false)}>
+            {t("more.agents")}
+          </Link>
+        ) : null}
         <button type="button" className="p-more__link" onClick={onOpenSearch}>
           {t("more.search")}
         </button>

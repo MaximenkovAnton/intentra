@@ -339,6 +339,7 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string }> = [
   { path: "/memory", heading: "Память" },
   { path: "/settings", heading: "Настройки" },
   { path: "/settings/notifications", heading: "Каналы уведомлений" },
+  { path: "/agents", heading: "Команда агентов" },
 ]
 
 describe("authenticated routes", () => {

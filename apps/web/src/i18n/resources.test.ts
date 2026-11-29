@@ -29,6 +29,80 @@ describe("i18n resources", () => {
     }
   })
 
+  it("carries the agent team keys in both languages", () => {
+    const read = (value: unknown, path: string): unknown =>
+      path.split(".").reduce<unknown>(
+        (current, key) =>
+          typeof current === "object" && current !== null
+            ? (current as Record<string, unknown>)[key]
+            : undefined,
+        value,
+      )
+
+    for (const path of [
+      "nav.agentTeam",
+      "titles.agents",
+      "more.agents",
+      "agents.subtitle",
+      "agents.tabs.agents",
+      "agents.tabs.skills",
+      "agents.forbidden",
+      "agents.firstPageHint",
+      "agents.create.agent",
+      "agents.create.skill",
+      "agents.form.slug",
+      "agents.form.title",
+      "agents.form.description",
+      "agents.form.goal",
+      "agents.form.stages",
+      "agents.form.stacks",
+      "agents.form.skills",
+      "agents.form.enabled",
+      "agents.form.slugInvalid",
+      "agents.form.titleRequired",
+      "agents.form.titleTooLong",
+      "agents.form.descriptionTooLong",
+      "agents.form.goalRequired",
+      "agents.form.goalTooLong",
+      "agents.form.skillsLimit",
+      "agents.skills.titleRequired",
+      "agents.skills.titleTooLong",
+      "agents.skills.descriptionTooLong",
+      "agents.skills.bodyTooLong",
+      "agents.delete.agentTitle",
+      "agents.delete.agentText",
+      "agents.delete.skillTitle",
+      "agents.delete.skillText",
+      "agents.delete.confirm",
+    ]) {
+      expect(typeof read(ru, path), `ru ${path}`).toBe("string")
+      expect(typeof read(en, path), `en ${path}`).toBe("string")
+    }
+    for (const stage of ["intake", "spec", "spec_critic", "plan", "build", "review", "verify", "accept"]) {
+      expect(typeof read(ru, `agents.stages.${stage}`), `ru agents.stages.${stage}`).toBe("string")
+      expect(typeof read(en, `agents.stages.${stage}`), `en agents.stages.${stage}`).toBe("string")
+    }
+    for (const stack of [
+      "typescript",
+      "react",
+      "node",
+      "rust",
+      "java",
+      "kotlin",
+      "infra",
+      "tests",
+      "docs",
+      "other",
+    ]) {
+      expect(typeof read(ru, `agents.stacks.${stack}`), `ru agents.stacks.${stack}`).toBe("string")
+      expect(typeof read(en, `agents.stacks.${stack}`), `en agents.stacks.${stack}`).toBe("string")
+    }
+    expect(read(ru, "nav.agentTeam")).toBe("Команда агентов")
+    expect(read(en, "nav.agentTeam")).toBe("Agent team")
+    expect(read(ru, "titles.agents")).toBe("Команда агентов")
+    expect(read(ru, "more.agents")).toBe("Команда агентов")
+  })
+
   it("carries the intent workspace keys in both languages", () => {
     const read = (value: unknown, path: string): unknown =>
       path.split(".").reduce<unknown>(

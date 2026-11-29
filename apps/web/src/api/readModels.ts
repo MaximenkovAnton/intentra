@@ -6,9 +6,12 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
-import { api, unwrapResponse } from "./client"
+import { api, expectNoContent, unwrapResponse } from "./client"
 import { queryKeys } from "./queries"
 import type {
+  AgentList,
+  CreateAgentBody,
+  CreateSkillInput,
   IntentMessagePage,
   IntentOverview,
   IntentStatus,
@@ -20,9 +23,12 @@ import type {
   RunnerDetail,
   RunnerList,
   RunnerSummaryList,
+  SkillList,
   SpecVersionList,
   StageKindValue,
+  UpdateAgentInput,
   UpdateMeInput,
+  UpdateSkillInput,
 } from "./types"
 
 export type IntentFilters = {
@@ -44,6 +50,8 @@ export const readModelKeys = {
   intentOverview: (id: string) => ["intents", "overview", id] as const,
   intentMessages: (id: string) => ["intents", "messages", id] as const,
   specVersions: (id: string) => ["intents", "versions", id] as const,
+  adminAgents: ["admin", "agents"] as const,
+  adminSkills: ["admin", "skills"] as const,
 }
 
 export const meContextQueryOptions = queryOptions<MeContext>({
@@ -139,6 +147,131 @@ export const useProjectRunners = (projectKey: string) =>
       ),
     enabled: projectKey.length > 0,
   })
+
+export const useAgents = (enabled: boolean) =>
+  useQuery<AgentList>({
+    queryKey: readModelKeys.adminAgents,
+    queryFn: () =>
+      unwrapResponse(api.GET("/api/admin/agents", { params: { query: { limit: 50 } } })),
+    enabled,
+  })
+
+export const useSkills = (enabled: boolean) =>
+  useQuery<SkillList>({
+    queryKey: readModelKeys.adminSkills,
+    queryFn: () =>
+      unwrapResponse(api.GET("/api/admin/skills", { params: { query: { limit: 50 } } })),
+    enabled,
+  })
+
+const useCatalogueInvalidation = () => {
+  const queryClient = useQueryClient()
+  return {
+    queryClient,
+    invalidate: () => {
+      void queryClient.invalidateQueries({ queryKey: readModelKeys.adminAgents })
+      void queryClient.invalidateQueries({ queryKey: readModelKeys.adminSkills })
+    },
+  }
+}
+
+export const useCreateAgent = () => {
+  const { invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: (input: CreateAgentBody) =>
+      unwrapResponse(api.POST("/api/admin/agents", { body: input })),
+    onSuccess: invalidate,
+  })
+}
+
+export const useUpdateAgent = () => {
+  const { invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateAgentInput }) =>
+      unwrapResponse(api.PATCH("/api/admin/agents/{id}", { params: { path: { id } }, body: input })),
+    onSuccess: invalidate,
+  })
+}
+
+export const useSetAgentEnabled = () => {
+  const { queryClient, invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      unwrapResponse(
+        api.PATCH("/api/admin/agents/{id}", { params: { path: { id } }, body: { enabled } }),
+      ),
+    onMutate: async ({ id, enabled }) => {
+      await queryClient.cancelQueries({ queryKey: readModelKeys.adminAgents })
+      const previous = queryClient.getQueryData<AgentList>(readModelKeys.adminAgents)
+      queryClient.setQueryData<AgentList>(readModelKeys.adminAgents, (current) =>
+        current === undefined
+          ? current
+          : {
+              ...current,
+              items: current.items.map((agent) =>
+                agent.id === id ? { ...agent, enabled } : agent,
+              ),
+            },
+      )
+      return { previous }
+    },
+    onError: (_error, _input, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(readModelKeys.adminAgents, context.previous)
+      }
+    },
+    onSettled: invalidate,
+  })
+}
+
+export const useDeleteAgent = () => {
+  const { invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: (id: string) =>
+      expectNoContent(api.DELETE("/api/admin/agents/{id}", { params: { path: { id } } })),
+    onSuccess: invalidate,
+  })
+}
+
+export const useDetachAgentSkill = () => {
+  const { invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: ({ id, slug }: { id: string; slug: string }) =>
+      expectNoContent(
+        api.DELETE("/api/admin/agents/{id}/skills/{slug}", {
+          params: { path: { id, slug } },
+        }),
+      ),
+    onSuccess: invalidate,
+  })
+}
+
+export const useCreateSkill = () => {
+  const { invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: (input: CreateSkillInput) =>
+      unwrapResponse(api.POST("/api/admin/skills", { body: input })),
+    onSuccess: invalidate,
+  })
+}
+
+export const useUpdateSkill = () => {
+  const { invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateSkillInput }) =>
+      unwrapResponse(api.PATCH("/api/admin/skills/{id}", { params: { path: { id } }, body: input })),
+    onSuccess: invalidate,
+  })
+}
+
+export const useDeleteSkill = () => {
+  const { invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: (id: string) =>
+      expectNoContent(api.DELETE("/api/admin/skills/{id}", { params: { path: { id } } })),
+    onSuccess: invalidate,
+  })
+}
 
 export const useUpdateMe = () => {
   const queryClient = useQueryClient()
