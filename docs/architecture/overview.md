@@ -6,7 +6,8 @@ user's machine executes agent jobs locally. The control plane never receives cod
 transcripts or keys (privacy boundary, spec §3.3).
 
 Status: the v1 slice is implemented. The contracts package, the control plane (OIDC + RBAC,
-projects/members, intents and the front office, specs with AC/DoD and the mechanical critic, the
+projects/members, intents and the front office, specs with AC/DoD and the mechanical critic that
+asks the user when a contradiction cannot be resolved from decisions or code, the
 planner, the orchestrator with jobs/leases/verify/accept, the global agent and skill catalogue
 that selects an agent per stage and, for build tasks, per stack, memory, SSE, the RU/EN UI) and
 the Rust runner (transport, worktree/git, index, MCP, claims/gates/diff summary,
@@ -62,9 +63,11 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `requireAdmin` — and labels the instance profile in the UI.
 4. Intent flow: the user creates an intent → api runs stages (`intake`, `spec`, `spec_critic`,
    `plan`, `build`, `review`, `verify`, `accept`) and offers jobs to a runner → the runner
-   executes locally with the configured agent runtime → statuses, findings, verdicts and a
-   content-free diff summary come back → the human accepts. When a job is created, the
-   orchestrator selects an agent from the global catalogue by stage — a build task also by its
+   executes locally with the configured agent runtime; the front office and the spec critic ask
+   the user a question when a contradiction or ambiguity cannot be resolved from memory, code or
+   accepted decisions, and an intent may ask as many questions as it needs → statuses, findings,
+   verdicts and a content-free diff summary come back → the human accepts. When a job is created,
+   the orchestrator selects an agent from the global catalogue by stage — a build task also by its
    plan `stack`, review by an optional `reviewLens` — except a build task whose plan entry has no
    `stack`, which runs with no agent section and the unchanged stage prompt. A matching agent
    section is prepended to the stage prompt and the agent's skill catalogue goes into the payload;

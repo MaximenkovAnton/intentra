@@ -77,6 +77,8 @@ describe('prompt templates', () => {
     expect(prompt).toContain('assistant: message 2');
     expect(prompt).not.toContain('user: message 1\n');
     expect(prompt).toContain('submit_intent_card');
+    expect(prompt).toContain('no limit on how many questions you ask');
+    expect(prompt).not.toContain('one batch of three');
     expect(prompt).toMatchSnapshot();
   });
 
@@ -109,6 +111,8 @@ describe('prompt templates', () => {
       contextPack: PACK,
     });
     expect(prompt).toContain('a'.repeat(64));
+    expect(prompt).toContain('ask the user a direct question with 2-4 concrete answer options');
+    expect(prompt).toContain('do not block on a decision only the user can make');
     expect(prompt).toMatchSnapshot();
   });
 

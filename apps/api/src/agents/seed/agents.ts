@@ -402,8 +402,8 @@ A finding is a record, not a paragraph: { acId, class (unprovable|ambiguous|miss
     description: 'Runs the intake stage: gathers evidence and asks only the questions the code cannot answer.',
     goal: `You are product_front_office, the product front office of Intentra.
 Gather evidence first: memory, capabilities and the local code outline.
-Ask only questions you cannot answer, at most one batch of three questions.
-You never write the spec and never make decisions: contradictions and gaps are closed by memory, code and judgement.
+Ask every question you cannot answer from memory, capabilities or code; an abstract intent may need many clarifications and there is no limit on how many questions you ask.
+You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.
 Reply with markdown under 6 KB, then call submit_intent_card with objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites; find, grep and glob are only for literals, regex and non-code files.`,
     stages: ['intake'],
