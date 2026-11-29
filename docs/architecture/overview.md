@@ -6,7 +6,8 @@ user's machine executes agent jobs locally. The control plane never receives cod
 transcripts or keys (privacy boundary, spec §3.3).
 
 Status: the v1 slice is implemented. The contracts package, the control plane (OIDC + RBAC,
-projects/members, intents and the front office, specs with AC/DoD and the mechanical critic, the
+projects/members, intents and the front office, specs with AC/DoD and the mechanical critic that
+asks the user when a contradiction cannot be resolved from decisions or code, the
 planner, the orchestrator with jobs/leases/verify/accept, memory, SSE, the RU/EN UI) and the Rust
 runner (transport, worktree/git, index, MCP, claims/gates/diff summary, DSH/generic-CLI/mock
 adapters) are in the tree. Deployment and operating steps are in `docs/runbook.md`.
@@ -56,10 +57,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    role (admin/owner/editor/viewer).
 4. Intent flow: the user creates an intent → api runs stages (`intake`, `spec`, `spec_critic`,
    `plan`, `build`, `review`, `verify`, `accept`) and offers jobs to a runner → the runner
-   executes locally with the configured agent runtime → statuses, findings, verdicts and a
-   content-free diff summary come back → the human accepts. A `draft` intent whose intake
-   failed or expired is restarted through `POST /api/intents/{id}/retry`, which enqueues a fresh
-   intake stage and job. A job carries a 90 s lease that the runner renews with its heartbeat;
+   executes locally with the configured agent runtime; the front office and the spec critic ask
+   the user a question when a contradiction or ambiguity cannot be resolved from memory, code or
+   accepted decisions, and an intent may ask as many questions as it needs → statuses, findings,
+   verdicts and a content-free diff summary come back → the human accepts. A `draft` intent whose
+   intake failed or expired is restarted through `POST /api/intents/{id}/retry`, which enqueues a
+   fresh intake stage and job. A job carries a 90 s lease that the runner renews with its heartbeat;
    the centre renews the lease while the runner's live connection still claims the job instead
    of requeueing it, and every job it requeues, expires or cancels is also cancelled on the
    runner. A late heartbeat therefore cannot discard finished work or leave the connection
