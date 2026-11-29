@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Buffer } from 'node:buffer';
 import { desc, eq } from 'drizzle-orm';
-import type { IntentCard } from '@intentra/contracts';
+import type { IntentCard, PlanTask } from '@intentra/contracts';
+import { buildPrompt, verifyPrompt } from '../src/orchestrator/prompts.js';
 import {
   assembleFrontOfficePrompt,
   frontOfficePrompt,
@@ -26,6 +27,17 @@ import {
 import { dodRows, intents, jobs, requirements, specs } from '../src/db/schema.js';
 import { startVerify } from '../src/orchestrator/flow.js';
 import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
+import { createLogger } from '../src/logger.js';
+
+const TASK: PlanTask = {
+  id: 'api',
+  title: 'Add the route',
+  spec: 'Implement the route.',
+  paths: ['apps/api/src'],
+  acceptance: ['AC-1'],
+  dependsOn: [],
+  reviewLens: 'code-reviewer',
+};
 
 const CARD: IntentCard = {
   objective: 'Give a product owner a reviewed spec from a conversation.',
@@ -133,6 +145,25 @@ describe('prompt templates', () => {
     expect(seen).toEqual(['project-1:intent-1:Turn intents into reviewed specs']);
     expect(prompt).toContain('### Decisions');
   });
+
+  it('build scopes verification', () => {
+    const prompt = buildPrompt(TASK, '# Spec');
+    expect(prompt).toContain('## Verification');
+    expect(prompt).toContain(
+      'Run the linters and only the unit/integration tests affected by your change',
+    );
+    expect(prompt).toContain('do not run the full suite, e2e or architecture tests');
+    expect(prompt).toContain('Exceptions');
+    expect(prompt).toContain('Report the commands and exit codes');
+    expect(prompt).not.toContain('Run the project gates');
+    expect(prompt.startsWith('You are the build agent for Intentra.')).toBe(true);
+  });
+
+  it('verify runs the full suite', () => {
+    const prompt = verifyPrompt(['build', 'tests'], []);
+    expect(prompt).toContain('the full unit and integration suite, e2e and architecture tests');
+    expect(prompt).toContain('## Gates');
+  });
 });
 
 describe.skipIf(!hasDatabase)('verify prompt', () => {
@@ -196,6 +227,7 @@ describe.skipIf(!hasDatabase)('verify prompt', () => {
       events: harness.events,
       memory: harness.memory,
       now: harness.now,
+      logger: createLogger('silent'),
     };
     await startVerify(deps, intent);
 

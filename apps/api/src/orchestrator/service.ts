@@ -65,6 +65,7 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     events: deps.events,
     memory: deps.memory,
     now: deps.now,
+    logger: deps.logger,
     channels: deps.channels,
     cancelJob: (runnerId, jobId, reason) => {
       hub.cancelJob(runnerId, jobId, reason);

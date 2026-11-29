@@ -10,6 +10,7 @@ const CHANNELS = join(REPO_ROOT, 'apps/api/src/channels');
 const CONTRACTS = join(REPO_ROOT, 'packages/contracts/src');
 const WEB_CHANNELS = join(REPO_ROOT, 'apps/web/src/channels');
 const NOTIFICATION_SETTINGS_PAGE = join(REPO_ROOT, 'apps/web/src/pages/NotificationSettingsPage.tsx');
+const AGENT_PROMPT = join(REPO_ROOT, 'apps/api/src/agents/prompt.ts');
 
 const readSources = async (root: string): Promise<readonly { path: string; text: string }[]> => {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
@@ -124,5 +125,11 @@ describe('module boundaries', () => {
         'apps/api/src/channels/service.ts',
       ]),
     );
+  });
+
+  it('keeps the agent prompt renderer free of database access', async () => {
+    const source = await readFile(AGENT_PROMPT, 'utf8');
+    expect(source.length).toBeGreaterThan(0);
+    expect(source).not.toContain('../db/');
   });
 });
