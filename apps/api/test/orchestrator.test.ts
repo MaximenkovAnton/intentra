@@ -273,7 +273,9 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
   };
 
   const nextOffer = async (mock: MockRunner): Promise<{ jobId: string; stage: string }> => {
-    const message = await mock.next();
+    // A requeued or cancelled job may leave a job.cancel on the wire before the next offer.
+    let message = await mock.next();
+    while (text(message, 'type') === 'job.cancel') message = await mock.next();
     expect(text(message, 'type')).toBe('job.offer');
     return { jobId: text(message, 'jobId'), stage: text(message, 'stage') };
   };
@@ -698,7 +700,99 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     if (!expired || expired.stageId === null) throw new Error('expired job lost its stage');
     const [stage] = await harness.db.select().from(stages).where(eq(stages.id, expired.stageId));
     expect(stage?.status).toBe('failed');
-    await expect(mock.next(300)).rejects.toThrow('timeout');
+    const cancelled = await mock.next();
+    expect(text(cancelled, 'type')).toBe('job.cancel');
+    expect(text(cancelled, 'jobId')).toBe(offer.jobId);
+    expect(text(cancelled, 'reason')).toBe('lease expired');
+  }, 20_000);
+
+  it('renews the lease of a job a live runner still holds instead of requeueing it', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    await createIntentThroughApi(cookie);
+    const offer = await nextOffer(mock);
+    mock.send({ type: 'job.accept', jobId: offer.jobId });
+    await expect.poll(async () => (await currentJob(offer.jobId)).status).toBe('running');
+    const before = (await currentJob(offer.jobId)).leaseUntil?.getTime() ?? 0;
+
+    await harness.db
+      .update(jobs)
+      .set({ leaseUntil: new Date(Date.now() - 1000) })
+      .where(eq(jobs.id, offer.jobId));
+    const requeued = await harness.app.orchestrator.sweep();
+
+    expect(requeued).toBe(0);
+    const renewed = await currentJob(offer.jobId);
+    expect(renewed.status).toBe('running');
+    expect(renewed.leaseUntil?.getTime() ?? 0).toBeGreaterThan(before);
+
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: offer.jobId,
+      status: 'succeeded',
+      result: { card: INTENT_CARD },
+    });
+    expect((await nextOffer(mock)).stage).toBe('spec');
+  }, 20_000);
+
+  it('frees a connection that still claims a job the centre has requeued, then re-offers it', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    await createIntentThroughApi(cookie);
+    const offer = await nextOffer(mock);
+    mock.send({ type: 'job.accept', jobId: offer.jobId });
+    await expect.poll(async () => (await currentJob(offer.jobId)).status).toBe('running');
+
+    // A claim left behind by a requeue that bypassed the hub (an older control-plane process).
+    await harness.db
+      .update(jobs)
+      .set({ status: 'queued', runnerId: null, leaseUntil: null, nextAttemptAt: new Date(0) })
+      .where(eq(jobs.id, offer.jobId));
+    const requeued = await harness.app.orchestrator.sweep();
+    expect(requeued).toBe(0);
+
+    const cancel = await mock.next();
+    expect(text(cancel, 'type')).toBe('job.cancel');
+    expect(text(cancel, 'jobId')).toBe(offer.jobId);
+    const reoffered = await nextOffer(mock);
+    expect(reoffered.jobId).toBe(offer.jobId);
+
+    mock.send({ type: 'job.accept', jobId: reoffered.jobId });
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: reoffered.jobId,
+      status: 'succeeded',
+      result: { card: INTENT_CARD },
+    });
+    expect((await nextOffer(mock)).stage).toBe('spec');
+  }, 20_000);
+
+  it('stops a runner reporting on a job it no longer owns and keeps the connection usable', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const firstIntent = await createIntentThroughApi(cookie);
+    const offer = await nextOffer(mock);
+    mock.send({ type: 'job.accept', jobId: offer.jobId });
+    await expect.poll(async () => (await currentJob(offer.jobId)).status).toBe('running');
+
+    // The centre forgot the job without telling the connection, as a lost requeue did.
+    await harness.db
+      .update(jobs)
+      .set({ status: 'cancelled', finishedAt: new Date() })
+      .where(eq(jobs.id, offer.jobId));
+    mock.send({ type: 'job.event', seq: 1, jobId: offer.jobId, event: { type: 'usage', inputTokens: 5 } });
+
+    const cancel = await mock.next();
+    expect(text(cancel, 'type')).toBe('job.cancel');
+    expect(text(cancel, 'jobId')).toBe(offer.jobId);
+
+    await createIntentThroughApi(cookie);
+    const next = await nextOffer(mock);
+    expect(next.stage).toBe('intake');
+    expect(next.jobId).not.toBe(offer.jobId);
+    expect(firstIntent.length).toBeGreaterThan(0);
   }, 20_000);
 
   it('ignores a duplicate seq instead of replaying the message', async () => {

@@ -38,7 +38,11 @@ export interface RunnerHub {
   setHandler(handler: RunnerHubHandler): void;
   sessions(): RunnerConnectionView[];
   sendOffer(runnerId: string, offer: JobOffer): boolean;
-  sendCancel(runnerId: string, jobId: string, reason: string | undefined): boolean;
+  /**
+   * Tell the runner to stop a job the centre has requeued, expired or cancelled, and drop the
+   * connection's claim when it still holds it. Returns false when the runner is not connected.
+   */
+  cancelJob(runnerId: string, jobId: string, reason: string): boolean;
   sendAnswer(runnerId: string, answer: JobAnswer): boolean;
   online(runnerId: string): boolean;
   close(): void;
@@ -263,10 +267,12 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
       const connection = connections.get(runnerId);
       return connection !== undefined && send(connection.ws, offer);
     },
-    sendCancel: (runnerId, jobId, reason) => {
+    cancelJob: (runnerId, jobId, reason) => {
       const connection = connections.get(runnerId);
-      if (!connection) return false;
-      return send(connection.ws, { type: 'job.cancel', jobId, ...(reason === undefined ? {} : { reason }) });
+      if (connection === undefined) return false;
+      if (connection.activeJobId === jobId) connection.activeJobId = null;
+      send(connection.ws, { type: 'job.cancel', jobId, reason });
+      return true;
     },
     sendAnswer: (runnerId, answer) => {
       const connection = connections.get(runnerId);
