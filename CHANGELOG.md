@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Review convergence: a review pass now waits for every lens before it decides, so the first
+  `changes` no longer cancels the remaining reviewers; a changes pass carries all its findings and
+  reopens build only for the tasks those findings cover, instead of re-running the whole plan per
+  finding. A blocked review now carries its findings and, when resumed, reopens the build with
+  them instead of re-running the same reviewers on unchanged bytes, and a review approve is no
+  longer dropped while a sibling lens still has a blocking finding open.
+- The seeded review lenses name only finding classes the protocol accepts (`code-defect` was
+  listed in their instructions but rejected by the schema, which closed the runner socket).
+
 ## [0.3.0] - 2026-11-29
 
 ### Added
