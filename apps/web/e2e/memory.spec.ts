@@ -113,7 +113,7 @@ const collectConsoleErrors = (page: Page): string[] => {
 const assertPhoneLayout = async (page: Page, width: number, height: number): Promise<void> => {
   await page.setViewportSize({ width, height })
   await page.goto("/memory?project=alpha")
-  await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Alpha", level: 1 })).toBeVisible()
   await expect(page.getByText("The embedding cache returns a hit")).toBeVisible()
 
   const overflow = await page.evaluate(
@@ -137,12 +137,31 @@ const assertPhoneLayout = async (page: Page, width: number, height: number): Pro
   await expect(dialog).not.toBeVisible()
 }
 
+const assertProjectListLayout = async (
+  page: Page,
+  width: number,
+  height: number,
+): Promise<void> => {
+  await page.setViewportSize({ width, height })
+  await page.goto("/memory")
+  await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Alpha" })).toBeVisible()
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+  expect(overflow).toBe(0)
+}
+
 test("keeps the memory surface usable on a phone", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
   await installApi(page)
 
   await assertPhoneLayout(page, 390, 844)
   await assertPhoneLayout(page, 320, 568)
+  await assertProjectListLayout(page, 390, 844)
+  await assertProjectListLayout(page, 320, 568)
 
   expect(consoleErrors).toEqual([])
 })

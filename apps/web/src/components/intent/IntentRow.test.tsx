@@ -80,6 +80,21 @@ describe("IntentRow", () => {
     expect(document.querySelector(".p-intent-row time")).toBeNull()
   })
 
+  it("renders a row action next to the summary", () => {
+    render(
+      <IntentRow
+        title="Собирать UI"
+        href="/intents/i1"
+        states={STATES}
+        dotsLabel="Прогресс 4 из 10, есть работа в процессе"
+        actions={<button type="button">Открыть деталь</button>}
+      />,
+    )
+
+    expect(screen.getByRole("button", { name: "Открыть деталь" })).toBeInTheDocument()
+    expect(document.querySelector(".p-intent-row__actions")).not.toBeNull()
+  })
+
   it("renders a typed title link and drops the toggle when there is no subtree", () => {
     render(
       <IntentRow

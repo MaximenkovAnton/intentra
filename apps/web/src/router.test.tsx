@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query"
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { ChannelSettings } from "@intentra/contracts"
 import { ApiRequestError } from "./api/errors"
@@ -445,14 +445,20 @@ describe("authenticated routes", () => {
     expect(screen.queryByRole("heading", { name: "Alpha" })).toBeNull()
     intentsView.unmount()
 
-    installApiMock(appRoutes())
+    installApiMock({
+      ...appRoutes(),
+      "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
+    })
     const memoryView = renderApp("/projects/alpha/memory")
     await waitFor(() => {
       expect(memoryView.router.state.location.pathname).toBe("/memory")
     })
     expect((memoryView.router.state.location.search as { project?: string }).project).toBe("alpha")
-    expect(await screen.findByRole("heading", { name: "Память" })).toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: "Alpha" })).toBeNull()
+    expect(await screen.findByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("navigation", { name: "Навигационная цепочка" })).getByText("Alpha"),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Память" })).toBeNull()
   })
 
   it("validates and canonicalizes the intents search", async () => {

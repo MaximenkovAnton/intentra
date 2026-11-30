@@ -57,10 +57,10 @@ These are the routes registered in `src/router.tsx`:
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
 | `/runners` (`?runner=`) | all runners available to the user; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
-| `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
+| `/memory` (`?project=`) | memory entry: project rows through the shared `IntentRow`, then per-project search, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail | `GET /api/projects`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search` |
 | `/settings` | profile, the IANA time zone, language, theme, the animation preference and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 | `/settings/notifications` | notification settings: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
-| `/agents` | instance-admin agent team catalogue: Agents/Skills tabs, CRUD sheets, optimistic enable switch and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
+| `/agents` | instance-admin agent team catalogue: Agents/Skills tabs of shared `IntentRow` rows with an expandable detail (slug, stages, skills, description, goal or body) and a row enable switch, CRUD sheets and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
@@ -158,10 +158,13 @@ The OS `prefers-reduced-motion` rules take precedence over the preference.
 ## Memory
 
 `/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
-filter), the claim list from `GET /api/projects/:key/memory/bundle` (freshness, source, conflict, a
-detail sheet with the probe, expected result, verifier, commit and code reference), and the bounded
-graph from `GET /api/projects/:key/memory/graph` with node focus, a semantic list and the snapshot
-cap. `GET /api/memory/health` names the down service in a persistent banner while the Postgres
+filter), the claim list from `GET /api/projects/:key/memory/bundle` as shared `IntentRow`s (freshness,
+source and conflict in the row, a «Почему так» detail sheet with the probe, expected result, verifier,
+commit and code reference), and the bounded graph from `GET /api/projects/:key/memory/graph` with node
+focus, a semantic list and the snapshot cap. The project list and the project detail use the same rows;
+the detail carries a breadcrumb «Память › проект» and takes its heading from `GET /api/projects/:key`,
+so a project outside the first page of `GET /api/projects` still gets its name; a blank `?project=`
+falls back to the memory entry. `GET /api/memory/health` names the down service in a persistent banner while the Postgres
 reads stay usable; offline keeps the TanStack Query cache and offers «Обновить», viewers see «Только
 чтение и поиск». The «Контекст» tab (`/intents/:id/context`) renders the same claim list for one
 intent through `IntentMemoryBlock`; the legacy `/intents/:id/memory` URL redirects there. Claims are

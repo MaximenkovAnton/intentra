@@ -167,6 +167,21 @@ const openSkillsTab = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(await screen.findByRole("tab", { name: "Скиллы" }))
 }
 
+const rowGroup = async (title: string): Promise<HTMLElement> => {
+  const node = (await screen.findAllByText(title)).find((element) =>
+    element.classList.contains("p-intent-row__title"),
+  )
+  expect(node, `row ${title}`).toBeDefined()
+  return (node as HTMLElement).closest(".p-intent-row-item") as HTMLElement
+}
+
+const expandRow = async (
+  user: ReturnType<typeof userEvent.setup>,
+  group: HTMLElement,
+): Promise<void> => {
+  await user.click(within(group).getByRole("button", { name: "Показать детали" }))
+}
+
 const requestsTo = (fetchMock: ReturnType<typeof installApiMock>, path: string) =>
   fetchMock.mock.calls.filter(
     ([request]) => new URL(request.url, "http://localhost").pathname === path,
@@ -182,6 +197,7 @@ describe("AgentsPage", () => {
       await screen.findByRole("heading", { name: "Команда агентов", level: 1 }),
     ).toBeInTheDocument()
     expect(await screen.findByText("Java dev")).toBeInTheDocument()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(1)
     expect(screen.getByRole("tab", { name: "Скиллы" })).toBeInTheDocument()
     expect(document.title).toBe("Команда агентов — Intentra")
 
@@ -195,6 +211,41 @@ describe("AgentsPage", () => {
       expect(list.query.get("limit")).toBe("50")
     }
     view.unmount()
+  })
+
+  it("shows the agent badges and stages in the catalogue row", async () => {
+    await i18n.changeLanguage("ru")
+    installAdminApi({ agents: [agent, fallbackAgent], skills: [skill] })
+    renderWithProviders(<AgentsPage />)
+
+    const fallbackRow = await rowGroup("Fallback")
+    expect(within(fallbackRow).getAllByText("Fallback")).toHaveLength(2)
+    expect(within(fallbackRow).getByText("Встроенный")).toBeInTheDocument()
+    const agentRow = await rowGroup("Java dev")
+    expect(within(agentRow).getByText("Сборка")).toBeInTheDocument()
+  })
+
+  it("opens the agent row detail and hides it again", async () => {
+    await i18n.changeLanguage("ru")
+    installAdminApi({ agents: [agent], skills: [skill] })
+    renderWithProviders(<AgentsPage />)
+    const user = userEvent.setup()
+
+    const group = await rowGroup("Java dev")
+    expect(within(group).queryByText("java-dev")).toBeNull()
+    await expandRow(user, group)
+
+    expect(within(group).getByText("java-dev")).toBeInTheDocument()
+    expect(within(group).getByText("Java service developer")).toBeInTheDocument()
+    expect(within(group).getByText("Write Java services")).toBeInTheDocument()
+    const detail = group.querySelector(".p-row-detail") as HTMLElement
+    expect(within(detail).getByText("Сборка")).toBeInTheDocument()
+    expect(within(detail).getByText("spring-boot")).toBeInTheDocument()
+    expect(within(group).getByRole("button", { name: "Изменить" })).toBeInTheDocument()
+    expect(within(group).getByRole("button", { name: "Удалить" })).toBeInTheDocument()
+
+    await user.click(within(group).getByRole("button", { name: "Скрыть детали" }))
+    expect(within(group).queryByText("java-dev")).toBeNull()
   })
 
   it("shows the forbidden state and makes no admin request for a non-admin", async () => {
@@ -253,7 +304,9 @@ describe("AgentsPage", () => {
     renderWithProviders(<AgentsPage />)
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole("button", { name: "Изменить" }))
+    const group = await rowGroup("Java dev")
+    await expandRow(user, group)
+    await user.click(within(group).getByRole("button", { name: "Изменить" }))
     const sheet = await screen.findByRole("dialog", { name: "Агент Java dev" })
     const title = within(sheet).getByLabelText("Название")
     await user.clear(title)
@@ -290,7 +343,9 @@ describe("AgentsPage", () => {
     renderWithProviders(<AgentsPage />)
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole("button", { name: "Изменить" }))
+    const group = await rowGroup("Java dev")
+    await expandRow(user, group)
+    await user.click(within(group).getByRole("button", { name: "Изменить" }))
     const sheet = await screen.findByRole("dialog", { name: "Агент Java dev" })
     await user.click(within(sheet).getByRole("button", { name: "Сохранить" }))
 
@@ -309,11 +364,13 @@ describe("AgentsPage", () => {
     renderWithProviders(<AgentsPage />)
     const user = userEvent.setup()
 
-    const fallbackRow = (await screen.findByText("fallback")).closest("tr") as HTMLElement
+    const fallbackRow = await rowGroup("Fallback")
     expect(within(fallbackRow).getByRole("switch")).toBeDisabled()
+    await expandRow(user, fallbackRow)
     expect(within(fallbackRow).getByRole("button", { name: "Удалить" })).toBeDisabled()
 
-    const row = screen.getByText("Java dev").closest("tr") as HTMLElement
+    const row = await rowGroup("Java dev")
+    await expandRow(user, row)
     await user.click(within(row).getByRole("button", { name: "Удалить" }))
     const dialog = await screen.findByRole("dialog", { name: "Удалить агента?" })
     await user.click(within(dialog).getByRole("button", { name: "Удалить" }))
@@ -347,7 +404,7 @@ describe("AgentsPage", () => {
     renderWithProviders(<AgentsPage />)
     const user = userEvent.setup()
 
-    const row = (await screen.findByText("Java dev")).closest("tr") as HTMLElement
+    const row = await rowGroup("Java dev")
     const control = within(row).getByRole("switch")
     expect(control).toBeChecked()
     await user.click(control)
@@ -368,14 +425,14 @@ describe("AgentsPage", () => {
     renderWithProviders(<AgentsPage />)
     const user = userEvent.setup()
 
-    const row = (await screen.findByText("Java dev")).closest("tr") as HTMLElement
+    const row = await rowGroup("Java dev")
     await user.click(within(row).getByRole("switch"))
 
     const patches = requests(recorded, "PATCH", `/api/admin/agents/${agentId}`)
     expect(patches).toHaveLength(1)
     expect(patches[0]?.body).toEqual({ enabled: false })
-    await waitFor(() => {
-      const current = screen.getByText("Java dev").closest("tr") as HTMLElement
+    await waitFor(async () => {
+      const current = await rowGroup("Java dev")
       expect(within(current).getByRole("switch")).not.toBeChecked()
     })
   })
@@ -413,7 +470,8 @@ describe("AgentsPage", () => {
     const user = userEvent.setup()
 
     await openSkillsTab(user)
-    const row = (await screen.findByText("Spring Boot")).closest("tr") as HTMLElement
+    const row = await rowGroup("Spring Boot")
+    await expandRow(user, row)
     await user.click(within(row).getByRole("button", { name: "Удалить" }))
     const dialog = await screen.findByRole("dialog", { name: "Удалить скилл?" })
     await user.click(within(dialog).getByRole("button", { name: "Удалить" }))
@@ -431,7 +489,12 @@ describe("AgentsPage", () => {
     const user = userEvent.setup()
 
     await openSkillsTab(user)
-    const row = (await screen.findByText("Spring Boot")).closest("tr") as HTMLElement
+    const row = await rowGroup("Spring Boot")
+    await expandRow(user, row)
+    const detail = row.querySelector(".p-row-detail") as HTMLElement
+    expect(within(detail).getByText("spring-boot")).toBeInTheDocument()
+    expect(within(detail).getByText("Spring rules")).toBeInTheDocument()
+    expect(within(detail).getByText("Use beans.")).toBeInTheDocument()
     await user.click(within(row).getByRole("button", { name: "Изменить" }))
     const sheet = await screen.findByRole("dialog", { name: "Скилл Spring Boot" })
     const title = within(sheet).getByLabelText("Название")
