@@ -4324,6 +4324,7 @@ export interface paths {
                                 acceptance: string[];
                                 reviewLens: string;
                                 stack?: string;
+                                workflow?: string;
                             }[];
                         };
                     };
@@ -8237,6 +8238,7 @@ export interface components {
                 acceptance: string[];
                 reviewLens: string;
                 stack?: string;
+                workflow?: string;
             }[];
         };
         PlanTask: {
@@ -8250,6 +8252,7 @@ export interface components {
             acceptance: string[];
             reviewLens: string;
             stack?: string;
+            workflow?: string;
         };
         Job: {
             /** Format: uuid */

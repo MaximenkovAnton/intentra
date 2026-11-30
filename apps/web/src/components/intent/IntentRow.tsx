@@ -3,89 +3,118 @@ import { ChevronRightIcon } from "../../ui/icons"
 import { ProgressDots } from "../../ui/primitives/ProgressDots"
 import type { ProgressDotState } from "../../ui/primitives/ProgressDots"
 
-type IntentRowBaseProps = {
+export type IntentRowProps = {
   title: string
-  states: readonly ProgressDotState[]
-  dotsLabel: string
+  href?: string
+  link?: ReactNode
+  titleLink?: ReactNode
+  states?: readonly ProgressDotState[]
+  dotsLabel?: string
   time?: string
   timeTitle?: string
   toggleLabel?: string
   depth?: number
   expanded?: boolean
   onToggle?: () => void
+  subtitle?: ReactNode
+  children?: ReactNode
+  hasChildren?: boolean
   legend?: string
   legendRegress?: string
   legendTrigger?: string
   closeLabel?: string
 }
 
-export type IntentRowProps = IntentRowBaseProps &
-  (
-    | { href: string; titleLink?: never }
-    | { titleLink: ReactNode; href?: never }
-  )
-
-export const IntentRow = (props: IntentRowProps) => {
-  const {
-    title,
-    states,
-    dotsLabel,
-    time,
-    timeTitle,
-    toggleLabel,
-    depth = 0,
-    expanded = true,
-    onToggle,
-    legend,
-    legendRegress,
-    legendTrigger,
-    closeLabel,
-  } = props
+export const IntentRow = ({
+  title,
+  href,
+  link,
+  titleLink,
+  states,
+  dotsLabel,
+  time,
+  timeTitle,
+  toggleLabel,
+  depth = 0,
+  expanded = true,
+  onToggle,
+  subtitle,
+  children,
+  hasChildren = true,
+  legend,
+  legendRegress,
+  legendTrigger,
+  closeLabel,
+}: IntentRowProps) => {
+  const showToggle = hasChildren && onToggle !== undefined && toggleLabel !== undefined
   const classes = [
     "p-intent-row",
     expanded ? undefined : "p-intent-row--collapsed",
-    onToggle === undefined ? "p-intent-row--no-toggle" : undefined,
+    showToggle ? undefined : "p-intent-row--no-toggle",
     time === undefined ? "p-intent-row--no-time" : undefined,
   ]
     .filter(Boolean)
     .join(" ")
+
+  const titleNode =
+    link ??
+    titleLink ??
+    (href === undefined ? (
+      <span className="p-intent-row__title">{title}</span>
+    ) : (
+      <a className="p-intent-row__title" href={href}>
+        {title}
+      </a>
+    ))
+
   return (
-    <article className={classes} data-depth={depth}>
-      {props.href === undefined ? (
-        props.titleLink
-      ) : (
-        <a className="p-intent-row__title" href={props.href}>
-          {title}
-        </a>
+    <>
+      <article className={classes} data-depth={depth}>
+        <span className="p-intent-row__main">
+          {titleNode}
+          {subtitle === undefined ? null : (
+            <span className="p-intent-row__subtitle">{subtitle}</span>
+          )}
+        </span>
+        {states === undefined ? null : (
+          <span className="p-intent-row__dots">
+            <ProgressDots
+              states={states}
+              label={dotsLabel ?? title}
+              legend={legend}
+              legendRegress={legendRegress}
+              legendTrigger={legendTrigger}
+              closeLabel={closeLabel}
+            />
+          </span>
+        )}
+        {time === undefined ? null : (
+          <time className="p-intent-row__time" title={timeTitle}>
+            {time}
+          </time>
+        )}
+        {showToggle ? (
+          <button
+            type="button"
+            className={[
+              "p-intent-row__toggle",
+              expanded ? undefined : "p-intent-row__toggle--collapsed",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-expanded={expanded}
+            aria-label={toggleLabel}
+            onClick={onToggle}
+          >
+            <ChevronRightIcon />
+          </button>
+        ) : null}
+      </article>
+      {children === undefined ? null : (
+        <div className="p-intent-row__children" data-depth={depth + 1}>
+          {children}
+        </div>
       )}
-      <span className="p-intent-row__dots">
-        <ProgressDots
-          states={states}
-          label={dotsLabel}
-          legend={legend}
-          legendRegress={legendRegress}
-          legendTrigger={legendTrigger}
-          closeLabel={closeLabel}
-        />
-      </span>
-      {time === undefined ? null : (
-        <time className="p-intent-row__time" title={timeTitle}>
-          {time}
-        </time>
-      )}
-      {onToggle === undefined || toggleLabel === undefined ? null : (
-        <button
-          type="button"
-          className={["p-intent-row__toggle", expanded ? undefined : "p-intent-row__toggle--collapsed"]
-            .filter(Boolean)
-            .join(" ")}
-          aria-expanded={expanded}
-          aria-label={toggleLabel}
-          onClick={onToggle}
-        >
-          <ChevronRightIcon />
-        </button>
-      )}
-    </article>
+    </>
   )
 }

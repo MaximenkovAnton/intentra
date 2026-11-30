@@ -98,6 +98,16 @@ const UX_REFRESH_KEYS = [
   "channels.channels.inApp",
   "channels.quietHours.timezoneHint",
   "channels.quietHours.timezoneLink",
+  "titles.intentTask",
+  "intent.task.notFound",
+  "intent.task.backToExecution",
+  "intent.execution.workflowBadge",
+  "intent.execution.emptyTitle",
+  "intent.overview.positionEstablished",
+  "intent.context.participantsGap",
+  "intent.acceptance.noTime",
+  "intent.findings.title",
+  "intent.time.inState",
 ]
 
 const RETIRED_KEYS = [

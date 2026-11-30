@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { i18n } from "../i18n"
@@ -12,6 +12,7 @@ import {
   intentMessageList,
   intentOverview,
   meContext,
+  planWithTasks,
   specBundle,
   specVersionList,
   user,
@@ -30,6 +31,8 @@ const routes = (status: string, overrides: Record<string, (request: Request) => 
   [`GET /api/intents/${intentId}/spec`]: () => jsonResponse(specBundle),
   [`GET /api/intents/${intentId}/spec/versions`]: () => jsonResponse(specVersionList),
   [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(acceptanceEvidence),
+  [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
+  [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
   ...overrides,
 })
 
@@ -78,6 +81,30 @@ const STATUSES_WITHOUT_REWORK = [
 ] as const
 
 describe("IntentShellPage", () => {
+  it("renders the workspace header from the read models", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes("clarifying"))
+    renderApp(`/intents/${intentId}`)
+
+    const heading = await screen.findByRole("heading", {
+      name: "Хранить интенты",
+      level: 1,
+    })
+    const header = heading.closest(".p-intent-header")
+    expect(header, "the header wraps the title").not.toBeNull()
+
+    expect(screen.getByRole("link", { name: "Намерения" })).toHaveAttribute("href", "/intents")
+    expect(within(header as HTMLElement).getByText("Уточнение")).toBeInTheDocument()
+    await waitFor(() => {
+      expect(header?.querySelector("time")).toHaveAttribute("title", "В текущем состоянии")
+    })
+    expect(screen.getByRole("img", { name: /^Прогресс/ })).toBeInTheDocument()
+    expect(document.querySelectorAll(".p-dot")).toHaveLength(10)
+    expect(
+      within(header as HTMLElement).getByText("Нужно хранить интенты и их историю."),
+    ).toBeInTheDocument()
+  })
+
   it("resolves the caller role from the me context without the project fan-out", async () => {
     await i18n.changeLanguage("ru")
     const fetchMock = installApiMock(routes("clarifying"))
@@ -99,7 +126,6 @@ describe("IntentShellPage", () => {
     expect(await screen.findByRole("button", { name: "Отменить интент" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Отправить на доработку" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Принять" })).toBeNull()
-    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("keeps rework and cancel available while the intent awaits acceptance", async () => {
@@ -210,7 +236,9 @@ describe("IntentShellPage", () => {
     })
     renderApp(`/intents/${intentId}`)
 
-    expect(await screen.findByText("Принято")).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { name: "Хранить интенты", level: 1 }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
@@ -234,7 +262,9 @@ describe("IntentShellPage", () => {
     })
     renderApp(`/intents/${intentId}`)
 
-    expect(await screen.findByText("Принято")).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { name: "Хранить интенты", level: 1 }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
   })
 })

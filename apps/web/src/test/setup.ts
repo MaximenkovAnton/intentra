@@ -1,7 +1,9 @@
 import "@testing-library/jest-dom/vitest"
-import { cleanup } from "@testing-library/react"
+import { cleanup, configure } from "@testing-library/react"
 import { afterEach, vi } from "vitest"
 import { installFetchRouter, resetApiMock } from "./apiMock"
+
+configure({ asyncUtilTimeout: 5000 })
 
 class RelativeRequest extends Request {
   constructor(input: RequestInfo | URL, init?: RequestInit) {

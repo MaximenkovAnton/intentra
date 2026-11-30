@@ -244,81 +244,87 @@ const intentIndexRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentIndexRoute"),
 })
 
-const intentSpecRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "spec",
-  staticData: { titleKey: "titles.intentSpec" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentSpecRoute"),
-})
-
-const intentCriticRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "critic",
-  staticData: { titleKey: "titles.intentCritic" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentCriticRoute"),
-})
-
-const intentPlanRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "plan",
-  staticData: { titleKey: "titles.intentPlan" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentPlanRoute"),
-})
-
-const intentBuildRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "build",
-  staticData: { titleKey: "titles.intentBuild" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentBuildRoute"),
-})
-
-const intentMemoryRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "memory",
-  staticData: { titleKey: "titles.intentMemory" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentMemoryRoute"),
-})
-
-const intentEvidenceRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "evidence",
-  staticData: { titleKey: "titles.intentEvidence" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentEvidenceRoute"),
-})
-
-const intentReservedComponents = {
-  context: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentContextStub"),
-  execution: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentExecutionStub"),
-  acceptance: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentAcceptanceStub"),
-  office: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentOfficeStub"),
-} as const
-
 const intentContextRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "context",
   staticData: { titleKey: "titles.intentContext" },
-  component: intentReservedComponents.context,
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentContextRoute"),
 })
 
 const intentExecutionRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "execution",
   staticData: { titleKey: "titles.intentExecution" },
-  component: intentReservedComponents.execution,
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentExecutionRoute"),
 })
 
 const intentAcceptanceRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "acceptance",
   staticData: { titleKey: "titles.intentAcceptance" },
-  component: intentReservedComponents.acceptance,
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentAcceptanceRoute"),
 })
 
 const intentOfficeRoute = createRoute({
   getParentRoute: () => intentRoute,
   path: "office",
   staticData: { titleKey: "titles.intentOffice" },
-  component: intentReservedComponents.office,
+  component: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentOfficeStub"),
+})
+
+const intentSpecRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "spec",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
+  },
+})
+
+const intentCriticRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "critic",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
+  },
+})
+
+const intentPlanRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "plan",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
+  },
+})
+
+const intentBuildRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "build",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
+  },
+})
+
+const intentMemoryRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "memory",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/intents/$id/context", params: { id: params.id }, replace: true })
+  },
+})
+
+const intentEvidenceRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "evidence",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/intents/$id/acceptance", params: { id: params.id }, replace: true })
+  },
+})
+
+const intentTaskRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/intents/$id/tasks/$taskId",
+  staticData: { titleKey: "titles.intentTask" },
+  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentTaskRoute"),
 })
 
 const overviewRoute = createRoute({
@@ -461,6 +467,7 @@ export const routeTree = rootRoute.addChildren([
       intentAcceptanceRoute,
       intentOfficeRoute,
     ]),
+    intentTaskRoute,
     projectsRoute,
     projectRoute.addChildren([
       projectIndexRoute,

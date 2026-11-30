@@ -111,6 +111,40 @@ describe("repository documentation", () => {
     }
   })
 
+  it("documents the workspace tabs, the task route and the legacy redirects", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+
+    for (const route of [
+      "`/intents/:id`",
+      "`/intents/:id/context`",
+      "`/intents/:id/execution`",
+      "`/intents/:id/acceptance`",
+      "`/intents/:id/tasks/:taskId`",
+      "`/intents/:id/spec`",
+      "`/intents/:id/evidence`",
+    ]) {
+      expect(webUi, `web-ui.md must document ${route}`).toContain(route)
+    }
+
+    const compactWebUi = webUi.replace(/\s+/g, " ")
+    for (const redirect of [
+      "`/intents/:id/spec`, `/intents/:id/critic`, `/intents/:id/plan` and `/intents/:id/build` redirect to `/intents/:id/execution`",
+      "`/intents/:id/memory` redirects to `/intents/:id/context`",
+      "`/intents/:id/evidence` redirects to `/intents/:id/acceptance`",
+    ]) {
+      expect(compactWebUi, `web-ui.md must document the redirect ${redirect}`).toContain(redirect)
+    }
+
+    const executionAt = webUi.indexOf("### Execution hierarchy and the task page")
+    expect(executionAt).toBeGreaterThan(-1)
+    const executionEnd = webUi.indexOf("\n## ", executionAt + 1)
+    const execution = webUi.slice(executionAt, executionEnd === -1 ? undefined : executionEnd)
+    expect(execution).toContain("IntentRow")
+    expect(execution).toContain("workflow")
+    expect(execution).toContain("`/intents/:id/tasks/:taskId`")
+    expect(execution).toContain("`/intents/:id/execution`")
+  })
+
   it("documents the read-model contracts", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     const adr = readDoc("docs/adr/0003-read-model-contracts.md")

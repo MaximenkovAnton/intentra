@@ -51,6 +51,7 @@ tests:
 - apps/web/src/ui/primitives/ProgressDots.test.tsx
 - apps/web/src/ui/primitives/no-native-controls.test.ts
 - apps/web/src/theme/*.test.ts
+- apps/web/src/components/intent/IntentRow.test.tsx
 - `apps/web/e2e/pulse-a11y.spec.ts`
 
 The bundle budget that belongs to the same foundation is measured by
@@ -60,6 +61,15 @@ the `done | live | queued | regressed` states and its legend, `CodeChip` copies 
 showing a prefix, `Breadcrumbs` marks the current item, `Listbox` replaces the native select behind
 a `role="listbox"` keyboard contract, the card presentation of Checkbox/Switch/RadioGroup uses
 `.p-control--card`, and `IntentRow` composes the row anatomy (`components/intent/IntentRow.tsx`).
-`i18n/time.ts` owns the elapsed clock and the localized relative time. The truth of this capability map and
-of the development docs is checked by `apps/web/src/docs/docs.test.ts` and
-`apps/web/src/docs/capabilities.test.ts`.
+`i18n/time.ts` owns the elapsed clock and the localized relative time.
+
+The workspace extends `IntentRow` additively instead of adding a second row component: `href` is
+optional, and the row accepts a pre-rendered typed `link` node (the component stays router-free), a
+`subtitle`, `children`, `hasChildren` (default `true`) and an optional `states` (absent means no
+dots slot). The intent root, a plan task and a workflow step all render through the same anatomy,
+and the existing callers keep compiling. The extension adds no token, no primitive and no
+dependency, so the capability count stays at 12 and the row header fields — title, dots, time,
+collapse — keep their contract (`apps/web/src/components/intent/IntentRow.test.tsx`).
+
+The truth of this capability map and of the development docs is checked by
+`apps/web/src/docs/docs.test.ts` and `apps/web/src/docs/capabilities.test.ts`.

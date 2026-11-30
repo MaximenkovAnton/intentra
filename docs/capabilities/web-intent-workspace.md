@@ -5,24 +5,33 @@ owner: pulse-intent-workspace
 
 ## What it is
 
-The Pulse case file for one intent: header with the project and status, statement, stage rail with
-the truthful position, «Сейчас», «Требует вас», spec summary, memory preview, changed files, the
-truthful acceptance card and «Дальше», composed from the read models with per-block states, plus
-the seven deep-linked tabs — overview, spec, critic, plan, build, memory and evidence — the
-`?office=1` front-office drawer, the escalation answer sheet and the mobile sticky action.
+The intent workspace: one header (breadcrumb «Намерения › …», `h1`, state badge, time-in-state,
+ten progress dots and the intent `statement`) over four routed tabs — «Обзор» at `/intents/:id`,
+«Контекст», «Исполнение» and «Приёмка». «Обзор» shows the truthful current position (established,
+now, next, attention); «Контекст» holds the request, objective and success signals, the scope
+bounds, clarifications, decisions, memory and participants with no fabricated values;
+«Исполнение» renders one data-driven hierarchy — intent root → plan tasks → each task's workflow
+steps — through the shared `IntentRow`; «Приёмка» is the acceptance surface: DoD rows ordered
+time/duration-first with one status column at the right, gates, verdicts, the spec version with its
+sha256 prefix chip, metrics and findings behind disclosures, and the only «Принять» action. A task
+title opens the standalone lazy route `/intents/:id/tasks/:taskId`, which shows that task's
+workflow steps from its jobs plus its spec, dependencies, paths, review lens, acceptance criteria
+and the findings of its review job, with «К исполнению» returning to execution. Findings stay
+behind a secondary disclosure on «Приёмка» and on the task page. The six legacy tab URLs redirect
+to the canonical tabs (`/spec`, `/critic`, `/plan`, `/build` → `/execution`; `/memory` →
+`/context`; `/evidence` → `/acceptance`); the `?office=1` front-office drawer stays reachable from
+the header and «Контекст».
 
 ## Entry points
 
 entry points:
-- `apps/web/src/pages/IntentOverviewPage.tsx`
 - `apps/web/src/pages/IntentShellPage.tsx`
+- `apps/web/src/pages/IntentOverviewTab.tsx`
+- `apps/web/src/pages/IntentContextTab.tsx`
+- `apps/web/src/pages/IntentExecutionTab.tsx`
+- `apps/web/src/pages/IntentAcceptanceTab.tsx`
+- `apps/web/src/pages/IntentTaskPage.tsx`
 - `apps/web/src/pages/intentWorkspace.ts`
-- `apps/web/src/pages/IntentSpecTab.tsx`
-- `apps/web/src/pages/IntentCriticTab.tsx`
-- `apps/web/src/pages/IntentPlanTab.tsx`
-- `apps/web/src/pages/IntentBuildTab.tsx`
-- `apps/web/src/pages/IntentMemoryTab.tsx`
-- `apps/web/src/pages/IntentEvidenceTab.tsx`
 - `apps/web/src/components/intent`
 - `apps/web/src/api/readModels.ts`
 - `apps/web/src/styles/screens.css`
@@ -30,19 +39,21 @@ entry points:
 - `apps/web/src/pages/intentList.ts`
 - `apps/web/src/pages/OverviewPage.tsx`
 
+
 ## Tests
 
 tests:
-- `apps/web/src/pages/IntentOverviewPage.test.tsx`
-- `apps/web/src/pages/intentWorkspace.test.ts`
-- `apps/web/src/components/intent/FrontOfficeDrawer.test.tsx`
 - `apps/web/src/components/intent/IntentTabs.test.tsx`
-- `apps/web/src/pages/IntentSpecTab.test.tsx`
-- `apps/web/src/pages/IntentEvidenceTab.test.tsx`
-- `apps/web/src/pages/IntentPlanTab.test.tsx`
 - `apps/web/src/pages/IntentShellPage.test.tsx`
+- `apps/web/src/pages/IntentOverviewTab.test.tsx`
+- `apps/web/src/pages/IntentContextTab.test.tsx`
+- `apps/web/src/pages/IntentExecutionTab.test.tsx`
+- `apps/web/src/pages/IntentAcceptanceTab.test.tsx`
+- `apps/web/src/pages/IntentTaskPage.test.tsx`
+- `apps/web/src/pages/intentWorkspace.test.ts`
 - `apps/web/src/router.test.tsx`
 - `apps/web/src/pages/screens.a11y.test.tsx`
+- `apps/web/e2e/intent-workspace.spec.ts`
 - `apps/web/e2e/pulse-flows.spec.ts`
 - `apps/web/e2e/pulse-navigation.spec.ts`
 - `apps/web/src/pages/IntentsPage.test.tsx`
@@ -53,11 +64,18 @@ tests:
 
 ## Contract
 
-The screen composes the merged read models (`/api/intents/:id/overview`, `/messages`,
-`/spec/versions`, intent detail, spec, evidence with its `acceptance` block, findings, plan,
-memory) and the `/api/me/context` role; it adds no endpoint. Acceptance is truthful: the card reads
-`evidence.acceptance`, and without it the spec bundle is labelled as not verified. The drawer
-reuses the `Sheet` side variant; the routed tablist keeps every tab a real URL.
+The pages are thin mappers over the existing read models (`/api/intents/:id/overview`, intent
+detail, `/plan`, `/evidence` with its `acceptance` block, `/spec`, `/spec/versions`, `/findings`,
+`/memory`) and the role from `/api/me/context`; they add no endpoint. The first tree level is the
+intent, the second the plan tasks, the third the steps of the jobs whose `payload.taskId` names the
+task, ordered build before review; dots and time-in-state are computed client-side with the fixed
+`done | live | queued | regressed` vocabulary (ADR-0010), a failed task being a status subtitle,
+never a fifth dot. `PlanTask.workflow` is one optional slug (fallback `stack` → `reviewLens`); no
+planner produces it yet. Acceptance reads `evidence.acceptance` and remains truthful: without it
+the surface says so instead of inventing a verdict. `canManage` plus `awaiting_acceptance` gates
+«Принять» on «Приёмка» only; retry, cancel, resume and answer stay on the shell under `canEdit`.
+The legacy seven-tab case file, its six tab pages and the `AcceptanceCard` are deleted in the same
+change; the legacy URLs stay alive only through the redirects above.
 
 ## Shortcuts
 
@@ -65,6 +83,38 @@ reuses the `Sheet` side variant; the routed tablist keeps every tab a real URL.
   labelled. Upgrade: an endpoint serving a version body.
 - The file diff comes from the opaque `job.result` through `readDiffSummary`; no file content is
   fetched. Upgrade: a typed file-level diff in a read model.
+- Legacy tab URLs redirect instead of being deleted. Upgrade: remove the redirects once no
+  bookmark, doc or e2e reference names them.
+- The task route is a standalone sibling page with its own header. Upgrade: move it under
+  `intentRoute` and teach `IntentTabs` prefix matching if the task should render inside the
+  workspace chrome.
+- A plan task cannot own a plan task: the mock nests subtasks, but `PlanTask` has no parent/children
+  field and this change adds only `workflow`. The third tree level is the task's workflow and
+  `IntentRow.children` is ready for a nested plan. Upgrade: `PlanTask.parentId` (or nested
+  `children`) in a follow-up contract change.
+- No planner producer for `workflow`, so production uses the `stack` → `reviewLens` fallback.
+  Upgrade: the planner emits a slug from the future registry and `validatePlan` checks membership.
+- No intent-level task status in the read model: dots and task states are computed client-side
+  from plan, jobs and verdicts. Upgrade: a task summary in `IntentOverview` if the client cost ever
+  matters.
+- Breadcrumbs keep plain anchors; only a task-row title and «К исполнению» are typed links.
+  Upgrade: a link renderer on `Breadcrumbs` when a second caller needs typed breadcrumb
+  navigation.
+- The build diff summary keeps a secondary disclosure on the task page's build step, so removing
+  the Build tab does not silently drop the only diff view. Upgrade: a typed file-level diff read
+  model.
+- Full cursor accumulation, then a client-side reveal: upgrade at ~300 accessible intents or when
+  `GET /api/intents` gains `group`/`sort`/`q`.
+- «В очереди» means the pre-execution statuses (`draft`…`planned`), not "a job waiting for a
+  runner"; the list DTO has no active job. Upgrade: `activeJob` on `IntentSummary`.
+- The 4–7 dots are one aggregate live dot while building. Upgrade: a task-count summary on
+  `IntentSummary`.
+- Search matches the title only. Upgrade: `q` on `GET /api/intents` (the trigram indexes exist),
+  never `/api/search`.
+- Rejected and cancelled rows have no completion time: they show `—` after the accepted rows.
+  Upgrade: a `completedAt`/terminal-transition timestamp.
+- The reveal count is a module map for the SPA session. Upgrade: `sessionStorage` or a `shown` URL
+  param when a hard reload or a shareable height is required.
 
 ## Home Overview
 
@@ -80,11 +130,11 @@ the group and dots rules stay in `intentList.ts`.
 
 ## Reserved ux-refresh routes
 
-`/intents/:id/context`, `/intents/:id/execution`, `/intents/:id/acceptance` and
-`/intents/:id/office` are reserved by the foundation through `src/pages/RouteStubs.tsx`: they render
-inside the intent shell with no legacy tab selected (`#intent-panel-reserved`) and the honest
-`stub.message`. The legacy seven tabs and the `?office=1` drawer stay until their owners migrate;
-`src/router.test.tsx` and `src/components/intent/IntentTabs.test.tsx` hold the proof.
+Only `/intents/:id/office` is still reserved by the foundation through `src/pages/RouteStubs.tsx`:
+it renders inside the intent shell with no legacy tab selected (`#intent-panel-reserved`) and the
+honest `stub.message` until its owner migrates the front-office surface to a standalone page.
+`/intents/:id/context`, `/intents/:id/execution` and `/intents/:id/acceptance` are the live tabs
+above; `src/router.test.tsx` and `src/components/intent/IntentTabs.test.tsx` hold the proof.
 
 ## Intents index
 
@@ -98,18 +148,3 @@ a scroll sentinel with the reveal height kept per canonical search for Back. The
 lives in `apps/web/src/pages/intentList.ts` (`groupOf`, `groupIntents`, `dotsFor`, `dotsLabel`,
 `matchesQuery`, `canonicalSearch`, the reveal helpers), so `ux2-overview-page` can reuse the
 status→group and status→dots rules.
-
-## Shortcuts
-
-- Full cursor accumulation, then a client-side reveal: upgrade at ~300 accessible intents or when
-  `GET /api/intents` gains `group`/`sort`/`q`.
-- «В очереди» means the pre-execution statuses (`draft`…`planned`), not "a job waiting for a
-  runner"; the list DTO has no active job. Upgrade: `activeJob` on `IntentSummary`.
-- The 4–7 dots are one aggregate live dot while building. Upgrade: a task-count summary on
-  `IntentSummary`.
-- Search matches the title only. Upgrade: `q` on `GET /api/intents` (the trigram indexes exist),
-  never `/api/search`.
-- Rejected and cancelled rows have no completion time: they show `—` after the accepted rows.
-  Upgrade: a `completedAt`/terminal-transition timestamp.
-- The reveal count is a module map for the SPA session. Upgrade: `sessionStorage` or a `shown` URL
-  param when a hard reload or a shareable height is required.

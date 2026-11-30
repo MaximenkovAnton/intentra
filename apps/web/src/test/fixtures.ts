@@ -564,6 +564,71 @@ export const specVersionList = {
   ],
 }
 
+export const planWithTasks = {
+  tasks: [
+    {
+      id: "web-ui",
+      title: "Web UI",
+      spec: "Все экраны §10.",
+      dependsOn: [],
+      paths: ["apps/web/src"],
+      acceptance: ["AC-1"],
+      reviewLens: "test-reviewer",
+      stack: "typescript",
+      workflow: "frontend",
+    },
+  ],
+}
+
+export const reviewJob = {
+  id: "00000000-0000-4000-8000-000000000021",
+  intentId,
+  stageId: null,
+  runnerId: "00000000-0000-4000-8000-000000000007",
+  runtime: "dsh",
+  status: "succeeded",
+  payload: { kind: "review", taskId: "web-ui" },
+  result: null,
+  leaseUntil: null,
+  attempt: 1,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  startedAt: "2026-01-01T00:00:00.000Z",
+  finishedAt: "2026-01-01T00:00:00.000Z",
+}
+
+export const verdict = {
+  id: "00000000-0000-4000-8000-000000000022",
+  jobId: reviewJob.id,
+  role: "test-reviewer",
+  decision: "changes",
+  artifactSha256: "a".repeat(64),
+  round: 2,
+}
+
+export const finding = {
+  id: "00000000-0000-4000-8000-000000000023",
+  intentId,
+  jobId: reviewJob.id,
+  role: "code-reviewer",
+  acId: "AC-1",
+  class: "missing-evidence",
+  severity: "blocking",
+  requirement: "Вернуть клавиатурный обработчик",
+  evidence: "Кнопка перестала отвечать на пробел.",
+  requiredChange: "Вернуть обработчик клавиатуры.",
+  status: "open",
+  round: 1,
+}
+
+export const findingsList = { items: [finding], nextCursor: null }
+
+export const taskEvidence = {
+  ...buildEvidence,
+  jobs: [...buildEvidence.jobs, reviewJob],
+  verdicts: [verdict],
+  findings: [finding],
+}
+
 export const intentMemory = {
   claims: [
     {

@@ -38,12 +38,16 @@ These are the routes registered in `src/router.tsx`:
 | `/$` | public not-found surface | — |
 | `/today` (`?project=`) | legacy redirect to /overview, keeping `?project=` | — |
 | `/intents` (`?q=`, `?status=`, `?project=`, `?stage=`) | global intents index: one list grouped В работе → В очереди → Завершённые, a sticky panel with a title search, the three group filters, a project listbox, a stage listbox and «Новое намерение», and an 8+4 reveal from a scroll sentinel; `?status=` holds the three group ids; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=`/`?stage=` narrow; the cursor pages are accumulated client-side), `POST /api/projects/:key/intents` |
-| `/intents/:id` (`?office=1`) (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent case file overview and the seven deep-linked tabs; `?office=1` opens the front-office drawer | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
 | `/overview` (`?project=`) | canonical authenticated home: «Требует внимания» (escalations and awaiting acceptance), «В работе» (building/verifying title + ten dots), «Состояние системы» (the four real runner states) and «Последние результаты» (the three latest accepted) | `GET /api/today` and one `GET /api/intents?status=accepted` |
-| `/intents/:id/context` | reserved workspace Context surface inside the intent shell; no legacy tab is selected and the placeholder states that the section has no data yet | intent detail (shell only) |
-| `/intents/:id/execution` | reserved workspace Execution surface inside the intent shell | intent detail (shell only) |
-| `/intents/:id/acceptance` | reserved workspace Acceptance surface inside the intent shell | intent detail (shell only) |
+| `/intents/:id` (`?office=1`) | intent workspace «Обзор»: breadcrumb «Намерения › …», `h1`, state badge, time-in-state, ten dots and the `statement`; «Текущее положение» with «Что уже установлено», «Что происходит сейчас», «Какой шаг ожидается», «Требует вашего решения» and the link «Проверить результат» to the acceptance tab; `?office=1` or the header «Front Office» action opens the front-office drawer | intent detail, `GET /api/intents/:id/overview`, `/plan`, `/evidence`, `/me/context`; the `?office=1` drawer reads `/messages`; spec accept and the rework/cancel/retry/resume mutations |
+| `/intents/:id/context` | «Контекст» workspace tab: the request, objective and success signals, in-scope/out-of-scope bounds, clarifications and decisions, memory, the creator marked «Вы», the open-escalation count and the honest participants gap; no fabricated values | intent detail, `GET /api/intents/:id/evidence` (decisions), `/overview`, `/memory`, `/me/context` |
+| `/intents/:id/execution` | «Исполнение» workspace tab: one hierarchy — intent root → plan tasks → each task's workflow steps — through the shared `IntentRow`, workflow badge, collapse and a task-title link to the task page; the honest empty state when the plan has no tasks, and no universal Spec/Critic/Plan/Build list | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts, stages, gates), `/overview` (active job) |
+| `/intents/:id/acceptance` | «Приёмка» workspace tab: DoD rows (time/duration first, one status column at the right), gates, verdicts, the spec version with its sha256 prefix chip and body disclosure, metrics and findings behind disclosures, and the only «Принять» action (a manager of an `awaiting_acceptance` intent) | intent detail, `GET /api/intents/:id/evidence`, `/spec`, `/findings`, `/me/context`, `POST /api/intents/:id/accept` |
+| `/intents/:id/tasks/:taskId` | standalone lazy task page: breadcrumb «Намерения › … › Исполнение › <задача>», `h1`, workflow badge, «К исполнению», the task's workflow steps from its jobs (build before review) with the build diff summary behind a disclosure, its spec, dependencies, files, review lens, acceptance criteria and its review findings; an honest not-found state for an unknown task | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts), `/findings` |
 | `/intents/:id/office` | reserved Front Office page inside the intent shell; `?office=1` drawer stays until `ux2-front-office-participants` | intent detail (shell only) |
+| `/intents/:id/spec`, `/intents/:id/critic`, `/intents/:id/plan`, `/intents/:id/build` | legacy tab URLs redirect (`replace`) to `/intents/:id/execution` | — |
+| `/intents/:id/memory` | legacy tab URL redirects to `/intents/:id/context` | — |
+| `/intents/:id/evidence` | legacy tab URL redirects to `/intents/:id/acceptance` | — |
 | `/projects` | project list and creation from the shared context, with role and counts | `GET /api/me/context`, `POST /api/projects` |
 | `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
@@ -62,15 +66,34 @@ The project subtree is `/projects/:key` plus `members`, `settings` and `runners`
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
 redirects to `/intents?project=:key` and `/projects/:key/memory` redirects to `/memory?project=` with
 the project key.
-The intent subtree is `/intents/:id` plus `/intents/:id/spec`, `/intents/:id/critic`,
-`/intents/:id/plan`, `/intents/:id/build`, `/intents/:id/memory` and `/intents/:id/evidence`.
+The intent subtree is `/intents/:id` plus the three routed tabs `/intents/:id/context`,
+`/intents/:id/execution` and `/intents/:id/acceptance` beside «Обзор», the standalone task route
+`/intents/:id/tasks/:taskId`, and the reserved `/intents/:id/office`. Six legacy tab URLs stay alive
+as `beforeLoad` redirects with `replace: true`: `/intents/:id/spec`, `/intents/:id/critic`,
+`/intents/:id/plan` and `/intents/:id/build` redirect to `/intents/:id/execution`;
+`/intents/:id/memory` redirects to `/intents/:id/context`; `/intents/:id/evidence` redirects to
+`/intents/:id/acceptance`.
+
+### Execution hierarchy and the task page
+
+«Исполнение» renders one data-driven hierarchy instead of a fixed stage list: the intent root is
+the first `IntentRow`, each plan task is a child row with its workflow badge, dots and time, and
+expanding a task appends the steps of the jobs whose payload carries that `taskId`, build before
+review. Collapse hides a task's steps and flips `aria-expanded`; dots are computed from plan, jobs
+and verdicts with the four fixed states (a failed task is a status subtitle, not a fifth dot). A
+task title opens the standalone `/intents/:id/tasks/:taskId` page outside the workspace chrome: it
+reads the same plan, jobs and verdicts for that task and shows that task's workflow steps, spec,
+dependencies, files, review lens, acceptance criteria and review findings; «К исполнению» and the
+browser Back button return to `/intents/:id/execution`. The plan is flat — `PlanTask` has no
+parent/children field — so the third level is the task's own workflow and a nested plan is the
+documented gap; `IntentRow.children` is already ready for it.
 
 ## Planned (owner)
 
-No product route is planned: the notification inbox and the intent case file are registered (see
-the route table above). The inbox is owned by `pulse-notifications-inapp`; the intent overview case
-file and the `?office=1` front-office drawer are delivered by `pulse-intent-workspace`, and the index
-of `/intents/:id` renders the overview.
+No product route is planned: the notification inbox and the intent workspace are registered (see
+the route table above). The inbox is owned by `pulse-notifications-inapp`; the four workspace tabs
+and the task page are delivered by `pulse-intent-workspace`; the Front Office page stays reserved
+for `ux2-front-office-participants` and the `?office=1` drawer stays live until then.
 
 ## Read-model APIs
 
@@ -140,9 +163,10 @@ detail sheet with the probe, expected result, verifier, commit and code referenc
 graph from `GET /api/projects/:key/memory/graph` with node focus, a semantic list and the snapshot
 cap. `GET /api/memory/health` names the down service in a persistent banner while the Postgres
 reads stay usable; offline keeps the TanStack Query cache and offers «Обновить», viewers see «Только
-чтение и поиск». `/intents/:id/memory` renders the same claim list for one intent through
-`IntentMemoryBlock`. Claims are written only by the runner through the internal API, and
-`memory.updated` invalidates the `["memory"]` queries over the SSE stream.
+чтение и поиск». The «Контекст» tab (`/intents/:id/context`) renders the same claim list for one
+intent through `IntentMemoryBlock`; the legacy `/intents/:id/memory` URL redirects there. Claims are
+written only by the runner through the internal API, and `memory.updated` invalidates the
+`["memory"]` queries over the SSE stream.
 
 ## Roles
 
@@ -274,10 +298,10 @@ its deep link and closes and focuses or opens the matching route on click.
 
 ## Diff summary and privacy
 
-The Build tab renders `diffSummary` from the stored job result: file paths, statuses, additions
-and deletions, plus branch, commit, PR link and artifact links. It never renders file content,
-patches, logs or test output. `src/api/results.ts` parses that unknown JSON defensively and returns
-only those fields.
+The task page's build step renders `diffSummary` from the stored job result behind a secondary
+disclosure: file paths, statuses, additions and deletions, plus branch, commit, PR link and
+artifact links. It never renders file content, patches, logs or test output. `src/api/results.ts`
+parses that unknown JSON defensively and returns only those fields.
 
 ## Limits of this increment
 
@@ -324,10 +348,12 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   languages (with the 24 `landing-<width>-<theme>-<locale>.png` attachments), the aligned header
   switches, `Get started` → `/register`, the signed-in redirects and reduced motion;
   `e2e/full-flow.spec.ts` covers login → `/intents?project=alpha` →
-  intent creation → escalation answer → spec → build diff summary → accept, the legacy URL
-  redirect, and the viewer read-only checks, asserting no console errors and no password fields;
-  `e2e/agents.spec.ts` covers the instance-admin catalogue at 390/768/1200 px in RU and EN: the
-  zero-horizontal-scroll layout (including the phone create sheet) and the axe scan.
+  intent creation → escalation answer → the four workspace tabs → accept on «Приёмка», the legacy
+  URL redirect, and the viewer read-only checks, asserting no console errors and no password fields;
+  `e2e/intent-workspace.spec.ts` proves the workspace at 390 px without horizontal overflow and the
+  execution tree → task page → browser Back round-trip; `e2e/agents.spec.ts` covers the
+  instance-admin catalogue at 390/768/1200 px in RU and EN: the zero-horizontal-scroll layout
+  (including the phone create sheet) and the axe scan.
 
 Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
 `pnpm --filter @intentra/web build`, and `pnpm --filter @intentra/web budget` (run after `build`).
@@ -393,7 +419,8 @@ install remains a manual Chrome checklist. See `docs/adr/0008-pwa-offline-shell.
 | `e2e/pulse-states.spec.ts` | empty Overview with the create-project action, Overview error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
-| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/spec/build/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
+| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/workspace tabs/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
+| `e2e/intent-workspace.spec.ts` | the workspace surfaces (`/execution`, `/acceptance`) inside a 390 px viewport with the bottom navigation, and the task page opened from the execution tree and returned from with browser Back |
 
 Screenshots of the scanned surfaces at every width and theme are attached to each axe test and
 land in `apps/web/test-results`; the Playwright config also keeps `trace: on-first-retry` and

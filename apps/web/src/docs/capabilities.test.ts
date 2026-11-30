@@ -203,6 +203,20 @@ describe("capability map", () => {
     ]) {
       expect(delivered).toContain(path)
     }
+    for (const slot of ["href", "link", "subtitle", "children", "hasChildren", "states"]) {
+      expect(delivered, `web-design-system.md must record the ${slot} slot`).toContain(slot)
+    }
+    expect(delivered).toContain("apps/web/src/components/intent/IntentRow.test.tsx")
+
+    const workspaceSurface = read("docs/capabilities/web-intent-workspace.md")
+    for (const path of [
+      "apps/web/src/pages/IntentTaskPage.tsx",
+      "apps/web/src/pages/IntentExecutionTab.tsx",
+      "apps/web/src/pages/IntentAcceptanceTab.test.tsx",
+      "apps/web/e2e/intent-workspace.spec.ts",
+    ]) {
+      expect(workspaceSurface, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
   })
 
   it("maps ten capabilities including web-notifications", () => {

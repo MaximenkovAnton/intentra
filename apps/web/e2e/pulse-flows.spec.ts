@@ -30,7 +30,8 @@ test("Anton answers the escalation on a phone and accepts the same intent on a d
   await expect(page.getByRole("dialog")).toBeHidden()
 
   await page.setViewportSize({ width: 1200, height: 900 })
-  await expect(page.getByRole("heading", { name: "Приёмка" })).toBeVisible()
+  await page.getByRole("tab", { name: "Приёмка", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
   await expect(page.getByText("1 из 1")).toBeVisible()
   await page.getByRole("button", { name: "Принять", exact: true }).click()
   await expect.poll(() => state.acceptCalls).toBe(1)
@@ -39,7 +40,7 @@ test("Anton answers the escalation on a phone and accepts the same intent on a d
   expectNoConsoleErrors(consoleErrors)
 })
 
-test("Marina lands on the public page, signs in, reads the spec and accepts the intent", async ({
+test("Marina lands on the public page, signs in, follows the legacy tabs and accepts the intent", async ({
   page,
 }) => {
   const consoleErrors = collectConsoleErrors(page)
@@ -60,11 +61,14 @@ test("Marina lands on the public page, signs in, reads the spec and accepts the 
   expect(state.signedIn).toBe(true)
 
   await page.goto(`/intents/${intentId}/spec`)
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/execution$`))
+  await expect(page.locator('.p-intent-row[data-depth="1"]', { hasText: "Web UI" })).toBeVisible()
+
+  await page.goto(`/intents/${intentId}/evidence`)
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
   await expect(page.getByText("AC-1")).toBeVisible()
-  await expect(page.getByText("Интент создаётся и хранится.")).toBeVisible()
   await expect(page.getByText("src/intents.test.ts")).toBeVisible()
 
-  await page.goto(`/intents/${intentId}`)
   await page.getByRole("button", { name: "Принять", exact: true }).click()
   await expect.poll(() => state.acceptCalls).toBe(1)
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
@@ -94,10 +98,10 @@ test("Viktor finds the failed gate on the runner and sends the intent to rework"
   await expect(runnerSheet).toBeHidden()
 
   await page.goto(`/intents/${intentId}/evidence`)
-  await expect(page.getByRole("heading", { name: "Гейты" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "tests" })).toBeVisible()
-  await expect(page.getByRole("table").getByText("Провален")).toBeVisible()
-  await expect(page.getByText("0 из 1")).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
+  await expect(page.getByText("Проверки", { exact: true })).toBeVisible()
+  await expect(page.getByText("tests")).toBeVisible()
+  await expect(page.getByText("Провален").first()).toBeVisible()
 
   await page.goto(`/intents/${intentId}`)
   await page.getByRole("button", { name: "Отправить на доработку" }).click()
