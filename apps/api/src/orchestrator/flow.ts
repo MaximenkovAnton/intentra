@@ -16,6 +16,7 @@ import {
   artifacts,
   auditLog,
   decisions,
+  escalations,
   findings,
   intentMessages,
   intents,
@@ -47,8 +48,12 @@ import {
 import { recordAudit } from '../services/audit.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { planChoices } from '../agents/choices.js';
-import { EMPTY_CONTEXT_PACK } from '../prompts/context.js';
-import { frontOfficePrompt, specCriticPrompt, specWriterPrompt } from '../prompts/templates.js';
+import {
+  assembleFrontOfficePrompt,
+  assembleSpecCriticPrompt,
+  assembleSpecWriterPrompt,
+  type ResolvedQuestion,
+} from '../prompts/templates.js';
 import { EMPTY_AGENT_CONTEXT, resolveJobAgent, withJobAgent } from './agent-context.js';
 import {
   buildPrompt,
@@ -90,6 +95,10 @@ import {
 } from './jobs.js';
 
 const ORCHESTRATOR: Actor = { kind: 'system', id: 'orchestrator' };
+// A card with open questions sends the intake job back to the user instead of the spec stage.
+// Each retry can ask every remaining question in one round, so three attempts are enough; after
+// that the stage blocks and a human resume reopens the grill with the same questions.
+const INTAKE_QUESTION_ATTEMPTS = 3;
 
 const payloadOf = (kind: StageKind, prompt: string, extra: Partial<JobPayload> = {}): JobPayload => ({
   kind,
@@ -168,35 +177,89 @@ const latestSpecMd = async (deps: OrchestratorDeps, intentId: string): Promise<s
   return bundle?.spec.bodyMd ?? null;
 };
 
+// The grill reads the answers it already got. Escalations are the only record of the
+// question-and-answer loop: `intent_messages` carries the human's chat, not the cards.
+const escalationAnswers = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+): Promise<readonly ResolvedQuestion[]> => {
+  const rows = await deps.db
+    .select({
+      question: escalations.question,
+      options: escalations.options,
+      answerOption: escalations.answerOption,
+      answerNote: escalations.answerNote,
+      status: escalations.status,
+    })
+    .from(escalations)
+    .where(
+      and(
+        eq(escalations.intentId, intentId),
+        inArray(escalations.status, ['answered', 'expired']),
+      ),
+    )
+    .orderBy(escalations.createdAt);
+  return rows.map((row) => {
+    const option = row.options.find((item) => item.id === row.answerOption);
+    const answer = option?.label ?? row.answerOption ?? '(no answer)';
+    const note =
+      row.status === 'expired'
+        ? 'expired; the default was applied as an assumption'
+        : row.answerNote ?? undefined;
+    return {
+      question: row.question,
+      answer,
+      ...(note === undefined || note === '' ? {} : { note }),
+    };
+  });
+};
+
+interface IntakePromptOptions {
+  readonly openQuestions?: readonly string[];
+}
+
 const intakePrompt = async (
   deps: OrchestratorDeps,
   intent: IntentRow,
   agentSection: string,
+  options: IntakePromptOptions = {},
 ): Promise<string> => {
-  const messages = await deps.db
-    .select({ role: intentMessages.role, body: intentMessages.body })
-    .from(intentMessages)
-    .where(eq(intentMessages.intentId, intent.id))
-    .orderBy(desc(intentMessages.createdAt))
-    .limit(20);
-  return frontOfficePrompt({
+  const [messages, resolved, card] = await Promise.all([
+    deps.db
+      .select({ role: intentMessages.role, body: intentMessages.body })
+      .from(intentMessages)
+      .where(eq(intentMessages.intentId, intent.id))
+      .orderBy(desc(intentMessages.createdAt))
+      .limit(20),
+    escalationAnswers(deps, intent.id),
+    loadCard(deps, intent.id),
+  ]);
+  const open = options.openQuestions ?? [];
+  return assembleFrontOfficePrompt(deps.memory, {
+    projectId: intent.projectId,
+    intentId: intent.id,
     title: intent.title,
     statement: intent.statement,
     messages: messages.toReversed(),
-    contextPack: EMPTY_CONTEXT_PACK,
-    capabilities: [],
+    resolvedQuestions: resolved,
+    ...(card === null ? {} : { previousCard: card }),
+    ...(open.length === 0 ? {} : { openQuestions: open }),
     agentSection,
   });
 };
 
-export async function startIntake(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
+export async function startIntake(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  options: IntakePromptOptions = {},
+): Promise<void> {
   const stage = await startStageRow(deps, intent, 'intake');
   const agent = await resolveJobAgent(deps, { stage: 'intake' });
   await enqueueJob(
     deps,
     intent,
     stage,
-    payloadOf('intake', await intakePrompt(deps, intent, agent.agentSection), agent.payload),
+    payloadOf('intake', await intakePrompt(deps, intent, agent.agentSection, options), agent.payload),
   );
 }
 
@@ -278,30 +341,23 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
   const agent = await resolveJobAgent(deps, { stage: 'spec' });
   const stage = await startStageRow(deps, intent, 'spec');
   const previousSpec = await latestSpecRow(deps.db, intent.id);
-  await enqueueJob(
-    deps,
-    intent,
-    stage,
-    payloadOf(
-      'spec',
-      specWriterPrompt({
-        card,
-        acceptedDecisions: await acceptedDecisions(deps, intent.projectId, intent.id),
-        contextPack: EMPTY_CONTEXT_PACK,
-        agentSection: agent.agentSection,
-        previousSpec: previousSpec?.bodyMd ?? '',
-        findings: previous.map((row) => ({
-          ...(row.acId === null ? {} : { acId: row.acId }),
-          class: row.class,
-          severity: row.severity,
-          requirement: row.requirement,
-          ...(row.evidence === null ? {} : { evidence: row.evidence }),
-          ...(row.requiredChange === null ? {} : { requiredChange: row.requiredChange }),
-        })),
-      }),
-      agent.payload,
-    ),
-  );
+  const prompt = await assembleSpecWriterPrompt(deps.memory, {
+    projectId: intent.projectId,
+    intentId: intent.id,
+    card,
+    acceptedDecisions: await acceptedDecisions(deps, intent.projectId, intent.id),
+    agentSection: agent.agentSection,
+    previousSpec: previousSpec?.bodyMd ?? '',
+    findings: previous.map((row) => ({
+      ...(row.acId === null ? {} : { acId: row.acId }),
+      class: row.class,
+      severity: row.severity,
+      requirement: row.requirement,
+      ...(row.evidence === null ? {} : { evidence: row.evidence }),
+      ...(row.requiredChange === null ? {} : { requiredChange: row.requiredChange }),
+    })),
+  });
+  await enqueueJob(deps, intent, stage, payloadOf('spec', prompt, agent.payload));
 }
 
 const specCriticPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise<JobPayload> => {
@@ -311,25 +367,23 @@ const specCriticPayload = async (deps: OrchestratorDeps, intent: IntentRow): Pro
     resolveJobAgent(deps, { stage: 'spec_critic' }),
     latestRoundFindings(deps, intent.id, SPEC_CRITIC_ROLE),
   ]);
-  return payloadOf(
-    'spec_critic',
-    specCriticPrompt({
-      specMd: spec.bodyMd,
-      specSha256: spec.sha256,
-      acceptedDecisions: await acceptedDecisions(deps, intent.projectId, intent.id),
-      contextPack: EMPTY_CONTEXT_PACK,
-      previousFindings: previous.map((row) => ({
-        ...(row.acId === null ? {} : { acId: row.acId }),
-        class: row.class,
-        severity: row.severity,
-        requirement: row.requirement,
-        ...(row.evidence === null ? {} : { evidence: row.evidence }),
-        ...(row.requiredChange === null ? {} : { requiredChange: row.requiredChange }),
-      })),
-      agentSection: agent.agentSection,
-    }),
-    agent.payload,
-  );
+  const prompt = await assembleSpecCriticPrompt(deps.memory, {
+    projectId: intent.projectId,
+    intentId: intent.id,
+    specMd: spec.bodyMd,
+    specSha256: spec.sha256,
+    acceptedDecisions: await acceptedDecisions(deps, intent.projectId, intent.id),
+    previousFindings: previous.map((row) => ({
+      ...(row.acId === null ? {} : { acId: row.acId }),
+      class: row.class,
+      severity: row.severity,
+      requirement: row.requirement,
+      ...(row.evidence === null ? {} : { evidence: row.evidence }),
+      ...(row.requiredChange === null ? {} : { requiredChange: row.requiredChange }),
+    })),
+    agentSection: agent.agentSection,
+  });
+  return payloadOf('spec_critic', prompt, agent.payload);
 };
 
 export async function startSpecCritic(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
@@ -738,31 +792,76 @@ export async function resumeBlockedStage(
   if (stage === null || stage.status !== 'blocked') {
     throw new HttpError('CONFLICT', 'The latest stage is not blocked');
   }
-  if (stage.kind !== 'spec_critic' && stage.kind !== 'review') {
+  if (stage.kind !== 'intake' && stage.kind !== 'spec_critic' && stage.kind !== 'review') {
     throw new HttpError('CONFLICT', `Stage ${stage.kind} cannot be resumed`);
   }
   await assertNoActiveJob(deps, current.id);
-  const payloads =
-    stage.kind === 'spec_critic'
-      ? [await specCriticPayload(deps, current)]
-      : await reviewPayloads(deps, current);
+  if (stage.kind === 'review') {
+    const payloads = await reviewPayloads(deps, current);
+    const now = deps.now();
+    await recordAudit(deps.db, {
+      actorKind: 'user',
+      actorId: actor.id,
+      action: 'intent.stage.resume',
+      target: current.id,
+      meta: { stageId: stage.id, kind: stage.kind },
+    });
+    const [updated] = await deps.db
+      .update(stages)
+      .set({ status: 'running', startedAt: now, finishedAt: null, error: null, attempt: stage.attempt + 1 })
+      .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
+      .returning();
+    if (!updated) throw new HttpError('CONFLICT', 'The stage was resumed concurrently');
+    publishStage(deps, current, updated);
+    const resumed = await reload(deps, current.id);
+    for (const payload of payloads) await enqueueJob(deps, resumed, updated, payload);
+    return resumed;
+  }
+
+  // A blocked intake or spec_critic cannot make progress by re-running the same job: the spec
+  // critic would judge the same bytes again, and the intake would submit the same card. Resume
+  // means "give the stage its next real input": the grill asks the remaining questions, and the
+  // critic's findings go back to the writer. The blocked stage closes before the resume audit, so
+  // the round budget counts only the new work instead of the stage that already hit the limit.
+  const card = await loadCard(deps, current.id);
+  if (stage.kind === 'spec_critic' && card === null) {
+    throw new HttpError('CONFLICT', 'The intent card is missing; restart the intake stage');
+  }
+  const open = card?.openQuestions ?? [];
   const now = deps.now();
   await recordAudit(deps.db, {
     actorKind: 'user',
     actorId: actor.id,
     action: 'intent.stage.resume',
     target: current.id,
-    meta: { stageId: stage.id, kind: stage.kind },
+    meta: {
+      stageId: stage.id,
+      kind: stage.kind,
+      reopened: stage.kind === 'spec_critic' && open.length > 0 ? 'intake' : stage.kind,
+    },
   });
   const [updated] = await deps.db
     .update(stages)
-    .set({ status: 'running', startedAt: now, finishedAt: null, error: null, attempt: stage.attempt + 1 })
+    .set({
+      status: 'failed',
+      finishedAt: now,
+      error:
+        stage.kind === 'intake'
+          ? 'resumed: continue the grill'
+          : open.length > 0
+            ? 'resumed: the intent card has open questions; reopening the grill'
+            : 'resumed: rework the spec',
+    })
     .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
     .returning();
   if (!updated) throw new HttpError('CONFLICT', 'The stage was resumed concurrently');
   publishStage(deps, current, updated);
   const resumed = await reload(deps, current.id);
-  for (const payload of payloads) await enqueueJob(deps, resumed, updated, payload);
+  if (stage.kind === 'intake' || open.length > 0) {
+    await startIntake(deps, resumed, open.length > 0 ? { openQuestions: open } : {});
+  } else {
+    await startSpec(deps, resumed);
+  }
   return resumed;
 }
 
@@ -925,6 +1024,28 @@ async function onIntakeResult(
     await retryOrBlock(deps, job, 'intake result has no valid intent card');
     return;
   }
+  if (card.data.openQuestions.length > 0) {
+    // Persist the partial card: the next attempt reads it, and the UI shows what is still open.
+    await submitIntentCard(deps, ORCHESTRATOR, intent, card.data);
+    if (job.attempt >= INTAKE_QUESTION_ATTEMPTS) {
+      await finishJob(deps, job, 'failed');
+      await finishStageRow(
+        deps,
+        intent,
+        stage,
+        'blocked',
+        `intake left ${card.data.openQuestions.length} open questions; ask the user before the spec`,
+      );
+      return;
+    }
+    const agent = await resolveJobAgent(deps, { stage: 'intake' });
+    const prompt = await intakePrompt(deps, intent, agent.agentSection, {
+      openQuestions: card.data.openQuestions,
+    });
+    await updateJobPayload(deps, job.id, withJobAgent({ ...jobPayloadOf(job), prompt }, agent));
+    await retryOrBlock(deps, job, 'the intent card still has open questions; ask the user before submitting');
+    return;
+  }
   if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
   await submitIntentCard(deps, ORCHESTRATOR, intent, card.data);
   if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
@@ -962,10 +1083,11 @@ async function onSpecResult(
         and(eq(findings.intentId, intent.id), eq(findings.role, SPEC_CRITIC_ROLE), eq(findings.status, 'open')),
       );
     const agent = await resolveJobAgent(deps, { stage: 'spec' });
-    const prompt = specWriterPrompt({
+    const prompt = await assembleSpecWriterPrompt(deps.memory, {
+      projectId: intent.projectId,
+      intentId: intent.id,
       card,
       acceptedDecisions: await acceptedDecisions(deps, intent.projectId, intent.id),
-      contextPack: EMPTY_CONTEXT_PACK,
       agentSection: agent.agentSection,
       previousSpec: latest?.bodyMd ?? '',
       findings: open.map((row) => ({

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { Buffer } from 'node:buffer';
 import { desc, eq } from 'drizzle-orm';
 import type { IntentCard, PlanTask } from '@intentra/contracts';
 import { buildPrompt, planPrompt, reviewPrompt, verifyPrompt } from '../src/orchestrator/prompts.js';
@@ -9,12 +8,7 @@ import {
   specCriticPrompt,
   specWriterPrompt,
 } from '../src/prompts/templates.js';
-import {
-  CONTEXT_PACK_MAX_BYTES,
-  renderContextPack,
-  type ContextPack,
-  type MemoryContext,
-} from '../src/prompts/context.js';
+import { type ContextPack, type MemoryContext } from '../src/prompts/context.js';
 import {
   createHarness,
   hasDatabase,
@@ -53,11 +47,21 @@ const CARD: IntentCard = {
 };
 
 const PACK: ContextPack = {
-  decisions: ['Use OIDC only'],
-  claims: ['auth: OIDC verified at apps/api/src/auth/oidc.ts:1'],
-  capabilities: ['intents CRUD'],
-  traps: ['pino bans console'],
-  episodes: ['previous intent shipped'],
+  text: [
+    '### Decisions',
+    '- Use OIDC only',
+    '### Claims',
+    '- auth: OIDC verified at apps/api/src/auth/oidc.ts:1',
+    '### Capabilities',
+    '- intents CRUD',
+    '### Traps',
+    '- pino bans console',
+    '### Episodes',
+    '- previous intent shipped',
+  ].join('\n'),
+  bytes: 240,
+  degraded: false,
+  version: 1,
 };
 
 const messages = Array.from({ length: 21 }, (_, index) => ({
@@ -72,13 +76,14 @@ describe('prompt templates', () => {
       statement: 'Turn intents into reviewed specs',
       messages,
       contextPack: PACK,
-      capabilities: ['intents', 'spec'],
     });
     expect(prompt).toContain('assistant: message 2');
     expect(prompt).not.toContain('user: message 1\n');
     expect(prompt).toContain('submit_intent_card');
-    expect(prompt).toContain('no limit on how many questions you ask');
-    expect(prompt).not.toContain('one batch of three');
+    expect(prompt).toContain('Grill the user until the intent is decidable');
+    expect(prompt).toContain('openQuestions must be empty when you submit');
+    expect(prompt).toContain('### Decisions');
+    expect(prompt).not.toContain('## Capabilities\n(none)');
     expect(prompt).toMatchSnapshot();
   });
 
@@ -104,7 +109,7 @@ describe('prompt templates', () => {
     expect(prompt).toContain('Spec is missing DoD rows');
     expect(prompt).toContain('-> fix: Add one DoD row per acceptance criterion');
     expect(prompt).toContain('Type is exactly functional or nonfunctional');
-    expect(prompt).toContain('revise it instead of writing a new one');
+    expect(prompt).toContain('copy it and change only the clauses the findings name');
     expect(prompt).toContain('## Previous spec\n# Spec');
     expect(prompt).toContain('old wording');
     expect(prompt).toContain('(assumption: the user did not answer in time, the default was applied)');
@@ -145,28 +150,14 @@ describe('prompt templates', () => {
     expect(prompt).toContain('## Previous findings');
     expect(prompt).toContain('AC-1 has no DoD row');
     expect(prompt).toContain('-> fix: Add the DoD row');
-    expect(prompt).toContain('do not re-post a finding the revised spec satisfies');
-  });
-
-  it('caps the context pack at two kilobytes', () => {
-    const huge: ContextPack = {
-      decisions: Array.from({ length: 40 }, (_, index) => `decision ${index} ${'x'.repeat(200)}`),
-      claims: [],
-      capabilities: [],
-      traps: [],
-      episodes: [],
-    };
-    const rendered = renderContextPack(huge);
-    expect(Buffer.byteLength(rendered, 'utf8')).toBeLessThanOrEqual(CONTEXT_PACK_MAX_BYTES);
-    expect(rendered).toContain('decision 0');
-    expect(rendered).not.toContain('decision 39');
+    expect(prompt).toContain('close it when the revised spec satisfies it');
   });
 
   it('loads the context pack through the memory port', async () => {
     const seen: string[] = [];
     const memory: MemoryContext = {
       buildContextPack: async (query) => {
-        seen.push(`${query.projectId}:${query.intentId}:${query.query}`);
+        seen.push(`${query.projectId}:${query.intentId}:${query.stage ?? '-'}`);
         return PACK;
       },
     };
@@ -176,9 +167,8 @@ describe('prompt templates', () => {
       title: 'Intent-driven flow',
       statement: 'Turn intents into reviewed specs',
       messages: [],
-      capabilities: [],
     });
-    expect(seen).toEqual(['project-1:intent-1:Turn intents into reviewed specs']);
+    expect(seen).toEqual(['project-1:intent-1:intake']);
     expect(prompt).toContain('### Decisions');
   });
 

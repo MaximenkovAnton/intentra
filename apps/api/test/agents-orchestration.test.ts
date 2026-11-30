@@ -35,7 +35,6 @@ import {
   type JobRow,
 } from '../src/db/schema.js';
 import { seedAgentCatalog } from '../src/agents/seed/index.js';
-import { EMPTY_CONTEXT_PACK } from '../src/prompts/context.js';
 import { frontOfficePrompt } from '../src/prompts/templates.js';
 import { buildPrompt } from '../src/orchestrator/prompts.js';
 import {
@@ -226,13 +225,17 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     const intakeJob = await latestJobOf(empty.id, 'intake');
     expect(intakeJob.payload.agent).toBeUndefined();
     expect(intakeJob.payload.skills).toBeUndefined();
+    const intakePack = await harness.memory.buildContextPack({
+      projectId: empty.projectId,
+      intentId: empty.id,
+      stage: 'intake',
+    });
     expect(promptOf(intakeJob)).toBe(
       frontOfficePrompt({
         title: empty.title,
         statement: empty.statement,
         messages: [],
-        contextPack: EMPTY_CONTEXT_PACK,
-        capabilities: [],
+        contextPack: intakePack,
       }),
     );
     expect(promptOf(intakeJob).includes('## Agent')).toBe(false);
@@ -377,13 +380,17 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     const job = await latestJobOf(intent.id, 'intake');
     expect(job.payload.agent).toBeUndefined();
     expect(job.payload.skills).toBeUndefined();
+    const intakePack = await harness.memory.buildContextPack({
+      projectId: intent.projectId,
+      intentId: intent.id,
+      stage: 'intake',
+    });
     expect(promptOf(job)).toBe(
       frontOfficePrompt({
         title: intent.title,
         statement: intent.statement,
         messages: [],
-        contextPack: EMPTY_CONTEXT_PACK,
-        capabilities: [],
+        contextPack: intakePack,
       }),
     );
     expect(warn).toHaveBeenCalledTimes(1);

@@ -288,7 +288,11 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return offer.jobId;
   };
 
-  const seedBlockedSpecCritic = async (project: ProjectRow, createdBy: string): Promise<string> => {
+  const seedBlockedSpecCritic = async (
+    project: ProjectRow,
+    createdBy: string,
+    card: typeof INTENT_CARD = INTENT_CARD,
+  ): Promise<string> => {
     const [intent] = await harness.db
       .insert(intents)
       .values({
@@ -300,7 +304,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       })
       .returning();
     if (!intent) throw new Error('intent insert returned no row');
-    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: INTENT_CARD });
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: card });
     await harness.db.insert(specs).values({
       intentId: intent.id,
       version: 1,
@@ -728,7 +732,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(prompt).toContain('Type is exactly functional or nonfunctional');
     // The rewrite must start from the rejected spec, not from the card alone: a regeneration
     // changes every untouched criterion and gives the critic a new set of findings each round.
-    expect(prompt).toContain('revise it instead of writing a new one');
+    expect(prompt).toContain('copy it and change only the clauses the findings name');
     expect(prompt).toContain('## Previous spec');
     expect(prompt).toContain('Deliver a control plane that turns an intent into a mechanically reviewed spec.');
   }, 20_000);
@@ -855,7 +859,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(specRows).toHaveLength(1);
   }, 20_000);
 
-  it('resumes a blocked spec_critic stage with a fresh round budget', async () => {
+  it('reopens the spec writer for a blocked spec_critic stage', async () => {
     const { owner, project, cookie } = await setupProject();
     const intentId = await seedBlockedSpecCritic(project, owner.id);
     const mock = await connectRunner(cookie);
@@ -867,24 +871,97 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     });
     expect(response.statusCode).toBe(200);
 
-    const criticJob = await offerFor(mock, 'spec_critic');
+    // Re-running the critic on the same bytes would only repeat the verdict: the resume gives the
+    // stage its next real input, a revised spec.
+    const specJob = await offerFor(mock, 'spec');
     const running = await harness.db
       .select()
       .from(stages)
       .where(and(eq(stages.intentId, intentId), eq(stages.status, 'running')));
-    expect(running.map((row) => row.kind)).toEqual(['spec_critic']);
+    expect(running.map((row) => row.kind)).toEqual(['spec']);
     const audit = await harness.db
       .select()
       .from(auditLog)
       .where(and(eq(auditLog.action, 'intent.stage.resume'), eq(auditLog.target, intentId)));
     expect(audit).toHaveLength(1);
 
-    // The first rejection after a human resume is not the limit: the spec goes back to the writer.
+    mock.send({ type: 'job.spec', seq: 1, jobId: specJob, bodyMd: VALID_SPEC });
+    mock.send({ type: 'job.result', seq: 2, jobId: specJob, status: 'succeeded' });
+    const criticJob = await offerFor(mock, 'spec_critic');
     mock.send({ type: 'job.verdict', seq: 1, jobId: criticJob, role: 'spec_critic', decision: 'changes' });
     mock.send({ type: 'job.result', seq: 2, jobId: criticJob, status: 'succeeded' });
     const next = await nextOffer(mock);
     expect(next.stage).toBe('spec');
   }, 20_000);
+
+  it('reopens the grill when a blocked spec_critic card still has open questions', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const intentId = await seedBlockedSpecCritic(project, owner.id, {
+      ...INTENT_CARD,
+      openQuestions: ['Which documentation source is the truth after docs/ is deleted?'],
+    });
+    const mock = await connectRunner(cookie);
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    const [job] = await harness.db.select().from(jobs).where(eq(jobs.id, intakeJob));
+    const prompt = job === undefined ? '' : jobPayloadOf(job).prompt;
+    expect(prompt).toContain('Which documentation source is the truth after docs/ is deleted?');
+    expect(prompt).toContain('Grill the user until the intent is decidable');
+  }, 20_000);
+
+  it('sends an intake card with open questions back to the grill and blocks after three attempts', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+    const card = { ...INTENT_CARD, openQuestions: ['Which documentation source wins?'] };
+
+    let offer = await offerFor(mock, 'intake');
+    mock.send({ type: 'job.result', seq: 1, jobId: offer, status: 'succeeded', result: { card } });
+
+    await expect.poll(async () => (await currentJob(offer)).status).toBe('queued');
+    const retry = await currentJob(offer);
+    const retried = jobPayloadOf(retry).prompt;
+    expect(retried).toContain('Which documentation source wins?');
+    expect(retried).toContain('Ask the questions the resolved section does not already answer');
+
+    const [cardArtifact] = await harness.db
+      .select()
+      .from(artifacts)
+      .where(and(eq(artifacts.intentId, intentId), eq(artifacts.kind, 'intent_card')));
+    expect(cardArtifact?.meta).toMatchObject({ openQuestions: ['Which documentation source wins?'] });
+
+    await harness.db
+      .update(jobs)
+      .set({ nextAttemptAt: new Date(Date.now() - 1_000) })
+      .where(eq(jobs.id, offer));
+    await harness.app.orchestrator.dispatch();
+    offer = await offerFor(mock, 'intake');
+    mock.send({ type: 'job.result', seq: 1, jobId: offer, status: 'succeeded', result: { card } });
+    await expect.poll(async () => (await currentJob(offer)).status).toBe('queued');
+    await harness.db
+      .update(jobs)
+      .set({ nextAttemptAt: new Date(Date.now() - 1_000) })
+      .where(eq(jobs.id, offer));
+    await harness.app.orchestrator.dispatch();
+    offer = await offerFor(mock, 'intake');
+    mock.send({ type: 'job.result', seq: 1, jobId: offer, status: 'succeeded', result: { card } });
+
+    await expect
+      .poll(async () => {
+        const rows = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
+        return rows.map((row) => row.status);
+      })
+      .toContain('blocked');
+    const [stage] = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
+    expect(stage?.error).toContain('open questions');
+  }, 30_000);
 
   it('accepts a blocked spec as written and continues to the plan', async () => {
     const { owner, project, cookie } = await setupProject();
