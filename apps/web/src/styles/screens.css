@@ -575,3 +575,87 @@
     gap: var(--space-3);
   }
 }
+
+.p-intent-header__description {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+}
+
+.p-intent-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.p-intent-row__subtitle {
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+  font-weight: var(--font-weight-medium);
+}
+
+.p-intent-row__children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+.p-intent-tree {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.p-intent-tab-surface {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.p-intent-disclosure {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.p-intent-disclosure > summary {
+  cursor: pointer;
+  font-weight: var(--font-weight-medium);
+}
+
+.p-intent-acceptance-row__time {
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.p-intent-task-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.p-intent-task-header__eyebrow {
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.p-intent-task-header__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+@media (max-width: 767px) {
+  .p-intent-row__main {
+    grid-area: title;
+  }
+}
+

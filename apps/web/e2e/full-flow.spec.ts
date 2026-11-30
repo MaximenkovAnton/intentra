@@ -122,6 +122,47 @@ const emptyEvidence = {
     findingsByClass: {},
     gates: { pass: 1, fail: 0, skipped: 0 },
   },
+  acceptance: {
+    spec: { id: "00000000-0000-4000-8000-000000000009", version: 1 },
+    requirements: [
+      {
+        id: "00000000-0000-4000-8000-000000000010",
+        specId: "00000000-0000-4000-8000-000000000009",
+        acId: "AC-1",
+        text: "Интент создаётся и хранится.",
+        kind: "functional",
+        status: "met",
+      },
+    ],
+    dodRows: [
+      {
+        id: "00000000-0000-4000-8000-000000000011",
+        requirementId: "00000000-0000-4000-8000-000000000010",
+        acId: "AC-1",
+        testRef: "src/intents.test.ts",
+        probe: "pnpm test",
+        status: "pass",
+      },
+    ],
+    met: 1,
+    total: 1,
+  },
+}
+
+const plan = {
+  tasks: [
+    {
+      id: "web-ui",
+      title: "Web UI",
+      spec: "Экран рабочего пространства намерения.",
+      dependsOn: [],
+      paths: ["apps/web/src"],
+      acceptance: ["AC-1"],
+      reviewLens: "test-reviewer",
+      stack: "typescript",
+      workflow: "frontend",
+    },
+  ],
 }
 
 const specBundle = {
@@ -262,7 +303,7 @@ const installApi = async (
   await page.route(/\/api\/intents\/[0-9a-f-]+\/memory$/, (route) =>
     json(route, { claims: [], decisions: [] }),
   )
-  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, { tasks: [] }))
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, plan))
   await page.route(/\/api\/intents\/[0-9a-f-]+\/spec\/versions$/, (route) =>
     json(route, { items: [] }),
   )
@@ -341,7 +382,7 @@ const collectConsoleErrors = (page: Page): string[] => {
   return errors
 }
 
-test("signs in, creates an intent, answers the escalation, reads the spec and build, then accepts", async ({
+test("signs in, creates an intent, answers the escalation, reads the four tabs and accepts on acceptance", async ({
   page,
 }) => {
   const consoleErrors = collectConsoleErrors(page)
@@ -373,29 +414,27 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   await expect.poll(() => state.answerBody).not.toBeNull()
   expect(state.answerBody).toEqual({ escalationId, optionId: "sqlite" })
 
-  await page.locator(".p-intent-tab", { hasText: "Спека" }).click()
-  await expect(page.getByText("AC-1")).toBeVisible()
-  await expect(page.getByText("Интент создаётся и хранится.")).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Критерии приёмки и DoD" })).toBeVisible()
+  await page.getByRole("tab", { name: "Обзор", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}$`))
+  await expect(page.getByText("Что уже установлено")).toBeVisible()
 
-  await page.locator(".p-intent-tab", { hasText: "Критик" }).click()
-  await expect(page.getByText("Находки критика")).toBeVisible()
-  await page.locator(".p-intent-tab", { hasText: "Спека" }).click()
-
-  await page.locator(".p-intent-tab", { hasText: "Исполнение" }).click()
-  await expect(page.getByText("apps/web/src/App.tsx")).toBeVisible()
-  await expect(page.getByText("+12").first()).toBeVisible()
-  await expect(page.getByText("−3").first()).toBeVisible()
+  await page.getByRole("tab", { name: "Контекст", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/context$`))
   await expect(
-    page.getByText("Только имена файлов и количество строк: содержимое диффа в центр не попадает."),
+    page.getByText("Полная модель участников появится вместе с Front Office."),
   ).toBeVisible()
-  expect(await page.getByText(/diff --git/).count()).toBe(0)
-  expect(await page.locator('input[type="password"]').count()).toBe(0)
 
-  await page.locator(".p-intent-tab", { hasText: "Обзор" }).click()
-  await expect(page.getByRole("heading", { name: "Приёмка" })).toBeVisible()
+  await page.getByRole("tab", { name: "Исполнение", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/execution$`))
+  await expect(page.locator('.p-intent-row[data-depth="1"]', { hasText: "Web UI" })).toBeVisible()
+
+  await page.getByRole("tab", { name: "Приёмка", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
+  await expect(page.getByText("AC-1")).toBeVisible()
+  await expect(page.getByText("src/intents.test.ts")).toBeVisible()
   await page.getByRole("button", { name: "Принять", exact: true }).click()
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
+  expect(await page.locator('input[type="password"]').count()).toBe(0)
 
   expect(consoleErrors).toEqual([])
 })

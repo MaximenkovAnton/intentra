@@ -7,15 +7,15 @@ owner: pulse-memory
 
 The memory surface: project memory and intent memory — hybrid search over claims, specs, ACs,
 decisions, escalations and episodes, the claim list with freshness/source/conflict, the bounded
-claim graph with node focus, and the intent Memory tab. The surface names a degraded service, keeps
-cached claims while offline, and reports viewer read-only.
+claim graph with node focus, and the intent memory block on the workspace Context tab. The surface
+names a degraded service, keeps cached claims while offline, and reports viewer read-only.
 
 ## Entry points
 
 entry points:
 - apps/web/src/pages/MemorySurfacePage.tsx
 - apps/web/src/pages/ProjectMemoryPage.tsx
-- apps/web/src/pages/IntentMemoryTab.tsx
+- apps/web/src/pages/IntentContextTab.tsx
 - apps/web/src/components/memory
 - apps/web/src/api/queries.ts
 - apps/web/src/styles/memory.css
@@ -29,7 +29,7 @@ tests:
 - apps/api/test/memory-unit.test.ts
 - apps/web/src/components/memory/*.test.tsx
 - apps/web/src/pages/MemorySurfacePage.test.tsx
-- apps/web/src/pages/IntentMemoryTab.test.tsx
+- apps/web/src/pages/IntentContextTab.test.tsx
 - apps/web/src/pages/ProjectMemoryPage.test.tsx
 - apps/web/e2e/memory.spec.ts
 

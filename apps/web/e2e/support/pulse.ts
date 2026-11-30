@@ -148,6 +148,21 @@ export const evidence = (gateStatus: "pass" | "fail") => ({
       startedAt: "2026-01-01T00:01:00.000Z",
       finishedAt: "2026-01-01T00:02:00.000Z",
     },
+    {
+      id: "00000000-0000-4000-8000-000000000007",
+      intentId,
+      stageId: null,
+      runnerId,
+      runtime: "dsh",
+      status: "succeeded",
+      payload: { kind: "review", taskId: "web-ui" },
+      result: null,
+      leaseUntil: null,
+      attempt: 1,
+      createdAt: "2026-01-01T00:02:00.000Z",
+      startedAt: "2026-01-01T00:02:00.000Z",
+      finishedAt: "2026-01-01T00:03:00.000Z",
+    },
   ],
   gates: [
     {
@@ -196,6 +211,22 @@ export const evidence = (gateStatus: "pass" | "fail") => ({
     total: 1,
   },
 })
+
+export const plan = {
+  tasks: [
+    {
+      id: "web-ui",
+      title: "Web UI",
+      spec: "Экран рабочего пространства намерения.",
+      dependsOn: [],
+      paths: ["apps/web/src"],
+      acceptance: ["AC-1"],
+      reviewLens: "test-reviewer",
+      stack: "typescript",
+      workflow: "frontend",
+    },
+  ],
+}
 
 export const agent = {
   id: "00000000-0000-4000-8000-000000000030",
@@ -543,12 +574,27 @@ export const installPulseApi = async (
           runnerId,
           runtime: "dsh",
           status: state.gateStatus === "fail" ? "failed" : "succeeded",
-          payload: { kind: "build" },
+          payload: { kind: "build", taskId: "web-ui" },
           result: null,
           leaseUntil: null,
           attempt: 1,
           createdAt: stage.startedAt,
           startedAt: stage.startedAt,
+          finishedAt: stage.finishedAt,
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000007",
+          intentId,
+          stageId: null,
+          runnerId,
+          runtime: "dsh",
+          status: "succeeded",
+          payload: { kind: "review", taskId: "web-ui" },
+          result: null,
+          leaseUntil: null,
+          attempt: 1,
+          createdAt: stage.finishedAt,
+          startedAt: stage.finishedAt,
           finishedAt: stage.finishedAt,
         },
       ],
@@ -561,7 +607,7 @@ export const installPulseApi = async (
   await page.route(/\/api\/intents\/[0-9a-f-]+\/memory$/, (route) =>
     json(route, { claims: [], decisions: [] }),
   )
-  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, { tasks: [] }))
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, plan))
   await page.route(/\/api\/intents\/[0-9a-f-]+\/overview$/, (route) =>
     json(route, {
       intent: { ...intent, status: state.intentStatus },

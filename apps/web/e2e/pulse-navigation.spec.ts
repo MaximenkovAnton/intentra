@@ -32,10 +32,15 @@ test("opens the deep-linked intent tabs and the front-office drawer", async ({ p
   await installPulseApi(page, { role: "owner", signedIn: true })
 
   await page.goto(`/intents/${intentId}/spec`)
-  await expect(page.getByText("AC-1")).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/execution$`))
+  await expect(page.locator('.p-intent-row[data-depth="1"]', { hasText: "Web UI" })).toBeVisible()
+
+  await page.goto(`/intents/${intentId}/memory`)
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/context$`))
 
   await page.goto(`/intents/${intentId}/evidence`)
-  await expect(page.getByRole("heading", { name: "Гейты" })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
+  await expect(page.getByText("AC-1")).toBeVisible()
 
   await page.goto(`/intents/${intentId}?office=1`)
   await expect(page.getByRole("dialog", { name: "Фронт-офис" })).toBeVisible()

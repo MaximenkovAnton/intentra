@@ -28,6 +28,16 @@ const UX_REFRESH_KEYS = [
   "titles.intentExecution",
   "titles.intentAcceptance",
   "titles.intentOffice",
+  "titles.intentTask",
+  "intent.task.notFound",
+  "intent.task.backToExecution",
+  "intent.execution.workflowBadge",
+  "intent.execution.emptyTitle",
+  "intent.overview.positionEstablished",
+  "intent.context.participantsGap",
+  "intent.acceptance.noTime",
+  "intent.findings.title",
+  "intent.time.inState",
 ]
 
 const read = (resource: unknown, path: string): unknown =>

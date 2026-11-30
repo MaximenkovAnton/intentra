@@ -9,6 +9,10 @@ export const PlanTaskSchema = z.object({
   acceptance: z.array(z.string().min(1)).min(1),
   reviewLens: z.string().min(1),
   stack: z.string().min(1).max(32).optional(),
+  workflow: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,31}$/)
+    .optional(),
 });
 export type PlanTask = z.infer<typeof PlanTaskSchema>;
 

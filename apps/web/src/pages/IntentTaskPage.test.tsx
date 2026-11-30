@@ -1,0 +1,159 @@
+import { screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it } from "vitest"
+import { i18n } from "../i18n"
+import type { RouteHandler } from "../test/apiMock"
+import { installApiMock, jsonResponse } from "../test/apiMock"
+import {
+  emptyEvidence,
+  finding,
+  findingsList,
+  intentDetail,
+  intentId,
+  meContext,
+  planWithTasks,
+  taskEvidence,
+  user,
+} from "../test/fixtures"
+import { renderApp } from "../test/render"
+
+const baseRoutes = (overrides: Record<string, RouteHandler> = {}) => ({
+  "GET /api/auth/me": () => jsonResponse(user),
+  "GET /api/me/context": () => jsonResponse(meContext),
+  [`GET /api/intents/${intentId}`]: () => jsonResponse(intentDetail),
+  [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
+  [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(taskEvidence),
+  [`GET /api/intents/${intentId}/findings`]: () => jsonResponse(findingsList),
+  ...overrides,
+})
+
+const rowOf = (text: string): HTMLElement => {
+  const row = screen.getByText(text).closest(".p-intent-row")
+  if (!(row instanceof HTMLElement)) throw new Error(`row around ${text} is missing`)
+  return row
+}
+
+describe("IntentTaskPage", () => {
+  it("renders the task page from the plan", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(baseRoutes())
+    renderApp(`/intents/${intentId}/tasks/web-ui`)
+
+    expect(
+      await screen.findByRole("heading", { name: "Web UI", level: 1 }),
+    ).toBeInTheDocument()
+    const crumbs = screen.getByRole("navigation", { name: "Хлебные крошки" })
+    expect(within(crumbs).getByRole("link", { name: "Намерения" })).toHaveAttribute(
+      "href",
+      "/intents",
+    )
+    expect(within(crumbs).getByRole("link", { name: "Хранить интенты" })).toHaveAttribute(
+      "href",
+      `/intents/${intentId}`,
+    )
+    expect(within(crumbs).getByRole("link", { name: "Исполнение" })).toHaveAttribute(
+      "href",
+      `/intents/${intentId}/execution`,
+    )
+    expect(crumbs.querySelector('[aria-current="page"]')).toHaveTextContent("Web UI")
+    expect(screen.getByText("frontend workflow")).toHaveClass("badge")
+    expect(screen.getByRole("link", { name: "К исполнению" })).toHaveAttribute(
+      "href",
+      `/intents/${intentId}/execution`,
+    )
+  })
+
+  it("shows an honest not-found for an unknown task", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(baseRoutes())
+    renderApp(`/intents/${intentId}/tasks/unknown-task`)
+
+    expect(
+      await screen.findByRole("heading", { name: "Задача не найдена", level: 1 }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "К исполнению" })).toHaveAttribute(
+      "href",
+      `/intents/${intentId}/execution`,
+    )
+  })
+
+  it("builds the workflow steps from the task's jobs", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(taskEvidence),
+      }),
+    )
+    renderApp(`/intents/${intentId}/tasks/web-ui`)
+
+    expect(await screen.findByText("Сборка")).toBeInTheDocument()
+    const review = screen.getByText("Ревью")
+    expect(review).toBeInTheDocument()
+    for (const stage of ["Спека", "Критик", "План"]) {
+      expect(screen.queryByText(stage)).toBeNull()
+    }
+
+    const build = screen.getByText("Сборка")
+    expect(
+      build.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(within(rowOf("Сборка")).getByText("Готово")).toBeInTheDocument()
+
+    await userEvent.setup().click(screen.getByText(/Diff summary/))
+    const diffPath = screen.getByText("apps/web/src/App.tsx")
+    expect(diffPath.closest("details")).not.toBeNull()
+    expect(screen.getByText("+12")).toBeInTheDocument()
+    expect(screen.getByText("−3")).toBeInTheDocument()
+    expect(screen.queryAllByText("diff --git")).toHaveLength(0)
+  })
+
+  it("shows the task details, spec and acceptance criteria", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(emptyEvidence),
+        [`GET /api/intents/${intentId}/findings`]: () =>
+          jsonResponse({ items: [], nextCursor: null }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/tasks/web-ui`)
+
+    expect(
+      await screen.findByText("Шаги появятся, когда задача начнётся."),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Все экраны §10.")).toBeInTheDocument()
+    expect(screen.getByText("apps/web/src")).toBeInTheDocument()
+    expect(screen.getByText("test-reviewer")).toBeInTheDocument()
+    expect(screen.getByText("AC-1")).toBeInTheDocument()
+    expect(screen.getByText("Зависимости").nextElementSibling).toHaveTextContent("—")
+  })
+
+  it("shows its review findings on the task page", async () => {
+    await i18n.changeLanguage("ru")
+    const foreignFinding = {
+      ...finding,
+      id: "00000000-0000-4000-8000-000000000099",
+      jobId: "00000000-0000-4000-8000-000000000098",
+      requirement: "Чужая находка",
+    }
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(taskEvidence),
+        [`GET /api/intents/${intentId}/findings`]: () =>
+          jsonResponse({
+            items: [...findingsList.items, foreignFinding],
+            nextCursor: null,
+          }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/tasks/web-ui`)
+
+    const summary = await screen.findByText("Находки ревью")
+    await userEvent.setup().click(summary)
+    expect(screen.getByText("Вернуть клавиатурный обработчик")).toBeInTheDocument()
+    expect(screen.queryByText("Чужая находка")).toBeNull()
+    const disclosure = summary.closest("details")
+    if (disclosure === null) throw new Error("findings disclosure is missing")
+    expect(disclosure.querySelectorAll("li")).toHaveLength(1)
+  })
+})
