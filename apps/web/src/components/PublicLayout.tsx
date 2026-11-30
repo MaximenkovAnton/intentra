@@ -17,22 +17,26 @@ export const PublicLayout = ({ children }: { children?: ReactNode }) => {
         {t("common.skipToContent")}
       </a>
       <header className="p-public__header">
-        <a className="p-public__brand" href="/" aria-label={t("app.name")}>
-          <BrandLockup />
-        </a>
-        <div className="p-public__tools">
-          <LanguageSwitcher />
-          <ThemeToggle />
-          <a className="p-public__signin" href={LOGIN_HREF}>
-            {t("auth.signInShort")}
+        <div className="p-public__container p-public__header-inner">
+          <a className="p-public__brand" href="/" aria-label={t("app.name")}>
+            <BrandLockup />
           </a>
+          <div className="p-public__tools">
+            <LanguageSwitcher />
+            <ThemeToggle />
+            <a className="p-public__signin" href={LOGIN_HREF}>
+              {t("auth.signInShort")}
+            </a>
+          </div>
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="p-public__main">
         {children ?? <Outlet />}
       </main>
       <footer className="p-public__footer">
-        <p>{t("auth.providerNote")}</p>
+        <div className="p-public__container">
+          <p>{t("auth.providerNote")}</p>
+        </div>
       </footer>
     </div>
   )

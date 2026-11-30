@@ -82,6 +82,7 @@ const tokenLayerFiles = [
   "styles/base.css",
   "styles/primitives.css",
   "styles/public.css",
+  "styles/landing.css",
   "styles/screens.css",
   "styles/shell.css",
 ]

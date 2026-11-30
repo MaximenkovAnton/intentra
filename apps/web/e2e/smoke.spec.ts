@@ -103,7 +103,7 @@ test("opens the public landing, returns to the protected path and logs out", asy
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Скажите, что нужно. Получите проверенный код.",
+      name: "Расскажите Intentra, чего вы хотите достичь.",
     }),
   ).toBeVisible()
 

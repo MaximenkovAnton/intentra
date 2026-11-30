@@ -18,6 +18,7 @@ import { AuthErrorPage } from "./pages/AuthErrorPage"
 import { LandingPage } from "./pages/LandingPage"
 import { LoginPage } from "./pages/LoginPage"
 import { NotFoundPage } from "./pages/NotFoundPage"
+import { RegistrationPage } from "./pages/RegistrationPage"
 import { PublicLayout } from "./components/PublicLayout"
 import { RouteMetadata } from "./components/RouteMetadata"
 import { SignedInRedirect } from "./components/SignedInRedirect"
@@ -73,6 +74,20 @@ const landingRoute = createRoute({
   path: "/",
   staticData: { titleKey: "titles.landing" },
   component: LandingRouteComponent,
+})
+
+const RegistrationRouteComponent = () => (
+  <>
+    <SignedInRedirect />
+    <RegistrationPage />
+  </>
+)
+
+const registrationRoute = createRoute({
+  getParentRoute: () => publicLayoutRoute,
+  path: "/register",
+  staticData: { titleKey: "titles.register" },
+  component: RegistrationRouteComponent,
 })
 
 type LoginSearch = { returnTo?: string }
@@ -380,6 +395,7 @@ const notificationChannelsRoute = createRoute({
 export const routeTree = rootRoute.addChildren([
   publicLayoutRoute.addChildren([
     landingRoute,
+    registrationRoute,
     loginRoute,
     authErrorRoute,
     notFoundRoute,

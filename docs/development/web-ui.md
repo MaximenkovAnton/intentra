@@ -31,7 +31,8 @@ These are the routes registered in `src/router.tsx`:
 
 | Route | Screen | Data |
 |---|---|---|
-| `/` | public landing: hero, static live card, three steps, trust and privacy | — (signed-in → `/today`) |
+| `/` | public landing: hero with the illustrative product demo, problem, a new way to work, four steps, five ambition levels, trust and the final CTA | — (signed-in → `/today`); no new API call |
+| `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/today`) |
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
@@ -295,18 +296,25 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
 
 ## Tests
 
-- Unit/component (Vitest + Testing Library): `src/router.test.tsx` (public surfaces, 401 guard with
+- Unit/component (Vitest + Testing Library): `src/router.test.tsx` (public surfaces, the
+  `/register` route with its signed-in redirect, the single session probe from `/`, 401 guard with
   `returnTo`, boot error, pending screen, every authenticated route in the shell, legacy redirects,
   intent deep links, titles and `h1` focus), `src/auth/returnTo.test.ts`,
   `src/components/{SignedInRedirect,SessionExpiryRedirect}.test.tsx`,
-  `src/pages/{LandingPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
+  `src/pages/{LandingPage,RegistrationPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
   `src/components/shell/{AppShell,TopBar,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
   `src/pages/AgentsPage.test.tsx`, `src/components/agents/{AgentFormSheet,SkillFormSheet}.test.tsx`,
   `src/motion/motion.test.tsx`, and the doc/design gates `src/docs/{docs,capabilities,deploy}.test.ts`,
-  `src/styles/token-hygiene.test.ts`.
+  `src/styles/{landing,token-hygiene,tokens}.test.ts`.
+  The landing unit suite holds one `h1`, both CTAs, the seven-section order, the 4/5/3 counts, the
+  illustrative chip and footnote, the header controls, the landmarks and the zero `aria-live`.
 - End-to-end (Playwright, mocked API and mocked Pocket ID redirect): `e2e/smoke.spec.ts` proves the
   public landing, the 401 `returnTo` round-trip, the shell at 1280/900/390 px, scroll restoration,
-  language switch and logout; `e2e/full-flow.spec.ts` covers login → `/intents?project=alpha` →
+  language switch and logout; `e2e/landing.spec.ts` proves the hero and both CTAs, the seven
+  sections, the 1280 container with a dominant hero, six viewport widths in both themes and
+  languages (with the 24 `landing-<width>-<theme>-<locale>.png` attachments), the aligned header
+  switches, `Get started` → `/register`, the signed-in redirects and reduced motion;
+  `e2e/full-flow.spec.ts` covers login → `/intents?project=alpha` →
   intent creation → escalation answer → spec → build diff summary → accept, the legacy URL
   redirect, and the viewer read-only checks, asserting no console errors and no password fields;
   `e2e/agents.spec.ts` covers the instance-admin catalogue at 390/768/1200 px in RU and EN: the

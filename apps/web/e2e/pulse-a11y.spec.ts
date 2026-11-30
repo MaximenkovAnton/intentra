@@ -58,7 +58,7 @@ for (const width of [390, 1200]) {
       await setTheme(page, theme)
       await page.goto("/")
       await expect(
-        page.getByRole("heading", { name: "Скажите, что нужно. Получите проверенный код." }),
+        page.getByRole("heading", { name: "Расскажите Intentra, чего вы хотите достичь." }),
       ).toBeVisible()
       await scan(page, `landing at ${String(width)} px in the ${theme} theme`)
     }
