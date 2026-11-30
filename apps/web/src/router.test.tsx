@@ -218,12 +218,24 @@ describe("public entry", () => {
     const landing = renderApp("/")
     expect(
       await screen.findByRole("heading", {
-        name: "Скажите, что нужно. Получите проверенный код.",
+        name: "Расскажите Intentra, чего вы хотите достичь.",
       }),
     ).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Перейти к содержимому" })).toBeInTheDocument()
     expectNoShell()
     landing.unmount()
+
+    const register = renderApp("/register")
+    expect(
+      await screen.findByRole("heading", { name: "Регистрация", level: 1 }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("note")).toHaveTextContent("Регистрация пока закрыта")
+    expect(screen.getByRole("link", { name: "Войти через Pocket ID" })).toHaveAttribute(
+      "href",
+      "/api/auth/login?redirect=%2Ftoday",
+    )
+    expectNoShell()
+    register.unmount()
 
     const login = renderApp("/login")
     expect(await screen.findByRole("heading", { name: "Вход в Intentra" })).toBeInTheDocument()
@@ -245,6 +257,41 @@ describe("public entry", () => {
     expect(
       fetchMock.mock.calls.filter(([input]) => String(input.url).includes("/api/search")),
     ).toHaveLength(0)
+  })
+
+  it("issues only the session probe from the landing", async () => {
+    await i18n.changeLanguage("ru")
+    const fetchMock = installApiMock({ "GET /api/auth/me": AUTH_REQUIRED })
+    const view = renderApp("/")
+
+    expect(
+      await screen.findByRole("heading", { name: "Расскажите Intentra, чего вы хотите достичь." }),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    const paths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input.url), "http://localhost").pathname,
+    )
+    expect(paths.length).toBeGreaterThan(0)
+    expect(paths.every((path) => path === "/api/auth/me")).toBe(true)
+    expect(paths).not.toContain("/api/search")
+    view.unmount()
+  })
+
+  it("renders /register without a session and redirects a signed-in visitor", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": AUTH_REQUIRED })
+    const anonymous = renderApp("/register")
+    expect(
+      await screen.findByRole("heading", { name: "Регистрация", level: 1 }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("note")).toHaveTextContent("Регистрация пока закрыта")
+    anonymous.unmount()
+
+    installApiMock(appRoutes())
+    const signedIn = renderApp("/register")
+    await waitFor(() => expect(signedIn.router.state.location.pathname).toBe("/today"))
+    expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+    signedIn.unmount()
   })
 
   it("renders the not-found surface outside the auth guard", async () => {

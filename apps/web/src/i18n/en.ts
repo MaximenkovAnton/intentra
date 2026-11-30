@@ -26,6 +26,7 @@ export const en: typeof ru = {
   },
   titles: {
     landing: "Home",
+    register: "Registration",
     login: "Sign in",
     authError: "Sign-in error",
     notFound: "Page not found",
@@ -667,24 +668,143 @@ export const en: typeof ru = {
   },
 
   landing: {
-    h1: "Say what you need. Get verified code.",
+    h1: "Tell Intentra what you want to achieve.",
     subtitle:
-      "An intent becomes a verified increment: specification, build and acceptance share one loop.",
-    liveTitle: "Pulse",
-    liveStatus: "building",
-    liveElapsed: "02:14",
-    liveProgress: "3 of 4",
-    liveNote: "illustrative data",
-    stepsTitle: "How it works",
-    stepOneTitle: "Say it in words",
-    stepOneText: "An intent instead of a long brief: the front office asks only about irreversible choices.",
-    stepTwoTitle: "The system checks itself",
-    stepTwoText: "Spec, critic, plan, build and gates follow one contract.",
-    stepThreeTitle: "Accept the result",
-    stepThreeText: "You see the diff, the gates and the evidence, not promises.",
-    trustTitle: "Why this is safe",
-    trustCode: "Code, diffs and logs never leave your machine",
-    trustAuth: "Passwordless sign-in — Pocket ID",
+      "From simple everyday tasks to complex projects. Intentra turns your intentions into real, verified outcomes — without you having to manage every step.",
+    getStarted: "Get started",
+    earlyAccess: "Early access · registration is temporarily closed.",
+    sections: {
+      problem: {
+        label: "The problem",
+        title: "The tools got faster. Getting to the finish line is still on you.",
+        paragraph:
+          "AI can draft, design and code in seconds. But someone still has to decide what matters, choose the tools, sequence the work, check the output and chase the loose ends. That someone is you.",
+        points: {
+          tool: "Choosing the right tool",
+          order: "Keeping the work in order",
+          check: "Checking what came back",
+          loose: "Chasing the loose ends",
+        },
+      },
+      newWay: {
+        label: "A new way to work",
+        title: "You define the outcome. Intentra takes it from there.",
+        paragraph:
+          "Describe what you want to achieve in your own words. Intentra turns it into organised work, keeps it moving, and brings back a result you can inspect.",
+        diagram: {
+          intention: "Your intention",
+          organisation: "Intentra organises the work",
+          outcome: "Verified outcome",
+        },
+      },
+      howItWorks: {
+        title: "How it works",
+        steps: {
+          outcome: {
+            title: "Define your outcome",
+            text: "Describe what you want to achieve in your own words. Intentra asks only when a decision is truly yours.",
+          },
+          takesOver: {
+            title: "Intentra takes it from there",
+            text: "It breaks the outcome into work, chooses what is needed and keeps everything moving.",
+          },
+          informed: {
+            title: "Stay informed",
+            text: "Follow progress in plain language and step in when your decision matters.",
+          },
+          result: {
+            title: "Get the outcome",
+            text: "Receive the finished result with the checks and evidence that back it up.",
+          },
+        },
+      },
+      platform: {
+        title: "One platform. Any ambition.",
+        subtitle: "The same delegation model, from a personal task to a product.",
+        footnote: "Examples of what you can delegate — not completed projects.",
+        levels: {
+          personal: {
+            name: "Personal",
+            intent: "Plan a two-week family trip with stays and a day-by-day route.",
+            outcome: "A plan, bookings and a shared itinerary.",
+          },
+          content: {
+            name: "Content & websites",
+            intent: "Publish a launch site for my studio with a portfolio and schedule.",
+            outcome: "A responsive site, copy and checks.",
+          },
+          teams: {
+            name: "Professional teams",
+            intent: "Prepare the quarterly product review for the leadership team.",
+            outcome: "The deck, the data and a review-ready narrative.",
+          },
+          business: {
+            name: "New business",
+            intent: "Test a subscription coffee idea and prepare the launch.",
+            outcome: "A market view, an offer and a launch plan.",
+          },
+          software: {
+            name: "Software products",
+            intent: "Build a customer portal with sign-in and billing.",
+            outcome: "A working increment, its tests and the evidence.",
+          },
+        },
+      },
+      trust: {
+        label: "Built for trust",
+        title: "Autonomy you can inspect.",
+        caveat:
+          "Autonomy has limits. Intentra shows where it needs you — and never asks you to trust an unchecked result.",
+        principles: {
+          progress: {
+            title: "Progress",
+            text: "See what is done, what is in motion and what comes next — in plain language.",
+          },
+          control: {
+            title: "Control",
+            text: "Your decisions stay yours. Intentra pauses when a choice is irreversible, ambiguous or consequential.",
+          },
+          verification: {
+            title: "Verification",
+            text: "Results arrive with the checks and evidence behind them — not just a claim that it is done.",
+          },
+        },
+      },
+      finalCta: {
+        title: "You bring the intention. Intentra delivers the outcome.",
+      },
+    },
+    demo: {
+      label: "Illustration: Intentra turns an intention into organised, verified work",
+      chip: "Illustrative example",
+      description:
+        "A window into Intentra: the visitor's intention becomes organised work, four steps show progress, and the result comes with three checks.",
+      intent: "Launch a portfolio site for my studio — pages, schedule and a contact form.",
+      organised: "Intentra organised the work",
+      resultTitle: "Result",
+      statuses: {
+        done: "Done",
+        progress: "In progress",
+        queued: "Queued",
+      },
+      steps: {
+        outcome: { title: "Outcome defined" },
+        work: { title: "Work organised" },
+        build: { title: "Building and checking" },
+        result: { title: "Result ready to inspect" },
+      },
+      checks: {
+        one: "Pages and schedule ready",
+        two: "Contact form verified",
+        three: "Layout verified in both themes",
+      },
+    },
+  },
+  registration: {
+    title: "Registration",
+    notice: "Registration is currently closed",
+    body: "Access is by invitation for now. If you already have an account, sign in with Pocket ID.",
+    back: "Back to home",
   },
   today: {
     subtitle: "What needs your attention.",

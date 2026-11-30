@@ -6,7 +6,9 @@ owner: pulse-foundation
 ## What it is
 
 The Pulse design foundation every web screen consumes: the 39-entry colour token layer with
-type/radius/spacing/motion/elevation scales and the derived orb highlight, self-hosted variable
+type/radius/spacing/motion/elevation scales, the public landing hero/section/lede type roles
+(`--font-hero-*`, `--font-section-*`, `--font-lede-size`), the derived orb highlight,
+self-hosted variable
 fonts, the 25-icon set, the Intentra brand mark and horizontal lockup, and the presence orb, 26 presentational primitives with
 keyboard and accessibility contracts, the AppShell skeleton with three polite live regions, and
 the DEV-only `/design` gallery. The approved design contract stays tracked at

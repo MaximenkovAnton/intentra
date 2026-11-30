@@ -373,4 +373,19 @@ describe("tokens.css", () => {
 
     expect(tokensCss).toContain("--color-orb-highlight: #FFFFFFF2")
   })
+
+  it("exposes the landing hero, section and lede type roles", () => {
+    const roles: Record<string, string> = {
+      "--font-hero-size": "clamp(2.5rem, 5.2vw, 4.25rem)",
+      "--font-hero-line": "1.02",
+      "--font-hero-tracking": "-0.035em",
+      "--font-section-size": "clamp(1.75rem, 3.2vw, 2.5rem)",
+      "--font-section-line": "1.1",
+      "--font-section-tracking": "-0.03em",
+      "--font-lede-size": "clamp(1.0625rem, 1.6vw, 1.25rem)",
+    }
+    for (const [name, value] of Object.entries(roles)) {
+      expect(lightRule.declarations.get(name), name).toBe(value)
+    }
+  })
 })

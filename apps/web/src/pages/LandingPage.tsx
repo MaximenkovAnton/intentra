@@ -1,63 +1,95 @@
-import { useTranslation } from "react-i18next"
-import { DEFAULT_RETURN_TO } from "../auth/returnTo"
+import { LandingHero } from "../components/landing/LandingHero"
+import {
+  FinalCtaSection,
+  HowItWorksSection,
+  NewWaySection,
+  PlatformSection,
+  ProblemSection,
+  TrustSection,
+} from "../components/landing/LandingSections"
+import type {
+  HowItWorksStep,
+  PlatformLevel,
+  TrustPrinciple,
+} from "../components/landing/LandingSections"
 
-const LOGIN_HREF = `/api/auth/login?redirect=${encodeURIComponent(DEFAULT_RETURN_TO)}`
-
-const STEPS = [
-  { titleKey: "landing.stepOneTitle", textKey: "landing.stepOneText" },
-  { titleKey: "landing.stepTwoTitle", textKey: "landing.stepTwoText" },
-  { titleKey: "landing.stepThreeTitle", textKey: "landing.stepThreeText" },
+const PROBLEM_POINTS = [
+  "landing.sections.problem.points.tool",
+  "landing.sections.problem.points.order",
+  "landing.sections.problem.points.check",
+  "landing.sections.problem.points.loose",
 ] as const
 
-export const LandingPage = () => {
-  const { t } = useTranslation()
+const HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
+  {
+    titleKey: "landing.sections.howItWorks.steps.outcome.title",
+    textKey: "landing.sections.howItWorks.steps.outcome.text",
+  },
+  {
+    titleKey: "landing.sections.howItWorks.steps.takesOver.title",
+    textKey: "landing.sections.howItWorks.steps.takesOver.text",
+  },
+  {
+    titleKey: "landing.sections.howItWorks.steps.informed.title",
+    textKey: "landing.sections.howItWorks.steps.informed.text",
+  },
+  {
+    titleKey: "landing.sections.howItWorks.steps.result.title",
+    textKey: "landing.sections.howItWorks.steps.result.text",
+  },
+]
 
-  return (
-    <div className="p-landing">
-      <section className="p-landing__hero" aria-labelledby="landing-title">
-        <h1 id="landing-title">{t("landing.h1")}</h1>
-        <p className="p-landing__lede">{t("landing.subtitle")}</p>
-        <div className="p-landing__actions">
-          <a className="p-public__signin" href={LOGIN_HREF}>
-            {t("auth.signIn")}
-          </a>
-          <a className="p-public__link" href="/login">
-            {t("auth.loginTitle")}
-          </a>
-        </div>
-      </section>
+const LEVELS: readonly PlatformLevel[] = [
+  {
+    nameKey: "landing.sections.platform.levels.personal.name",
+    intentKey: "landing.sections.platform.levels.personal.intent",
+    outcomeKey: "landing.sections.platform.levels.personal.outcome",
+  },
+  {
+    nameKey: "landing.sections.platform.levels.content.name",
+    intentKey: "landing.sections.platform.levels.content.intent",
+    outcomeKey: "landing.sections.platform.levels.content.outcome",
+  },
+  {
+    nameKey: "landing.sections.platform.levels.teams.name",
+    intentKey: "landing.sections.platform.levels.teams.intent",
+    outcomeKey: "landing.sections.platform.levels.teams.outcome",
+  },
+  {
+    nameKey: "landing.sections.platform.levels.business.name",
+    intentKey: "landing.sections.platform.levels.business.intent",
+    outcomeKey: "landing.sections.platform.levels.business.outcome",
+  },
+  {
+    nameKey: "landing.sections.platform.levels.software.name",
+    intentKey: "landing.sections.platform.levels.software.intent",
+    outcomeKey: "landing.sections.platform.levels.software.outcome",
+  },
+]
 
-      <section className="p-landing__live" aria-labelledby="landing-live-title">
-        <div className="p-landing__live-head">
-          <h2 id="landing-live-title">{t("landing.liveTitle")}</h2>
-          <span className="p-landing__live-status">{t("landing.liveStatus")}</span>
-        </div>
-        <p className="p-landing__live-progress">
-          <span className="p-landing__live-elapsed">{t("landing.liveElapsed")}</span>
-          <span>{t("landing.liveProgress")}</span>
-        </p>
-        <p className="p-landing__live-note">{t("landing.liveNote")}</p>
-      </section>
+const TRUST_PRINCIPLES: readonly TrustPrinciple[] = [
+  {
+    titleKey: "landing.sections.trust.principles.progress.title",
+    textKey: "landing.sections.trust.principles.progress.text",
+  },
+  {
+    titleKey: "landing.sections.trust.principles.control.title",
+    textKey: "landing.sections.trust.principles.control.text",
+  },
+  {
+    titleKey: "landing.sections.trust.principles.verification.title",
+    textKey: "landing.sections.trust.principles.verification.text",
+  },
+]
 
-      <section className="p-landing__steps-section" aria-labelledby="landing-steps-title">
-        <h2 id="landing-steps-title">{t("landing.stepsTitle")}</h2>
-        <ol className="p-landing__steps">
-          {STEPS.map((step) => (
-            <li key={step.titleKey} className="p-landing__step">
-              <h3>{t(step.titleKey)}</h3>
-              <p>{t(step.textKey)}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="p-landing__trust" aria-labelledby="landing-trust-title">
-        <h2 id="landing-trust-title">{t("landing.trustTitle")}</h2>
-        <ul className="p-landing__trust-list">
-          <li>{t("landing.trustCode")}</li>
-          <li>{t("landing.trustAuth")}</li>
-        </ul>
-      </section>
-    </div>
-  )
-}
+export const LandingPage = () => (
+  <div className="p-landing">
+    <LandingHero />
+    <ProblemSection points={PROBLEM_POINTS} />
+    <NewWaySection />
+    <HowItWorksSection steps={HOW_IT_WORKS_STEPS} />
+    <PlatformSection levels={LEVELS} />
+    <TrustSection principles={TRUST_PRINCIPLES} />
+    <FinalCtaSection />
+  </div>
+)
