@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Buffer } from 'node:buffer';
 import { desc, eq } from 'drizzle-orm';
 import type { IntentCard, PlanTask } from '@intentra/contracts';
-import { buildPrompt, verifyPrompt } from '../src/orchestrator/prompts.js';
+import { buildPrompt, planPrompt, reviewPrompt, verifyPrompt } from '../src/orchestrator/prompts.js';
 import {
   assembleFrontOfficePrompt,
   frontOfficePrompt,
@@ -82,11 +82,15 @@ describe('prompt templates', () => {
     expect(prompt).toMatchSnapshot();
   });
 
-  it('renders the spec writer prompt from an intent card', () => {
+  it('renders the spec writer prompt from an intent card and revises the previous spec', () => {
     const prompt = specWriterPrompt({
       card: CARD,
-      acceptedDecisions: [{ question: 'Which DB?', answer: 'Postgres' }],
+      acceptedDecisions: [
+        { question: 'Which DB?', answer: 'Postgres' },
+        { question: 'Which docs source wins?', answer: 'Keep docs/ for this diff', status: 'provisional' },
+      ],
       contextPack: PACK,
+      previousSpec: '# Spec\n\n## Acceptance criteria\n| AC | Text | Type | Priority |\n| --- | --- | --- | --- |\n| AC-1 | old wording | functional | must |',
       findings: [
         {
           class: 'missing-evidence',
@@ -100,6 +104,11 @@ describe('prompt templates', () => {
     expect(prompt).toContain('Spec is missing DoD rows');
     expect(prompt).toContain('-> fix: Add one DoD row per acceptance criterion');
     expect(prompt).toContain('Type is exactly functional or nonfunctional');
+    expect(prompt).toContain('revise it instead of writing a new one');
+    expect(prompt).toContain('## Previous spec\n# Spec');
+    expect(prompt).toContain('old wording');
+    expect(prompt).toContain('(assumption: the user did not answer in time, the default was applied)');
+    expect(prompt).toContain('Which docs source wins? -> Keep docs/ for this diff');
     expect(prompt).toMatchSnapshot();
   });
 
@@ -114,6 +123,29 @@ describe('prompt templates', () => {
     expect(prompt).toContain('ask the user a direct question with 2-4 concrete answer options');
     expect(prompt).toContain('do not block on a decision only the user can make');
     expect(prompt).toMatchSnapshot();
+  });
+
+  it('tells the spec critic what the previous round found', () => {
+    const prompt = specCriticPrompt({
+      specMd: '# Spec\n\n## Context\n\nSomething',
+      specSha256: 'a'.repeat(64),
+      acceptedDecisions: [],
+      contextPack: PACK,
+      previousFindings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'AC-1 has no DoD row',
+          evidence: 'the DoD table has no AC-1 row',
+          requiredChange: 'Add the DoD row',
+        },
+      ],
+    });
+    expect(prompt).toContain('## Previous findings');
+    expect(prompt).toContain('AC-1 has no DoD row');
+    expect(prompt).toContain('-> fix: Add the DoD row');
+    expect(prompt).toContain('do not re-post a finding the revised spec satisfies');
   });
 
   it('caps the context pack at two kilobytes', () => {
@@ -161,6 +193,147 @@ describe('prompt templates', () => {
     expect(prompt).toContain('Report the commands and exit codes');
     expect(prompt).not.toContain('Run the project gates');
     expect(prompt.startsWith('You are the build agent for Intentra.')).toBe(true);
+  });
+
+  it('build carries the review findings, the failed verify and the previous attempt', () => {
+    const prompt = buildPrompt(TASK, '# Spec', {
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'AC-1 has no stage branch',
+          evidence: 'the stage machine has no review branch',
+          requiredChange: 'Add the review branch',
+        },
+      ],
+      verify: {
+        gates: [{ criterion: 'tests', status: 'fail' }],
+        claims: [{ statement: 'the route exists', status: 'contradicted' }],
+        dodRows: [{ dodRowId: 'dod-1', status: 'fail', acId: 'AC-3' }],
+        passed: false,
+      },
+      previousWork: {
+        files: [{ path: 'apps/api/src/orchestrator/flow.ts', additions: 42, deletions: 3 }],
+        link: { taskId: TASK.id, commit: 'abc1234', branch: 'intentra/flow' },
+      },
+      reworkReason: 'The phone header still overlaps the content',
+    });
+    expect(prompt).toContain('## Review findings');
+    expect(prompt).toContain('[blocking missing-evidence] AC-1: AC-1 has no stage branch');
+    expect(prompt).toContain('-> fix: Add the review branch');
+    expect(prompt).toContain('## Previous verify');
+    expect(prompt).toContain('- gate tests: fail');
+    expect(prompt).toContain('- claim contradicted: the route exists');
+    expect(prompt).toContain('- DoD dod-1 (AC-3): fail');
+    expect(prompt).toContain('## Previous attempt');
+    expect(prompt).toContain('- apps/api/src/orchestrator/flow.ts +42 -3');
+    expect(prompt).toContain('commit abc1234');
+    expect(prompt).toContain('## Human rework request');
+    expect(prompt).toContain('The phone header still overlaps the content');
+  });
+
+  it('plan revises the previous plan with its findings', () => {
+    const prompt = planPrompt('# Spec', ['AC-1', 'AC-2'], {
+      previousPlan: {
+        tasks: [
+          {
+            id: 'api',
+            title: 'API',
+            spec: 'Build the API.',
+            paths: ['apps/api/src'],
+            acceptance: ['AC-1'],
+            dependsOn: [],
+            reviewLens: 'code-reviewer',
+          },
+        ],
+      },
+      findings: [
+        {
+          acId: 'AC-2',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'Acceptance criterion "AC-2" is not covered by any plan task',
+          requiredChange: 'Add the criterion to a plan task acceptance list',
+        },
+      ],
+      reworkReason: 'Split the API task',
+    });
+    expect(prompt).toContain('## Previous plan');
+    expect(prompt).toContain('"id": "api"');
+    expect(prompt).toContain('Revise the previous plan minimally');
+    expect(prompt).toContain('## Plan findings');
+    expect(prompt).toContain('Acceptance criterion "AC-2" is not covered');
+    expect(prompt).toContain('## Human rework request');
+  });
+
+  it('review rechecks the previous findings against the changed files', () => {
+    const prompt = reviewPrompt(
+      TASK,
+      '# Spec',
+      [{ path: 'apps/api/src/orchestrator/flow.ts', additions: 7, deletions: 1 }],
+      {
+        findings: [
+          {
+            acId: 'AC-1',
+            class: 'missing-evidence',
+            severity: 'blocking',
+            requirement: 'The review branch is missing',
+            status: 'carried',
+          },
+        ],
+        verify: {
+          gates: [{ criterion: 'lint', status: 'fail' }],
+          claims: [],
+          dodRows: [],
+          passed: false,
+        },
+        links: [{ taskId: TASK.id, commit: 'def5678' }],
+      },
+    );
+    expect(prompt).toContain('## Changed files (path and line counts)');
+    expect(prompt).toContain('- apps/api/src/orchestrator/flow.ts +7 -1');
+    expect(prompt).toContain('## Build links');
+    expect(prompt).toContain('commit def5678');
+    expect(prompt).toContain('## Previous review findings');
+    expect(prompt).toContain('[blocking missing-evidence] AC-1: The review branch is missing (carried)');
+    expect(prompt).toContain('Do not report a finding that is fixed');
+    expect(prompt).toContain('## Previous verify');
+    expect(prompt).toContain('- gate lint: fail');
+  });
+
+  it('verify sees the change, the review results and the previous verify', () => {
+    const prompt = verifyPrompt(['build', 'tests'], [], {
+      changedFiles: [{ path: 'apps/api/src/orchestrator/flow.ts', additions: 7, deletions: 1 }],
+      links: [{ taskId: 'api', commit: 'def5678' }],
+      verdicts: [{ taskId: 'api', decision: 'approve', round: 1 }],
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'nit',
+          requirement: 'AC-1 has no negative case',
+          status: 'closed',
+        },
+      ],
+      previous: {
+        gates: [{ criterion: 'tests', status: 'fail' }],
+        claims: [],
+        dodRows: [{ dodRowId: 'dod-1', status: 'fail', acId: 'AC-1' }],
+        passed: false,
+      },
+    });
+    expect(prompt).toContain('## Changed files (path and line counts)');
+    expect(prompt).toContain('- apps/api/src/orchestrator/flow.ts +7 -1');
+    expect(prompt).toContain('## Build links');
+    expect(prompt).toContain('commit def5678');
+    expect(prompt).toContain('## Review results');
+    expect(prompt).toContain('- api: approve (round 1)');
+    expect(prompt).toContain('## Review findings');
+    expect(prompt).toContain('[nit missing-evidence] AC-1: AC-1 has no negative case (closed)');
+    expect(prompt).toContain('## Previous verify');
+    expect(prompt).toContain('- gate tests: fail');
+    expect(prompt).toContain('- DoD dod-1 (AC-1): fail');
   });
 
   it('verify runs the full suite', () => {

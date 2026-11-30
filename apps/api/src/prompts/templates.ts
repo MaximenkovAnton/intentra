@@ -72,7 +72,14 @@ const SPEC_CRITIC_SCHEMA = JSON.stringify(
 );
 
 const decisionLines = (decisions: readonly AcceptedDecisionSummary[]): string =>
-  decisions.length === 0 ? '(none)' : decisions.map((item) => `- ${item.question} -> ${item.answer}`).join('\n');
+  decisions.length === 0
+    ? '(none)'
+    : decisions
+        .map(
+          (item) =>
+            `- ${item.status === 'provisional' ? '(assumption: the user did not answer in time, the default was applied) ' : ''}${item.question} -> ${item.answer}`,
+        )
+        .join('\n');
 
 export interface FrontOfficePromptInput {
   readonly title: string;
@@ -114,6 +121,7 @@ export interface SpecWriterPromptInput {
   readonly acceptedDecisions: readonly AcceptedDecisionSummary[];
   readonly contextPack: ContextPack;
   readonly findings?: readonly FindingInput[];
+  readonly previousSpec?: string;
   readonly agentSection?: string;
 }
 
@@ -139,6 +147,7 @@ const cardLines = (card: IntentCard): string =>
 
 export function specWriterPrompt(input: SpecWriterPromptInput): string {
   const findings = input.findings ?? [];
+  const previousSpec = input.previousSpec ?? '';
   return withAgentSection(
     [
       'You are spec_writer for Intentra. Turn the intent card into a spec a mechanical critic can check.',
@@ -147,6 +156,9 @@ export function specWriterPrompt(input: SpecWriterPromptInput): string {
       'Type is exactly functional or nonfunctional and Priority is must, should or could — no other values;',
       'never leave TBD, TODO or placeholder brackets; keep the whole spec under 24 KB;',
       'the sections below are mandatory, in this order; call submit_spec with the finished markdown.',
+      'When a previous spec is present, revise it instead of writing a new one: keep its section order and',
+      'AC ids, change only what the findings require, and never renumber, drop or restate a criterion that',
+      'no finding names. A full rewrite invalidates the review of the parts the findings did not touch.',
       '',
       `## Intent card\n${cardLines(input.card)}`,
       '',
@@ -155,6 +167,8 @@ export function specWriterPrompt(input: SpecWriterPromptInput): string {
       `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
       '',
       `## Previous findings\n${findings.length === 0 ? '(none)' : findings.map(findingLine).join('\n')}`,
+      '',
+      `## Previous spec\n${previousSpec === '' ? '(none: this is the first version)' : previousSpec}`,
       '',
       `## Spec format\n${SPEC_FORMAT}`,
       '',
@@ -169,10 +183,12 @@ export interface SpecCriticPromptInput {
   readonly specSha256: string;
   readonly acceptedDecisions: readonly AcceptedDecisionSummary[];
   readonly contextPack: ContextPack;
+  readonly previousFindings?: readonly FindingInput[];
   readonly agentSection?: string;
 }
 
 export function specCriticPrompt(input: SpecCriticPromptInput): string {
+  const previous = input.previousFindings ?? [];
   return withAgentSection(
     [
       'You are spec_critic for Intentra. The human does not review the whole spec: your findings are the review.',
@@ -186,6 +202,14 @@ export function specCriticPrompt(input: SpecCriticPromptInput): string {
       '',
       `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
       '',
+      ...(previous.length === 0
+        ? []
+        : [
+            `## Previous findings\n${previous.map(findingLine).join('\n')}`,
+            '',
+            'The writer revised the spec after these findings. Re-check each one against the new bytes: do not re-post a finding the revised spec satisfies, and report only what remains or a new blocking defect in the changed clauses.',
+            '',
+          ]),
       `## Spec sha256\n${input.specSha256}`,
       '',
       `## Spec\n${input.specMd}`,

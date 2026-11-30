@@ -37,6 +37,7 @@ import {
   type UserRow,
 } from '../src/db/schema.js';
 import { writeArtifact } from '../src/intents/artifacts.js';
+import { resolveDecision } from '../src/intents/decisions.js';
 import { type DecisionRecord, type EpisodeRecord } from '../src/memory/episodes.js';
 import type { MemoryApi } from '../src/memory/index.js';
 import { notifyRunnerOffline } from '../src/notifications/service.js';
@@ -548,6 +549,14 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       mock.send({ type: 'job.result', seq: 2, jobId: reviewJob, status: 'succeeded' });
 
       const verifyJob = await offerFor(mock, 'verify');
+      // Verify must see what the build changed and that review already approved it.
+      const verifyPromptText = jobPayloadOf(await currentJob(verifyJob)).prompt;
+      expect(verifyPromptText).toContain('## Changed files (path and line counts)');
+      expect(verifyPromptText).toContain('apps/api/src/orchestrator/jobs.ts');
+      expect(verifyPromptText).toContain('## Review results');
+      expect(verifyPromptText).toContain('orchestrator-api: approve');
+      expect(verifyPromptText).toContain('## Build links');
+      expect(verifyPromptText).toContain('commit abc1234');
       mock.send({
         type: 'job.result',
         seq: 1,
@@ -717,6 +726,99 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(prompt).toContain('(evidence: contract)');
     expect(prompt).toContain('-> fix: Use functional or nonfunctional');
     expect(prompt).toContain('Type is exactly functional or nonfunctional');
+    // The rewrite must start from the rejected spec, not from the card alone: a regeneration
+    // changes every untouched criterion and gives the critic a new set of findings each round.
+    expect(prompt).toContain('revise it instead of writing a new one');
+    expect(prompt).toContain('## Previous spec');
+    expect(prompt).toContain('Deliver a control plane that turns an intent into a mechanically reviewed spec.');
+  }, 20_000);
+
+  it('retries the planner with the plan findings against the plan it submitted', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: INTENT_CARD },
+    });
+    const specJob = await offerFor(mock, 'spec');
+    mock.send({ type: 'job.spec', seq: 1, jobId: specJob, bodyMd: VALID_SPEC });
+    mock.send({ type: 'job.result', seq: 2, jobId: specJob, status: 'succeeded' });
+    const criticJob = await offerFor(mock, 'spec_critic');
+    mock.send({ type: 'job.verdict', seq: 1, jobId: criticJob, role: 'spec_critic', decision: 'approve' });
+    mock.send({ type: 'job.result', seq: 2, jobId: criticJob, status: 'succeeded' });
+
+    const planJob = await offerFor(mock, 'plan');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: planJob,
+      status: 'succeeded',
+      result: {
+        plan: {
+          tasks: [
+            {
+              id: 'api',
+              title: 'API',
+              spec: 'Build the API.',
+              paths: ['apps/api/src'],
+              acceptance: ['AC-1'],
+              dependsOn: [],
+              reviewLens: 'code-reviewer',
+            },
+          ],
+        },
+      },
+    });
+
+    await expect.poll(async () => (await currentJob(planJob)).status).toBe('queued');
+    const prompt = jobPayloadOf(await currentJob(planJob)).prompt;
+    expect(prompt).toContain('## Plan findings');
+    expect(prompt).toContain('Acceptance criterion "AC-2" is not covered');
+    expect(prompt).toContain('## Previous plan');
+    expect(prompt).toContain('"id": "api"');
+    expect(prompt).toContain('## Previous attempt');
+  }, 20_000);
+
+  it('carries a provisional decision from an expired escalation into the spec writer prompt', async () => {
+    const { project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+    const intakeJob = await offerFor(mock, 'intake');
+
+    // A timed-out escalation records its default as a provisional decision. The writer and the
+    // critic must both see it, otherwise the question is answered on paper and re-litigated in
+    // every following round.
+    await resolveDecision(
+      { db: harness.db, now: () => new Date() },
+      {
+        projectId: project.id,
+        intentId,
+        question: 'Which docs source wins for this diff?',
+        answer: 'Keep docs/ for this diff',
+        status: 'provisional',
+        authorKind: 'system',
+        authorId: 'system:escalation-expiry',
+      },
+    );
+
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: INTENT_CARD },
+    });
+    const specJob = await offerFor(mock, 'spec');
+    const prompt = jobPayloadOf(await currentJob(specJob)).prompt;
+    expect(prompt).toContain('Keep docs/ for this diff');
+    expect(prompt).toContain('(assumption: the user did not answer in time, the default was applied)');
+    expect(prompt).toContain('Which docs source wins for this diff? -> Keep docs/ for this diff');
   }, 20_000);
 
   it('retries a spec job that finishes without submitting a spec', async () => {
@@ -1430,8 +1532,24 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: INTENT_CARD });
     const { stage, job } = await seedRunningJob(intent.id, mock.runnerId, 'spec_critic');
 
-    mock.send({ type: 'job.verdict', seq: 1, jobId: job.id, role: 'spec-critic', decision: 'changes' });
-    mock.send({ type: 'job.result', seq: 2, jobId: job.id, status: 'succeeded' });
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: job.id,
+      role: 'spec-critic',
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'AC-1 has no DoD row',
+          evidence: 'the DoD table names no AC-1 row',
+          requiredChange: 'Add one DoD row for AC-1',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 2, jobId: job.id, role: 'spec-critic', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 3, jobId: job.id, status: 'succeeded' });
 
     const specJob = await offerFor(mock, 'spec');
     expect((await currentJob(job.id)).status).toBe('failed');
@@ -1440,6 +1558,9 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     mock.send({ type: 'job.spec', seq: 1, jobId: specJob, bodyMd: VALID_SPEC });
     mock.send({ type: 'job.result', seq: 2, jobId: specJob, status: 'succeeded' });
     const criticJob = await offerFor(mock, 'spec_critic');
+    // The second critic round must see the finding the first round filed, not review blind.
+    expect(jobPayloadOf(await currentJob(criticJob)).prompt).toContain('AC-1 has no DoD row');
+    expect(jobPayloadOf(await currentJob(criticJob)).prompt).toContain('## Previous findings');
     mock.send({ type: 'job.verdict', seq: 1, jobId: criticJob, role: 'spec-critic', decision: 'changes' });
     mock.send({ type: 'job.result', seq: 2, jobId: criticJob, status: 'succeeded' });
 
@@ -1559,6 +1680,11 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       .innerJoin(stages, eq(jobs.stageId, stages.id))
       .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
     expect(buildJobs.map((row) => jobPayloadOf(row.job).kind)).toEqual(['build']);
+    // The build must receive the review finding: a blind rebuild repeats the rejected change.
+    const buildJob = buildJobs[0];
+    if (buildJob === undefined) throw new Error('no build job was created');
+    expect(jobPayloadOf(buildJob.job).prompt).toContain('AC-1 has no stage branch');
+    expect(jobPayloadOf(buildJob.job).prompt).toContain('## Review findings');
     await expect
       .poll(async () => (await harness.db.select().from(intents).where(eq(intents.id, intent.id)))[0]?.status)
       .toBe('building');

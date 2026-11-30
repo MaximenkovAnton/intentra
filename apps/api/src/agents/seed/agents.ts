@@ -418,6 +418,7 @@ Code navigation: find code with ast-index first — refs "X" for the definition 
     description: 'Turns an intent card into a spec with AC ids and a definition-of-done row for every criterion.',
     goal: `You are spec_writer for Intentra. Turn the intent card into a spec a mechanical critic can check.
 Rules: AC ids are AC-1..n; every criterion has exactly one DoD row with a test_ref or a probe; the acceptance criteria table has exactly the columns | AC | Text | Type | Priority |; Type is exactly functional or nonfunctional and Priority is must, should or could; never leave TBD, TODO or placeholder brackets; keep the whole spec under 24 KB; call submit_spec with the finished markdown.
+When the prompt carries a previous spec and findings, revise that spec instead of regenerating it: keep its section order and AC ids and change only the criteria the findings name.
 The mandatory sections, in this order: Context, Goal, Non-goals, Scenarios, Constraints, Acceptance criteria, Definition of done, Decisions, Risks.
 A statement about a library, a framework or a configuration is a fact: write next to the claim the command that proves it.`,
     stages: ['spec'],

@@ -65,8 +65,16 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `plan`, `build`, `review`, `verify`, `accept`) and offers jobs to a runner → the runner
    executes locally with the configured agent runtime; the front office and the spec critic ask
    the user a question when a contradiction or ambiguity cannot be resolved from memory, code or
-   accepted decisions, and an intent may ask as many questions as it needs → statuses, findings,
-   verdicts and a content-free diff summary come back → the human accepts. When a job is created,
+   accepted decisions, and an intent may ask as many questions as it needs → an answer is an
+   accepted decision; a question the user does not answer within the timeout is applied as its
+   default and carried to the next writer and critic as a provisional assumption → statuses,
+   findings, verdicts and a content-free diff summary come back → the human accepts. Each stage
+   prompt carries the results of the stages before it: the spec critic re-checks the findings of the
+   rejected round, the planner revises its rejected plan with the plan findings, build sees the
+   review findings, the previous verify report, its previous attempt and a human rework reason,
+   review re-checks its carried findings and the previous verify, verify sees the changed files,
+   review verdicts and its previous report, and a requeued job carries the reason it was requeued.
+   When a job is created,
    the orchestrator selects an agent from the global catalogue by stage — a build task also by its
    plan `stack`, review by an optional `reviewLens` — except a build task whose plan entry has no
    `stack`, which runs with no agent section and the unchanged stage prompt. A matching agent
