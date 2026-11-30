@@ -250,6 +250,7 @@ const revisionDrift = (
   );
   if (named.size === 0 || next.length === 0) return [];
   const before = new Map(previous.requirements.map((row) => [row.acId, row.text]));
+  if (before.size === 0) return [];
   const after = new Map(next.map((row) => [row.acId, row.text]));
   const limit = 600;
   const quote = (value: string): string =>
