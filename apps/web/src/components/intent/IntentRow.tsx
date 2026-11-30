@@ -13,6 +13,7 @@ export type IntentRowProps = {
   time?: string
   timeTitle?: string
   toggleLabel?: string
+  actions?: ReactNode
   depth?: number
   expanded?: boolean
   onToggle?: () => void
@@ -35,6 +36,7 @@ export const IntentRow = ({
   time,
   timeTitle,
   toggleLabel,
+  actions,
   depth = 0,
   expanded = true,
   onToggle,
@@ -71,9 +73,14 @@ export const IntentRow = ({
     <>
       <article className={classes} data-depth={depth}>
         <span className="p-intent-row__main">
-          {titleNode}
-          {subtitle === undefined ? null : (
-            <span className="p-intent-row__subtitle">{subtitle}</span>
+          <span className="p-intent-row__text">
+            {titleNode}
+            {subtitle === undefined ? null : (
+              <span className="p-intent-row__subtitle">{subtitle}</span>
+            )}
+          </span>
+          {actions === undefined ? null : (
+            <span className="p-intent-row__actions">{actions}</span>
           )}
         </span>
         {states === undefined ? null : (

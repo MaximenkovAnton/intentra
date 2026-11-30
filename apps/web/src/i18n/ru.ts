@@ -724,6 +724,9 @@ const resource = {
   memory: {
     title: "Память",
     subtitle: "Поиск по памяти проекта и граф связей.",
+    breadcrumbs: {
+      label: "Навигационная цепочка",
+    },
     searchTitle: "Поиск по памяти",
     queryLabel: "Поиск по памяти",
     queryPlaceholder: "например, версия runner",
@@ -788,7 +791,6 @@ const resource = {
       source: "Источник",
     },
     chooseProject: "Выберите проект, чтобы искать по его памяти.",
-    openProject: "Открыть память",
   },
 
   landing: {
@@ -1174,6 +1176,10 @@ const resource = {
   },
   agents: {
     subtitle: "Глобальный каталог агентов и их скиллов.",
+    row: {
+      expand: "Показать детали",
+      collapse: "Скрыть детали",
+    },
     tabs: {
       agents: "Агенты",
       skills: "Скиллы",
@@ -1193,12 +1199,10 @@ const resource = {
       skillsText: "Создайте первый скилл каталога.",
     },
     columns: {
-      name: "Название",
       slug: "Slug",
       stages: "Стадии",
       skills: "Скиллы",
       enabled: "Включён",
-      actions: "Действия",
     },
     badge: {
       fallback: "Fallback",

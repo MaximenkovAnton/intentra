@@ -726,6 +726,9 @@ export const en: typeof ru = {
   memory: {
     title: "Memory",
     subtitle: "Search project memory and the relation graph.",
+    breadcrumbs: {
+      label: "Breadcrumbs",
+    },
     searchTitle: "Memory search",
     queryLabel: "Search memory",
     queryPlaceholder: "e.g. runner version",
@@ -790,7 +793,6 @@ export const en: typeof ru = {
       source: "Source",
     },
     chooseProject: "Choose a project to search its memory.",
-    openProject: "Open memory",
   },
 
   landing: {
@@ -1173,6 +1175,10 @@ export const en: typeof ru = {
   },
   agents: {
     subtitle: "The global catalogue of agents and their skills.",
+    row: {
+      expand: "Show details",
+      collapse: "Hide details",
+    },
     tabs: {
       agents: "Agents",
       skills: "Skills",
@@ -1192,12 +1198,10 @@ export const en: typeof ru = {
       skillsText: "Create the first catalogue skill.",
     },
     columns: {
-      name: "Name",
       slug: "Slug",
       stages: "Stages",
       skills: "Skills",
       enabled: "Enabled",
-      actions: "Actions",
     },
     badge: {
       fallback: "Fallback",

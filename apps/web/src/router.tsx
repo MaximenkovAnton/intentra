@@ -181,7 +181,10 @@ const authenticatedRoute = createRoute({
 type ProjectSearch = { project?: string }
 
 const projectSearch = (search: Record<string, unknown>): ProjectSearch => ({
-  project: typeof search.project === "string" ? search.project : undefined,
+  project:
+    typeof search.project === "string" && search.project.trim() !== ""
+      ? search.project.trim()
+      : undefined,
 })
 
 const intentsSearch = (search: Record<string, unknown>): IntentsSearch => ({

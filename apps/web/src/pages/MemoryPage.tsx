@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useProjects } from "../api/queries"
+import { IntentRow } from "../components/intent/IntentRow"
 import { Banner } from "../ui/primitives"
 
 export const MemoryPage = () => {
@@ -30,23 +31,25 @@ export const MemoryPage = () => {
         ) : (
           <>
             <p className="hint">{t("memory.chooseProject")}</p>
-            <ul className="card-list">
+            <div className="p-intent-row-list">
               {projects.data.items.map((project) => (
-                <li key={project.id} className="card">
-                  <h2 className="card__title">{project.name}</h2>
-                  <p className="muted">{project.key}</p>
-                  <div className="card__actions">
+                <IntentRow
+                  key={project.id}
+                  title={project.name}
+                  subtitle={project.key}
+                  titleLink={
                     <Link
-                      className="button"
+                      className="p-intent-row__title"
                       to="/memory"
                       search={{ project: project.key }}
                     >
-                      {t("memory.openProject")}
+                      {project.name}
                     </Link>
-                  </div>
-                </li>
+                  }
+                  hasChildren={false}
+                />
               ))}
-            </ul>
+            </div>
           </>
         )
       ) : null}

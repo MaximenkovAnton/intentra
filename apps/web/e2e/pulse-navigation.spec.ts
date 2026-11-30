@@ -10,7 +10,7 @@ const LEGACY_REDIRECTS = [
   {
     from: "/projects/alpha/memory",
     to: /\/memory\?project=alpha$/,
-    heading: { name: "Память", level: 1 },
+    heading: { name: "Alpha", level: 1 },
   },
 ]
 

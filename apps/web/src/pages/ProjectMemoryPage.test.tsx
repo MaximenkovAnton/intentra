@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
@@ -25,7 +25,7 @@ const claim = {
 
 const routes = {
   "GET /api/auth/me": () => jsonResponse(user),
-  "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+  "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () =>
     jsonResponse({ items: [member("editor")], nextCursor: null }),
@@ -58,6 +58,14 @@ describe("ProjectMemoryPage", () => {
     expect(screen.getAllByText("Устарело").length).toBeGreaterThan(0)
     expect(screen.getByText("apps/api/src/memory/search.ts")).toBeInTheDocument()
     expect(screen.getByText("Почему так")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
+    const crumbs = screen.getByRole("navigation", { name: "Навигационная цепочка" })
+    expect(within(crumbs).getByRole("link", { name: "Память" })).toHaveAttribute(
+      "href",
+      "/memory",
+    )
+    expect(within(crumbs).getByText("Alpha")).toBeInTheDocument()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(1)
   })
 
   it("owns the graph section title once", async () => {

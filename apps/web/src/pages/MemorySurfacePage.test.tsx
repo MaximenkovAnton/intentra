@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Claim, MemoryHealth } from "../api/types"
 import { i18n } from "../i18n"
@@ -36,7 +36,7 @@ const healthy: MemoryHealth = {
 
 const baseRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/auth/me": () => jsonResponse(user),
-  "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+  "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
   "GET /api/projects/alpha/memory/graph": () =>
@@ -63,6 +63,45 @@ describe("MemorySurfacePage", () => {
   afterEach(() => {
     Object.defineProperty(window.navigator, "onLine", { configurable: true, value: true })
     window.dispatchEvent(new Event("online"))
+  })
+
+  it("shows the project breadcrumb and heading on the project memory", async () => {
+    renderMemory({ ...baseRoutes(), ...bundleRoutes([claim({})]) })
+
+    expect(await screen.findByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
+    const crumbs = screen.getByRole("navigation", { name: "Навигационная цепочка" })
+    expect(within(crumbs).getByRole("link", { name: "Память" })).toHaveAttribute(
+      "href",
+      "/memory",
+    )
+    expect(within(crumbs).getByText("Alpha")).toBeInTheDocument()
+  })
+
+  it.each(["/memory?project=", "/memory?project=%20"])(
+    "treats the blank project param of %s as the memory entry",
+    async (path) => {
+      installApiMock({
+        "GET /api/auth/me": () => jsonResponse(user),
+        "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+      })
+      renderApp(path)
+
+      expect(await screen.findByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
+      expect(await screen.findByRole("link", { name: "Alpha" })).toBeInTheDocument()
+    },
+  )
+
+  it("lists projects as intent rows that open the project memory", async () => {
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+    })
+    renderApp("/memory")
+
+    const link = await screen.findByRole("link", { name: "Alpha" })
+    expect(link).toHaveAttribute("href", "/memory?project=alpha")
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(1)
+    expect(screen.getByText("alpha")).toBeInTheDocument()
   })
 
   it("degrades honestly with a reason", async () => {
@@ -150,7 +189,7 @@ describe("MemorySurfacePage", () => {
           resolveBundle = resolve
         }),
     })
-    await screen.findByRole("heading", { name: "Память" })
+    await screen.findByRole("heading", { name: "Alpha" })
     expect(await screen.findByText("Загрузка…")).toBeInTheDocument()
     const loadingStatus = screen.getByText("Загрузка…").closest('[role="status"]')
     expect(loadingStatus).not.toBeNull()
