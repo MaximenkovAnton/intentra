@@ -293,3 +293,20 @@ test("shows a desktop push notification and opens its deep link", async ({ conte
     .toMatch(new RegExp(`/intents/${intentId}$`))
   expect(consoleErrors).toEqual([])
 })
+
+test("keeps the notification settings page free of horizontal overflow on a phone", async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await installApi(context)
+  await page.goto("/settings/notifications")
+
+  await expect(page.getByRole("heading", { name: "Настройки уведомлений" })).toBeVisible()
+  await expect(page.getByRole("checkbox", { name: "В приложении" })).toHaveCount(4)
+  await expect(page.getByRole("table")).toHaveCount(0)
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  )
+  expect(overflow).toBe(false)
+})

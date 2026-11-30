@@ -1,12 +1,20 @@
-import { useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { useTranslation } from "react-i18next"
-import { useMe } from "../api/queries"
+import { useMe, useUpdateTimezone } from "../api/queries"
 import { PwaInstallRow } from "../components/pwa/PwaInstallRow"
 import { LanguageChoice, ThemeChoice } from "../components/shell/PreferenceControls"
 import { useMotion } from "../motion/MotionProvider"
 import { updateManager } from "../pwa/updateManager"
 import type { UpdateManager } from "../pwa/updateManager"
-import { Button, Card, ListRow, Switch } from "../ui/primitives"
+import { Banner, Button, Card, Listbox, ListRow, Switch } from "../ui/primitives"
+
+const supportedTimeZones = (): string[] => {
+  try {
+    return Intl.supportedValuesOf("timeZone")
+  } catch {
+    return ["UTC"]
+  }
+}
 
 const PwaUpdateRow = ({ manager = updateManager }: { manager?: UpdateManager }) => {
   const { t } = useTranslation()
@@ -34,7 +42,13 @@ const PwaUpdateRow = ({ manager = updateManager }: { manager?: UpdateManager }) 
 export const SettingsPage = () => {
   const { t } = useTranslation()
   const me = useMe()
+  const updateTimezone = useUpdateTimezone()
   const { preference, setPreference } = useMotion()
+  const [timezoneFailed, setTimezoneFailed] = useState(false)
+
+  const zones = supportedTimeZones()
+  const currentZone = me.data?.timezone ?? "UTC"
+  const zoneOptions = zones.includes(currentZone) ? zones : [currentZone, ...zones]
 
   return (
     <section className="page" aria-labelledby="settings-title">
@@ -59,6 +73,26 @@ export const SettingsPage = () => {
             <dt>{t("settings.admin")}</dt>
             <dd>{me.data.isAdmin ? t("settings.adminYes") : t("settings.adminNo")}</dd>
           </dl>
+        ) : null}
+      </Card>
+
+      <Card title={t("settings.timezone")}>
+        {me.status === "success" ? (
+          <Listbox
+            label={t("settings.timezone")}
+            value={currentZone}
+            onValueChange={(next) => {
+              setTimezoneFailed(false)
+              void updateTimezone.mutateAsync(next).catch(() => {
+                setTimezoneFailed(true)
+              })
+            }}
+            options={zoneOptions.map((zone) => ({ value: zone, label: zone }))}
+          />
+        ) : null}
+        <p className="p-field__hint">{t("settings.timezoneHint")}</p>
+        {timezoneFailed ? (
+          <Banner severity="actionError">{t("settings.timezoneError")}</Banner>
         ) : null}
       </Card>
 
