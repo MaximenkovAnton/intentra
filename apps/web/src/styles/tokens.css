@@ -59,6 +59,13 @@
   --font-mono-sm-weight: 400;
   --font-mono-sm-line: 1.4;
   --font-mono-sm-tracking: 0;
+  --font-hero-size: clamp(2.5rem, 5.2vw, 4.25rem);
+  --font-hero-line: 1.02;
+  --font-hero-tracking: -0.035em;
+  --font-section-size: clamp(1.75rem, 3.2vw, 2.5rem);
+  --font-section-line: 1.1;
+  --font-section-tracking: -0.03em;
+  --font-lede-size: clamp(1.0625rem, 1.6vw, 1.25rem);
 
   --radius-xs: 6px;
   --radius-sm: 10px;

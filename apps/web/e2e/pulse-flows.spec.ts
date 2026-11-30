@@ -47,7 +47,7 @@ test("Marina lands on the public page, signs in, reads the spec and accepts the 
 
   await page.goto("/")
   await expect(
-    page.getByRole("heading", { name: "Скажите, что нужно. Получите проверенный код." }),
+    page.getByRole("heading", { name: "Расскажите Intentra, чего вы хотите достичь." }),
   ).toBeVisible()
 
   await page.goto(`/intents/${intentId}/spec`)
