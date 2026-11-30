@@ -1,9 +1,13 @@
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { useMeContext, useRunnerDetail } from "../api/readModels"
+import { useApiErrorMessage } from "../api/errorMessages"
+import { useRevokeRunner, useRotateRunnerToken } from "../api/queries"
+import { useMeContext, useRenameRunner, useRunnerDetail } from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
 import { formatDuration } from "../i18n/format"
-import { Badge, Banner, Button, Sheet, Skeleton } from "../ui/primitives"
-import { runnerTone } from "../ui/status"
+import { Badge, Banner, Button, Input, Sheet, Skeleton } from "../ui/primitives"
+import { runnerDisplayStatus, runnerTone } from "../ui/status"
+import { RunnerTelemetry } from "./RunnerTelemetry"
 import { RunnerUpdateCell } from "./RunnerUpdateCell"
 
 export type RunnerDetailSheetProps = {
@@ -16,10 +20,33 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
   const locale = i18n.resolvedLanguage ?? "ru"
   const detail = useRunnerDetail(runnerId)
   const context = useMeContext()
+  const renameRunner = useRenameRunner()
+  const rotateToken = useRotateRunnerToken()
+  const revokeRunner = useRevokeRunner()
+  const apiErrorMessage = useApiErrorMessage()
+  const [renaming, setRenaming] = useState(false)
+  const [name, setName] = useState("")
   const title =
     detail.data === undefined
       ? t("runners.detail")
       : t("runners.detailTitle", { name: detail.data.runner.name })
+  const runner = detail.data?.runner
+  const displayStatus = runner === undefined ? undefined : runnerDisplayStatus(runner)
+  const canManage =
+    runner !== undefined &&
+    manageRunner(runner.ownerUserId, context.data?.user.id) &&
+    runner.revokedAt === null
+  const environments =
+    runner === undefined || runner.adapters.length === 0
+      ? t("runners.telemetry.unavailable")
+      : runner.adapters.map((adapter) => adapter.label).join(", ")
+
+  const submitRename = () => {
+    const trimmed = name.trim()
+    if (trimmed.length === 0) return
+    renameRunner.mutate({ runnerId, input: { name: trimmed } })
+    setRenaming(false)
+  }
 
   return (
     <Sheet
@@ -49,24 +76,34 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
           {t("runners.loadError")}
         </Banner>
       ) : null}
-      {detail.status === "success" ? (
+      {detail.status === "success" && runner !== undefined && displayStatus !== undefined ? (
         <div className="p-screen__rows">
           <p className="p-screen__inline">
-            <Badge tone={runnerTone(detail.data.runner.status)}>
-              {t(`runners.statuses.${detail.data.runner.status}`)}
+            <Badge tone={runnerTone(displayStatus)}>
+              {t(`runners.statuses.${displayStatus}`)}
             </Badge>
             <span>
-              {detail.data.runner.os} / {detail.data.runner.arch}
+              {runner.os} / {runner.arch}
             </span>
-            <span>{detail.data.runner.version}</span>
+            <span>{runner.version}</span>
           </p>
-          <RunnerUpdateCell
-            runner={detail.data.runner}
-            canManage={manageRunner(
-              detail.data.runner.ownerUserId,
-              context.data?.user.id,
-            )}
-          />
+          <p className="p-screen__inline">
+            <span className="p-screen__meta">{t("runners.owner")}</span>
+            <span>{detail.data.ownerName}</span>
+          </p>
+          <RunnerTelemetry runner={runner} />
+          <p className="p-screen__inline">
+            <span className="p-screen__meta">{t("runners.environments")}</span>
+            <span>{environments}</span>
+          </p>
+          <div className="p-screen__rows">
+            <p className="p-screen__meta">{t("runners.agents.title")}</p>
+            <ul className="p-screen__rows">
+              <li>{t("runners.agents.codex")}</li>
+              <li>{t("runners.agents.claude")}</li>
+              <li>{t("runners.agents.deepseek")}</li>
+            </ul>
+          </div>
           <p className="p-screen__meta">
             {detail.data.heartbeat.ageMs === null
               ? t("runners.never")
@@ -95,7 +132,93 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
             <p className="p-screen__meta">{detail.data.commit}</p>
           )}
           {detail.data.prUrl === null ? null : <p className="p-screen__meta">{detail.data.prUrl}</p>}
+          {canManage ? (
+            <>
+              <div className="p-screen__actions">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setName(runner.name)
+                    setRenaming(true)
+                  }}
+                >
+                  {t("runners.rename")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    rotateToken.mutate(runnerId)
+                  }}
+                >
+                  {t("runners.rotate")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => {
+                    revokeRunner.mutate(runnerId)
+                  }}
+                >
+                  {t("runners.revoke")}
+                </Button>
+              </div>
+              {renaming ? (
+                <form
+                  className="p-screen__rows"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    submitRename()
+                  }}
+                >
+                  <Input
+                    label={t("runners.name")}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                  <div className="p-screen__actions">
+                    <Button type="submit" size="sm" disabled={name.trim().length === 0}>
+                      {t("common.save")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setRenaming(false)
+                      }}
+                    >
+                      {t("common.cancel")}
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+              <details className="runner-update-detail">
+                <summary>{t("runners.updates.title")}</summary>
+                <RunnerUpdateCell runner={runner} canManage />
+              </details>
+            </>
+          ) : (
+            <p className="p-screen__meta">{t("runners.viewOnly")}</p>
+          )}
         </div>
+      ) : null}
+      {rotateToken.data === undefined ? null : (
+        <Banner severity="info">
+          <span className="p-screen__inline">
+            <span>{t("runners.rotateHint")}</span>
+            <code>{rotateToken.data.token}</code>
+          </span>
+        </Banner>
+      )}
+      {rotateToken.isError ? (
+        <Banner severity="actionError">{apiErrorMessage(rotateToken.error)}</Banner>
+      ) : null}
+      {renameRunner.isError ? (
+        <Banner severity="actionError">{apiErrorMessage(renameRunner.error)}</Banner>
+      ) : null}
+      {revokeRunner.isError ? (
+        <Banner severity="actionError">{apiErrorMessage(revokeRunner.error)}</Banner>
       ) : null}
     </Sheet>
   )

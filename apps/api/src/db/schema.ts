@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -14,6 +15,7 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import type {
+  AdapterDescriptor,
   Channel,
   NotificationChannel,
   ClaimStatus,
@@ -143,6 +145,12 @@ export const runners = pgTable(
     arch: text('arch').notNull(),
     version: text('version').notNull(),
     capabilities: jsonb('capabilities').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    adapters: jsonb('adapters').$type<AdapterDescriptor[]>().notNull().default(sql`'[]'::jsonb`),
+    maxConcurrentJobs: integer('max_concurrent_jobs'),
+    cpuCores: integer('cpu_cores'),
+    cpuLoadPercent: integer('cpu_load_percent'),
+    memoryUsedBytes: bigint('memory_used_bytes', { mode: 'number' }),
+    memoryTotalBytes: bigint('memory_total_bytes', { mode: 'number' }),
     status: text('status').$type<RunnerStatus>().notNull().default('offline'),
     lastSeenAt: at('last_seen_at'),
     revokedAt: at('revoked_at'),

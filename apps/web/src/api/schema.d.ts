@@ -568,6 +568,16 @@ export interface paths {
                                 arch: string;
                                 version: string;
                                 capabilities: string[];
+                                /** @default [] */
+                                adapters: {
+                                    id: string;
+                                    label: string;
+                                }[];
+                                maxConcurrentJobs: number | null;
+                                cpuCores: number | null;
+                                cpuLoadPercent: number | null;
+                                memoryUsedBytes: number | null;
+                                memoryTotalBytes: number | null;
                                 /** @enum {string} */
                                 status: "online" | "offline" | "revoked";
                                 /** Format: date-time */
@@ -587,6 +597,7 @@ export interface paths {
                                     /** Format: date-time */
                                     createdAt: string;
                                 } | null;
+                                ownerName: string;
                                 projectKeys: string[];
                                 activeJob: {
                                     /** Format: uuid */
@@ -1305,6 +1316,16 @@ export interface paths {
                                 arch: string;
                                 version: string;
                                 capabilities: string[];
+                                /** @default [] */
+                                adapters: {
+                                    id: string;
+                                    label: string;
+                                }[];
+                                maxConcurrentJobs: number | null;
+                                cpuCores: number | null;
+                                cpuLoadPercent: number | null;
+                                memoryUsedBytes: number | null;
+                                memoryTotalBytes: number | null;
                                 /** @enum {string} */
                                 status: "online" | "offline" | "revoked";
                                 /** Format: date-time */
@@ -1323,6 +1344,21 @@ export interface paths {
                                     reason: string | null;
                                     /** Format: date-time */
                                     createdAt: string;
+                                } | null;
+                                ownerName: string;
+                                projectKeys: string[];
+                                activeJob: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    intentId: string;
+                                    intentTitle: string;
+                                    /** @enum {string|null} */
+                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                                    /** @enum {string} */
+                                    status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
+                                    /** Format: date-time */
+                                    startedAt: string | null;
                                 } | null;
                             }[];
                             nextCursor: string | null;
@@ -1392,6 +1428,16 @@ export interface paths {
                                 arch: string;
                                 version: string;
                                 capabilities: string[];
+                                /** @default [] */
+                                adapters: {
+                                    id: string;
+                                    label: string;
+                                }[];
+                                maxConcurrentJobs: number | null;
+                                cpuCores: number | null;
+                                cpuLoadPercent: number | null;
+                                memoryUsedBytes: number | null;
+                                memoryTotalBytes: number | null;
                                 /** @enum {string} */
                                 status: "online" | "offline" | "revoked";
                                 /** Format: date-time */
@@ -1411,6 +1457,7 @@ export interface paths {
                                     /** Format: date-time */
                                     createdAt: string;
                                 } | null;
+                                ownerName: string;
                                 projectKeys: string[];
                                 activeJob: {
                                     /** Format: uuid */
@@ -1721,6 +1768,16 @@ export interface paths {
                                 arch: string;
                                 version: string;
                                 capabilities: string[];
+                                /** @default [] */
+                                adapters: {
+                                    id: string;
+                                    label: string;
+                                }[];
+                                maxConcurrentJobs: number | null;
+                                cpuCores: number | null;
+                                cpuLoadPercent: number | null;
+                                memoryUsedBytes: number | null;
+                                memoryTotalBytes: number | null;
                                 /** @enum {string} */
                                 status: "online" | "offline" | "revoked";
                                 /** Format: date-time */
@@ -1741,6 +1798,7 @@ export interface paths {
                                     createdAt: string;
                                 } | null;
                             };
+                            ownerName: string;
                             projectKeys: string[];
                             activeJob: {
                                 /** Format: uuid */
@@ -1900,6 +1958,16 @@ export interface paths {
                             arch: string;
                             version: string;
                             capabilities: string[];
+                            /** @default [] */
+                            adapters: {
+                                id: string;
+                                label: string;
+                            }[];
+                            maxConcurrentJobs: number | null;
+                            cpuCores: number | null;
+                            cpuLoadPercent: number | null;
+                            memoryUsedBytes: number | null;
+                            memoryTotalBytes: number | null;
                             /** @enum {string} */
                             status: "online" | "offline" | "revoked";
                             /** Format: date-time */
@@ -7514,6 +7582,16 @@ export interface components {
             arch: string;
             version: string;
             capabilities: string[];
+            /** @default [] */
+            adapters: {
+                id: string;
+                label: string;
+            }[];
+            maxConcurrentJobs: number | null;
+            cpuCores: number | null;
+            cpuLoadPercent: number | null;
+            memoryUsedBytes: number | null;
+            memoryTotalBytes: number | null;
             /** @enum {string} */
             status: "online" | "offline" | "revoked";
             /** Format: date-time */
@@ -7545,6 +7623,16 @@ export interface components {
                 arch: string;
                 version: string;
                 capabilities: string[];
+                /** @default [] */
+                adapters: {
+                    id: string;
+                    label: string;
+                }[];
+                maxConcurrentJobs: number | null;
+                cpuCores: number | null;
+                cpuLoadPercent: number | null;
+                memoryUsedBytes: number | null;
+                memoryTotalBytes: number | null;
                 /** @enum {string} */
                 status: "online" | "offline" | "revoked";
                 /** Format: date-time */
@@ -8843,6 +8931,16 @@ export interface components {
             arch: string;
             version: string;
             capabilities: string[];
+            /** @default [] */
+            adapters: {
+                id: string;
+                label: string;
+            }[];
+            maxConcurrentJobs: number | null;
+            cpuCores: number | null;
+            cpuLoadPercent: number | null;
+            memoryUsedBytes: number | null;
+            memoryTotalBytes: number | null;
             /** @enum {string} */
             status: "online" | "offline" | "revoked";
             /** Format: date-time */
@@ -8862,6 +8960,7 @@ export interface components {
                 /** Format: date-time */
                 createdAt: string;
             } | null;
+            ownerName: string;
             projectKeys: string[];
             activeJob: {
                 /** Format: uuid */
@@ -8888,6 +8987,16 @@ export interface components {
                 arch: string;
                 version: string;
                 capabilities: string[];
+                /** @default [] */
+                adapters: {
+                    id: string;
+                    label: string;
+                }[];
+                maxConcurrentJobs: number | null;
+                cpuCores: number | null;
+                cpuLoadPercent: number | null;
+                memoryUsedBytes: number | null;
+                memoryTotalBytes: number | null;
                 /** @enum {string} */
                 status: "online" | "offline" | "revoked";
                 /** Format: date-time */
@@ -8907,6 +9016,7 @@ export interface components {
                     /** Format: date-time */
                     createdAt: string;
                 } | null;
+                ownerName: string;
                 projectKeys: string[];
                 activeJob: {
                     /** Format: uuid */
@@ -8935,6 +9045,16 @@ export interface components {
                 arch: string;
                 version: string;
                 capabilities: string[];
+                /** @default [] */
+                adapters: {
+                    id: string;
+                    label: string;
+                }[];
+                maxConcurrentJobs: number | null;
+                cpuCores: number | null;
+                cpuLoadPercent: number | null;
+                memoryUsedBytes: number | null;
+                memoryTotalBytes: number | null;
                 /** @enum {string} */
                 status: "online" | "offline" | "revoked";
                 /** Format: date-time */
@@ -8955,6 +9075,7 @@ export interface components {
                     createdAt: string;
                 } | null;
             };
+            ownerName: string;
             projectKeys: string[];
             activeJob: {
                 /** Format: uuid */
@@ -9167,6 +9288,16 @@ export interface components {
                 arch: string;
                 version: string;
                 capabilities: string[];
+                /** @default [] */
+                adapters: {
+                    id: string;
+                    label: string;
+                }[];
+                maxConcurrentJobs: number | null;
+                cpuCores: number | null;
+                cpuLoadPercent: number | null;
+                memoryUsedBytes: number | null;
+                memoryTotalBytes: number | null;
                 /** @enum {string} */
                 status: "online" | "offline" | "revoked";
                 /** Format: date-time */
@@ -9186,6 +9317,7 @@ export interface components {
                     /** Format: date-time */
                     createdAt: string;
                 } | null;
+                ownerName: string;
                 projectKeys: string[];
                 activeJob: {
                     /** Format: uuid */

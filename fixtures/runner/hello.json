@@ -5,5 +5,7 @@
   "os": "linux",
   "arch": "x86_64",
   "adapters": [{ "id": "dsh", "label": "DSH" }],
-  "workspaces": ["/home/intentra/code"]
+  "workspaces": ["/home/intentra/code"],
+  "maxConcurrentJobs": 4,
+  "cpuCores": 8
 }

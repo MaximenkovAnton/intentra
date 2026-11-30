@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod protocol;
 pub mod register;
 pub mod state;
+pub mod telemetry;
 pub mod token;
 pub mod transport;
 pub mod update;

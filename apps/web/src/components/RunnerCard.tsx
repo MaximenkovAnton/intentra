@@ -4,7 +4,9 @@ import type { ActiveJobRef, Runner } from "../api/types"
 import { formatDuration } from "../i18n/format"
 import { useUnsavedWork } from "../pwa/unsavedWork"
 import { Badge, Button, Card, Input } from "../ui/primitives"
-import { runnerTone } from "../ui/status"
+import { runnerDisplayStatus, runnerTone } from "../ui/status"
+import { RunnerTelemetry } from "./RunnerTelemetry"
+import { RunnerUpdateCell } from "./RunnerUpdateCell"
 
 export type RunnerCardProps = {
   runner: Runner
@@ -33,6 +35,7 @@ export const RunnerCard = ({
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState(runner.name)
   useUnsavedWork(renaming && name !== runner.name)
+  const displayStatus = runnerDisplayStatus(runner)
   const activity =
     runner.lastSeenAt === null
       ? t("runners.never")
@@ -85,8 +88,8 @@ export const RunnerCard = ({
           <span>{runner.version}</span>
         </p>
         <p className="p-screen__inline">
-          <Badge tone={runnerTone(runner.status)}>
-            {t(`runners.statuses.${runner.status}`)}
+          <Badge tone={runnerTone(displayStatus)}>
+            {t(`runners.statuses.${displayStatus}`)}
           </Badge>
           <span className="p-screen__meta">{activity}</span>
         </p>
@@ -96,6 +99,13 @@ export const RunnerCard = ({
             <span>{activeJob.intentTitle}</span>
           </p>
         )}
+        <RunnerTelemetry runner={runner} />
+        {canManage ? (
+          <details className="runner-update-card">
+            <summary>{t("runners.updates.title")}</summary>
+            <RunnerUpdateCell runner={runner} canManage />
+          </details>
+        ) : null}
         {renaming ? (
           <form
             className="p-screen__rows"

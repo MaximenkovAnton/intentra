@@ -26,6 +26,7 @@ import {
   type Harness,
 } from './harness.js';
 import { captureQueries } from './query-count.js';
+import { bindRunner, seedRunner } from './release-helpers.js';
 import { openEventStream, streamEnded } from './sse.js';
 import {
   artifacts,
@@ -882,6 +883,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
     const runnerAResponse = await get(memberHeaders, `/api/runners/${fixture.runnerA.id}`);
     expect(runnerAResponse.statusCode).toBe(200);
     const runnerA = runnerAResponse.json<RunnerDetail>();
+    expect(runnerA.ownerName).toBe('Member');
     expect(runnerA.projectKeys).toEqual(['alpha']);
     expect(runnerA.activeJob?.intentTitle).toBe('Alpha rollout');
     expect(runnerA.branch).toBe('feat/runner');
@@ -1005,6 +1007,41 @@ describe.skipIf(!hasDatabase)('read models', () => {
     const strangerHeaders = await sessionHeaders(fixture.stranger);
     const forbidden = await get(strangerHeaders, '/api/projects/alpha/runners');
     expect(forbidden.statusCode).toBe(403);
+  });
+
+  it('returns the owner name, telemetry and adapters in the project runner list', async () => {
+    const anton = await seedUser(harness.db, { name: 'Anton' });
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: fixture.alpha.id, userId: anton.id, role: 'viewer' });
+    const seeded = await seedRunner(harness.db, { ownerUserId: anton.id });
+    await bindRunner(harness.db, fixture.alpha.id, seeded.runner.id);
+    await harness.db
+      .update(runners)
+      .set({
+        adapters: [{ id: 'cli', label: 'CLI (codex)' }],
+        maxConcurrentJobs: 4,
+        cpuCores: 8,
+        cpuLoadPercent: 42,
+        memoryUsedBytes: 8589934592,
+        memoryTotalBytes: 17179869184,
+      })
+      .where(eq(runners.id, seeded.runner.id));
+
+    const antonHeaders = await sessionHeaders(anton);
+    const response = await get(antonHeaders, '/api/projects/alpha/runners');
+    expect(response.statusCode).toBe(200);
+    const list = response.json<RunnerSummaryList>();
+    expect(list.items.find((item) => item.id === seeded.runner.id)).toMatchObject({
+      ownerName: 'Anton',
+      maxConcurrentJobs: 4,
+      cpuCores: 8,
+      cpuLoadPercent: 42,
+      memoryUsedBytes: 8589934592,
+      memoryTotalBytes: 17179869184,
+      adapters: [{ id: 'cli', label: 'CLI (codex)' }],
+      projectKeys: ['alpha'],
+    });
   });
 
   it('persists profile preferences and rejects a foreign active project', async () => {

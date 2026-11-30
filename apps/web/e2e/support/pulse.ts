@@ -242,6 +242,13 @@ export const runner = {
   arch: "x64",
   version: "0.1.0",
   capabilities: ["build", "test"],
+  adapters: [{ id: "cli", label: "CLI (codex)" }],
+  maxConcurrentJobs: 4,
+  cpuCores: 8,
+  cpuLoadPercent: 42,
+  memoryUsedBytes: 8589934592,
+  memoryTotalBytes: 17179869184,
+  ownerName: user.name,
   status: "online",
   lastSeenAt: "2026-01-01T00:00:00.000Z",
   revokedAt: null,
@@ -257,6 +264,15 @@ export const runner = {
     intentTitle: intent.title,
     stage: "build",
   },
+}
+
+export const revokedRunner = {
+  ...runner,
+  id: "00000000-0000-4000-8000-000000000022",
+  name: "old-box",
+  status: "revoked",
+  revokedAt: "2026-01-01T00:00:00.000Z",
+  activeJob: null,
 }
 
 const intentSummary = (status: string) => ({
@@ -445,18 +461,19 @@ export const installPulseApi = async (
     json(route, { items: [member(role)], nextCursor: null }),
   )
   await page.route("**/api/projects/alpha/runners", (route) =>
-    json(route, { items: [runner], nextCursor: null }),
+    json(route, { items: [runner, revokedRunner], nextCursor: null }),
   )
   await page.route("**/api/projects/alpha", (route) => json(route, project))
   await page.route("**/api/projects", (route) =>
     json(route, { items: noProjects ? [] : [project], nextCursor: null }),
   )
   await page.route("**/api/runners", (route) =>
-    json(route, { items: [runner], nextCursor: null }),
+    json(route, { items: [runner, revokedRunner], nextCursor: null }),
   )
   await page.route(/\/api\/runners\/[0-9a-f-]+$/, (route) =>
     json(route, {
       runner,
+      ownerName: runner.ownerName,
       projectKeys: ["alpha"],
       activeJob: runner.activeJob,
       lastJob: null,

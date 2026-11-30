@@ -28,6 +28,24 @@ const UX_REFRESH_KEYS = [
   "titles.intentExecution",
   "titles.intentAcceptance",
   "titles.intentOffice",
+  "runners.ownerGroup.you",
+  "runners.revoked.title",
+  "runners.revoked.hint",
+  "runners.telemetry.maxParallel",
+  "runners.telemetry.cpu",
+  "runners.telemetry.ram",
+  "runners.telemetry.agents",
+  "runners.telemetry.cpuValue",
+  "runners.telemetry.ramValue",
+  "runners.telemetry.unitGib",
+  "runners.telemetry.unavailable",
+  "runners.owner",
+  "runners.environments",
+  "runners.agents.title",
+  "runners.agents.codex",
+  "runners.agents.claude",
+  "runners.agents.deepseek",
+  "runners.pagination.firstPage",
 ]
 
 const read = (resource: unknown, path: string): unknown =>
@@ -42,6 +60,10 @@ const locales: ReadonlyArray<[string, unknown]> = [
 ]
 
 describe("i18n resources", () => {
+  it("pins the ux-refresh table at 33 keys", () => {
+    expect(UX_REFRESH_KEYS).toHaveLength(33)
+  })
+
   it("has every key in both locales", () => {
     expect(keys(en)).toEqual(keys(ru))
   })

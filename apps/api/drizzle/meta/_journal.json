@@ -64,6 +64,13 @@
       "when": 1795957968750,
       "tag": "0008_strong_darkhawk",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796072408901,
+      "tag": "0009_brown_daimon_hellstrom",
+      "breakpoints": true
     }
   ]
 }

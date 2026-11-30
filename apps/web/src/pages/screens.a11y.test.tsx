@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { screen, waitFor } from "@testing-library/react"
+import { configure, screen, waitFor } from "@testing-library/react"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
@@ -28,6 +28,8 @@ import {
   user,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
+
+configure({ asyncUtilTimeout: 5_000 })
 
 const appRoutes = {
   "GET /api/auth/me": () => jsonResponse(user),

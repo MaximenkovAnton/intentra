@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type {
   ActiveJobRef,
+  AdapterDescriptor,
   JobStatus,
   RunnerDetail,
   RunnerStatus,
@@ -19,11 +20,13 @@ import {
   runnerUpdateEvents,
   runners,
   stages,
+  users,
   type JobRow,
   type RunnerRow,
   type RunnerUpdateEventRow,
 } from '../db/schema.js';
 import type { ReleaseService } from '../services/releases.js';
+import { encodeIdCursor } from '../pagination.js';
 import { diffOf, linkOf, type ArtifactWithJob } from './intents.js';
 import { activeJobOrder, isActiveJob, latestJobOrder } from './ordering.js';
 
@@ -94,8 +97,14 @@ export async function runnerDetail(
   ownerUserId: string,
   now: Date,
 ): Promise<RunnerDetailResult> {
-  const [runner] = await db.select().from(runners).where(eq(runners.id, runnerId)).limit(1);
-  if (!runner) return { kind: 'not-found' };
+  const [row] = await db
+    .select({ runner: runners, ownerName: users.name })
+    .from(runners)
+    .innerJoin(users, eq(users.id, runners.ownerUserId))
+    .where(eq(runners.id, runnerId))
+    .limit(1);
+  if (!row) return { kind: 'not-found' };
+  const runner = row.runner;
   const visibleRows =
     allowedProjectIds.length === 0
       ? []
@@ -137,6 +146,7 @@ export async function runnerDetail(
     kind: 'ok',
     detail: {
       runner: toRunnerDto(runner, view),
+      ownerName: row.ownerName,
       projectKeys: visibleRows.map((row) => row.key),
       activeJob: activeJobRef(selection.activeJob),
       lastJob: activeJobRef(selection.lastJob),
@@ -160,6 +170,13 @@ type RunnerSummaryRow = {
   readonly arch: string;
   readonly version: string;
   readonly capabilities: string[];
+  readonly adapters: AdapterDescriptor[];
+  readonly max_concurrent_jobs: number | null;
+  readonly cpu_cores: number | null;
+  readonly cpu_load_percent: number | null;
+  readonly memory_used_bytes: number | null;
+  readonly memory_total_bytes: number | null;
+  readonly owner_name: string;
   readonly status: RunnerStatus;
   readonly last_seen_at: string | Date | null;
   readonly revoked_at: string | Date | null;
@@ -187,6 +204,13 @@ const runnerSummaryOf = (row: RunnerSummaryRow, update: RunnerUpdate): RunnerSum
   arch: row.arch,
   version: row.version,
   capabilities: row.capabilities,
+  adapters: row.adapters,
+  maxConcurrentJobs: row.max_concurrent_jobs,
+  cpuCores: row.cpu_cores,
+  cpuLoadPercent: row.cpu_load_percent,
+  memoryUsedBytes: row.memory_used_bytes,
+  memoryTotalBytes: row.memory_total_bytes,
+  ownerName: row.owner_name,
   status: row.status,
   lastSeenAt: isoOrNull(row.last_seen_at),
   revokedAt: isoOrNull(row.revoked_at),
@@ -235,14 +259,19 @@ const runnerSummaryRows = async (
 ): Promise<readonly RunnerSummaryRow[]> => {
   const result = await db.execute<RunnerSummaryRow>(sql`
     select
-      r.id, r.name, r.owner_user_id, r.os, r.arch, r.version, r.capabilities, r.status,
-      r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
+      r.id, r.name, r.owner_user_id, r.os, r.arch, r.version, r.capabilities, r.adapters,
+      r.max_concurrent_jobs, r.cpu_cores, r.cpu_load_percent,
+      r.memory_used_bytes::double precision as memory_used_bytes,
+      r.memory_total_bytes::double precision as memory_total_bytes,
+      r.status, r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
       array_agg(distinct p.key order by p.key) as project_keys,
       j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,
       j.started_at as job_started_at, j.intent_title as job_intent_title, j.stage_kind as job_stage_kind,
       u.from_version as update_from_version, u.to_version as update_to_version,
-      u.status as update_status, u.reason as update_reason, u.created_at as update_created_at
+      u.status as update_status, u.reason as update_reason, u.created_at as update_created_at,
+      owner_user.name as owner_name
     from runners r
+    join users owner_user on owner_user.id = r.owner_user_id
     join project_runners scope_pr on scope_pr.runner_id = r.id and scope_pr.project_id = ${query.projectId}::uuid
     join project_runners pr on pr.runner_id = r.id
     join projects p on p.id = pr.project_id
@@ -267,10 +296,12 @@ const runnerSummaryRows = async (
     where p.archived_at is null and p.id = any(${sql.param(query.allowedProjectIds)}::uuid[])
       and (${query.afterId}::uuid is null or r.id > ${query.afterId}::uuid)
     group by
-      r.id, r.name, r.owner_user_id, r.os, r.arch, r.version, r.capabilities, r.status,
-      r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
+      r.id, r.name, r.owner_user_id, r.os, r.arch, r.version, r.capabilities, r.adapters,
+      r.max_concurrent_jobs, r.cpu_cores, r.cpu_load_percent,
+      r.memory_used_bytes, r.memory_total_bytes,
+      r.status, r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
       j.id, j.intent_id, j.status, j.started_at, j.intent_title, j.stage_kind,
-      u.from_version, u.to_version, u.status, u.reason, u.created_at
+      u.from_version, u.to_version, u.status, u.reason, u.created_at, owner_user.name
     order by ${
       query.order === 'today'
         ? sql`(r.status = 'online') desc, r.last_seen_at desc nulls last, r.name asc, r.id asc`
@@ -307,8 +338,100 @@ const summarizeRows = async (
   });
 };
 
-export async function todayRunnerSummaries(
+interface GlobalRunnerQuery {
+  readonly userId: string;
+  readonly allowedProjectIds: readonly string[];
+  readonly afterId: string | null;
+  readonly limit: number;
+}
+
+const globalRunnerRows = async (
   db: Database,
+  query: GlobalRunnerQuery,
+): Promise<readonly RunnerSummaryRow[]> => {
+  const result = await db.execute<RunnerSummaryRow>(sql`
+    select
+      r.id, r.name, r.owner_user_id, r.os, r.arch, r.version, r.capabilities, r.adapters,
+      r.max_concurrent_jobs, r.cpu_cores, r.cpu_load_percent,
+      r.memory_used_bytes::double precision as memory_used_bytes,
+      r.memory_total_bytes::double precision as memory_total_bytes,
+      r.status, r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
+      coalesce(vk.project_keys, '{}'::text[]) as project_keys,
+      j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,
+      j.started_at as job_started_at, j.intent_title as job_intent_title, j.stage_kind as job_stage_kind,
+      u.from_version as update_from_version, u.to_version as update_to_version,
+      u.status as update_status, u.reason as update_reason, u.created_at as update_created_at,
+      owner_user.name as owner_name
+    from runners r
+    join users owner_user on owner_user.id = r.owner_user_id
+    left join lateral (
+      select array_agg(distinct p.key order by p.key) as project_keys
+      from project_runners pr
+      join projects p on p.id = pr.project_id
+      where pr.runner_id = r.id
+        and p.archived_at is null
+        and p.id = any(${sql.param(query.allowedProjectIds)}::uuid[])
+    ) vk on true
+    left join lateral (
+      select j.id, j.intent_id, j.status, j.started_at, i.title as intent_title, s.kind as stage_kind
+      from jobs j
+      join intents i on i.id = j.intent_id
+      left join stages s on s.id = j.stage_id
+      where j.runner_id = r.id
+        and j.status in ('offered', 'running')
+        and i.project_id = any(${sql.param(query.allowedProjectIds)}::uuid[])
+      order by j.started_at desc nulls last, j.id desc
+      limit 1
+    ) j on true
+    left join lateral (
+      select e.from_version, e.to_version, e.status, e.reason, e.created_at
+      from runner_update_events e
+      where e.runner_id = r.id
+      order by e.created_at desc
+      limit 1
+    ) u on true
+    where (${query.afterId}::uuid is null or r.id > ${query.afterId}::uuid)
+      and (
+        r.owner_user_id = ${query.userId}::uuid
+        or exists (
+          select 1
+          from project_runners visible_pr
+          join projects visible_p on visible_p.id = visible_pr.project_id
+          where visible_pr.runner_id = r.id
+            and visible_p.archived_at is null
+            and visible_p.id = any(${sql.param(query.allowedProjectIds)}::uuid[])
+        )
+      )
+    order by r.id asc
+    limit ${query.limit}
+  `);
+  return result.rows;
+};
+
+export async function globalRunnerSummaries(
+  db: Database,
+  releases: ReleaseService,
+  userId: string,
+  allowedProjectIds: readonly string[],
+  cursor: string | null,
+  limit: number,
+): Promise<{ readonly items: RunnerSummary[]; readonly nextCursor: string | null }> {
+  const rows = await globalRunnerRows(db, {
+    userId,
+    allowedProjectIds,
+    afterId: cursor,
+    limit: limit + 1,
+  });
+  const summarized = await summarizeRows(releases, rows);
+  const page: RunnerSummary[] = summarized.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page,
+    nextCursor: summarized.length > limit && last !== undefined ? encodeIdCursor(last.id) : null,
+  };
+}
+
+export async function todayRunnerSummaries(  db: Database,
   releases: ReleaseService,
   projectId: string,
   allowedProjectIds: readonly string[],
