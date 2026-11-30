@@ -7,6 +7,7 @@ import type { Runner } from "../api/types"
 import { formatDateTime } from "../i18n/format"
 import { runnerUpdateStatus, runnerUpdateTone } from "../ui/status"
 import { StatusBadge } from "./StatusBadge"
+import { Switch } from "../ui/primitives/Switch"
 
 export const RunnerUpdateCell = ({ runner, canManage }: { runner: Runner; canManage: boolean }) => {
   const { t, i18n } = useTranslation()
@@ -85,15 +86,12 @@ export const RunnerUpdateCell = ({ runner, canManage }: { runner: Runner; canMan
               </button>
             </div>
           </div>
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={runner.autoUpdate}
-              onChange={(event) => savePolicy(runner.pinnedVersion, event.target.checked)}
-              disabled={updatePolicy.isPending}
-            />
-            {t("runners.updates.autoUpdate")}
-          </label>
+          <Switch
+            checked={runner.autoUpdate}
+            onChange={(checked) => savePolicy(runner.pinnedVersion, checked)}
+            disabled={updatePolicy.isPending}
+            label={t("runners.updates.autoUpdate")}
+          />
           {updatePolicy.isError ? (
             <p className="field__error" role="alert">
               {apiErrorMessage(updatePolicy.error)}

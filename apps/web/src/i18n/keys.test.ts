@@ -12,9 +12,46 @@ const flatten = (value: unknown, prefix = ""): Array<[string, string]> => {
 
 const keys = (resource: unknown): string[] => flatten(resource).map(([key]) => key).sort()
 
+const UX_REFRESH_KEYS = [
+  "stub.message",
+  "intent.dots.label",
+  "intent.dots.liveSuffix",
+  "intent.dots.legend",
+  "intent.dots.legendRegress",
+  "intent.dots.legendTrigger",
+  "intent.row.expand",
+  "intent.row.collapse",
+  "common.copy",
+  "common.copied",
+  "titles.overview",
+  "titles.intentContext",
+  "titles.intentExecution",
+  "titles.intentAcceptance",
+  "titles.intentOffice",
+]
+
+const read = (resource: unknown, path: string): unknown =>
+  path.split(".").reduce<unknown>((current, segment) => {
+    if (typeof current !== "object" || current === null) return undefined
+    return (current as Record<string, unknown>)[segment]
+  }, resource)
+
+const locales: ReadonlyArray<[string, unknown]> = [
+  ["en", en],
+  ["ru", ru],
+]
+
 describe("i18n resources", () => {
   it("has every key in both locales", () => {
     expect(keys(en)).toEqual(keys(ru))
+  })
+
+  it.each(locales)("carries the ux-refresh keys in %s", (locale, resource) => {
+    const missing = UX_REFRESH_KEYS.filter((key) => {
+      const value = read(resource, key)
+      return typeof value !== "string" || value.trim() === ""
+    })
+    expect(missing, locale).toEqual([])
   })
 
   it("has no empty strings in either locale", () => {

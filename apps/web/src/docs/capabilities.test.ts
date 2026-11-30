@@ -161,6 +161,9 @@ describe("capability map", () => {
     expect(pwa?.owner).toBe("pulse-pwa")
     expect(pwa?.file).toBe("web-pwa.md")
 
+    const shellTests = read("docs/capabilities/web-app-shell.md")
+    expect(shellTests).toContain("apps/web/e2e/pulse-shell.spec.ts")
+
     const designSystem = rows.find((row) => row.id === "web-design-system")
     expect(designSystem?.status).toBe("status: delivered")
     const delivered = read("docs/capabilities/web-design-system.md")
@@ -178,6 +181,8 @@ describe("capability map", () => {
     ]) {
       expect(delivered).toContain(path)
     }
+    expect(delivered).toContain("apps/web/src/ui/primitives/ProgressDots.tsx")
+    expect(delivered).toContain("apps/web/src/components/intent/IntentRow.tsx")
     for (const path of [
       "apps/web/src/styles/*.test.ts",
       "apps/web/src/ui/primitives/*.test.tsx",

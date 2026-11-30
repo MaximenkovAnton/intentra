@@ -7,7 +7,7 @@ import { useSpecVersions } from "../api/readModels"
 import type { DodRow, Requirement } from "../api/types"
 import { StatusBadge } from "../components/StatusBadge"
 import { AcceptanceRowBadge } from "../components/intent/AcceptanceRowBadge"
-import { Select } from "../ui/primitives/Field"
+import { Listbox } from "../ui/primitives/Listbox"
 import { Skeleton } from "../ui/primitives/Skeleton"
 import { acceptanceView, selectedSpecVersion } from "./intentWorkspace"
 
@@ -71,17 +71,15 @@ export const IntentSpecTab = ({ intentId }: { intentId: string }) => {
           {t("intent.spec.title")}
         </h2>
         {versionItems.length === 0 ? null : (
-          <Select
+          <Listbox
             label={t("intent.spec.version")}
             value={String(selected?.version ?? bundle.spec.version)}
-            onChange={(event) => setSelectedVersion(Number(event.target.value))}
-          >
-            {versionItems.map((version) => (
-              <option key={version.id} value={version.version}>
-                v{version.version}
-              </option>
-            ))}
-          </Select>
+            onValueChange={(next) => setSelectedVersion(Number(next))}
+            options={versionItems.map((version) => ({
+              value: String(version.version),
+              label: `v${String(version.version)}`,
+            }))}
+          />
         )}
         <dl className="facts">
           <dt>{t("intent.spec.version")}</dt>

@@ -287,6 +287,48 @@ const intentEvidenceRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentEvidenceRoute"),
 })
 
+const intentReservedComponents = {
+  context: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentContextStub"),
+  execution: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentExecutionStub"),
+  acceptance: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentAcceptanceStub"),
+  office: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentOfficeStub"),
+} as const
+
+const intentContextRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "context",
+  staticData: { titleKey: "titles.intentContext" },
+  component: intentReservedComponents.context,
+})
+
+const intentExecutionRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "execution",
+  staticData: { titleKey: "titles.intentExecution" },
+  component: intentReservedComponents.execution,
+})
+
+const intentAcceptanceRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "acceptance",
+  staticData: { titleKey: "titles.intentAcceptance" },
+  component: intentReservedComponents.acceptance,
+})
+
+const intentOfficeRoute = createRoute({
+  getParentRoute: () => intentRoute,
+  path: "office",
+  staticData: { titleKey: "titles.intentOffice" },
+  component: intentReservedComponents.office,
+})
+
+const overviewRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/overview",
+  staticData: { titleKey: "titles.overview" },
+  component: lazyRouteComponent(() => import("./pages/RouteStubs"), "OverviewStub"),
+})
+
 const projectsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/projects",
@@ -402,6 +444,7 @@ export const routeTree = rootRoute.addChildren([
     ...(designRoute === undefined ? [] : [designRoute]),
   ]),
   authenticatedRoute.addChildren([
+    overviewRoute,
     todayRoute,
     notificationsRoute,
     intentsRoute,
@@ -413,6 +456,10 @@ export const routeTree = rootRoute.addChildren([
       intentBuildRoute,
       intentMemoryRoute,
       intentEvidenceRoute,
+      intentContextRoute,
+      intentExecutionRoute,
+      intentAcceptanceRoute,
+      intentOfficeRoute,
     ]),
     projectsRoute,
     projectRoute.addChildren([

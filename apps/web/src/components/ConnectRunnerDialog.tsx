@@ -4,7 +4,7 @@ import { useApiErrorMessage } from "../api/errorMessages"
 import { useCreateRegistrationToken } from "../api/queries"
 import type { MeContextProject } from "../api/types"
 import { formatDateTime } from "../i18n/format"
-import { Banner, Button, Dialog, Select } from "../ui/primitives"
+import { Banner, Button, Dialog, Listbox } from "../ui/primitives"
 
 export type ConnectRunnerDialogProps = {
   open: boolean
@@ -38,17 +38,12 @@ export const ConnectRunnerDialog = ({ open, onOpenChange, projects }: ConnectRun
       }
     >
       <div className="p-screen__rows">
-        <Select
+        <Listbox
           label={t("runners.project")}
           value={projectKey}
-          onChange={(event) => setProjectKey(event.target.value)}
-        >
-          {projects.map((project) => (
-            <option key={project.key} value={project.key}>
-              {project.name}
-            </option>
-          ))}
-        </Select>
+          onValueChange={setProjectKey}
+          options={projects.map((project) => ({ value: project.key, label: project.name }))}
+        />
         {createToken.isError ? (
           <Banner severity="actionError">{apiErrorMessage(createToken.error)}</Banner>
         ) : null}

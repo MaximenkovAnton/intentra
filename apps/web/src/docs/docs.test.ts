@@ -92,6 +92,22 @@ describe("repository documentation", () => {
     expect(adr).toContain("740d8668")
   })
 
+  it("documents the ux-refresh routes and the shell contract", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    for (const literal of [
+      "| `/overview` |",
+      "| `/intents/:id/context` |",
+      "| `/intents/:id/execution` |",
+      "| `/intents/:id/acceptance` |",
+      "| `/intents/:id/office` |",
+      "«Новое намерение»",
+      "`/`",
+      "pulse-shell.spec.ts",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+  })
+
   it("documents the read-model contracts", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     const adr = readDoc("docs/adr/0003-read-model-contracts.md")

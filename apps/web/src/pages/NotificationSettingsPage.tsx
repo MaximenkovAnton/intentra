@@ -16,7 +16,7 @@ import {
 } from "../channels/api"
 import { pushPermission, requestPushPermission, subscribeChannelPush } from "../channels/push"
 import type { PushPermissionState } from "../channels/push"
-import { Banner, Button, Card, EmptyState, Input, Select, Skeleton, Switch } from "../ui/primitives"
+import { Banner, Button, Card, EmptyState, Input, Listbox, Skeleton, Switch } from "../ui/primitives"
 
 const KINDS: readonly NotificationKind[] = [
   "escalation",
@@ -267,19 +267,14 @@ export const NotificationSettingsPage = () => {
                   void saveQuietHours({ end: event.target.value })
                 }}
               />
-              <Select
+              <Listbox
                 label={t("channels.quietHours.timezone")}
                 value={settings.quietHours.timezone}
-                onChange={(event) => {
-                  void saveTimezone(event.target.value)
+                onValueChange={(next) => {
+                  void saveTimezone(next)
                 }}
-              >
-                {zoneOptions.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </Select>
+                options={zoneOptions.map((zone) => ({ value: zone, label: zone }))}
+              />
             </div>
             <p className="p-field__hint">
               {t("channels.quietHours.hint", { digestHour: settings.digestHour })}

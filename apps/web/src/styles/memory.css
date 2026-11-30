@@ -75,9 +75,7 @@
   align-items: end;
 }
 
-.p-memory-search__controls .p-input,
-.p-memory-search__controls .p-select,
-.p-memory-claims-section .p-select {
+.p-memory-search__controls .p-input {
   min-height: 44px;
 }
 

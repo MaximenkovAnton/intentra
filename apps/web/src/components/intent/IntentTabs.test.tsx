@@ -28,6 +28,24 @@ const routes = {
 }
 
 describe("IntentTabs", () => {
+  it("leaves reserved workspace routes without a selected legacy tab", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes)
+    renderApp(`/intents/${intentId}/context`)
+
+    expect(
+      await screen.findByRole("heading", { name: "Контекст", level: 1 }),
+    ).toBeInTheDocument()
+    expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(0)
+    expect(screen.queryByRole("tabpanel")).toBeNull()
+    expect(document.getElementById("intent-panel-reserved")?.hasAttribute("aria-labelledby")).toBe(
+      false,
+    )
+    expect(document.getElementById("intent-panel-reserved")).toHaveTextContent(
+      "Раздел пока не содержит данных.",
+    )
+  })
+
   it("moves between tabs with the arrow keys and keeps one tab selected", async () => {
     await i18n.changeLanguage("ru")
     installApiMock(routes)

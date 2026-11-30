@@ -176,11 +176,8 @@ describe("RunnersPage", () => {
     expect(await screen.findByText("build-box")).toBeInTheDocument()
     await userEventApi.click(await screen.findByRole("button", { name: "Подключить раннер" }))
     const dialog = await screen.findByRole("dialog")
-    expect(within(dialog).getByRole("option", { name: "Alpha" })).toBeInTheDocument()
-    await userEventApi.selectOptions(
-      within(dialog).getByRole("combobox", { name: "Проект" }),
-      "alpha",
-    )
+    await userEventApi.click(within(dialog).getByRole("button", { name: /Проект/ }))
+    await userEventApi.click(await screen.findByRole("option", { name: "Alpha" }))
     await userEventApi.click(
       within(dialog).getByRole("button", { name: "Создать токен регистрации" }),
     )

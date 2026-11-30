@@ -128,7 +128,7 @@ describe("NotificationSettingsPage", () => {
     expect(screen.getAllByText("Включено")).toHaveLength(4)
     expect(screen.getByLabelText("Начало")).toHaveValue("22:00")
     expect(screen.getByLabelText("Конец")).toHaveValue("08:00")
-    expect(screen.getByLabelText("Часовой пояс")).toHaveValue("Europe/Berlin")
+    expect(screen.getByRole("button", { name: /Часовой пояс/ })).toHaveTextContent("Europe/Berlin")
     expect(
       screen.getByText("Push выключен в браузере. Разрешите уведомления в настройках сайта."),
     ).toBeInTheDocument()
@@ -255,9 +255,10 @@ describe("NotificationSettingsPage", () => {
     })
     expect(channelBodies[1]).toEqual({ quietHours: { start: "23:00" } })
 
-    await user.selectOptions(screen.getByLabelText("Часовой пояс"), "Asia/Tokyo")
+    await user.click(screen.getByRole("button", { name: /Часовой пояс/ }))
+    await user.click(await screen.findByRole("option", { name: "Asia/Tokyo" }))
     await waitFor(() => {
-      expect(screen.getByLabelText("Часовой пояс")).toHaveValue("Asia/Tokyo")
+      expect(screen.getByRole("button", { name: /Часовой пояс/ })).toHaveTextContent("Asia/Tokyo")
     })
     expect(profileBodies).toEqual([{ timezone: "Asia/Tokyo" }])
     for (const body of channelBodies) {

@@ -286,6 +286,11 @@ a:hover {
   flex-basis: 100%;
 }
 
+.form__control {
+  flex: 1;
+  min-inline-size: 12rem;
+}
+
 .field__label {
   font-weight: var(--font-weight-medium);
   font-size: var(--font-size-sm);

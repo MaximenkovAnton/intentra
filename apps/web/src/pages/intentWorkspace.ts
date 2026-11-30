@@ -53,15 +53,6 @@ export const stageTabPath = (kind: StageKind): string => TAB_BY_KIND[kind]
 export const nextRailKind = (overview: IntentOverview): StageKind | null =>
   overview.next?.kind ?? null
 
-export const formatElapsedClock = (milliseconds: number): string => {
-  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000))
-  const seconds = totalSeconds % 60
-  const minutes = Math.floor(totalSeconds / 60) % 60
-  const hours = Math.floor(totalSeconds / 3600)
-  const pad = (value: number) => String(value).padStart(2, "0")
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`
-}
-
 const requirementStatus = (
   requirement: Acceptance["requirements"][number],
   rows: readonly Acceptance["dodRows"][number][],

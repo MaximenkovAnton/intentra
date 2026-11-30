@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import {
   acceptanceView,
   currentRailKind,
-  formatElapsedClock,
   projectRole,
   selectedSpecVersion,
   stageTabPath,
@@ -49,15 +48,6 @@ describe("intentWorkspace", () => {
         stages: [],
       }),
     ).toBe("intake")
-  })
-
-  it.each([
-    [0, "00:00"],
-    [1_000, "00:01"],
-    [61_000, "01:01"],
-    [3_661_000, "1:01:01"],
-  ])("formats %i ms of elapsed time as %s", (milliseconds, expected) => {
-    expect(formatElapsedClock(milliseconds)).toBe(expected)
   })
 
   it("reads verified acceptance statuses per AC", () => {

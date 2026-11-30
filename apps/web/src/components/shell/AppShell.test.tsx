@@ -118,7 +118,9 @@ describe("AppShell", () => {
     const sidebar = document.querySelector(".p-shell__sidebar")
     expect(sidebar).not.toBeNull()
     const sidebarLinks = within(sidebar as HTMLElement).getAllByRole("link")
-    expect(sidebarLinks.map((link) => link.getAttribute("href"))).toEqual([
+    expect(sidebarLinks[0]).toHaveAccessibleName("Intentra")
+    expect(sidebarLinks[0]).toHaveAttribute("href", "/today")
+    expect(sidebarLinks.slice(1).map((link) => link.getAttribute("href"))).toEqual([
       "/today",
       "/intents",
       "/projects",
@@ -130,8 +132,14 @@ describe("AppShell", () => {
       expect(within(sidebar as HTMLElement).getByRole("link", { name: label })).toBeInTheDocument()
     }
 
-    expect(screen.getByRole("button", { name: "Новый интент" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Поиск или команда" })).toBeInTheDocument()
+    expect(
+      Array.from(document.querySelectorAll(".p-shell__action button")).map((button) =>
+        button.textContent?.trim(),
+      ),
+    ).toEqual(["Новое намерение"])
+    expect(
+      screen.getAllByRole("button", { name: "Поиск по Intentra и её возможностям…" }),
+    ).not.toHaveLength(0)
     expect(screen.getByRole("button", { name: /Меню пользователя/ })).toBeInTheDocument()
     expect(document.querySelector(".p-topbar__bell")).not.toBeNull()
     expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(3)
@@ -162,6 +170,7 @@ describe("AppShell", () => {
     const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     expect(within(sidebar).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/today",
+      "/today",
       "/intents",
       "/projects",
       "/runners",
@@ -183,10 +192,69 @@ describe("AppShell", () => {
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
     const regularSidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
-    expect(within(regularSidebar).getAllByRole("link")).toHaveLength(6)
+    expect(within(regularSidebar).getAllByRole("link")).toHaveLength(7)
     expect(
       within(regularSidebar).queryByRole("link", { name: "Команда агентов" }),
     ).toBeNull()
+  })
+
+  it("orders the sidebar and drops the demo notes", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
+    const links = within(sidebar).getAllByRole("link")
+    expect(links[0]).toHaveAccessibleName("Intentra")
+    expect(links[0]).toHaveAttribute("href", "/today")
+    expect(links.slice(1).map((link) => link.getAttribute("href"))).toEqual([
+      "/today",
+      "/intents",
+      "/projects",
+      "/runners",
+      "/memory",
+      "/settings",
+    ])
+    const action = sidebar.querySelector(".p-shell__action")
+    expect(action?.lastElementChild).toHaveAccessibleName("Новое намерение")
+    expect(sidebar.textContent).not.toMatch(/демо|UX-мок|аудит отдельно/i)
+  })
+
+  it("opens the palette with the slash shortcut", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const user = userEvent.setup()
+    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    expect(document.querySelector(".p-palette-trigger__shortcut")?.textContent).toBe("/")
+    expect(document.body.textContent).not.toContain("Ctrl K")
+
+    await user.keyboard("/")
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    await user.keyboard("/")
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    await user.keyboard("{Escape}")
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+
+    await user.keyboard("{Control>}k{/Control}")
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+
+    const input = document.createElement("input")
+    input.setAttribute("aria-label", "Поле вне оболочки")
+    document.body.append(input)
+    input.focus()
+    await user.keyboard("/")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(input).toHaveValue("/")
+    input.remove()
   })
 
   it("leaves the skip link first on the first paint of the real route graph", async () => {

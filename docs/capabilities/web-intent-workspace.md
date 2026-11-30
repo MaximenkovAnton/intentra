@@ -57,3 +57,11 @@ reuses the `Sheet` side variant; the routed tablist keeps every tab a real URL.
   labelled. Upgrade: an endpoint serving a version body.
 - The file diff comes from the opaque `job.result` through `readDiffSummary`; no file content is
   fetched. Upgrade: a typed file-level diff in a read model.
+
+## Reserved ux-refresh routes
+
+`/intents/:id/context`, `/intents/:id/execution`, `/intents/:id/acceptance` and
+`/intents/:id/office` are reserved by the foundation through `src/pages/RouteStubs.tsx`: they render
+inside the intent shell with no legacy tab selected (`#intent-panel-reserved`) and the honest
+`stub.message`. The legacy seven tabs and the `?office=1` drawer stay until their owners migrate;
+`src/router.test.tsx` and `src/components/intent/IntentTabs.test.tsx` hold the proof.

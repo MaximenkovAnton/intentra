@@ -12,6 +12,11 @@ export const en: typeof ru = {
     save: "Save",
     notAvailable: "Not available",
     staleData: "No connection. Showing the last loaded data.",
+    copy: "Copy",
+    copied: "Copied",
+  },
+  stub: {
+    message: "This section has no data yet.",
   },
   nav: {
     primary: "Primary navigation",
@@ -50,6 +55,11 @@ export const en: typeof ru = {
     intentBuild: "Build",
     intentMemory: "Memory",
     intentEvidence: "Evidence",
+    overview: "Overview",
+    intentContext: "Context",
+    intentExecution: "Execution",
+    intentAcceptance: "Acceptance",
+    intentOffice: "Front office",
   },
   language: {
     label: "Interface language",
@@ -286,6 +296,18 @@ export const en: typeof ru = {
   intent: {
     loadError: "The intent could not load.",
     tabsLabel: "Intent sections",
+    dots: {
+      label: "Progress {{done}} of 10",
+      liveSuffix: ", work in progress",
+      legend:
+        "1 — clarification · 2 — specification · 3 — plan · 4–7 — tasks · 8 — DoD check · 9 — tests · 10 — done",
+      legendRegress: "Regression: the amber dot means a task returned to work after being done.",
+      legendTrigger: "Dots legend",
+    },
+    row: {
+      expand: "Expand subtasks",
+      collapse: "Collapse subtasks",
+    },
     stageProgress: "Stage progress",
     backToProject: "Project intents",
     tabs: {
@@ -852,7 +874,7 @@ export const en: typeof ru = {
     chooseProject: "Choose a project to search its memory.",
   },
   palette: {
-    trigger: "Search or command",
+    trigger: "Search Intentra and its capabilities…",
     title: "Command or go to",
     inputLabel: "Search or command",
     placeholder: "Type a name or an action",

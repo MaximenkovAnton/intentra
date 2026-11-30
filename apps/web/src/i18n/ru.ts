@@ -10,6 +10,11 @@ const resource = {
     save: "Сохранить",
     notAvailable: "Нет данных",
     staleData: "Нет связи. Показаны последние загруженные данные.",
+    copy: "Скопировать",
+    copied: "Скопировано",
+  },
+  stub: {
+    message: "Раздел пока не содержит данных.",
   },
   nav: {
     primary: "Основная навигация",
@@ -48,6 +53,11 @@ const resource = {
     intentBuild: "Исполнение",
     intentMemory: "Память",
     intentEvidence: "Доказательства",
+    overview: "Обзор",
+    intentContext: "Контекст",
+    intentExecution: "Исполнение",
+    intentAcceptance: "Приёмка",
+    intentOffice: "Фронт-офис",
   },
   language: {
     label: "Язык интерфейса",
@@ -284,6 +294,18 @@ const resource = {
   intent: {
     loadError: "Не удалось загрузить интент.",
     tabsLabel: "Разделы интента",
+    dots: {
+      label: "Прогресс {{done}} из 10",
+      liveSuffix: ", есть работа в процессе",
+      legend:
+        "1 — уточнение · 2 — спецификация · 3 — план · 4–7 — задачи · 8 — проверка с DoD · 9 — тесты · 10 — готово",
+      legendRegress: "Регресс: янтарная точка — задача вернулась к работе после готовности.",
+      legendTrigger: "Легенда точек",
+    },
+    row: {
+      expand: "Развернуть подзадачи",
+      collapse: "Свернуть подзадачи",
+    },
     stageProgress: "Прогресс по стадиям",
     backToProject: "К интентам проекта",
     tabs: {
@@ -853,7 +875,7 @@ const resource = {
     chooseProject: "Выберите проект, чтобы искать по его памяти.",
   },
   palette: {
-    trigger: "Поиск или команда",
+    trigger: "Поиск по Intentra и её возможностям…",
     title: "Команда или переход",
     inputLabel: "Поиск или команда",
     placeholder: "Начните вводить название или действие",
@@ -945,7 +967,7 @@ const resource = {
     theme: "Тема",
   },
   shell: {
-    newIntent: "Новый интент",
+    newIntent: "Новое намерение",
     projectToast: "Проект: {{name}}",
   },
   settings: {

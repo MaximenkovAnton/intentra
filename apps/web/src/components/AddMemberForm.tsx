@@ -5,6 +5,7 @@ import { useApiErrorMessage } from "../api/errorMessages"
 import { useAddMember } from "../api/queries"
 import type { AddMemberInput } from "../api/types"
 import { useUnsavedWork } from "../pwa/unsavedWork"
+import { Listbox } from "../ui/primitives/Listbox"
 
 type MemberRole = AddMemberInput["role"]
 
@@ -22,7 +23,6 @@ export const AddMemberForm = ({ projectKey }: { projectKey: string }) => {
   const [error, setError] = useState<string | null>(null)
   const emailId = useId()
   const emailErrorId = useId()
-  const roleId = useId()
   useUnsavedWork(email.trim() !== "" || role !== "viewer")
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -60,23 +60,19 @@ export const AddMemberForm = ({ projectKey }: { projectKey: string }) => {
             aria-describedby={error !== null ? emailErrorId : undefined}
           />
         </div>
-        <div className="field">
-          <label className="field__label" htmlFor={roleId}>
-            {t("projects.members.role")}
-          </label>
-          <select
-            id={roleId}
-            className="field__select"
-            value={role}
-            onChange={(event) => {
-              if (isMemberRole(event.target.value)) setRole(event.target.value)
-            }}
-          >
-            <option value="owner">{t("projects.members.roles.owner")}</option>
-            <option value="editor">{t("projects.members.roles.editor")}</option>
-            <option value="viewer">{t("projects.members.roles.viewer")}</option>
-          </select>
-        </div>
+        <Listbox
+          className="form__control"
+          label={t("projects.members.role")}
+          value={role}
+          onValueChange={(next) => {
+            if (isMemberRole(next)) setRole(next)
+          }}
+          options={[
+            { value: "owner", label: t("projects.members.roles.owner") },
+            { value: "editor", label: t("projects.members.roles.editor") },
+            { value: "viewer", label: t("projects.members.roles.viewer") },
+          ]}
+        />
         <button type="submit" className="button button--primary" disabled={addMember.isPending}>
           {t("projects.members.add")}
         </button>
