@@ -63,7 +63,7 @@ describe("MoreSheet", () => {
     installShellApi({ isAdmin: true })
     const user = userEvent.setup()
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
 
     const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
     expect(bottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
@@ -81,7 +81,7 @@ describe("MoreSheet", () => {
     installShellApi()
     const regular = userEvent.setup()
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
     const regularBottom = document.querySelector(".p-shell__bottom") as HTMLElement
     expect(regularBottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
     const regularRail = document.querySelector(".p-shell__rail") as HTMLElement

@@ -57,18 +57,6 @@ const requestsTo = (fetchMock: ReturnType<typeof installShellApi>, method: strin
     return request.method.toUpperCase() === method && url.pathname === path
   })
 
-const mediaQuery = (matches: boolean): MediaQueryList =>
-  ({
-    matches,
-    media: "(max-width: 767px)",
-    onchange: null,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-    addListener: () => undefined,
-    removeListener: () => undefined,
-    dispatchEvent: () => false,
-  }) as MediaQueryList
-
 type Arrival = {
   kind: "escalation" | "acceptance" | "gate_failed" | "runner_offline"
   title: string
@@ -108,14 +96,11 @@ describe("AppShell", () => {
     const fetchMock = installShellApi()
     const user = userEvent.setup()
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
-    await screen.findByText("Участники: 2 · Раннеры: 3")
+    await screen.findByRole("button", { name: /Меню пользователя/ })
 
     expect(requestsTo(fetchMock, "GET", "/api/me/context")).toHaveLength(1)
     expect(requestsTo(fetchMock, "GET", "/api/projects")).toHaveLength(0)
     expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/members")).toHaveLength(0)
-    expect(screen.getByText("Участники: 2 · Раннеры: 3")).toBeInTheDocument()
-    expect(screen.getByText("Владелец")).toBeInTheDocument()
 
     const skipLink = screen.getByRole("link", { name: "Перейти к содержимому" })
     expect(skipLink).toHaveAttribute("href", "#main-content")
@@ -148,7 +133,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("button", { name: "Новый интент" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Поиск или команда" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Меню пользователя/ })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /Alpha/ })).toHaveAttribute("aria-haspopup", "menu")
+    expect(document.querySelector(".p-topbar__bell")).not.toBeNull()
     expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(3)
 
     const tokens = readStyles("tokens.css")
@@ -172,7 +157,7 @@ describe("AppShell", () => {
     await i18n.changeLanguage("ru")
     installShellApi({ isAdmin: true })
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
 
     const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     expect(within(sidebar).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
@@ -196,7 +181,7 @@ describe("AppShell", () => {
     cleanup()
     installShellApi()
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
     const regularSidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     expect(within(regularSidebar).getAllByRole("link")).toHaveLength(6)
     expect(
@@ -226,7 +211,7 @@ describe("AppShell", () => {
     installShellApi()
     const user = userEvent.setup()
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
 
     expect(FakeEventSource.instances).toHaveLength(1)
     expect(FakeEventSource.instances[0]?.url).toBe("/api/events")
@@ -240,29 +225,12 @@ describe("AppShell", () => {
     expect(FakeEventSource.instances).toHaveLength(1)
   })
 
-  it("renders the bell only above the phone breakpoint", async () => {
-    await i18n.changeLanguage("ru")
-    installShellApi()
-    const matchMedia = vi.spyOn(window, "matchMedia").mockReturnValue(mediaQuery(true))
-
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
-    expect(document.querySelector(".p-topbar__bell")).toBeNull()
-
-    cleanup()
-    matchMedia.mockReturnValue(mediaQuery(false))
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
-    const topBar = document.querySelector(".p-topbar")
-    expect(topBar?.querySelector(".p-topbar__bell")).not.toBeNull()
-  })
-
   it("toasts only escalation and acceptance arrivals", async () => {
     await i18n.changeLanguage("ru")
     stubEventSource()
     installShellApi()
     await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
 
     const source = FakeEventSource.instances[0]
     if (source === undefined) throw new Error("expected the user EventSource")
@@ -334,7 +302,7 @@ describe("AppShell", () => {
       })
       const user = userEvent.setup()
       await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
-      await screen.findByRole("button", { name: /Alpha/ })
+      await screen.findByRole("button", { name: /Меню пользователя/ })
 
       await user.click(screen.getByRole("button", { name: /Меню пользователя/ }))
       await user.click(await screen.findByRole("button", { name: "Выйти" }))
@@ -379,7 +347,7 @@ describe("AppShell", () => {
     }
     const user = userEvent.setup()
     await renderMiniRouter("/today", () => <AppShell pwa={deps} />, SHELL_ROUTES)
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
 
     await user.click(screen.getByRole("button", { name: /Меню пользователя/ }))
     await user.click(await screen.findByRole("button", { name: "Выйти" }))

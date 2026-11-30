@@ -16,12 +16,22 @@
   background: var(--color-surface);
 }
 
-.p-public__wordmark {
-  color: var(--color-text);
-  font-size: var(--font-h3-size);
-  font-weight: var(--font-h3-weight);
-  letter-spacing: var(--font-h3-tracking);
+.p-public__brand {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
   text-decoration: none;
+}
+
+.p-public__brand .p-brand-lockup__image {
+  block-size: 38px;
+  inline-size: auto;
+}
+
+.p-public__brand:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .p-public__tools {

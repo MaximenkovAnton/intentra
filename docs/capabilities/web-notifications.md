@@ -7,8 +7,9 @@ owner: pulse-notifications-inapp
 
 The in-app notification inbox: one durable per-user row per produced decision — an open escalation,
 an intent that reached `awaiting_acceptance`, a verify job that failed a gate, and a runner that went
-offline while holding jobs. The shell carries the bell with the `99+` badge and a 360 px popover, the
-phone surfaces carry the Today header link and the «Ещё» sheet entry, and `/notifications` is the
+offline while holding jobs. The shell carries the bell in the top bar at every breakpoint with the
+`99+` badge and a 360 px popover, the «Ещё» sheet also lists the inbox on the phone, and
+`/notifications` is the
 lazy inbox with «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with
 rollback, arrival toasts for escalation and acceptance, and the skeleton/empty/error/degraded/offline
 states. Rows survive a restart, resolve on their decision (answered or expired escalation, accepted
@@ -25,7 +26,6 @@ entry points:
 - `apps/web/src/components/shell/NotificationBell.tsx`
 - `apps/web/src/components/shell/NotificationRow.tsx`
 - `apps/web/src/components/shell/NotificationToasts.tsx`
-- `apps/web/src/components/shell/useIsCompact.ts`
 - `apps/api/src/routes/notifications.ts`
 - `apps/api/src/read-models/notifications.ts`
 - `apps/api/src/notifications/service.ts`
@@ -71,7 +71,7 @@ accessible non-archived projects and the 90-day window:
 | Method/path | Returns / use |
 |---|---|
 | `GET /api/notifications?cursor&limit&unread&sort` | `NotificationList`; newest-first pages of 50 (max), `?unread=true`, `sort=unread_first` for the bell without a cursor |
-| `GET /api/notifications/unread-count` | `{ count }` for the bell and Today badge |
+| `GET /api/notifications/unread-count` | `{ count }` for the bell |
 | `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; idempotent, another user's or hidden row is `404` |
 | `POST /api/notifications/read-all` | `{ updated, unreadCount }`; a repeated call is `updated: 0` |
 

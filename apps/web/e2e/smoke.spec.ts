@@ -118,8 +118,10 @@ test("opens the public landing, returns to the protected path and logs out", asy
   await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
 
   await page.getByRole("button", { name: /Меню пользователя/ }).click()
+  await page.getByRole("link", { name: "Настройки" }).click()
+  await expect(page.getByRole("heading", { name: "Настройки", level: 1 })).toBeVisible()
   await page.getByRole("button", { name: "English" }).click()
-  await page.keyboard.press("Escape")
+  await page.goto("/today")
   await expect(page.getByRole("heading", { name: "Today" })).toBeVisible()
 
   await page.getByRole("button", { name: "User menu" }).click()

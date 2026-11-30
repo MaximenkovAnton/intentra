@@ -6,7 +6,6 @@ import type { NotificationArrival } from "../../api/events"
 import { useShellEvents } from "../../api/events"
 import { useLogout } from "../../api/queries"
 import { useMeContext } from "../../api/readModels"
-import type { ProjectAccess } from "../../auth/permissions"
 import { revokeChannelPush } from "../../channels/push"
 import { PwaUpdateToast } from "../pwa/PwaUpdateToast"
 import { readCache } from "../../pwa/readCache"
@@ -16,7 +15,6 @@ import { BottomBar } from "./BottomBar"
 import { CommandPalette } from "./CommandPalette"
 import { LiveRegions } from "./LiveRegions"
 import { MoreSheet } from "./MoreSheet"
-import { NotificationBell } from "./NotificationBell"
 import { NotificationToasts } from "./NotificationToasts"
 import type { NotificationArrivalEntry } from "./NotificationToasts"
 import { Rail } from "./Rail"
@@ -24,7 +22,6 @@ import { ShellStreamProvider } from "./ShellStreamContext"
 import { Sidebar } from "./Sidebar"
 import { TopBar } from "./TopBar"
 import { useActiveProjectKey } from "./activeProject"
-import { useIsCompact } from "./useIsCompact"
 
 type ShellPwaDeps = {
   revokePush: () => Promise<void>
@@ -52,7 +49,6 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const activeKey = useActiveProjectKey()
   const context = useMeContext()
   const logout = useLogout()
-  const compact = useIsCompact()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -71,8 +67,6 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const isAdmin = context.data?.user.isAdmin === true
   const projects = context.data?.projects ?? []
   const currentKey = activeKey ?? context.data?.activeProject?.key
-  const current = projects.find((project) => project.key === currentKey)
-  const role: ProjectAccess | null = current?.role ?? null
   const summaries = projects.map((project) => ({
     key: project.key,
     name: project.name,
@@ -140,16 +134,14 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
         <TopBar
           projects={summaries}
           currentKey={currentKey}
-          currentName={current?.name}
-          role={role}
           user={context.data?.user}
+          isAdmin={isAdmin}
           paletteOpen={paletteOpen}
           paletteTriggerRef={paletteTriggerRef}
           onOpenPalette={openPalette}
           userMenuOpen={userMenuOpen}
           onUserMenuOpenChange={setUserMenuOpen}
           onLogout={handleLogout}
-          bell={compact ? undefined : <NotificationBell />}
         />
         <Sidebar onNewIntent={() => void navigate({ to: "/intents" })} isAdmin={isAdmin} />
         <Rail isAdmin={isAdmin} />

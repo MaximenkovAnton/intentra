@@ -7,7 +7,7 @@ owner: pulse-foundation
 
 The Pulse design foundation every web screen consumes: the 39-entry colour token layer with
 type/radius/spacing/motion/elevation scales and the derived orb highlight, self-hosted variable
-fonts, the 25-icon set with the logo mark and presence orb, 26 presentational primitives with
+fonts, the 25-icon set, the Intentra brand mark and horizontal lockup, and the presence orb, 26 presentational primitives with
 keyboard and accessibility contracts, the AppShell skeleton with three polite live regions, and
 the DEV-only `/design` gallery. The approved design contract stays tracked at
 `_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/DESIGN.md` and `EXPERIENCE.md`; this map and

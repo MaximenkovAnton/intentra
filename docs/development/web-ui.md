@@ -109,15 +109,17 @@ is a statement count, not a latency SLO, and a per-row loop fails it.
 
 ## Shell and preferences
 
-`AppShell` composes the top bar (project switcher, command palette trigger, avatar menu), the
+`AppShell` composes the full-width top bar (brand lockup, command palette trigger, notification
+bell, account menu), the
 sidebar (seven sections for an instance admin, six otherwise, plus «Новый интент»), the 72 px
 rail with icon tooltips, the bottom bar with
 five slots (Сегодня, Интенты, Runner’ы, Память, «Ещё») and three permanent polite live regions.
 The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
 `Ctrl+Enter` new-tab, `Escape` and a Tab trap; it stays closed while the «Ещё» sheet or the avatar
-menu is open. Above the phone breakpoint the top bar carries the notification bell with the `99+`
-badge and a 360 px popover; below it the Today header carries the inbox link and the «Ещё» sheet
-lists the inbox (see Notifications).
+menu is open. The top bar carries the notification bell with the `99+` badge and a 360 px popover
+at every breakpoint; on the phone the «Ещё» sheet also lists the inbox. The account menu holds the
+project switcher, the settings link, the instance-admin «Команда агентов» entry and sign-out;
+language and theme are configured on `/settings` only (see Notifications).
 
 Preferences are local: `localStorage["intentra.theme"]` (`light`, `dark`, `system`; dark default,
 written before paint), `localStorage["intentra.language"]` (`ru`, `en`) and
@@ -178,7 +180,7 @@ window cleaned up once per UTC day.
 | Method/path | Returns / use |
 |---|---|
 | `GET /api/notifications?cursor&limit&unread&sort` | `NotificationList` (`items`, `nextCursor`, `unreadCount`), newest-first pages of 50 (max); `?unread=true` filters, `sort=unread_first` serves the bell and never pages |
-| `GET /api/notifications/unread-count` | `{ count }` for the bell and the Today badge |
+| `GET /api/notifications/unread-count` | `{ count }` for the bell |
 | `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; idempotent (an already read row keeps its `readAt`), `404` for another user's row or a hidden project |
 | `POST /api/notifications/read-all` | `{ updated, unreadCount }`; a repeated call is `updated: 0` |
 
@@ -195,10 +197,10 @@ actually changed `readAt`, and resolving a row publishes no frame; the four stat
 (`escalation.answered`, `intent.updated`, `job.updated`, `stage.updated`) invalidate
 `["notifications"]` instead.
 
-The shell owns the single `EventSource` for the whole tab. Above 768 px the top bar renders the
-bell: badge `99+`, a 360 px popover of five `sort=unread_first` rows, «Отметить всё прочитанным»,
-«Все уведомления →» and `Esc` returning focus. On the phone the top bar omits the bell; the Today
-header links to `/notifications` with the count and the «Ещё» sheet lists the inbox. Arrival toasts
+The shell owns the single `EventSource` for the whole tab. The top bar renders the bell at every
+breakpoint: badge `99+`, a 360 px popover of five `sort=unread_first` rows, «Отметить всё
+прочитанным», «Все уведомления →» and `Esc` returning focus; on the phone the «Ещё» sheet also
+lists the inbox. Arrival toasts
 cover only `escalation` and `acceptance` (with «Открыть»); gate-failed and runner-offline arrivals
 only move the badge, and the toast stack caps at 3.
 

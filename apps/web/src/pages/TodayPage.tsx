@@ -1,16 +1,14 @@
 import { Link, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { useMeContext, useToday, useUnreadCount } from "../api/readModels"
+import { useMeContext, useToday } from "../api/readModels"
 import type { IntentSummary } from "../api/types"
 import { canEdit } from "../auth/permissions"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
-import { useIsCompact } from "../components/shell/useIsCompact"
 import { useShellStream } from "../components/shell/ShellStreamContext"
 import { TodayAcceptDialog } from "../components/TodayAcceptDialog"
 import { TodayEscalationCard } from "../components/TodayEscalationCard"
 import { formatDuration, formatNumber } from "../i18n/format"
-import { NotificationIcon } from "../ui/icons"
 import {
   Badge,
   Banner,
@@ -53,8 +51,6 @@ export const TodayPage = () => {
   const me = useMeContext()
   const online = useOnline()
   const stream = useShellStream()
-  const compact = useIsCompact()
-  const unread = useUnreadCount()
   const [accepting, setAccepting] = useState<IntentSummary | null>(null)
   const locale = i18n.resolvedLanguage ?? "ru"
 
@@ -96,27 +92,6 @@ export const TodayPage = () => {
           <p className="p-screen__meta">{t("today.readOnly")}</p>
         ) : null}
       </div>
-      {compact ? (
-        <div className="p-screen__actions">
-          <Link
-            className="p-button p-button--secondary p-button--sm"
-            to="/notifications"
-            aria-label={t("notifications.title")}
-          >
-            <NotificationIcon />
-            <span>{t("notifications.title")}</span>
-            {unread.data === undefined || unread.data.count === 0 ? null : (
-              <span aria-hidden="true">
-                <Badge tone="warning">
-                  {unread.data.count > 99
-                    ? t("notifications.badgeOverflow")
-                    : formatNumber(unread.data.count, locale)}
-                </Badge>
-              </span>
-            )}
-          </Link>
-        </div>
-      ) : null}
       {data === undefined || data.project === null ? null : (
         <div className="p-screen__toolbar">
           <p className="p-screen__meta">

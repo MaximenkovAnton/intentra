@@ -14,7 +14,6 @@ export const Sidebar = ({ onNewIntent, isAdmin }: SidebarProps) => {
 
   return (
     <aside className="p-shell__sidebar">
-      <span className="p-shell__wordmark">{t("app.name")}</span>
       <Button size="sm" icon={<PlusIcon />} onClick={onNewIntent}>
         {t("shell.newIntent")}
       </Button>

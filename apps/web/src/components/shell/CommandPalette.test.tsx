@@ -71,7 +71,7 @@ describe("CommandPalette", () => {
   it("lists the agent team command for an instance admin only", async () => {
     await i18n.changeLanguage("ru")
     const admin = await mount(undefined, true)
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
     const adminPalette = await openPalette(admin.user)
     expect(
       within(adminPalette.dialog).getByRole("option", { name: "Команда агентов" }),
@@ -79,7 +79,7 @@ describe("CommandPalette", () => {
 
     cleanup()
     const regular = await mount()
-    await screen.findByRole("button", { name: /Alpha/ })
+    await screen.findByRole("button", { name: /Меню пользователя/ })
     const regularPalette = await openPalette(regular.user)
     expect(
       within(regularPalette.dialog).queryByRole("option", { name: "Команда агентов" }),

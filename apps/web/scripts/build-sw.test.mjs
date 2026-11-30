@@ -34,7 +34,7 @@ describe("service worker build", () => {
       "/offline.html",
       "/manifest.webmanifest",
       "/favicon.svg",
-      "/icons/pulse-icon.svg",
+      "/icons/intentra-512.png",
       "/fonts/inter-latin.woff2",
       "/fonts/inter-cyrillic.woff2",
       "/fonts/jetbrains-mono-latin.woff2",
