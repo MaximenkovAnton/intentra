@@ -1,7 +1,12 @@
 import type { Channels } from '../channels/service.js';
 import { and, asc, eq, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
-import { JobPayloadSchema, type JobPayload, type StageKind } from '@intentra/contracts';
+import {
+  JobPayloadSchema,
+  type FindingStatus,
+  type JobPayload,
+  type StageKind,
+} from '@intentra/contracts';
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
@@ -309,6 +314,9 @@ async function failStageForJob(deps: OrchestratorDeps, job: JobRow, error: strin
   const intent = await loadIntent(deps.db, job.intentId);
   if (!intent) return;
   await finishStageRow(deps, intent, stage, 'failed', error);
+  // A failed stage has no one to finish its other jobs, and a queued job from a failed stage would
+  // still be offered to a runner and then ignored: cancel the remaining siblings with it.
+  await cancelStageJobs(deps, intent, stage.id);
 }
 
 export async function requeueJob(
@@ -490,21 +498,46 @@ export async function mergeJobUsage(
     .where(eq(jobs.id, jobId));
 }
 
+export async function closeFindings(
+  deps: OrchestratorDeps,
+  intentId: string,
+  role: string,
+  statuses: readonly FindingStatus[],
+): Promise<void> {
+  await deps.db
+    .update(findings)
+    .set({ status: 'closed' })
+    .where(
+      and(
+        eq(findings.intentId, intentId),
+        eq(findings.role, role),
+        inArray(findings.status, [...statuses]),
+      ),
+    );
+}
+
 export async function closeCarriedFindings(
   deps: OrchestratorDeps,
   intentId: string,
   role: string,
 ): Promise<void> {
-  await deps.db
-    .update(findings)
-    .set({ status: 'closed' })
-    .where(and(eq(findings.intentId, intentId), eq(findings.role, role), eq(findings.status, 'carried')));
+  await closeFindings(deps, intentId, role, ['carried']);
 }
 
-export async function carryOpenFindings(deps: OrchestratorDeps, intentId: string): Promise<FindingRow[]> {
+export async function carryOpenFindings(
+  deps: OrchestratorDeps,
+  intentId: string,
+  role?: string,
+): Promise<FindingRow[]> {
   return deps.db
     .update(findings)
     .set({ status: 'carried' })
-    .where(and(eq(findings.intentId, intentId), eq(findings.status, 'open')))
+    .where(
+      and(
+        eq(findings.intentId, intentId),
+        eq(findings.status, 'open'),
+        ...(role === undefined ? [] : [eq(findings.role, role)]),
+      ),
+    )
     .returning();
 }

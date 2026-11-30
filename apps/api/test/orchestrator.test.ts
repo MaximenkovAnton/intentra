@@ -1692,22 +1692,41 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const job = jobRows[0];
     if (job === undefined) throw new Error('review job was not seeded');
 
-    mock.send({ type: 'job.verdict', seq: 1, jobId: job.id, role: 'review', decision: 'changes' });
-    mock.send({ type: 'job.result', seq: 2, jobId: job.id, status: 'succeeded' });
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: job.id,
+      role: 'review',
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'AC-1 has no test',
+          evidence: 'no test names AC-1',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 2, jobId: job.id, role: 'review', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 3, jobId: job.id, status: 'succeeded' });
     await expect
       .poll(async () => (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status)
       .toBe('blocked');
     expect((await currentJob(job.id)).status).toBe('failed');
+    // The block must carry its findings: an open blocking finding can neither be approved nor
+    // closed on resume, so it would hold the intent hostage forever.
+    const rows = await harness.db.select().from(findings).where(eq(findings.intentId, intent.id));
+    expect(rows.map((row) => row.status)).toEqual(['carried']);
   }, 20_000);
 
-  it('reopens build when a review verdict requests changes below the round cap', async () => {
+  it('waits for every lens of a pass and reworks only the tasks its findings cover', async () => {
     const { owner, project, cookie } = await setupProject();
     const mock = await connectRunner(cookie);
     const intent = await seedAwaitingIntent(project, owner.id);
     await seedSpecRow(intent.id);
-    await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN } });
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN_TWO } });
     const { stage, jobRows } = await seedReviewStage(intent.id, mock.runnerId, [
-      'orchestrator-api',
+      'orchestrator-jobs',
       'orchestrator-flow',
     ]);
     const first = jobRows[0];
@@ -1732,11 +1751,19 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     mock.send({ type: 'job.verdict', seq: 2, jobId: first.id, role: 'code-reviewer', decision: 'changes' });
     mock.send({ type: 'job.result', seq: 3, jobId: first.id, status: 'succeeded' });
 
+    await expect.poll(async () => (await currentJob(first.id)).status).toBe('failed');
+    // One changes verdict must not cancel the pass: the other lens still has to vote, so one
+    // rework sees every blocking finding instead of discovering them one per build cycle.
+    expect((await currentJob(sibling.id)).status).toBe('running');
+    expect((await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status).toBe('running');
+
+    mock.send({ type: 'job.verdict', seq: 1, jobId: sibling.id, role: 'review', decision: 'approve' });
+    mock.send({ type: 'job.result', seq: 2, jobId: sibling.id, status: 'succeeded' });
+
     await expect
       .poll(async () => (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status)
       .toBe('failed');
-    expect((await currentJob(first.id)).status).toBe('failed');
-    await expect.poll(async () => (await currentJob(sibling.id)).status).toBe('cancelled');
+    expect((await currentJob(sibling.id)).status).toBe('succeeded');
 
     await expect
       .poll(async () => {
@@ -1745,26 +1772,346 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       })
       .toEqual(['carried']);
     await expect
-      .poll(
-        async () =>
-          (await harness.db.select().from(stages).where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build'))))
-            .length,
-      )
+      .poll(async () => {
+        const rows = await harness.db
+          .select({ job: jobs })
+          .from(jobs)
+          .innerJoin(stages, eq(jobs.stageId, stages.id))
+          .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+        return rows.length;
+      })
       .toBe(1);
     const buildJobs = await harness.db
       .select({ job: jobs })
       .from(jobs)
       .innerJoin(stages, eq(jobs.stageId, stages.id))
       .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
-    expect(buildJobs.map((row) => jobPayloadOf(row.job).kind)).toEqual(['build']);
-    // The build must receive the review finding: a blind rebuild repeats the rejected change.
+    // Only the task whose acceptance covers AC-1 is reworked; the other task already landed.
+    expect(buildJobs.map((row) => jobPayloadOf(row.job).taskId)).toEqual(['orchestrator-jobs']);
     const buildJob = buildJobs[0];
     if (buildJob === undefined) throw new Error('no build job was created');
+    // The build must receive the review finding: a blind rebuild repeats the rejected change.
     expect(jobPayloadOf(buildJob.job).prompt).toContain('AC-1 has no stage branch');
     expect(jobPayloadOf(buildJob.job).prompt).toContain('## Review findings');
     await expect
       .poll(async () => (await harness.db.select().from(intents).where(eq(intents.id, intent.id)))[0]?.status)
       .toBe('building');
+  }, 20_000);
+
+  it('collects the findings of every lens before one rework', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    await seedSpecRow(intent.id);
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN_TWO } });
+    const { stage, jobRows } = await seedReviewStage(intent.id, mock.runnerId, [
+      'orchestrator-jobs',
+      'orchestrator-flow',
+    ]);
+    const first = jobRows[0];
+    const second = jobRows[1];
+    if (first === undefined || second === undefined) throw new Error('review jobs were not seeded');
+
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: first.id,
+      role: 'code-reviewer',
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'AC-1 has no test',
+          evidence: 'no test names AC-1',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 2, jobId: first.id, role: 'code-reviewer', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 3, jobId: first.id, status: 'succeeded' });
+    await expect.poll(async () => (await currentJob(first.id)).status).toBe('failed');
+
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: second.id,
+      role: 'test-reviewer',
+      findings: [
+        {
+          acId: 'AC-2',
+          class: 'contradiction',
+          severity: 'blocking',
+          requirement: 'AC-2 loses the verdict',
+          evidence: 'the verdict is dropped',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 2, jobId: second.id, role: 'test-reviewer', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 3, jobId: second.id, status: 'succeeded' });
+
+    await expect
+      .poll(async () => (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status)
+      .toBe('failed');
+    const carried = await harness.db.select().from(findings).where(eq(findings.intentId, intent.id));
+    expect(carried.map((row) => row.status)).toEqual(['carried', 'carried']);
+
+    await expect
+      .poll(async () => {
+        const rows = await harness.db
+          .select({ job: jobs })
+          .from(jobs)
+          .innerJoin(stages, eq(jobs.stageId, stages.id))
+          .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+        return rows.length;
+      })
+      .toBe(2);
+    const buildJobs = await harness.db
+      .select({ job: jobs })
+      .from(jobs)
+      .innerJoin(stages, eq(jobs.stageId, stages.id))
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+    // Both ACs are blocked, so both tasks are named; one pass, one rework.
+    expect(buildJobs.map((row) => jobPayloadOf(row.job).taskId).sort()).toEqual([
+      'orchestrator-flow',
+      'orchestrator-jobs',
+    ]);
+    for (const buildJob of buildJobs) {
+      const prompt = jobPayloadOf(buildJob.job).prompt;
+      expect(prompt).toContain('AC-1 has no test');
+      expect(prompt).toContain('AC-2 loses the verdict');
+    }
+  }, 20_000);
+
+  it('records an approve from one lens while another lens has a blocking finding open', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    await seedSpecRow(intent.id);
+    const { stage, jobRows } = await seedReviewStage(intent.id, mock.runnerId, [
+      'orchestrator-jobs',
+      'orchestrator-flow',
+    ]);
+    const first = jobRows[0];
+    const second = jobRows[1];
+    if (first === undefined || second === undefined) throw new Error('review jobs were not seeded');
+
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: first.id,
+      role: 'code-reviewer',
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'AC-1 has no test',
+          evidence: 'no test names AC-1',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 1, jobId: second.id, role: 'review', decision: 'approve' });
+    mock.send({ type: 'job.result', seq: 2, jobId: second.id, status: 'succeeded' });
+
+    await expect.poll(async () => (await currentJob(second.id)).status).toBe('succeeded');
+    // A lens approving is normal while another lens files a blocker: the stage decision refuses
+    // the pass, but the approve itself must not be dropped (a dropped verdict re-runs the lens).
+    const verdictRows = await harness.db.select().from(verdicts).where(eq(verdicts.jobId, second.id));
+    expect(verdictRows.map((row) => row.decision)).toEqual(['approve']);
+    expect((await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status).toBe('running');
+  }, 20_000);
+
+  it('reopens build with the review findings when a blocked review is resumed', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const intent = await seedAwaitingIntent(project, owner.id);
+    await harness.db.update(intents).set({ status: 'building' }).where(eq(intents.id, intent.id));
+    await seedSpecRow(intent.id);
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN_TWO } });
+    const earlier = new Date(Date.now() - 120_000);
+    const blockedAt = new Date(Date.now() - 60_000);
+    await harness.db.insert(stages).values({
+      intentId: intent.id,
+      kind: 'review',
+      status: 'failed',
+      startedAt: earlier,
+      finishedAt: new Date(earlier.getTime() + 1_000),
+      error: 'review requested changes; reworking build',
+    });
+    const [blocked] = await harness.db
+      .insert(stages)
+      .values({
+        intentId: intent.id,
+        kind: 'review',
+        status: 'blocked',
+        startedAt: new Date(blockedAt.getTime() - 1_000),
+        finishedAt: blockedAt,
+        error: 'review round limit reached',
+      })
+      .returning();
+    if (blocked === undefined) throw new Error('blocked stage insert returned no row');
+    const [finding] = await harness.db
+      .insert(findings)
+      .values({
+        intentId: intent.id,
+        role: 'review',
+        acId: 'AC-2',
+        class: 'contradiction',
+        severity: 'blocking',
+        requirement: 'AC-2 loses the verdict',
+        evidence: 'the verdict is dropped',
+        requiredChange: 'Keep the verdict',
+        status: 'open',
+        round: 2,
+      })
+      .returning();
+    if (finding === undefined) throw new Error('finding insert returned no row');
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const stagesAfter = await harness.db.select().from(stages).where(eq(stages.intentId, intent.id));
+    const blockedAfter = stagesAfter.find((row) => row.id === blocked.id);
+    expect(blockedAfter?.status).toBe('failed');
+    const build = stagesAfter.find((row) => row.kind === 'build');
+    expect(build?.status).toBe('running');
+    const buildJobs = await harness.db
+      .select({ job: jobs })
+      .from(jobs)
+      .innerJoin(stages, eq(jobs.stageId, stages.id))
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+    expect(buildJobs.map((row) => jobPayloadOf(row.job).taskId)).toEqual(['orchestrator-flow']);
+    const buildPrompt = buildJobs[0] === undefined ? '' : jobPayloadOf(buildJobs[0].job).prompt;
+    expect(buildPrompt).toContain('AC-2 loses the verdict');
+
+    const [carried] = await harness.db.select().from(findings).where(eq(findings.id, finding.id));
+    expect(carried?.status).toBe('carried');
+    const [audit] = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'intent.stage.resume'), eq(auditLog.target, intent.id)));
+    expect(audit?.meta).toMatchObject({ kind: 'review', reopened: 'build' });
+    // The blocked stage closes before the resume audit, so its failure does not count against the
+    // fresh round budget.
+    expect((blockedAfter?.finishedAt?.getTime() ?? 0) <= (audit?.at.getTime() ?? 0)).toBe(true);
+  }, 20_000);
+
+  it('re-runs the reviewers in a fresh stage when a blocked review has no blocking finding', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const intent = await seedAwaitingIntent(project, owner.id);
+    await harness.db.update(intents).set({ status: 'building' }).where(eq(intents.id, intent.id));
+    await seedSpecRow(intent.id);
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN_TWO } });
+    const earlier = new Date(Date.now() - 120_000);
+    const blockedAt = new Date(Date.now() - 60_000);
+    await harness.db.insert(stages).values({
+      intentId: intent.id,
+      kind: 'review',
+      status: 'failed',
+      startedAt: earlier,
+      finishedAt: new Date(earlier.getTime() + 1_000),
+    });
+    const [blocked] = await harness.db
+      .insert(stages)
+      .values({
+        intentId: intent.id,
+        kind: 'review',
+        status: 'blocked',
+        startedAt: new Date(blockedAt.getTime() - 1_000),
+        finishedAt: blockedAt,
+        error: 'review round limit reached',
+      })
+      .returning();
+    if (blocked === undefined) throw new Error('blocked stage insert returned no row');
+    await harness.db.insert(findings).values({
+      intentId: intent.id,
+      role: 'review',
+      acId: 'AC-1',
+      class: 'ambiguous',
+      severity: 'nit',
+      requirement: 'Prefer a named constant',
+      status: 'open',
+      round: 2,
+    });
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const stagesAfter = await harness.db.select().from(stages).where(eq(stages.intentId, intent.id));
+    expect(stagesAfter.find((row) => row.id === blocked.id)?.status).toBe('failed');
+    const reviewStages = stagesAfter.filter((row) => row.kind === 'review');
+    // A fresh stage: the old failed jobs must not pollute the new pass's consensus.
+    expect(reviewStages.filter((row) => row.status === 'running')).toHaveLength(1);
+    const running = reviewStages.find((row) => row.status === 'running');
+    if (running === undefined) throw new Error('no running review stage');
+    const reviewJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, running.id));
+    expect(reviewJobs.map((row) => jobPayloadOf(row).taskId).sort()).toEqual([
+      'orchestrator-flow',
+      'orchestrator-jobs',
+    ]);
+    const [audit] = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'intent.stage.resume'), eq(auditLog.target, intent.id)));
+    expect(audit?.meta).toMatchObject({ kind: 'review', reopened: 'review' });
+  }, 20_000);
+
+  it('falls back to every build task when a finding names no criterion', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    await seedSpecRow(intent.id);
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN_TWO } });
+    const { stage, jobRows } = await seedReviewStage(intent.id, mock.runnerId, ['orchestrator-jobs']);
+    const job = jobRows[0];
+    if (job === undefined) throw new Error('review job was not seeded');
+
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: job.id,
+      role: 'code-reviewer',
+      findings: [
+        {
+          class: 'contradiction',
+          severity: 'blocking',
+          requirement: 'The queue drops a late result',
+          evidence: 'a late result is dropped',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 2, jobId: job.id, role: 'code-reviewer', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 3, jobId: job.id, status: 'succeeded' });
+
+    await expect
+      .poll(async () => (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status)
+      .toBe('failed');
+    await expect
+      .poll(async () => {
+        const rows = await harness.db
+          .select({ job: jobs })
+          .from(jobs)
+          .innerJoin(stages, eq(jobs.stageId, stages.id))
+          .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+        return rows.length;
+      })
+      .toBe(2);
+    const buildJobs = await harness.db
+      .select({ job: jobs })
+      .from(jobs)
+      .innerJoin(stages, eq(jobs.stageId, stages.id))
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+    expect(buildJobs.map((row) => jobPayloadOf(row.job).taskId).sort()).toEqual([
+      'orchestrator-flow',
+      'orchestrator-jobs',
+    ]);
   }, 20_000);
 
   it('counts two review verdicts of one pass as one round', async () => {

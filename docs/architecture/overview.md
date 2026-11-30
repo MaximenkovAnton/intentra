@@ -97,14 +97,19 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    runner. A late heartbeat therefore cannot discard finished work or leave the connection
    claimed by a job the queue has taken back, which would stall every following stage. A spec
    stage is done only when its own job submitted a spec: a job that returns without calling
-   `submit_spec` retries instead of running the critic on the old text. When `spec_critic` or
-   `review` reaches its round limit the stage becomes `blocked` and the human decides:
+   `submit_spec` retries instead of running the critic on the old text. A review pass runs one job
+   per build task and decides only when the last lens has voted: the first `changes` verdict no
+   longer cancels the rest, so one rework sees every blocking finding instead of discovering one
+   per cycle. A changes pass carries its findings and reopens build only for the tasks whose plan
+   acceptance covers those findings (the other tasks already landed on the branch); a pass with no
+   blocking finding closes the findings and goes to verify. When `spec_critic` or `review` reaches
+   its round limit the stage becomes `blocked` and the human decides:
    `POST /api/intents/{id}/stages/resume` gives the stage its next real input — the grill when the
-   card still has open questions, otherwise the writer with the open findings, and for `review` the
-   reviewers run again — instead of re-running the critic on unchanged bytes; the blocked stage
-   closes before the resume audit, so the round budget counts the new work. `POST
-   /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open spec findings as
-   `waived` and continues to the plan.
+   card still has open questions, otherwise the writer with the open findings; a blocked review
+   carries its findings and reopens the build with them instead of re-running the reviewers on
+   unchanged bytes; the blocked stage closes before the resume audit, so the round budget counts
+   the new work. `POST /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open
+   spec findings as `waived` and continues to the plan.
 5. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.

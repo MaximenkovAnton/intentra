@@ -347,7 +347,7 @@ export const en: typeof ru = {
       resumeStage: "Resume stage",
       acceptSpec: "Accept spec and continue",
       resumeHint:
-        "The stage stopped at its round limit. Resume gives it the next real input — the grill when the card still has open questions, otherwise a spec revision against the findings; accepting the spec moves on to the plan with the current text.",
+        "The stage stopped at its round limit. Resume gives it the next real input — the grill when the card still has open questions, otherwise a spec revision or a code rework against the findings; accepting the spec moves on to the plan with the current text.",
     },
     failure: {
       title: "Why the intent is not running",
