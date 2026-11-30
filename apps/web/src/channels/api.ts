@@ -39,9 +39,6 @@ export const createTelegramLinkCode = (): Promise<TelegramLinkCode> =>
 export const deleteTelegramLink = (): Promise<TelegramLinkState> =>
   unwrapResponse(api.DELETE("/api/channels/telegram/link"))
 
-export const updateProfileTimezone = (timezone: string): Promise<{ timezone: string | null }> =>
-  unwrapResponse(api.PATCH("/api/auth/me", { body: { timezone } }))
-
 const applyQuietHours = (current: QuietHours, input: QuietHoursInput): QuietHours => {
   const next = { ...current }
   if (input.enabled !== undefined) next.enabled = input.enabled
@@ -166,36 +163,6 @@ export const useDeleteTelegramLink = () => {
     onSuccess: (state) => {
       queryClient.setQueryData<ChannelSettings>(channelKeys.settings, (current) =>
         current === undefined ? current : { ...current, telegram: state },
-      )
-    },
-  })
-}
-
-export const useUpdateTimezone = () => {
-  const queryClient = useQueryClient()
-  return useMutation<{ timezone: string | null }, unknown, string, SettingsMutation>({
-    mutationFn: updateProfileTimezone,
-    onMutate: async (timezone) => {
-      await queryClient.cancelQueries({ queryKey: channelKeys.settings })
-      const previous = queryClient.getQueryData<ChannelSettings>(channelKeys.settings)
-      if (previous !== undefined) {
-        queryClient.setQueryData<ChannelSettings>(channelKeys.settings, {
-          ...previous,
-          quietHours: { ...previous.quietHours, timezone },
-        })
-      }
-      return { previous }
-    },
-    onError: (_error, _timezone, context) => {
-      if (context?.previous !== undefined) {
-        queryClient.setQueryData<ChannelSettings>(channelKeys.settings, context.previous)
-      }
-    },
-    onSuccess: (_profile, timezone) => {
-      queryClient.setQueryData<ChannelSettings>(channelKeys.settings, (current) =>
-        current === undefined
-          ? current
-          : { ...current, quietHours: { ...current.quietHours, timezone } },
       )
     },
   })

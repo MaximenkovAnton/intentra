@@ -28,6 +28,29 @@ const UX_REFRESH_KEYS = [
   "titles.intentExecution",
   "titles.intentAcceptance",
   "titles.intentOffice",
+  "titles.notificationChannels",
+  "settings.notificationsLink",
+  "channels.title",
+  "settings.timezone",
+  "settings.timezoneHint",
+  "settings.timezoneError",
+  "channels.events.title",
+  "channels.events.hint",
+  "channels.events.alwaysOn",
+  "channels.channels.inApp",
+  "channels.quietHours.timezoneHint",
+  "channels.quietHours.timezoneLink",
+]
+
+const RETIRED_KEYS = [
+  "channels.enabled",
+  "channels.disabled",
+  "channels.matrix.title",
+  "channels.matrix.hint",
+  "channels.matrix.kind",
+  "channels.matrix.inApp",
+  "channels.matrix.toggle",
+  "channels.quietHours.timezone",
 ]
 
 const read = (resource: unknown, path: string): unknown =>
@@ -52,6 +75,11 @@ describe("i18n resources", () => {
       return typeof value !== "string" || value.trim() === ""
     })
     expect(missing, locale).toEqual([])
+  })
+
+  it.each(locales)("retires the matrix keys in %s", (locale, resource) => {
+    const present = RETIRED_KEYS.filter((key) => read(resource, key) !== undefined)
+    expect(present, locale).toEqual([])
   })
 
   it("has no empty strings in either locale", () => {

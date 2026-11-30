@@ -1,42 +1,36 @@
-.p-channels__matrix-scroll {
-  inline-size: 100%;
-  overflow-x: auto;
+.p-channels__events {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.p-channels__matrix {
-  inline-size: 100%;
-  min-inline-size: 640px;
-  border-collapse: collapse;
+.p-channels__event {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-.p-channels__matrix th,
-.p-channels__matrix td {
-  padding: var(--space-2) var(--space-3);
-  border-block-end: 1px solid var(--color-border);
-  text-align: start;
-  vertical-align: middle;
-}
-
-.p-channels__matrix thead th {
-  color: var(--color-text-muted);
-  font-size: var(--font-label-size);
-  font-weight: var(--font-label-weight);
-  line-height: var(--font-label-line);
-  letter-spacing: var(--font-label-tracking);
-  text-transform: uppercase;
-}
-
-.p-channels__matrix tbody th {
+.p-channels__event-title {
+  margin-block-end: var(--space-2);
   font-weight: var(--font-body-weight);
 }
 
-.p-channels__matrix .p-switch {
+.p-channels__event-choices {
+  display: grid;
   gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.p-channels__in-app {
-  color: var(--color-text-muted);
+.p-channels__timezone-link {
+  align-self: flex-start;
+  color: var(--color-accent-strong);
   font-size: var(--font-body-sm-size);
+}
+
+.p-channels__timezone-link:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .p-channels__quiet-hours {
@@ -117,7 +111,11 @@
 }
 
 @media (min-width: 768px) {
+  .p-channels__events {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .p-channels__quiet-hours {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

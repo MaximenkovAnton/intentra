@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Amended by: ADR-0011 (the settings surface only — decision 8; all delivery decisions stand).
+
 File: `docs/adr/0007-notification-channels.md`
 
 ## Rollback

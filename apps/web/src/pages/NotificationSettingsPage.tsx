@@ -12,11 +12,19 @@ import {
   useDeletePushSubscription,
   useDeleteTelegramLink,
   useUpdateChannelSettings,
-  useUpdateTimezone,
 } from "../channels/api"
 import { pushPermission, requestPushPermission, subscribeChannelPush } from "../channels/push"
 import type { PushPermissionState } from "../channels/push"
-import { Banner, Button, Card, EmptyState, Input, Listbox, Skeleton, Switch } from "../ui/primitives"
+import {
+  Banner,
+  Button,
+  Card,
+  Checkbox,
+  EmptyState,
+  Input,
+  Skeleton,
+  Switch,
+} from "../ui/primitives"
 
 const KINDS: readonly NotificationKind[] = [
   "escalation",
@@ -26,14 +34,6 @@ const KINDS: readonly NotificationKind[] = [
 ]
 
 const CHANNELS: readonly NotificationChannel[] = ["push", "telegram", "email"]
-
-const supportedTimeZones = (): string[] => {
-  try {
-    return Intl.supportedValuesOf("timeZone")
-  } catch {
-    return ["UTC"]
-  }
-}
 
 const kindLabel = (t: (key: string) => string, kind: NotificationKind): string =>
   t(`channels.kinds.${kind}`)
@@ -45,7 +45,6 @@ export const NotificationSettingsPage = () => {
   const { t } = useTranslation()
   const settingsQuery = useChannelSettings()
   const updateSettings = useUpdateChannelSettings()
-  const updateTimezone = useUpdateTimezone()
   const createSubscription = useCreatePushSubscription()
   const deleteSubscription = useDeletePushSubscription()
   const createTelegramLink = useCreateTelegramLink()
@@ -100,15 +99,6 @@ export const NotificationSettingsPage = () => {
     }
   }
 
-  const saveTimezone = async (timezone: string) => {
-    setSaveFailed(false)
-    try {
-      await updateTimezone.mutateAsync(timezone)
-    } catch {
-      setSaveFailed(true)
-    }
-  }
-
   const removeDevice = async (id: string) => {
     setDeleteFailed(false)
     try {
@@ -144,11 +134,6 @@ export const NotificationSettingsPage = () => {
     settings === undefined
       ? []
       : CHANNELS.filter((channel) => !settings.channels[channel].available)
-
-  const zones = supportedTimeZones()
-  const currentZone = settings?.quietHours.timezone
-  const zoneOptions =
-    currentZone === undefined || zones.includes(currentZone) ? zones : [currentZone, ...zones]
 
   return (
     <section className="page" aria-labelledby="channels-title">
@@ -192,53 +177,40 @@ export const NotificationSettingsPage = () => {
             <Banner severity="actionError">{t("channels.deleteError")}</Banner>
           ) : null}
 
-          <Card title={t("channels.matrix.title")}>
+          <Card title={t("channels.events.title")}>
             <p className="p-field__hint">
-              {t("channels.matrix.hint", { digestHour: settings.digestHour })}
+              {t("channels.events.hint", { digestHour: settings.digestHour })}
             </p>
-            <div className="p-channels__matrix-scroll">
-              <table className="p-channels__matrix">
-                <thead>
-                  <tr>
-                    <th scope="col">{t("channels.matrix.kind")}</th>
-                    {CHANNELS.map((channel) => (
-                      <th key={channel} scope="col">
-                        {channelLabel(t, channel)}
-                      </th>
-                    ))}
-                    <th scope="col">{t("channels.matrix.inApp")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {KINDS.map((kind) => {
-                    const preference = settings.preferences.find((entry) => entry.kind === kind)
-                    if (preference === undefined) return null
-                    return (
-                      <tr key={kind}>
-                        <th scope="row">{kindLabel(t, kind)}</th>
-                        {CHANNELS.map((channel) => (
-                          <td key={channel}>
-                            <Switch
-                              checked={preference[channel]}
-                              onChange={(checked) => {
-                                void handleToggle(kind, channel, checked)
-                              }}
-                              label={t("channels.matrix.toggle", {
-                                kind: kindLabel(t, kind),
-                                channel: channelLabel(t, channel),
-                              })}
-                              disabled={!settings.channels[channel].available}
-                            />
-                          </td>
-                        ))}
-                        <td className="p-channels__in-app">
-                          {preference.inApp ? t("channels.enabled") : t("channels.disabled")}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+            <div className="p-channels__events">
+              {KINDS.map((kind) => {
+                const preference = settings.preferences.find((entry) => entry.kind === kind)
+                if (preference === undefined) return null
+                return (
+                  <fieldset key={kind} className="p-channels__event">
+                    <legend className="p-channels__event-title">{kindLabel(t, kind)}</legend>
+                    <div className="p-channels__event-choices">
+                      <Checkbox
+                        checked={preference.inApp}
+                        onChange={() => undefined}
+                        label={t("channels.channels.inApp")}
+                        detail={t("channels.events.alwaysOn")}
+                        disabled
+                      />
+                      {CHANNELS.map((channel) => (
+                        <Checkbox
+                          key={channel}
+                          checked={preference[channel]}
+                          onChange={(checked) => {
+                            void handleToggle(kind, channel, checked)
+                          }}
+                          label={channelLabel(t, channel)}
+                          disabled={!settings.channels[channel].available}
+                        />
+                      ))}
+                    </div>
+                  </fieldset>
+                )
+              })}
             </div>
           </Card>
 
@@ -267,18 +239,16 @@ export const NotificationSettingsPage = () => {
                   void saveQuietHours({ end: event.target.value })
                 }}
               />
-              <Listbox
-                label={t("channels.quietHours.timezone")}
-                value={settings.quietHours.timezone}
-                onValueChange={(next) => {
-                  void saveTimezone(next)
-                }}
-                options={zoneOptions.map((zone) => ({ value: zone, label: zone }))}
-              />
             </div>
             <p className="p-field__hint">
               {t("channels.quietHours.hint", { digestHour: settings.digestHour })}
             </p>
+            <p className="p-field__hint">
+              {t("channels.quietHours.timezoneHint", { timezone: settings.quietHours.timezone })}
+            </p>
+            <a className="p-channels__timezone-link" href="/settings">
+              {t("channels.quietHours.timezoneLink")}
+            </a>
           </Card>
 
           <Card title={t("channels.devices.title")}>

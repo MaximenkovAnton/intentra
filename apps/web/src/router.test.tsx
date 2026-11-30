@@ -367,7 +367,7 @@ describe("auth guard", () => {
   })
 })
 
-const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string }> = [
+const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?: string }> = [
   { path: "/today", heading: "Сегодня" },
   { path: "/intents", heading: "Интенты" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
@@ -386,7 +386,11 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string }> = [
   { path: "/memory", heading: "Память" },
   { path: "/settings", heading: "Настройки" },
   { path: "/notifications", heading: "Уведомления" },
-  { path: "/settings/notifications", heading: "Каналы уведомлений" },
+  {
+    path: "/settings/notifications",
+    heading: "Настройки уведомлений",
+    title: "Настройки уведомлений — Intentra",
+  },
   { path: "/agents", heading: "Команда агентов" },
 ]
 
@@ -394,13 +398,16 @@ describe("authenticated routes", () => {
   it("renders every authenticated route inside the shell", async () => {
     await i18n.changeLanguage("ru")
 
-    for (const { path, heading } of authenticatedRoutes) {
+    for (const { path, heading, title } of authenticatedRoutes) {
       installApiMock(appRoutes())
       const view = renderApp(path)
       expect(
         await screen.findByRole("heading", { name: heading }),
         `${path} must render the ${heading} heading`,
       ).toBeInTheDocument()
+      if (title !== undefined) {
+        expect(document.title, `${path} must set its document title`).toBe(title)
+      }
       expect(
         screen.getAllByRole("navigation", { name: "Основная навигация" }).length,
         `${path} must render the shell navigation`,

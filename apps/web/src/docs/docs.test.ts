@@ -405,6 +405,20 @@ describe("repository documentation", () => {
     }
   })
 
+  it("documents the notification settings page and ADR-0011", () => {
+    const adr = readDoc("docs/adr/0011-notification-settings-page.md")
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("Supersedes: ADR-0007 decision 8")
+
+    const channelsAdr = readDoc("docs/adr/0007-notification-channels.md")
+    expect(channelsAdr).toContain("Amended by: ADR-0011")
+
+    const webUi = readDoc("docs/development/web-ui.md")
+    expect(webUi).toContain("Настройки уведомлений")
+    expect(readDoc("docs/capabilities/web-notifications.md")).toContain("event multi-select")
+    expect(readDoc("docs/capabilities/web-settings.md")).toContain("PATCH /api/auth/me")
+  })
+
   it("documents the instance administrator and the AI agent team (ADR-0009)", () => {
     const adr = readDoc("docs/adr/0009-intentra-administrator-and-agent-team.md")
     const overview = readDoc("docs/architecture/overview.md")

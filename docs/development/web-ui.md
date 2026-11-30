@@ -54,8 +54,8 @@ These are the routes registered in `src/router.tsx`:
 | `/runners` (`?runner=`) | all runners available to the user; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
 | `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
-| `/settings` | profile, language, theme, the animation preference and the «Каналы уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
-| `/settings/notifications` | notification channels: availability and browser-permission banners, the 4×3 matrix with read-only in-app cells, quiet hours (switch, start/end, IANA zone) and the push device list | `GET/PATCH /api/channels`, `PATCH /api/auth/me`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
+| `/settings` | profile, the IANA time zone, language, theme, the animation preference and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
+| `/settings/notifications` | notification settings: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
 | `/agents` | instance-admin agent team catalogue: Agents/Skills tabs, CRUD sheets, optimistic enable switch and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
@@ -219,10 +219,10 @@ events.
 ## Notification channels
 
 Three out-of-band channels extend the inbox: Web Push (VAPID), Telegram through one operator bot
-and Email over SMTP. A notification is offered to every channel enabled for its kind in a 4×3
-matrix (the four kinds × `inApp`/`push`/`telegram`/`email`); the in-app cell is read-only, a
-channel the deployment has not configured is shown as unavailable, and delivery never blocks the
-request that produced the decision. An app-owned worker ticks every 5 s: a transient failure
+and Email over SMTP. A notification is offered to every channel enabled for its kind;
+`/settings/notifications` renders four event groups with an event multi-select of push, Telegram
+and email, the in-app row locked on, a channel the deployment has not configured disabled, and
+delivery never blocks the request that produced the decision. An app-owned worker ticks every 5 s: a transient failure
 retries at `min(1000 * 2^attempts, 300000)` ms up to five attempts, a push endpoint answering
 `410`, `404` or `403` is deleted and the delivery failed, and only pending rows whose notification
 is still unread and unresolved are sent. A run of non-escalation rows is condensed into one 08:00
@@ -232,7 +232,8 @@ Details are in [`docs/adr/0007-notification-channels.md`](../adr/0007-notificati
 Quiet hours are `22:00–08:00` in the profile IANA zone (`users.timezone`, `UTC` fallback),
 compared as a local `[start, end)` window that may cross midnight. An escalation passes through,
 the other three kinds are held and delivered at 08:00, not at the quiet-hours end. The zone has
-one writer: `PATCH /api/auth/me {timezone}`; `PATCH /api/channels` never stores it.
+one writer, General settings: `PATCH /api/auth/me {timezone}` from `/settings`; the notification
+settings page shows the effective zone read-only and `PATCH /api/channels` never stores it.
 
 | Method/path | Returns / use |
 |---|---|
@@ -264,7 +265,7 @@ logs and tokens are never included. Email and Telegram render the same fields, a
 serves the VAPID private key, the bot token, the webhook secret, the SMTP URL or the unsubscribe
 secret.
 
-`/settings/notifications` is a lazy route reached from the `/settings` link «Каналы уведомлений».
+`/settings/notifications` is a lazy route reached from the `/settings` link «Настройки уведомлений».
 The authenticated shell registers `/sw.js` exactly once (with `?sw=1` in development or in a
 production build) through `registerChannelWorker()`, and the sign-out path revokes this browser's
 push subscription before the logout request through `revokeChannelPush()`, best-effort: the
@@ -285,8 +286,9 @@ Some screens stay reachable and explain the state where the control plane has no
 - **Today.** `/today` renders the read-model sections; the `Today` contract carries no memory
   items, so the memory card links to `/memory?project=` instead of inventing data.
 - **Settings.** User and organisation management is delegated to Pocket ID; `/settings` shows
-  identity, language, theme and animation, plus the «Каналы уведомлений» link to
-  `/settings/notifications`, where the channel matrix, quiet hours and push devices live.
+  identity, the IANA time zone, language, theme and animation, plus the «Настройки уведомлений»
+  link to `/settings/notifications`, where the event multi-select, quiet hours and push devices
+  live.
 - **Artifacts.** There is no artifacts endpoint; diff summary and links are read from `job.result`.
 - **AUTH_MODE=dev indicator.** `AUTH_MODE` is server-side only; `/api/auth/me` exposes no auth mode.
 

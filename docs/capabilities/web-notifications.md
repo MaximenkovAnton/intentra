@@ -89,13 +89,18 @@ and the project-scoped stream never carries them. Resolving a row publishes no f
 ## Channels
 
 Three out-of-band channels extend this inbox with `pulse-channels` (ADR-0007): Web Push over VAPID,
-Telegram through one operator bot and Email over SMTP. A notification is offered to every channel
-enabled for its kind in a 4×3 matrix, the in-app cell is read-only and a configured-absent channel
-shows as unavailable. Delivery is enqueued in the same function that inserts the inbox row, sent by
-an app-owned 5 s worker with capped exponential backoff, and a push endpoint answering `410`, `404`
-or `403` is deleted; escalations pass quiet hours, the other kinds are held for the `08:00` digest
-in the profile IANA zone (`users.timezone`, `UTC` fallback), and `/settings/notifications` renders
-the matrix, quiet hours, Telegram link and push devices from `/settings`. The payload boundary is
+Telegram through one operator bot and Email over SMTP. `/settings/notifications` is a settings page,
+not a matrix: each of the four event kinds renders an event group with an event multi-select of
+Push, Telegram and email, the in-app row is a checked, disabled checkbox («Всегда включено») because
+it is the durable inbox record, and a channel the deployment has not configured is disabled with
+«Не настроено на сервере». Writes are optimistic `PATCH /api/channels` with rollback; enabling Push
+asks the browser permission and creates one subscription before the preference write. Quiet hours
+keep the switch, the `22:00–08:00` range and the `08:00` digest explanation; the effective IANA zone
+is shown read-only with a link to General settings, where the zone is edited and saved through
+`PATCH /api/auth/me` (ADR-0011). Delivery is enqueued in the same function that inserts the inbox
+row, sent by an app-owned 5 s worker with capped exponential backoff, and a push endpoint answering
+`410`, `404` or `403` is deleted; escalations pass quiet hours, the other kinds are held for the
+`08:00` digest in the profile IANA zone (`users.timezone`, `UTC` fallback). The payload boundary is
 kind, project, title and deep link only — never the question, spec, findings, paths, diffs, logs or
 tokens — and the VAPID private key, bot token, webhook secret, SMTP URL and unsubscribe secret are
 never served or logged.
