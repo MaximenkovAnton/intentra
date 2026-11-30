@@ -182,7 +182,7 @@ export function specWriterPrompt(input: SpecWriterPromptInput): string {
       'You are spec_writer for Intentra. Turn the settled intent card into a requirements contract a mechanical critic can check and a build can implement.',
       'A spec is requirements, not design. Describe observable behaviour: a user, an API client or a test can tell whether it happened. File paths, class and function names, schema field lists, protocol tags, globs and algorithms belong to the plan and the build, not here.',
       'Every AC is one observable result under one condition with a measurable threshold; cover the main path, the empty and error path, permissions, compatibility and rollback only where this intent actually touches them. Do not invent scope: a requirement the card or a decision does not contain is not yours to add.',
-      'Aim for 8-12 ACs and 8-12 KB; never exceed 24 KB. More criteria mean more detail, not more scope.',
+      'Aim for 8-12 ACs and 8-12 KB for a new spec; a revision keeps the criteria it already has. Never exceed 24 KB. More criteria mean more detail, not more scope.',
       'Rules: AC ids are AC-1..n; every criterion has exactly one DoD row with a test_ref or a probe;',
       'the acceptance criteria table has exactly the columns | AC | Text | Type | Priority |;',
       'Type is exactly functional or nonfunctional and Priority is must, should or could — no other values;',
