@@ -40,7 +40,7 @@ describe("UserMenu", () => {
     installShellApi()
     const onLogout = vi.fn()
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <Harness onLogout={onLogout} />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <Harness onLogout={onLogout} />, SHELL_ROUTES)
 
     const trigger = screen.getByRole("button", { name: /Меню пользователя/ })
     await user.click(trigger)
@@ -70,7 +70,7 @@ describe("UserMenu", () => {
   it("shows the agent team link only for an instance admin", async () => {
     await i18n.changeLanguage("ru")
     installShellApi({ isAdmin: true })
-    await renderMiniRouter("/today", () => <Harness onLogout={() => undefined} isAdmin />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <Harness onLogout={() => undefined} isAdmin />, SHELL_ROUTES)
 
     await screen.getByRole("button", { name: /Меню пользователя/ }).click()
     const menu = await screen.findByRole("dialog", { name: /Меню пользователя/ })
@@ -84,7 +84,7 @@ describe("UserMenu", () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     await renderMiniRouter(
-      "/today",
+      "/overview",
       () => <Harness onLogout={() => undefined} projects={[]} />,
       SHELL_ROUTES,
     )

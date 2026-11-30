@@ -25,6 +25,7 @@
 
 .p-screen__meta {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--color-text-muted);
   font-size: var(--font-body-sm-size);
 }
@@ -740,5 +741,105 @@
 
   .p-intents-toolbar__actions {
     inline-size: 100%;
+  }
+}
+
+.p-overview__grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.p-overview__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+
+.p-overview__section-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.p-overview__count {
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.p-overview__eyebrow {
+  margin: 0;
+  color: var(--color-text-faint);
+  font-size: var(--font-body-sm-size);
+  text-transform: uppercase;
+}
+
+.p-overview__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+}
+
+.p-overview__metrics {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.p-overview__metric {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.p-overview__metric dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+}
+
+.p-overview__metric dd {
+  margin: 0;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-medium);
+}
+
+.p-overview__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.p-overview__result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.p-overview__result-title {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 1200px) {
+  .p-overview__grid {
+    grid-template-columns: 1.55fr 0.85fr;
   }
 }

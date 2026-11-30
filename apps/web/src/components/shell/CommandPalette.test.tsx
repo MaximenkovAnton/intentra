@@ -12,7 +12,11 @@ import { AppShell } from "./AppShell"
 const PALETTE = "Команда или переход"
 const INPUT = "Поиск или команда"
 
-const mount = async (search?: RouteHandler, isAdmin = false) => {
+const mount = async (
+  search?: RouteHandler,
+  isAdmin = false,
+  initialPath = "/overview",
+) => {
   const context = isAdmin ? adminMeContext : meContext
   const fetchMock = installApiMock({
     "GET /api/me/context": () => jsonResponse(context),
@@ -21,7 +25,7 @@ const mount = async (search?: RouteHandler, isAdmin = false) => {
     ...(search === undefined ? {} : { "GET /api/search": search }),
   })
   const user = userEvent.setup()
-  const router = await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+  const router = await renderMiniRouter(initialPath, () => <AppShell />, SHELL_ROUTES)
   return { user, router, fetchMock }
 }
 
@@ -68,6 +72,19 @@ describe("CommandPalette", () => {
     expect(searchCalls(fetchMock)[0]?.[0]).toBeDefined()
   })
 
+  it("lists overview as the first navigation command and opens it", async () => {
+    await i18n.changeLanguage("ru")
+    const { user, router } = await mount(undefined, false, "/intents")
+    const { dialog } = await openPalette(user)
+
+    const navigation = within(dialog).getByRole("group", { name: "Перейти" })
+    expect(within(navigation).getAllByRole("option")[0]).toHaveAccessibleName("Обзор")
+    await user.click(within(navigation).getByRole("option", { name: "Обзор" }))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/overview")
+    })
+  })
+
   it("lists the agent team command for an instance admin only", async () => {
     await i18n.changeLanguage("ru")
     const admin = await mount(undefined, true)
@@ -112,7 +129,7 @@ describe("CommandPalette", () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
 
     expect(searchCalls(fetchMock)).toHaveLength(0)
-    expect(within(dialog).getByRole("option", { name: "Сегодня" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: "Обзор" })).toBeInTheDocument()
   })
 
   it("navigates to the selected project hit", async () => {
@@ -142,7 +159,7 @@ describe("CommandPalette", () => {
 
     await user.type(input, "alp")
     expect(await within(dialog).findByText("Поиск недоступен — доступны команды.")).toBeInTheDocument()
-    expect(within(dialog).getByRole("option", { name: "Сегодня" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: "Обзор" })).toBeInTheDocument()
     expect(within(dialog).getAllByRole("option").length).toBeGreaterThan(0)
   })
 

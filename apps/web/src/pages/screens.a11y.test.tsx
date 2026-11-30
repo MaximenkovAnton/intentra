@@ -89,7 +89,7 @@ const accessibleName = (element: Element): string => {
 }
 
 const routes = [
-  { path: "/today", heading: "Сегодня" },
+  { path: "/overview", heading: "Обзор" },
   { path: "/intents", heading: "Интенты" },
   { path: "/intents?project=alpha", heading: "Интенты" },
   { path: "/projects", heading: "Проекты" },

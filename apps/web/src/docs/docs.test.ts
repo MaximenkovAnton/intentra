@@ -48,6 +48,7 @@ describe("repository documentation", () => {
       "`/login`",
       "`/auth/error`",
       "`/today`",
+      "`/overview`",
       "`/intents`",
       "`/intents/:id`",
       "`/intents/:id/spec`",
@@ -68,6 +69,8 @@ describe("repository documentation", () => {
       expect(webUi, `web-ui.md must document ${route}`).toContain(route)
     }
     expect(webUi).toContain("/api/projects/:key/memory/search")
+    expect(webUi).toContain("legacy redirect to /overview")
+    expect(webUi).toContain("| `/overview` (`?project=`) |")
     expect(webUi).toContain("Planned (owner)")
     expect(webUi).not.toContain("not part of the current router")
 
@@ -95,7 +98,7 @@ describe("repository documentation", () => {
   it("documents the ux-refresh routes and the shell contract", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     for (const literal of [
-      "| `/overview` |",
+      "| `/overview` (`?project=`) |",
       "| `/intents/:id/context` |",
       "| `/intents/:id/execution` |",
       "| `/intents/:id/acceptance` |",
@@ -121,7 +124,7 @@ describe("repository documentation", () => {
     ]) {
       expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
     }
-    expect(webUi.indexOf("/api/today")).toBeGreaterThan(
+    expect(webUi.indexOf("| `GET /api/today` |")).toBeGreaterThan(
       webUi.indexOf("## Planned (owner)"),
     )
     expect(webUi).not.toContain("GET is missing")

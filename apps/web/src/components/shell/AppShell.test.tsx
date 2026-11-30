@@ -95,7 +95,7 @@ describe("AppShell", () => {
     await i18n.changeLanguage("ru")
     const fetchMock = installShellApi()
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     expect(requestsTo(fetchMock, "GET", "/api/me/context")).toHaveLength(1)
@@ -119,16 +119,16 @@ describe("AppShell", () => {
     expect(sidebar).not.toBeNull()
     const sidebarLinks = within(sidebar as HTMLElement).getAllByRole("link")
     expect(sidebarLinks[0]).toHaveAccessibleName("Intentra")
-    expect(sidebarLinks[0]).toHaveAttribute("href", "/today")
+    expect(sidebarLinks[0]).toHaveAttribute("href", "/overview")
     expect(sidebarLinks.slice(1).map((link) => link.getAttribute("href"))).toEqual([
-      "/today",
+      "/overview",
       "/intents",
       "/projects",
       "/runners",
       "/memory",
       "/settings",
     ])
-    for (const label of ["Сегодня", "Интенты", "Проекты", "Runner’ы", "Память", "Настройки"]) {
+    for (const label of ["Обзор", "Интенты", "Проекты", "Runner’ы", "Память", "Настройки"]) {
       expect(within(sidebar as HTMLElement).getByRole("link", { name: label })).toBeInTheDocument()
     }
 
@@ -161,16 +161,30 @@ describe("AppShell", () => {
     }
   })
 
+  it("points the home navigation and every brand at overview", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    const firstLink = document.querySelector(".p-nav__link")
+    expect(firstLink).toHaveTextContent("Обзор")
+    expect(firstLink).toHaveAttribute("href", "/overview")
+    expect(document.querySelector(".p-shell__brand")).toHaveAttribute("href", "/overview")
+    expect(document.querySelector(".p-shell__rail-brand")).toHaveAttribute("href", "/overview")
+    expect(document.querySelector(".p-topbar__mark")).toHaveAttribute("href", "/overview")
+  })
+
   it("adds the agent team entry for an instance admin only", async () => {
     await i18n.changeLanguage("ru")
     installShellApi({ isAdmin: true })
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     expect(within(sidebar).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/today",
-      "/today",
+      "/overview",
+      "/overview",
       "/intents",
       "/projects",
       "/runners",
@@ -189,7 +203,7 @@ describe("AppShell", () => {
 
     cleanup()
     installShellApi()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
     const regularSidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     expect(within(regularSidebar).getAllByRole("link")).toHaveLength(7)
@@ -201,15 +215,15 @@ describe("AppShell", () => {
   it("orders the sidebar and drops the demo notes", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     const links = within(sidebar).getAllByRole("link")
     expect(links[0]).toHaveAccessibleName("Intentra")
-    expect(links[0]).toHaveAttribute("href", "/today")
+    expect(links[0]).toHaveAttribute("href", "/overview")
     expect(links.slice(1).map((link) => link.getAttribute("href"))).toEqual([
-      "/today",
+      "/overview",
       "/intents",
       "/projects",
       "/runners",
@@ -225,7 +239,7 @@ describe("AppShell", () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     expect(document.querySelector(".p-palette-trigger__shortcut")?.textContent).toBe("/")
@@ -261,10 +275,10 @@ describe("AppShell", () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     const user = userEvent.setup()
-    const view = renderApp("/today")
+    const view = renderApp("/overview")
 
     expect(
-      await screen.findByRole("heading", { name: "Сегодня", level: 1 }),
+      await screen.findByRole("heading", { name: "Обзор", level: 1 }),
     ).not.toHaveFocus()
 
     await user.tab()
@@ -278,7 +292,7 @@ describe("AppShell", () => {
     stubEventSource()
     installShellApi()
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     expect(FakeEventSource.instances).toHaveLength(1)
@@ -297,7 +311,7 @@ describe("AppShell", () => {
     await i18n.changeLanguage("ru")
     stubEventSource()
     installShellApi()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     const source = FakeEventSource.instances[0]
@@ -338,7 +352,7 @@ describe("AppShell", () => {
     expect(
       within(acceptance as HTMLElement).getByRole("button", { name: "Открыть" }),
     ).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Обзор" })).toBeInTheDocument()
   })
 
   it("revokes the browser push before the logout request", async () => {
@@ -369,7 +383,7 @@ describe("AppShell", () => {
         },
       })
       const user = userEvent.setup()
-      await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+      await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
       await screen.findByRole("button", { name: /Меню пользователя/ })
 
       await user.click(screen.getByRole("button", { name: /Меню пользователя/ }))
@@ -414,7 +428,7 @@ describe("AppShell", () => {
       },
     }
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell pwa={deps} />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell pwa={deps} />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     await user.click(screen.getByRole("button", { name: /Меню пользователя/ }))

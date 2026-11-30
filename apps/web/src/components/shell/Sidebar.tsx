@@ -15,7 +15,7 @@ export const Sidebar = ({ onNewIntent, isAdmin }: SidebarProps) => {
 
   return (
     <aside className="p-shell__sidebar">
-      <Link className="p-shell__brand" to="/today" aria-label={t("app.name")}>
+      <Link className="p-shell__brand" to="/overview" aria-label={t("app.name")}>
         <BrandLockup />
       </Link>
       <nav aria-label={t("nav.primary")}>

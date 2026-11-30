@@ -98,6 +98,9 @@ const installApi = async (context: BrowserContext): Promise<void> => {
       week: { days: [], total: 0 },
     }),
   )
+  await context.route("**/api/intents*", (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
   await context.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
   await context.route("**/api/notifications", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
@@ -206,8 +209,8 @@ test("shows a desktop push notification and opens its deep link", async ({ conte
   })
   await cdp.send("ServiceWorker.enable")
 
-  await page.goto("/today?sw=1")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await page.goto("/overview?sw=1")
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
 
   await expect
     .poll(async () => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state))
@@ -226,7 +229,7 @@ test("shows a desktop push notification and opens its deep link", async ({ conte
   if (registration === undefined) throw new Error("push registration not found")
 
   await page.reload()
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
     .toBe(true)

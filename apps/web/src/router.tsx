@@ -199,8 +199,13 @@ const todayRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/today",
   validateSearch: projectSearch,
-  staticData: { titleKey: "titles.today" },
-  component: lazyRouteComponent(() => import("./pages/TodayPage"), "TodayPage"),
+  beforeLoad: ({ search }) => {
+    throw redirect({
+      to: "/overview",
+      search: search.project === undefined ? {} : { project: search.project },
+      replace: true,
+    })
+  },
 })
 
 const notificationsRoute = createRoute({
@@ -319,8 +324,9 @@ const intentOfficeRoute = createRoute({
 const overviewRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/overview",
+  validateSearch: projectSearch,
   staticData: { titleKey: "titles.overview" },
-  component: lazyRouteComponent(() => import("./pages/RouteStubs"), "OverviewStub"),
+  component: lazyRouteComponent(() => import("./pages/OverviewPage"), "OverviewPage"),
 })
 
 const projectsRoute = createRoute({

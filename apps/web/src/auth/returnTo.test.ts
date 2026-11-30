@@ -16,12 +16,13 @@ const cases: ReadonlyArray<{ candidate: string | null | undefined; expected: str
   { candidate: atLimit, expected: atLimit },
   { candidate: "/intents/abc?project=alpha", expected: "/intents/abc?project=alpha" },
   { candidate: "/today", expected: "/today" },
+  { candidate: "/overview", expected: "/overview" },
   { candidate: "/projects/alpha#members", expected: "/projects/alpha#members" },
 ]
 
 describe("sanitizeReturnTo", () => {
   it("accepts one-slash same-origin paths up to 500 characters", () => {
-    expect(DEFAULT_RETURN_TO).toBe("/today")
+    expect(DEFAULT_RETURN_TO).toBe("/overview")
     for (const { candidate, expected } of cases) {
       expect(sanitizeReturnTo(candidate), String(candidate)).toBe(expected)
     }

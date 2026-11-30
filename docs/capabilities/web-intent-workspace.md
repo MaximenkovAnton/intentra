@@ -28,6 +28,7 @@ entry points:
 - `apps/web/src/styles/screens.css`
 - `apps/web/src/pages/IntentsPage.tsx`
 - `apps/web/src/pages/intentList.ts`
+- `apps/web/src/pages/OverviewPage.tsx`
 
 ## Tests
 
@@ -47,6 +48,8 @@ tests:
 - `apps/web/src/pages/IntentsPage.test.tsx`
 - `apps/web/src/pages/intentList.test.ts`
 - `apps/web/e2e/pulse-intents.spec.ts`
+- `apps/web/src/pages/OverviewPage.test.tsx`
+- `apps/web/e2e/pulse-overview.spec.ts`
 
 ## Contract
 
@@ -62,6 +65,18 @@ reuses the `Sheet` side variant; the routed tablist keeps every tab a real URL.
   labelled. Upgrade: an endpoint serving a version body.
 - The file diff comes from the opaque `job.result` through `readDiffSummary`; no file content is
   fetched. Upgrade: a typed file-level diff in a read model.
+
+## Home Overview
+
+`/overview` is the canonical authenticated home; `/today` is a client-side redirect that keeps
+`?project=`. The screen is project-scoped and has three zones: «Требует внимания» (open escalations
+answered inline through the existing sheet and intents awaiting acceptance as navigation to
+`/intents/:id/acceptance` — the accept action stays on the acceptance tab), «В работе» (only
+`building` and `verifying`, each a title link and the ten `ProgressDots`), and the right column with
+«Состояние системы» (the four real runner states from `today.runners`: online, online with an active
+job, offline, revoked) and «Последние результаты» (the three newest accepted by `acceptedAt`). It
+calls `GET /api/today` once plus `GET /api/intents?status=accepted&limit=50` and invents no metric;
+the group and dots rules stay in `intentList.ts`.
 
 ## Reserved ux-refresh routes
 

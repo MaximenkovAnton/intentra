@@ -15,7 +15,7 @@ export const Rail = ({ onNewIntent, isAdmin }: RailProps) => {
 
   return (
     <nav className="p-shell__rail" aria-label={t("nav.primary")}>
-      <Link className="p-shell__rail-brand" to="/today" aria-label={t("app.name")}>
+      <Link className="p-shell__rail-brand" to="/overview" aria-label={t("app.name")}>
         <Logo />
       </Link>
       <ul className="p-rail-nav">

@@ -11,7 +11,7 @@ export const SignedInRedirect = () => {
   useEffect(() => {
     if (isSessionExpiredState(location.state)) return
     if (me.status !== "success") return
-    void navigate({ to: "/today", replace: true })
+    void navigate({ to: "/overview", replace: true })
   }, [location.state, me.status, navigate])
 
   return null

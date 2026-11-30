@@ -61,7 +61,7 @@ undisplayed alias), the notification bell and the account menu. The account menu
 settings link, the instance-admin «Команда агентов» entry and sign-out; language and theme live only
 on `/settings`. The project switcher shows the current project's name, the caller's role and the
 member/runner counts from `GET /api/me/context`; choosing a project persists it with
-`PATCH /api/auth/me` (`activeProject`) and re-reads the global surfaces without leaving `/today`,
+`PATCH /api/auth/me` (`activeProject`) and re-reads the global surfaces without leaving `/overview`,
 while project-owned surfaces keep navigating to `/projects/:key`. The command palette searches the
 server through `GET /api/search` (two characters minimum, 150 ms debounce, projects, intents,
 runners and memory) and keeps its local commands and actions selectable with an honest «search

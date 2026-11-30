@@ -196,7 +196,7 @@ const renderBoot = async (storage: BootStorage, resolveOwner: () => Promise<stri
   const restored = await cache.restore(queryClient, { resolveOwner })
   const router = createAppRouter(
     queryClient,
-    createMemoryHistory({ initialEntries: ["/today"] }),
+    createMemoryHistory({ initialEntries: ["/overview"] }),
   )
   render(
     <QueryClientProvider client={queryClient}>
@@ -232,7 +232,7 @@ describe("public entry", () => {
     expect(screen.getByRole("note")).toHaveTextContent("Регистрация пока закрыта")
     expect(screen.getByRole("link", { name: "Войти через Pocket ID" })).toHaveAttribute(
       "href",
-      "/api/auth/login?redirect=%2Ftoday",
+      "/api/auth/login?redirect=%2Foverview",
     )
     expectNoShell()
     register.unmount()
@@ -289,8 +289,8 @@ describe("public entry", () => {
 
     installApiMock(appRoutes())
     const signedIn = renderApp("/register")
-    await waitFor(() => expect(signedIn.router.state.location.pathname).toBe("/today"))
-    expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+    await waitFor(() => expect(signedIn.router.state.location.pathname).toBe("/overview"))
+    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
     signedIn.unmount()
   })
 
@@ -333,13 +333,13 @@ describe("auth guard", () => {
       "GET /api/auth/me": () =>
         jsonResponse({ code: "INTERNAL", message: "boom" }, 500),
     })
-    const view = renderApp("/today")
+    const view = renderApp("/overview")
 
     expect(
       await screen.findByText("Не удалось загрузить приложение."),
     ).toBeInTheDocument()
     expect(screen.getByRole("alert")).toHaveTextContent("Не удалось загрузить приложение.")
-    expect(view.router.state.location.pathname).toBe("/today")
+    expect(view.router.state.location.pathname).toBe("/overview")
     expectNoShell()
   })
 
@@ -352,23 +352,23 @@ describe("auth guard", () => {
           resolveMe = resolve
         }),
     })
-    const view = renderApp("/today")
+    const view = renderApp("/overview")
 
     expect(await screen.findByRole("status")).toHaveTextContent("Загрузка…")
-    expect(screen.queryByRole("heading", { name: "Сегодня" })).toBeNull()
+    expect(screen.queryByRole("heading", { name: "Обзор" })).toBeNull()
     expectNoShell()
     expect(view.router.options.defaultPendingMs).toBe(0)
     expect(view.router.options.scrollRestoration).toBe(true)
 
     resolveMe(jsonResponse(user))
-    expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
     expect(screen.getAllByRole("navigation", { name: "Основная навигация" }).length).toBeGreaterThan(0)
-    expect(document.title).toBe("Сегодня — Intentra")
+    expect(document.title).toBe("Обзор — Intentra")
   })
 })
 
 const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?: string }> = [
-  { path: "/today", heading: "Сегодня" },
+  { path: "/overview", heading: "Обзор" },
   { path: "/intents", heading: "Интенты" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/spec`, heading: "Хранить интенты" },
@@ -395,6 +395,19 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?
 ]
 
 describe("authenticated routes", () => {
+  it("redirects the legacy today route to overview and keeps the project", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(appRoutes())
+    const view = renderApp("/today?project=alpha")
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/overview")
+    })
+    expect(view.router.state.location.search).toEqual({ project: "alpha" })
+    expect(await screen.findByRole("heading", { name: "Обзор", level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Сегодня" })).toBeNull()
+  })
+
   it("renders every authenticated route inside the shell", async () => {
     await i18n.changeLanguage("ru")
 
@@ -413,7 +426,7 @@ describe("authenticated routes", () => {
         `${path} must render the shell navigation`,
       ).toBeGreaterThanOrEqual(3)
       expect(document.getElementById("main-content")?.tagName).toBe("MAIN")
-      for (const label of ["Сегодня", "Интенты", "Проекты", "Runner’ы", "Память", "Настройки"]) {
+      for (const label of ["Обзор", "Интенты", "Проекты", "Runner’ы", "Память", "Настройки"]) {
         expect(screen.getAllByText(label).length, `${path} must show ${label}`).toBeGreaterThan(0)
       }
       view.unmount()
@@ -547,29 +560,29 @@ describe("authenticated routes", () => {
       value: { register },
     })
     try {
-      window.history.replaceState(null, "", "/today")
+      window.history.replaceState(null, "", "/overview")
       installApiMock(appRoutes())
-      const withoutFlag = renderApp("/today")
-      expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+      const withoutFlag = renderApp("/overview")
+      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).not.toHaveBeenCalled()
       })
       withoutFlag.unmount()
 
-      window.history.replaceState(null, "", "/today?sw=1")
+      window.history.replaceState(null, "", "/overview?sw=1")
       installApiMock(appRoutes())
-      const withFlag = renderApp("/today?sw=1")
-      expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+      const withFlag = renderApp("/overview?sw=1")
+      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).toHaveBeenCalledTimes(1)
       })
       expect(register).toHaveBeenCalledWith("/sw.js")
       withFlag.unmount()
 
-      window.history.replaceState(null, "", "/today?sw=1")
+      window.history.replaceState(null, "", "/overview?sw=1")
       installApiMock(appRoutes())
-      const again = renderApp("/today?sw=1")
-      expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+      const again = renderApp("/overview?sw=1")
+      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).toHaveBeenCalledTimes(1)
       })
@@ -611,7 +624,7 @@ describe("persisted boot", () => {
     })
     expect(restored).toBe(true)
 
-    expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
     expect(
       await screen.findByText("Нет связи. Показаны последние загруженные данные."),
     ).toBeInTheDocument()
@@ -654,7 +667,7 @@ describe("persisted boot", () => {
     expect(restored).toBe(false)
     expect(storage.peek()).toBeUndefined()
 
-    expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
     expect(screen.queryByText("Какую базу использовать?")).toBeNull()
   })
 })
@@ -663,7 +676,6 @@ describe("reserved ux-refresh routes", () => {
   it("reserves the ux-refresh routes with an honest placeholder", async () => {
     await i18n.changeLanguage("ru")
     const routes = [
-      { path: "/overview", heading: "Обзор" },
       { path: `/intents/${intentId}/context`, heading: "Контекст" },
       { path: `/intents/${intentId}/execution`, heading: "Исполнение" },
       { path: `/intents/${intentId}/acceptance`, heading: "Приёмка" },

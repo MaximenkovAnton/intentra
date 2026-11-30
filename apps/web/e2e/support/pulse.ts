@@ -277,6 +277,18 @@ const intentSummary = (status: string) => ({
   acceptedAt: null,
 })
 
+const acceptedResults = [
+  { id: "00000000-0000-4000-8000-000000000101", title: "Результат A", acceptedAt: "2026-01-04T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000102", title: "Результат B", acceptedAt: "2026-01-03T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000103", title: "Результат C", acceptedAt: "2026-01-02T10:00:00.000Z" },
+].map((entry) => ({
+  ...intentSummary("accepted"),
+  id: entry.id,
+  title: entry.title,
+  stage: null,
+  acceptedAt: entry.acceptedAt,
+}))
+
 export type PulseState = {
   signedIn: boolean
   intentStatus: string
@@ -346,7 +358,7 @@ export const installPulseApi = async (
   )
   await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
     state.signedIn = true
-    return route.fulfill({ status: 302, headers: { location: "/today" } })
+    return route.fulfill({ status: 302, headers: { location: "/overview" } })
   })
   await page.route("**/api/me/context*", (route) =>
     json(
@@ -467,12 +479,16 @@ export const installPulseApi = async (
       diff: { files: 1, additions: 12, deletions: 3, entries: [] },
     }),
   )
-  await page.route("**/api/intents*", (route) =>
-    json(route, {
-      items: [intentSummary(state.intentStatus)],
+  await page.route("**/api/intents*", (route) => {
+    const url = new URL(route.request().url())
+    return json(route, {
+      items:
+        url.searchParams.get("status") === "accepted"
+          ? acceptedResults
+          : [intentSummary(state.intentStatus)],
       nextCursor: null,
-    }),
-  )
+    })
+  })
   await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
     state.answerBody = route.request().postDataJSON()
     state.intentStatus = "awaiting_acceptance"

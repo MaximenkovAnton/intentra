@@ -154,6 +154,15 @@ describe("capability map", () => {
       expect(statusById.get(id), `${id} must be delivered by this change`).toBe("status: delivered")
     }
     expect(statusById.get("web-intent-workspace")).toBe("status: delivered")
+    const workspace = read("docs/capabilities/web-intent-workspace.md")
+    for (const path of [
+      "apps/web/src/pages/OverviewPage.tsx",
+      "apps/web/src/pages/OverviewPage.test.tsx",
+      "apps/web/e2e/pulse-overview.spec.ts",
+    ]) {
+      expect(workspace, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+    expect(workspace).toContain("## Home Overview")
     expect(statusById.get("web-pwa")).toBe("status: delivered")
     expect(statusById.get("web-agent-team")).toBe("status: delivered")
 

@@ -14,7 +14,7 @@ const RU = {
   notice: "Регистрация пока закрыта",
   pocketId: "Войти через Pocket ID",
   back: "На главную",
-  today: "Сегодня",
+  home: "Обзор",
 } as const
 
 const EN = {
@@ -37,7 +37,7 @@ const SECTION_IDS = [
 
 const WIDTHS = [1440, 1200, 1024, 768, 390, 320] as const
 
-const LOGIN_HREF = "/api/auth/login?redirect=%2Ftoday"
+const LOGIN_HREF = "/api/auth/login?redirect=%2Foverview"
 
 const setPreferences = async (page: Page, theme: "dark" | "light", locale: "ru" | "en") => {
   await page.addInitScript(
@@ -236,14 +236,14 @@ test("sends Get started to the closed registration", async ({ page }) => {
   expectNoConsoleErrors(consoleErrors)
 })
 
-test("redirects a signed-in visitor from / and /register to /today", async ({ page }) => {
+test("redirects a signed-in visitor from / and /register to /overview", async ({ page }) => {
   await installPulseApi(page, { signedIn: true })
   await page.goto("/")
-  await expect(page).toHaveURL(/\/today/)
-  await expect(page.getByRole("heading", { level: 1, name: RU.today })).toBeVisible()
+  await expect(page).toHaveURL(/\/overview/)
+  await expect(page.getByRole("heading", { level: 1, name: RU.home })).toBeVisible()
 
   await page.goto("/register")
-  await expect(page).toHaveURL(/\/today/)
+  await expect(page).toHaveURL(/\/overview/)
 })
 
 test("reaches the content by keyboard with a visible focus ring", async ({ page }) => {
