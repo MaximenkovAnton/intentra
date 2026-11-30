@@ -1,6 +1,7 @@
 import {
   keepPreviousData,
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -82,6 +83,32 @@ export const useIntentList = (filters: IntentFilters) =>
           params: { query: filters },
         }),
       ),
+  })
+
+export const useIntentPages = (filters: {
+  project?: string
+  stage?: StageKindValue
+}) =>
+  useInfiniteQuery({
+    queryKey: readModelKeys.intents({
+      project: filters.project,
+      stage: filters.stage,
+      limit: 50,
+    }),
+    queryFn: ({ pageParam }) =>
+      unwrapResponse(
+        api.GET("/api/intents", {
+          params: {
+            query: {
+              ...filters,
+              limit: 50,
+              ...(pageParam === undefined ? {} : { cursor: pageParam }),
+            },
+          },
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   })
 
 export const useIntentOverview = (intentId: string) =>

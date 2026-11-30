@@ -1,0 +1,183 @@
+import { describe, expect, it } from "vitest"
+import type { IntentStatus, IntentSummary } from "../api/types"
+import {
+  INTENT_GROUPS,
+  REVEAL_INITIAL,
+  canonicalSearch,
+  dotsFor,
+  groupIntents,
+  groupOf,
+  groupsParam,
+  matchesQuery,
+  parseGroups,
+  readReveal,
+  resetReveal,
+  writeReveal,
+} from "./intentList"
+import type { IntentGroup } from "./intentList"
+import type { ProgressDotState } from "../ui/primitives/ProgressDots"
+
+const base: IntentSummary = {
+  id: "00000000-0000-4000-8000-000000000001",
+  project: { key: "alpha", name: "Alpha" },
+  title: "Намерение",
+  status: "draft",
+  stage: null,
+  runner: null,
+  activeSince: "2026-01-01T00:00:00.000Z",
+  elapsedMs: 0,
+  findings: { open: 0, blocking: 0 },
+  diff: { files: 0, additions: 0, deletions: 0 },
+  branch: null,
+  commit: null,
+  prUrl: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  acceptedAt: null,
+}
+
+const summary = (overrides: Partial<IntentSummary>): IntentSummary => ({ ...base, ...overrides })
+
+const STATUS_GROUPS: ReadonlyArray<[IntentStatus, IntentGroup]> = [
+  ["draft", "queued"],
+  ["clarifying", "queued"],
+  ["specified", "queued"],
+  ["critiqued", "queued"],
+  ["planned", "queued"],
+  ["building", "active"],
+  ["verifying", "active"],
+  ["awaiting_acceptance", "active"],
+  ["accepted", "done"],
+  ["rejected", "done"],
+  ["cancelled", "done"],
+]
+
+const dots = (done: number, live: number | null): ProgressDotState[] =>
+  Array.from({ length: 10 }, (_, index) => {
+    if (index < done) return "done"
+    if (index === live) return "live"
+    return "queued"
+  })
+
+describe("intentList", () => {
+  it("maps every intent status to exactly one group", () => {
+    for (const [status, group] of STATUS_GROUPS) {
+      expect(groupOf(status), status).toBe(group)
+      const groups = groupIntents([summary({ status })])
+      const populated = INTENT_GROUPS.filter((entry) => groups[entry].length === 1)
+      expect(populated, status).toEqual([group])
+    }
+  })
+
+  it("orders the active group by activeSince descending and the queued group by createdAt ascending", () => {
+    const groups = groupIntents([
+      summary({ id: "a1", title: "active-old", status: "building", activeSince: "2026-01-01T00:00:00.000Z" }),
+      summary({ id: "a2", title: "active-new", status: "verifying", activeSince: "2026-01-02T00:00:00.000Z" }),
+      summary({ id: "q1", title: "queued-first", status: "draft", createdAt: "2026-01-01T00:00:00.000Z" }),
+      summary({ id: "q2", title: "queued-later", status: "planned", createdAt: "2026-01-02T00:00:00.000Z" }),
+    ])
+
+    expect(groups.active.map((intent) => intent.title)).toEqual(["active-new", "active-old"])
+    expect(groups.queued.map((intent) => intent.title)).toEqual(["queued-first", "queued-later"])
+  })
+
+  it("orders the completed group by completion time descending and puts terminal rows without acceptedAt last", () => {
+    const groups = groupIntents([
+      summary({
+        id: "d1",
+        title: "accepted-old",
+        status: "accepted",
+        acceptedAt: "2026-01-01T00:00:00.000Z",
+      }),
+      summary({
+        id: "d2",
+        title: "accepted-new",
+        status: "accepted",
+        acceptedAt: "2026-01-03T00:00:00.000Z",
+      }),
+      summary({
+        id: "d3",
+        title: "rejected-new",
+        status: "rejected",
+        createdAt: "2026-01-04T00:00:00.000Z",
+      }),
+      summary({
+        id: "d4",
+        title: "cancelled-old",
+        status: "cancelled",
+        createdAt: "2026-01-02T00:00:00.000Z",
+      }),
+    ])
+
+    expect(groups.done.map((intent) => intent.title)).toEqual([
+      "accepted-new",
+      "accepted-old",
+      "rejected-new",
+      "cancelled-old",
+    ])
+  })
+
+  it("derives the ten dots from the status and the last stage without a live claim on terminal rows", () => {
+    const states = (status: IntentStatus, stage: IntentSummary["stage"] = null) =>
+      dotsFor(summary({ status, stage }))
+
+    expect(states("draft")).toEqual(dots(0, 0))
+    expect(states("clarifying")).toEqual(dots(0, 0))
+    expect(states("specified")).toEqual(dots(1, 1))
+    expect(states("critiqued")).toEqual(dots(2, 2))
+    expect(states("planned")).toEqual(dots(3, null))
+    expect(states("building")).toEqual(dots(3, 3))
+    expect(states("verifying")).toEqual(dots(7, 7))
+    expect(states("awaiting_acceptance")).toEqual(dots(9, 9))
+    expect(states("accepted")).toEqual(dots(10, null))
+    for (const state of states("accepted")) expect(state).not.toBe("live")
+    expect(states("accepted")).toHaveLength(10)
+
+    const rejectedRunning = states("rejected", { kind: "build", status: "running" })
+    expect(rejectedRunning).toEqual(dots(3, null))
+    const rejectedDone = states("rejected", { kind: "build", status: "succeeded" })
+    expect(rejectedDone).toEqual(dots(7, null))
+    expect(rejectedDone).not.toContain("live")
+    expect(rejectedDone).not.toContain("regressed")
+
+    const cancelledDone = states("cancelled", { kind: "accept", status: "succeeded" })
+    expect(cancelledDone).toEqual(dots(9, null))
+    expect(states("cancelled", null)).toEqual(dots(0, null))
+  })
+
+  it("matches the title case-insensitively and ignores surrounding whitespace", () => {
+    const intent = summary({ title: "Хранить интенты" })
+    expect(matchesQuery(intent, "хранить")).toBe(true)
+    expect(matchesQuery(intent, "  ИНТЕНТЫ ")).toBe(true)
+    expect(matchesQuery(intent, "память")).toBe(false)
+    expect(matchesQuery(intent, "   ")).toBe(true)
+  })
+
+  it("canonicalizes the search and drops unknown status tokens and old status values", () => {
+    expect(parseGroups("done,active,building,queued,active")).toEqual(["active", "queued", "done"])
+    expect(parseGroups("building")).toEqual([])
+    expect(parseGroups(undefined)).toEqual([])
+    expect(groupsParam(["done", "active"])).toBe("active,done")
+    expect(groupsParam([])).toBeUndefined()
+
+    expect(
+      canonicalSearch({ q: "хранить", status: ["done", "active"], project: "alpha", stage: "build" }),
+    ).toBe(`q=${encodeURIComponent("хранить")}&status=active,done&project=alpha&stage=build`)
+    expect(canonicalSearch({ status: [] })).toBe("")
+    expect(canonicalSearch({ q: "", project: "alpha" })).toBe("project=alpha")
+    expect(canonicalSearch({ q: "R&status=done" })).not.toBe(
+      canonicalSearch({ q: "R", status: ["done"] }),
+    )
+  })
+
+  it("keeps the reveal count per canonical search and starts at eight", () => {
+    const key = "q=хранить&status=done"
+
+    expect(readReveal(key)).toBe(REVEAL_INITIAL)
+    expect(REVEAL_INITIAL).toBe(8)
+    writeReveal(key, 12)
+    expect(readReveal(key)).toBe(12)
+    expect(readReveal("other")).toBe(8)
+    resetReveal(key)
+    expect(readReveal(key)).toBe(8)
+  })
+})

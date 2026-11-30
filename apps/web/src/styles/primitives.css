@@ -1314,6 +1314,10 @@
   margin-inline-start: calc(var(--space-6) + var(--space-2));
 }
 
+.p-intent-row--no-toggle {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
 .p-intent-row__title {
   min-inline-size: 0;
   overflow: hidden;
@@ -1400,6 +1404,13 @@
 
   .p-intent-row__toggle {
     grid-area: toggle;
+  }
+
+  .p-intent-row--no-toggle {
+    grid-template-areas:
+      "title"
+      "dots"
+      "time";
   }
 
   .p-intent-row[data-depth="1"],

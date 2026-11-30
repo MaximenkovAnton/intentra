@@ -37,7 +37,7 @@ These are the routes registered in `src/router.tsx`:
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
 | `/today` (`?project=`) | daily pulse: greeting, «Требует вас», «В движении», «Раннеры», a memory entry card and the week pulse | today read model, user-scoped SSE |
-| `/intents` (`?project=`, `?status=`, `?stage=`) | global intents surface with URL filters and table→cards; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=` narrows), `POST /api/projects/:key/intents` |
+| `/intents` (`?q=`, `?status=`, `?project=`, `?stage=`) | global intents index: one list grouped В работе → В очереди → Завершённые, a sticky panel with a title search, the three group filters, a project listbox, a stage listbox and «Новое намерение», and an 8+4 reveal from a scroll sentinel; `?status=` holds the three group ids; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=`/`?stage=` narrow; the cursor pages are accumulated client-side), `POST /api/projects/:key/intents` |
 | `/intents/:id` (`?office=1`) (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent case file overview and the seven deep-linked tabs; `?office=1` opens the front-office drawer | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
 | `/overview` | reserved ux-refresh Overview surface: a reserved placeholder until `ux2-overview-page` ships; `/today` stays live | — |
 | `/intents/:id/context` | reserved workspace Context surface inside the intent shell; no legacy tab is selected and the placeholder states that the section has no data yet | intent detail (shell only) |
@@ -82,7 +82,7 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 |---|---|
 | `GET /api/me/context` | the user, every accessible project with the caller's role and counts, and one resolved `activeProject` |
 | `GET /api/today` | the scoped project, `requiresYou`, `inMotion`, `runners` and a rolling 7-day accepted-intent week |
-| `GET /api/intents` | intent summaries across all accessible projects; `?project=` narrows, `?status=`/`?stage=` filter, cursor paging |
+| `GET /api/intents` | intent summaries across all accessible projects; `?project=` and `?stage=` narrow, cursor paging. `/intents` sends neither `status` nor `q` and applies its groups, order and title search client-side |
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |

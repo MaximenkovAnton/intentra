@@ -28,7 +28,7 @@ const row = (props: { expanded?: boolean; onToggle?: () => void } = {}) => (
     toggleLabel="Свернуть подзадачи"
     depth={1}
     expanded={props.expanded ?? true}
-    onToggle={props.onToggle}
+    onToggle={props.onToggle ?? vi.fn()}
   />
 )
 
@@ -63,5 +63,29 @@ describe("IntentRow", () => {
     const toggle = screen.getByRole("button", { name: "Свернуть подзадачи" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(toggle).toHaveClass("p-intent-row__toggle--collapsed")
+  })
+
+  it("renders a typed title link and drops the toggle when there is no subtree", () => {
+    render(
+      <IntentRow
+        title="Хранить интенты"
+        titleLink={
+          <a className="p-intent-row__title" href="/intents/i1">
+            Хранить интенты
+          </a>
+        }
+        states={STATES}
+        dotsLabel="Прогресс 4 из 10, есть работа в процессе"
+        time="12:34"
+        timeTitle="В текущем состоянии"
+      />,
+    )
+
+    expect(screen.getByRole("link", { name: "Хранить интенты" })).toHaveAttribute(
+      "href",
+      "/intents/i1",
+    )
+    expect(document.querySelector(".p-intent-row--no-toggle")).not.toBeNull()
+    expect(screen.queryByRole("button", { name: "Свернуть подзадачи" })).toBeNull()
   })
 })
