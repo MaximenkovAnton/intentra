@@ -186,6 +186,69 @@ describe.skipIf(!hasDatabase)('spec, plan and verdict services', () => {
     expect(oldFindings.every((row) => row.status === 'closed')).toBe(true);
   });
 
+  it('rejects a revision that changes or adds a criterion no finding names', async () => {
+    const intent = await clarifiedIntent();
+    expect((await submitSpec(deps(), actor, intent, { bodyMd: VALID_SPEC })).verdict).toBe('approve');
+    await submitFindings(deps(), actor, intent, {
+      role: SPEC_CRITIC_ROLE,
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'ambiguous',
+          severity: 'blocking',
+          requirement: 'AC-1 needs a clearer subject',
+          evidence: 'AC-1: "An intent can be created and messaged"',
+          requiredChange: 'Name who creates the intent',
+        },
+      ],
+    });
+
+    const drifted = VALID_SPEC.replace(
+      '| AC-1 | An intent can be created and messaged |',
+      '| AC-1 | A product owner creates and messages an intent |',
+    ).replace(
+      '| AC-2 | Every route is documented in OpenAPI |',
+      '| AC-2 | Every route is documented somewhere |',
+    );
+    const submission = await submitSpec(deps(), actor, intent, { bodyMd: drifted });
+
+    expect(submission.verdict).toBe('changes');
+    expect(submission.spec.status).toBe('draft');
+    expect(submission.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ acId: 'AC-2', class: 'scope', severity: 'blocking' }),
+      ]),
+    );
+  });
+
+  it('accepts a revision that changes only the criterion a finding names', async () => {
+    const intent = await clarifiedIntent();
+    expect((await submitSpec(deps(), actor, intent, { bodyMd: VALID_SPEC })).verdict).toBe('approve');
+    await submitFindings(deps(), actor, intent, {
+      role: SPEC_CRITIC_ROLE,
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'ambiguous',
+          severity: 'blocking',
+          requirement: 'AC-1 needs a clearer subject',
+          evidence: 'AC-1: "An intent can be created and messaged"',
+          requiredChange: 'Name who creates the intent',
+        },
+      ],
+    });
+
+    const revised = VALID_SPEC.replace(
+      '| AC-1 | An intent can be created and messaged |',
+      '| AC-1 | A product owner creates and messages an intent |',
+    );
+    const submission = await submitSpec(deps(), actor, intent, { bodyMd: revised });
+
+    expect(submission.verdict).toBe('approve');
+    expect(submission.findings).toEqual([]);
+    expect(submission.spec.status).toBe('in_review');
+  });
+
   it('rejects a blocking finding without evidence and stores a documented one', async () => {
     const intent = await clarifiedIntent();
     await expect(

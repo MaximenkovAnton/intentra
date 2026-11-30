@@ -14,7 +14,6 @@ import {
   waitForLockWaiters,
   type Harness,
 } from './harness.js';
-import { EMPTY_CONTEXT_PACK } from '../src/prompts/context.js';
 import { frontOfficePrompt } from '../src/prompts/templates.js';
 import { auditLog, intents, jobs, projectMembers, projects, stages } from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
@@ -126,13 +125,17 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
     expect(queued[0]).toMatchObject({ stageId: running[0]?.id, runtime: 'auto' });
     const payload = JobPayloadSchema.parse(queued[0]?.payload);
     expect(payload.kind).toBe('intake');
+    const intakePack = await harness.memory.buildContextPack({
+      projectId: intent.projectId,
+      intentId: intent.id,
+      stage: 'intake',
+    });
     expect(payload.prompt).toBe(
       frontOfficePrompt({
         title: intent.title,
         statement: intent.statement,
         messages: [],
-        contextPack: EMPTY_CONTEXT_PACK,
-        capabilities: [],
+        contextPack: intakePack,
       }),
     );
 

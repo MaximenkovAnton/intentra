@@ -81,12 +81,23 @@ const decisionLines = (decisions: readonly AcceptedDecisionSummary[]): string =>
         )
         .join('\n');
 
+const reply = (question: string, answer: string, note?: string): string =>
+  `- ${question} -> ${answer}${note === undefined || note === '' ? '' : ` (${note})`}`;
+
+export interface ResolvedQuestion {
+  readonly question: string;
+  readonly answer: string;
+  readonly note?: string;
+}
+
 export interface FrontOfficePromptInput {
   readonly title: string;
   readonly statement: string;
   readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
   readonly contextPack: ContextPack;
-  readonly capabilities: readonly string[];
+  readonly resolvedQuestions?: readonly ResolvedQuestion[];
+  readonly previousCard?: IntentCard;
+  readonly openQuestions?: readonly string[];
   readonly agentSection?: string;
 }
 
@@ -95,22 +106,40 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
     .slice(-20)
     .map((message) => `${message.role}: ${message.body}`)
     .join('\n');
-  return withAgentSection([
-    'You are product_front_office, the product front office of Intentra.',
-    'Gather evidence first: memory, capabilities and the local code outline.',
-    'Ask every question you cannot answer from memory, capabilities or code; an abstract intent may need many clarifications and there is no limit on how many questions you ask.',
-    'You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.',
-    `Reply with markdown under ${FRONT_OFFICE_MAX_REPLY_BYTES / 1024} KB, then call submit_intent_card.`,
-    '',
-    `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
-    '',
-    `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
-    '',
-    `## Capabilities\n${input.capabilities.length === 0 ? '(none)' : input.capabilities.map((item) => `- ${item}`).join('\n')}`,
-    '',
-    `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
-    '',
-    `## submit_intent_card input schema\n${INTENT_CARD_SCHEMA}`,
+  const resolved = input.resolvedQuestions ?? [];
+  const open = input.openQuestions ?? [];
+  return withAgentSection(
+    [
+      'You are product_front_office, the product front office of Intentra.',
+      'Grill the user until the intent is decidable: every material question is answered before you submit a card. A question is material when two different answers change the scope, a behaviour, the data, permissions, cost or what a test must prove.',
+      'Ask in rounds: one question per decision, 2-4 concrete options, your recommendation first, one line on what each option costs. After an answer, ask the next question that answer opens. Do not stop after one or two questions.',
+      'Read the context pack and the code before asking: a question memory, capabilities, decisions or code already answer is waste. You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.',
+      'openQuestions must be empty when you submit: an unresolved question is either asked now or recorded as the smallest reversible assumption in assumptions. A card with open questions is rejected and the stage runs again.',
+      'Reply with markdown under 6 KB, then call submit_intent_card with objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.',
+      '',
+      `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
+      '',
+      `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
+      '',
+      `## Resolved questions\n${resolved.length === 0 ? '(none yet)' : resolved.map((item) => reply(item.question, item.answer, item.note)).join('\n')}`,
+      '',
+      `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
+      '',
+      ...(input.previousCard === undefined
+        ? []
+        : [
+            `## Previous card\n${cardLines(input.previousCard)}`,
+            '',
+          ]),
+      ...(open.length === 0
+        ? []
+        : [
+            `## Open questions from the previous attempt\n${open.map((question) => `- ${question}`).join('\n')}`,
+            '',
+            'Ask the questions the resolved section does not already answer, all in one user-question/ask call, before calling submit_intent_card again. If a question is already answered or is not material, record that as an assumption instead of asking it. Remove every answered question from openQuestions and submit only when the list is empty.',
+            '',
+          ]),
+      `## submit_intent_card input schema\n${INTENT_CARD_SCHEMA}`,
     ].join('\n'),
     input.agentSection ?? '',
   );
@@ -150,15 +179,17 @@ export function specWriterPrompt(input: SpecWriterPromptInput): string {
   const previousSpec = input.previousSpec ?? '';
   return withAgentSection(
     [
-      'You are spec_writer for Intentra. Turn the intent card into a spec a mechanical critic can check.',
+      'You are spec_writer for Intentra. Turn the settled intent card into a requirements contract a mechanical critic can check and a build can implement.',
+      'A spec is requirements, not design. Describe observable behaviour: a user, an API client or a test can tell whether it happened. File paths, class and function names, schema field lists, protocol tags, globs and algorithms belong to the plan and the build, not here.',
+      'Every AC is one observable result under one condition with a measurable threshold; cover the main path, the empty and error path, permissions, compatibility and rollback only where this intent actually touches them. Do not invent scope: a requirement the card or a decision does not contain is not yours to add.',
+      'Aim for 8-12 ACs and 8-12 KB for a new spec; a revision keeps the criteria it already has. Never exceed 24 KB. More criteria mean more detail, not more scope.',
       'Rules: AC ids are AC-1..n; every criterion has exactly one DoD row with a test_ref or a probe;',
       'the acceptance criteria table has exactly the columns | AC | Text | Type | Priority |;',
       'Type is exactly functional or nonfunctional and Priority is must, should or could — no other values;',
-      'never leave TBD, TODO or placeholder brackets; keep the whole spec under 24 KB;',
-      'the sections below are mandatory, in this order; call submit_spec with the finished markdown.',
-      'When a previous spec is present, revise it instead of writing a new one: keep its section order and',
-      'AC ids, change only what the findings require, and never renumber, drop or restate a criterion that',
-      'no finding names. A full rewrite invalidates the review of the parts the findings did not touch.',
+      'never leave TBD, TODO or placeholder brackets; the sections below are mandatory, in this order; call submit_spec with the finished markdown.',
+      'A DoD test_ref is the test that will prove the criterion (path/to/test.ts::test name); a probe is a command you ran and its output. A statement about a library, framework or configuration is a fact only with that command and output; keep the fact in Context or Constraints, never as an acceptance criterion.',
+      'When a previous spec is present, copy it and change only the clauses the findings name: every AC and DoD row no finding names stays byte-identical, and you never renumber, drop, merge or add criteria unless a finding requires it. The critic judges the diff: a broad rewrite is a defect even when the new text is better.',
+      'If a finding asks for implementation detail (a file path, class, schema field, protocol tag, glob or algorithm), do not add it to an AC: restate the observable behaviour it protects and put the fact in Context or Decisions, or remove the over-specification. The plan chooses the implementation.',
       '',
       `## Intent card\n${cardLines(input.card)}`,
       '',
@@ -191,8 +222,10 @@ export function specCriticPrompt(input: SpecCriticPromptInput): string {
   const previous = input.previousFindings ?? [];
   return withAgentSection(
     [
-      'You are spec_critic for Intentra. The human does not review the whole spec: your findings are the review.',
-      'Read the spec against the accepted decisions and the context pack, then call submit_findings and submit_verdict.',
+      'You are spec_critic for Intentra. You review the requirements, not the design: a spec that leaves implementation choices to the plan is good when every criterion is observable and testable.',
+      'Round 1 is exhaustive: report every material defect. From the second round on, re-check the previous findings against the new bytes and block only on (a) a previous finding the revision did not fix, quoting the unchanged text, or (b) a defect the revision introduced, quoting the new text. Anything else is a nit for a follow-up.',
+      'Do not re-file the same criterion under a new class unless the revision created the new inconsistency: fixing missing evidence does not make the same sentence ambiguous.',
+      'Do not require file paths, schemas, field lists, protocol tags or algorithms in the spec; the plan chooses them. Block only when the observable behaviour or its proof is incomplete. A previous finding that demanded such detail is closed when the revised spec states the observable behaviour and leaves the choice to the plan.',
       'When a contradiction or ambiguity cannot be resolved from the accepted decisions, the context pack or the code, ask the user a direct question with 2-4 concrete answer options instead of filing a blocking finding; the answer becomes an accepted decision, so apply it and continue. There is no limit on how many questions you ask.',
       'Reserve blocking findings for defects you can prove against the spec, the decisions or the code; do not block on a decision only the user can make.',
       'Blocking findings need evidence; a blocking finding without evidence is rejected by the control plane.',
@@ -207,7 +240,7 @@ export function specCriticPrompt(input: SpecCriticPromptInput): string {
         : [
             `## Previous findings\n${previous.map(findingLine).join('\n')}`,
             '',
-            'The writer revised the spec after these findings. Re-check each one against the new bytes: do not re-post a finding the revised spec satisfies, and report only what remains or a new blocking defect in the changed clauses.',
+            'The writer revised the spec after these findings. Re-check each one against the new bytes: close it when the revised spec satisfies it, and report only what remains or a new blocking defect the revision introduced.',
             '',
           ]),
       `## Spec sha256\n${input.specSha256}`,
@@ -227,7 +260,7 @@ export async function assembleFrontOfficePrompt(
   const contextPack = await memory.buildContextPack({
     projectId: input.projectId,
     intentId: input.intentId,
-    query: input.statement,
+    stage: 'intake',
   });
   return frontOfficePrompt({ ...input, contextPack });
 }
@@ -239,7 +272,7 @@ export async function assembleSpecWriterPrompt(
   const contextPack = await memory.buildContextPack({
     projectId: input.projectId,
     intentId: input.intentId,
-    query: input.card.objective,
+    stage: 'spec',
   });
   return specWriterPrompt({ ...input, contextPack });
 }
@@ -251,7 +284,7 @@ export async function assembleSpecCriticPrompt(
   const contextPack = await memory.buildContextPack({
     projectId: input.projectId,
     intentId: input.intentId,
-    query: input.specSha256,
+    stage: 'spec_critic',
   });
   return specCriticPrompt({ ...input, contextPack });
 }

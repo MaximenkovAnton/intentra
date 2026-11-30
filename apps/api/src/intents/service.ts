@@ -7,6 +7,7 @@ import type {
   IntentCard,
   IntentStatus,
   Plan,
+  FindingInput,
   PostIntentMessageInput,
   SpecBundle,
   SpecSubmission,
@@ -235,6 +236,63 @@ export async function readPlan(db: Database, intentId: string): Promise<Plan | n
   return parsed.success ? parsed.data : null;
 }
 
+// The critic reviews a diff, so a revision may change only the criteria the open findings name.
+// Without this guard the writer rewrote the whole spec every round and the critic reviewed a
+// moving target: the live intent grew from 19 to 25 criteria across four revisions. Drift is a
+// mechanical finding of the same round, so the writer sees it in the retry prompt.
+const revisionDrift = (
+  previous: SpecBundle,
+  next: readonly { readonly acId: string; readonly text: string }[],
+  open: readonly { readonly acId: string | null }[],
+): FindingInput[] => {
+  const named = new Set(
+    open.flatMap((row) => (row.acId !== null && /^AC-\d+$/.test(row.acId) ? [row.acId] : [])),
+  );
+  if (named.size === 0 || next.length === 0) return [];
+  const before = new Map(previous.requirements.map((row) => [row.acId, row.text]));
+  if (before.size === 0) return [];
+  const after = new Map(next.map((row) => [row.acId, row.text]));
+  const limit = 600;
+  const quote = (value: string): string =>
+    value.length <= limit ? value : `${value.slice(0, limit)}…`;
+  const drift: FindingInput[] = [];
+  for (const [acId, text] of before) {
+    if (named.has(acId)) continue;
+    const now = after.get(acId);
+    if (now === undefined) {
+      drift.push({
+        acId,
+        class: 'scope',
+        severity: 'blocking',
+        requirement: `AC ${acId} was removed although no finding names it; a revision may change only the clauses the findings name`,
+        evidence: `previous: ${quote(text)}`,
+        requiredChange: `Restore AC ${acId} exactly as it was`,
+      });
+    } else if (now !== text) {
+      drift.push({
+        acId,
+        class: 'scope',
+        severity: 'blocking',
+        requirement: `AC ${acId} changed although no finding names it; a revision may change only the clauses the findings name`,
+        evidence: `previous: ${quote(text)}; now: ${quote(now)}`,
+        requiredChange: `Restore AC ${acId} to its previous text or leave the change for a finding`,
+      });
+    }
+  }
+  for (const acId of after.keys()) {
+    if (before.has(acId)) continue;
+    drift.push({
+      acId,
+      class: 'scope',
+      severity: 'blocking',
+      requirement: `AC ${acId} was added although no finding calls for a new criterion`,
+      evidence: `the previous spec had ${String(before.size)} criteria and no finding asks for ${acId}`,
+      requiredChange: 'Fold the new requirement into a criterion a finding names, or drop it',
+    });
+  }
+  return drift;
+};
+
 export async function submitSpec(
   deps: IntentDeps,
   actor: Actor,
@@ -261,6 +319,20 @@ export async function submitSpec(
     supersededDecisions,
     plan,
   });
+  const openFindings = await deps.db
+    .select({ acId: findings.acId })
+    .from(findings)
+    .where(
+      and(
+        eq(findings.intentId, intent.id),
+        eq(findings.role, SPEC_CRITIC_ROLE),
+        eq(findings.status, 'open'),
+      ),
+    );
+  const previous = await loadSpecBundle(deps.db, intent.id);
+  const drift = previous === null ? [] : revisionDrift(previous, critic.parsed.acRows, openFindings);
+  const allFindings = [...critic.findings, ...drift];
+  const verdict = drift.length > 0 ? 'changes' : critic.verdict;
   const sha256 = hash(input.bodyMd);
   const round = await nextRound(deps.db, intent.id, SPEC_CRITIC_ROLE);
 
@@ -279,7 +351,7 @@ export async function submitSpec(
         intentId: intent.id,
         version: Number(versionRow?.value ?? 0) + 1,
         bodyMd: input.bodyMd,
-        status: critic.verdict === 'approve' ? 'in_review' : 'draft',
+        status: verdict === 'approve' ? 'in_review' : 'draft',
         sha256,
         jobId: jobId ?? null,
       })
@@ -319,12 +391,12 @@ export async function submitSpec(
         ),
       );
     const findingRows =
-      critic.findings.length === 0
+      allFindings.length === 0
         ? []
         : await tx
             .insert(findings)
             .values(
-              critic.findings.map((item) => ({
+              allFindings.map((item) => ({
                 intentId: intent.id,
                 role: SPEC_CRITIC_ROLE,
                 acId: item.acId ?? null,
@@ -366,14 +438,14 @@ export async function submitSpec(
     actorId: actor.id,
     action: 'intent.spec.submit',
     target: intent.id,
-    meta: { version: result.spec.version, verdict: critic.verdict, findings: result.findingRows.length },
+    meta: { version: result.spec.version, verdict, findings: result.findingRows.length },
   });
   return {
     spec: toSpecDto(result.spec),
     requirements: result.requirementRows.map(toRequirementDto),
     dodRows: result.dodRowRows.map(toDodRowDto),
     findings: result.findingRows.map(toFindingDto),
-    verdict: critic.verdict,
+    verdict,
   };
 }
 

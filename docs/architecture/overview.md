@@ -63,17 +63,23 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `requireAdmin` — and labels the instance profile in the UI.
 4. Intent flow: the user creates an intent → api runs stages (`intake`, `spec`, `spec_critic`,
    `plan`, `build`, `review`, `verify`, `accept`) and offers jobs to a runner → the runner
-   executes locally with the configured agent runtime; the front office and the spec critic ask
-   the user a question when a contradiction or ambiguity cannot be resolved from memory, code or
-   accepted decisions, and an intent may ask as many questions as it needs → an answer is an
-   accepted decision; a question the user does not answer within the timeout is applied as its
-   default and carried to the next writer and critic as a provisional assumption → statuses,
-   findings, verdicts and a content-free diff summary come back → the human accepts. Each stage
-   prompt carries the results of the stages before it: the spec critic re-checks the findings of the
-   rejected round, the planner revises its rejected plan with the plan findings, build sees the
-   review findings, the previous verify report, its previous attempt and a human rework reason,
-   review re-checks its carried findings and the previous verify, verify sees the changed files,
-   review verdicts and its previous report, and a requeued job carries the reason it was requeued.
+   executes locally with the configured agent runtime. The intake stage is a grill: the front
+   office keeps asking the user until every material question is answered and submits a card with
+   empty `openQuestions`; a card that still has open questions is rejected back into the same
+   intake stage (up to three attempts, then a blocked stage a human resumes), so the spec never
+   starts on invented answers. The spec critic asks the same way when a contradiction or ambiguity
+   cannot be resolved from memory, code or accepted decisions, and an intent may ask as many
+   questions as it needs → an answer is an accepted decision; a question the user does not answer
+   within the timeout is applied as its default and carried to the next intake, writer and critic
+   as a provisional assumption → statuses, findings, verdicts and a content-free diff summary come
+   back → the human accepts. The intake, spec writer and spec critic prompts render the project memory context pack as it
+   is at that stage, and every stage prompt carries the results of the stages before it: the writer revises the previous spec
+   against the current findings and may change only the criteria those findings name (drift is a
+   mechanical `scope` finding), the spec critic re-checks the findings of the rejected round, the
+   planner revises its rejected plan with the plan findings, build sees the review findings, the
+   previous verify report, its previous attempt and a human rework reason, review re-checks its
+   carried findings and the previous verify, verify sees the changed files, review verdicts and its
+   previous report, and a requeued job carries the reason it was requeued.
    When a job is created,
    the orchestrator selects an agent from the global catalogue by stage — a build task also by its
    plan `stack`, review by an optional `reviewLens` — except a build task whose plan entry has no
@@ -93,9 +99,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    stage is done only when its own job submitted a spec: a job that returns without calling
    `submit_spec` retries instead of running the critic on the old text. When `spec_critic` or
    `review` reaches its round limit the stage becomes `blocked` and the human decides:
-   `POST /api/intents/{id}/stages/resume` runs the stage again with a fresh round budget, and
-   `POST /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open spec findings
-   as `waived` and continues to the plan.
+   `POST /api/intents/{id}/stages/resume` gives the stage its next real input — the grill when the
+   card still has open questions, otherwise the writer with the open findings, and for `review` the
+   reviewers run again — instead of re-running the critic on unchanged bytes; the blocked stage
+   closes before the resume audit, so the round budget counts the new work. `POST
+   /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open spec findings as
+   `waived` and continues to the plan.
 5. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.
