@@ -1,89 +1,288 @@
-import type { PlanTask } from '@intentra/contracts';
+import type { FindingClass, Plan, PlanTask } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
 
 export const BUILD_VERIFICATION_POLICY =
   'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: they run once at the verify stage. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.';
 
+export interface ChangedFileView {
+  readonly path: string;
+  readonly additions: number;
+  readonly deletions: number;
+}
+
+export interface FindingView {
+  readonly acId?: string | null;
+  readonly class: FindingClass;
+  readonly severity: 'blocking' | 'nit';
+  readonly requirement: string;
+  readonly evidence?: string | null;
+  readonly requiredChange?: string | null;
+  readonly status?: string;
+}
+
+export interface VerifyGateView {
+  readonly criterion: string;
+  readonly status: string;
+}
+
+export interface VerifyClaimView {
+  readonly statement: string;
+  readonly status: string;
+}
+
+export interface VerifyDodView {
+  readonly dodRowId: string;
+  readonly status: string;
+  readonly acId?: string;
+}
+
+export interface VerifyContextView {
+  readonly gates: readonly VerifyGateView[];
+  readonly claims: readonly VerifyClaimView[];
+  readonly dodRows: readonly VerifyDodView[];
+  readonly passed: boolean;
+  readonly note?: string;
+}
+
+export interface ReviewVerdictView {
+  readonly taskId: string;
+  readonly decision: string;
+  readonly round: number;
+}
+
+export interface BuildLinkView {
+  readonly taskId: string;
+  readonly branch?: string;
+  readonly commit?: string;
+  readonly prUrl?: string;
+}
+
+export interface BuildWorkView {
+  readonly files: readonly ChangedFileView[];
+  readonly link?: BuildLinkView;
+}
+
 export interface PlanPromptOptions {
   readonly stacks?: readonly string[];
   readonly lenses?: readonly string[];
   readonly agentSection?: string;
+  readonly previousPlan?: Plan | null;
+  readonly findings?: readonly FindingView[];
+  readonly reworkReason?: string;
+}
+
+export interface BuildPromptOptions {
+  readonly agentSection?: string;
+  readonly findings?: readonly FindingView[];
+  readonly verify?: VerifyContextView | null;
+  readonly previousWork?: BuildWorkView | null;
+  readonly reworkReason?: string;
+}
+
+export interface ReviewPromptOptions {
+  readonly agentSection?: string;
+  readonly findings?: readonly FindingView[];
+  readonly verify?: VerifyContextView | null;
+  readonly links?: readonly BuildLinkView[];
+}
+
+export interface VerifyPromptOptions {
+  readonly agentSection?: string;
+  readonly changedFiles?: readonly ChangedFileView[];
+  readonly links?: readonly BuildLinkView[];
+  readonly verdicts?: readonly ReviewVerdictView[];
+  readonly findings?: readonly FindingView[];
+  readonly previous?: VerifyContextView | null;
 }
 
 const choiceList = (values: readonly string[], fallback: string): string =>
   values.length === 0 ? fallback : values.join(', ');
+
+const findingLine = (finding: FindingView): string => {
+  const ac = finding.acId === undefined || finding.acId === null ? '' : `${finding.acId}: `;
+  const state = finding.status === undefined ? '' : ` (${finding.status})`;
+  const evidence = finding.evidence === undefined || finding.evidence === null ? '' : ` (evidence: ${finding.evidence})`;
+  const fix =
+    finding.requiredChange === undefined || finding.requiredChange === null
+      ? ''
+      : ` -> fix: ${finding.requiredChange}`;
+  return `- [${finding.severity} ${finding.class}] ${ac}${finding.requirement}${state}${evidence}${fix}`;
+};
+
+const findingLines = (findings: readonly FindingView[]): string =>
+  findings.length === 0 ? '(none)' : findings.map(findingLine).join('\n');
+
+const changedFileLines = (files: readonly ChangedFileView[]): string =>
+  files.length === 0
+    ? '(no changed files)'
+    : files.map((file) => `- ${file.path} +${file.additions} -${file.deletions}`).join('\n');
+
+const linkLine = (link: BuildLinkView): string => {
+  const parts = [
+    link.commit === undefined ? null : `commit ${link.commit}`,
+    link.branch === undefined ? null : `branch ${link.branch}`,
+    link.prUrl === undefined ? null : `PR ${link.prUrl}`,
+  ].filter((part): part is string => part !== null);
+  return `- ${link.taskId}: ${parts.length === 0 ? '(no commit)' : parts.join(', ')}`;
+};
+
+const linkLines = (links: readonly BuildLinkView[]): string =>
+  links.length === 0 ? '(no build links)' : links.map(linkLine).join('\n');
+
+const verifyContextLines = (view: VerifyContextView): string => {
+  const lines = [
+    ...(view.note === undefined ? [] : [`- ${view.note}`]),
+    ...view.gates.map((gate) => `- gate ${gate.criterion}: ${gate.status}`),
+    ...view.claims.map((claim) => `- claim ${claim.status}: ${claim.statement}`),
+    ...view.dodRows.map(
+      (row) => `- DoD ${row.dodRowId}${row.acId === undefined ? '' : ` (${row.acId})`}: ${row.status}`,
+    ),
+  ];
+  return lines.length === 0 ? '(none)' : lines.join('\n');
+};
+
+const verdictLines = (verdicts: readonly ReviewVerdictView[]): string =>
+  verdicts.length === 0
+    ? '(none)'
+    : verdicts.map((verdict) => `- ${verdict.taskId}: ${verdict.decision} (round ${verdict.round})`).join('\n');
 
 export function planPrompt(
   specMd: string,
   acIds: readonly string[],
   options: PlanPromptOptions = {},
 ): string {
-  return withAgentSection(
-    [
-      'You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.',
-      'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens.',
-      'Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.',
-      `Choose stack only from this list: ${choiceList(options.stacks ?? [], '(none — omit stack)')}.`,
-      `Choose reviewLens only from this list: ${choiceList(options.lenses ?? [], '(none — use general-purpose)')}.`,
+  const lines = [
+    'You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.',
+    'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens.',
+    'Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.',
+    `Choose stack only from this list: ${choiceList(options.stacks ?? [], '(none — omit stack)')}.`,
+    `Choose reviewLens only from this list: ${choiceList(options.lenses ?? [], '(none — use general-purpose)')}.`,
+    '',
+    `## Acceptance criteria\n${acIds.map((acId) => `- ${acId}`).join('\n')}`,
+  ];
+  if (options.previousPlan !== undefined && options.previousPlan !== null) {
+    lines.push(
       '',
-      `## Acceptance criteria\n${acIds.map((acId) => `- ${acId}`).join('\n')}`,
+      `## Previous plan\n${JSON.stringify(options.previousPlan, null, 2)}`,
       '',
-      `## Spec\n${specMd}`,
+      'Revise the previous plan minimally: keep the task ids, paths, acceptance lists and dependencies that the findings or the request do not name, and change only the tasks they require.',
+    );
+  }
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
       '',
-      'Call submit_plan with the plan; do not return it any other way.',
+      `## Plan findings\n${findingLines(options.findings ?? [])}`,
       '',
-      '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer"}]}}',
-    ].join('\n'),
-    options.agentSection ?? '',
+      'Every blocking finding is the reason the previous plan was rejected; fix each one before returning the plan.',
+    );
+  }
+  if (options.reworkReason !== undefined && options.reworkReason !== '') {
+    lines.push('', `## Human rework request\n${options.reworkReason}`);
+  }
+  lines.push(
+    '',
+    `## Spec\n${specMd}`,
+    '',
+    'Call submit_plan with the plan; do not return it any other way.',
+    '',
+    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer"}]}}',
   );
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
 
-export function buildPrompt(task: PlanTask, specMd: string, agentSection = ''): string {
-  return withAgentSection(
-    [
-      'You are the build agent for Intentra. Implement the task in the repository worktree.',
-      'Return a commit, a diff summary and a link through job.diff_summary and job.link.',
-      'Do not return file contents or logs: the centre stores statuses, metadata and summaries only.',
+export function buildPrompt(
+  task: PlanTask,
+  specMd: string,
+  options: BuildPromptOptions = {},
+): string {
+  const lines = [
+    'You are the build agent for Intentra. Implement the task in the repository worktree.',
+    'Return a commit, a diff summary and a link through job.diff_summary and job.link.',
+    'Do not return file contents or logs: the centre stores statuses, metadata and summaries only.',
+    '',
+    '## Verification',
+    BUILD_VERIFICATION_POLICY,
+    '',
+    `## Task ${task.id}: ${task.title}`,
+    task.spec,
+    '',
+    `## Acceptance criteria\n${task.acceptance.map((acId) => `- ${acId}`).join('\n')}`,
+    '',
+    `## Review lens\n${task.reviewLens}`,
+  ];
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
       '',
-      '## Verification',
-      BUILD_VERIFICATION_POLICY,
+      `## Review findings\n${findingLines(options.findings ?? [])}`,
       '',
-      `## Task ${task.id}: ${task.title}`,
-      task.spec,
+      'The previous review rejected the build for these findings. Fix every blocking one in this task and do not reintroduce the rejected shape.',
+    );
+  }
+  if (options.verify !== undefined && options.verify !== null) {
+    lines.push(
       '',
-      `## Acceptance criteria\n${task.acceptance.map((acId) => `- ${acId}`).join('\n')}`,
+      `## Previous verify\n${verifyContextLines(options.verify)}`,
       '',
-      `## Review lens\n${task.reviewLens}`,
+      options.verify.passed
+        ? 'The previous verify passed on this worktree; keep the entries above green while changing it.'
+        : 'The previous verify failed for the entries above. Fix the cause; re-running the same worktree without a change cannot pass.',
+    );
+  }
+  if (options.previousWork !== undefined && options.previousWork !== null) {
+    lines.push(
       '',
-      `## Spec (context)\n${specMd}`,
-    ].join('\n'),
-    agentSection,
-  );
+      `## Previous attempt\n${changedFileLines(options.previousWork.files)}`,
+      '',
+      'The list is the worktree change from the previous build round; the worktree holds the diff and the build link is this task\'s commit.',
+    );
+    if (options.previousWork.link !== undefined) {
+      lines.push('', `Build link: ${linkLine(options.previousWork.link)}`);
+    }
+    lines.push('', 'Continue from the previous attempt: inspect its commit and diff before changing anything.');
+  }
+  if (options.reworkReason !== undefined && options.reworkReason !== '') {
+    lines.push('', `## Human rework request\n${options.reworkReason}`);
+  }
+  lines.push('', `## Spec (context)\n${specMd}`);
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
 
 export function reviewPrompt(
   task: PlanTask,
   specMd: string,
-  diffSummaries: readonly string[],
-  agentSection = '',
+  changedFiles: readonly ChangedFileView[],
+  options: ReviewPromptOptions = {},
 ): string {
-  return withAgentSection(
-    [
-      `You are the review lens "${task.reviewLens}" for Intentra. Review the diff summary against the task and its AC.`,
-      'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
-      'At most two rounds. A changed verdict sends the intent back to build.',
+  const lines = [
+    `You are the review lens "${task.reviewLens}" for Intentra. Review the change against the task and its AC.`,
+    'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
+    'A changed verdict sends the intent back to build. Approve only when every previous blocking finding is answered.',
+    '',
+    `## Task ${task.id}: ${task.title}`,
+    task.spec,
+    '',
+    `## Acceptance criteria\n${task.acceptance.map((acId) => `- ${acId}`).join('\n')}`,
+    '',
+    `## Changed files (path and line counts)\n${changedFileLines(changedFiles)}`,
+    '',
+    'The worktree holds the diff; the list above is metadata.',
+  ];
+  if ((options.links ?? []).length > 0) {
+    lines.push('', `## Build links\n${linkLines(options.links ?? [])}`);
+  }
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
       '',
-      `## Task ${task.id}: ${task.title}`,
-      task.spec,
+      `## Previous review findings\n${findingLines(options.findings ?? [])}`,
       '',
-      `## Acceptance criteria\n${task.acceptance.map((acId) => `- ${acId}`).join('\n')}`,
-      '',
-      `## Diff summary\n${diffSummaries.length === 0 ? '(no diff summary)' : diffSummaries.join('\n')}`,
-      '',
-      `## Spec\n${specMd}`,
-    ].join('\n'),
-    agentSection,
-  );
+      'Re-check each previous finding against the changed bytes. Do not report a finding that is fixed; report the ones that remain and any new blocking defect in the changed bytes.',
+    );
+  }
+  if (options.verify !== undefined && options.verify !== null) {
+    lines.push('', `## Previous verify\n${verifyContextLines(options.verify)}`);
+  }
+  lines.push('', `## Spec\n${specMd}`);
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
 
 export interface VerifyDodRow {
@@ -96,30 +295,50 @@ export interface VerifyDodRow {
 export function verifyPrompt(
   criteria: readonly string[],
   dodRows: readonly VerifyDodRow[],
-  agentSection = '',
+  options: VerifyPromptOptions = {},
 ): string {
-  return withAgentSection(
-    [
-      'Run the project gates, the full unit and integration suite, e2e and architecture tests in the worktree, then call submit_report with:',
-      '{"gates":[{"criterion":"build","status":"pass","durationMs":0,"exitCode":0}],"claims":[{"statement":"...","status":"fresh"}],"dodRows":[{"dodRowId":"...","status":"pass"}]}',
-      'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
+  const lines = [
+    'Run the project gates, the full unit and integration suite, e2e and architecture tests in the worktree, then call submit_report with:',
+    '{"gates":[{"criterion":"build","status":"pass","durationMs":0,"exitCode":0}],"claims":[{"statement":"...","status":"fresh"}],"dodRows":[{"dodRowId":"...","status":"pass"}]}',
+    'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
+    '',
+    `## Gates\n${criteria.map((criterion) => `- ${criterion}`).join('\n')}`,
+    '',
+    `## DoD rows\n${
+      dodRows.length === 0
+        ? '(no DoD rows)'
+        : dodRows
+            .map(
+              (row) =>
+                `- dodRowId=${row.dodRowId} acId=${row.acId} testRef=${row.testRef ?? '-'} probe=${row.probe ?? '-'}`,
+            )
+            .join('\n')
+    }`,
+  ];
+  if ((options.changedFiles ?? []).length > 0) {
+    lines.push(
       '',
-      `## Gates\n${criteria.map((criterion) => `- ${criterion}`).join('\n')}`,
+      `## Changed files (path and line counts)\n${changedFileLines(options.changedFiles ?? [])}`,
       '',
-      `## DoD rows\n${
-        dodRows.length === 0
-          ? '(no DoD rows)'
-          : dodRows
-              .map(
-                (row) =>
-                  `- dodRowId=${row.dodRowId} acId=${row.acId} testRef=${row.testRef ?? '-'} probe=${row.probe ?? '-'}`,
-              )
-              .join('\n')
-      }`,
-      '',
-      'Return one entry per DoD row keyed by dodRowId; status is pass, fail or skipped.',
-      'A skipped row leaves the stored status unchanged; do not echo testRef, output or file contents.',
-    ].join('\n'),
-    agentSection,
+      'The worktree holds the diff; the list above is metadata.',
+    );
+  }
+  if ((options.links ?? []).length > 0) {
+    lines.push('', `## Build links\n${linkLines(options.links ?? [])}`);
+  }
+  if ((options.verdicts ?? []).length > 0) {
+    lines.push('', `## Review results\n${verdictLines(options.verdicts ?? [])}`);
+  }
+  if ((options.findings ?? []).length > 0) {
+    lines.push('', `## Review findings\n${findingLines(options.findings ?? [])}`);
+  }
+  if (options.previous !== undefined && options.previous !== null) {
+    lines.push('', `## Previous verify\n${verifyContextLines(options.previous)}`);
+  }
+  lines.push(
+    '',
+    'Return one entry per DoD row keyed by dodRowId; status is pass, fail or skipped.',
+    'A skipped row leaves the stored status unchanged; do not echo testRef, output or file contents.',
   );
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }

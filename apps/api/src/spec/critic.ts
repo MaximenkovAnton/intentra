@@ -7,6 +7,7 @@ import type { TestRefChecker } from './test-refs.js';
 export interface AcceptedDecisionSummary {
   readonly question: string;
   readonly answer: string;
+  readonly status?: 'accepted' | 'provisional';
 }
 
 export interface CriticInput {

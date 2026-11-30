@@ -223,7 +223,10 @@ describe.skipIf(!hasDatabase)('email channel', () => {
       expect(posted.statusCode).toBe(200);
       expect(posted.json()).toEqual({ emailDisabled: true });
 
-      const tampered = `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
+      // Tamper the first signature character, not the last: base64url ignores the padding bits of
+      // the final character, so changing it can decode to the same 32-byte signature.
+      const dot = token.indexOf('.');
+      const tampered = `${token.slice(0, dot + 1)}${token[dot + 1] === 'A' ? 'B' : 'A'}${token.slice(dot + 2)}`;
       const invalid = await harness.app.inject({
         method: 'GET',
         url: `/api/channels/email/unsubscribe?token=${encodeURIComponent(tampered)}`,

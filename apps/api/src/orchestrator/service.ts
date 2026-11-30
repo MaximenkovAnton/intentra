@@ -173,10 +173,15 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     },
   });
 
-  const kickoff = async (intent: IntentRow, target: 'build' | 'plan'): Promise<void> => {
+  const kickoff = async (
+    intent: IntentRow,
+    target: 'build' | 'plan',
+    reworkReason?: string,
+  ): Promise<void> => {
     try {
-      if (target === 'plan') await startPlan(orchestratorDeps, intent);
-      else await startBuild(orchestratorDeps, intent);
+      const options = reworkReason === undefined ? {} : { reworkReason };
+      if (target === 'plan') await startPlan(orchestratorDeps, intent, options);
+      else await startBuild(orchestratorDeps, intent, options);
     } catch (error: unknown) {
       if (!(error instanceof HttpError) || error.code !== 'CONFLICT') throw error;
     }
@@ -280,7 +285,7 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     },
     rework: async (actor, intent, input) => {
       const updated = await reworkIntent(orchestratorDeps, actor, intent, input);
-      await kickoff(updated, input.target);
+      await kickoff(updated, input.target, input.reason);
       return updated;
     },
     cancel: async (actor, intent) => {
