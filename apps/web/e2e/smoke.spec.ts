@@ -61,6 +61,9 @@ test("opens the public landing, returns to the protected path and logs out", asy
       body: ": ok\n\n",
     }),
   )
+  await page.route("**/api/intents*", (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
   await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
@@ -93,7 +96,7 @@ test("opens the public landing, returns to the protected path and logs out", asy
   )
   await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
     signedIn = true
-    return route.fulfill({ status: 302, headers: { location: "/today" } })
+    return route.fulfill({ status: 302, headers: { location: "/overview" } })
   })
   await page.route("**/api/auth/logout", (route) =>
     json(route, { redirectUrl: "/login?logged-out=1" }),
@@ -107,22 +110,22 @@ test("opens the public landing, returns to the protected path and logs out", asy
     }),
   ).toBeVisible()
 
-  await page.goto("/today")
-  await expect(page).toHaveURL(/\/login\?returnTo=%2Ftoday/)
+  await page.goto("/overview")
+  await expect(page).toHaveURL(/\/login\?returnTo=%2Foverview/)
   await expect(page.getByRole("heading", { name: "Вход в Intentra" })).toBeVisible()
   const signIn = page.getByRole("link", { name: "Войти через Pocket ID" })
-  await expect(signIn).toHaveAttribute("href", "/api/auth/login?redirect=%2Ftoday")
+  await expect(signIn).toHaveAttribute("href", "/api/auth/login?redirect=%2Foverview")
   await signIn.click()
 
-  await expect(page).toHaveURL(/\/today/)
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page).toHaveURL(/\/overview/)
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
 
   await page.getByRole("button", { name: /Меню пользователя/ }).click()
   await page.getByRole("link", { name: "Настройки" }).click()
   await expect(page.getByRole("heading", { name: "Настройки", level: 1 })).toBeVisible()
   await page.getByRole("button", { name: "English" }).click()
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible()
 
   await page.getByRole("button", { name: "User menu" }).click()
   await page.getByRole("button", { name: "Sign out" }).click()
@@ -156,6 +159,9 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
       body: ": ok\n\n",
     }),
   )
+  await page.route("**/api/intents*", (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
   await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
@@ -177,8 +183,8 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
   )
 
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await expect(page.locator(".p-shell__sidebar")).toBeVisible()
   await expect(page.locator(".p-shell__rail")).toBeHidden()
   await expect(page.locator(".p-shell__bottom")).toBeHidden()

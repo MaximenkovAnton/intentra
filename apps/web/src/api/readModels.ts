@@ -74,7 +74,7 @@ export const useToday = (project: string | null) =>
       ),
   })
 
-export const useIntentList = (filters: IntentFilters) =>
+export const useIntentList = (filters: IntentFilters, options: { enabled?: boolean } = {}) =>
   useQuery({
     queryKey: readModelKeys.intents(filters),
     queryFn: () =>
@@ -83,6 +83,7 @@ export const useIntentList = (filters: IntentFilters) =>
           params: { query: filters },
         }),
       ),
+    enabled: options.enabled ?? true,
   })
 
 export const useIntentPages = (filters: {

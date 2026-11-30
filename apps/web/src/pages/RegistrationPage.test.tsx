@@ -16,7 +16,7 @@ describe("RegistrationPage", () => {
     expect(screen.getByRole("note")).toHaveTextContent("Регистрация пока закрыта")
     expect(screen.getByRole("link", { name: "Войти через Pocket ID" })).toHaveAttribute(
       "href",
-      "/api/auth/login?redirect=%2Ftoday",
+      "/api/auth/login?redirect=%2Foverview",
     )
     expect(screen.getByRole("link", { name: "На главную" })).toHaveAttribute("href", "/")
     expect(document.querySelectorAll("form")).toHaveLength(0)

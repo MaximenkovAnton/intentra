@@ -192,7 +192,7 @@ const installApi = async (
   )
   await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
     state.signedIn = true
-    return route.fulfill({ status: 302, headers: { location: "/today" } })
+    return route.fulfill({ status: 302, headers: { location: "/overview" } })
   })
   await page.route("**/api/projects/alpha/members", (route) =>
     json(route, { items: [member(role)], nextCursor: null }),
@@ -348,7 +348,7 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   const state = await installApi(page, "owner", true)
 
   await page.goto("/login")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
 
   await page.goto("/projects/alpha/intents")
   await expect(page).toHaveURL(/\/intents\?project=alpha/)

@@ -100,8 +100,8 @@ test("serves a privacy-bounded push notification in the installed app @push", as
   })
   await cdp.send("ServiceWorker.enable")
 
-  await page.goto("/today?sw=1")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await page.goto("/overview?sw=1")
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await expect
     .poll(async () => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state))
     .toBe("activated")
@@ -120,7 +120,7 @@ test("serves a privacy-bounded push notification in the installed app @push", as
   if (registration === undefined) throw new Error("push registration not found")
 
   await page.reload()
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true)
 
   await cdp.send("ServiceWorker.deliverPushMessage", {

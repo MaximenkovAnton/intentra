@@ -37,13 +37,13 @@ const renderSignedIn = (initialPath: string) => {
     path: "/login",
     component: () => <h1>Login</h1>,
   })
-  const todayRoute = createRoute({
+  const overviewRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/today",
-    component: () => <h1>Today</h1>,
+    path: "/overview",
+    component: () => <h1>Overview</h1>,
   })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([landingRoute, loginRoute, todayRoute]),
+    routeTree: rootRoute.addChildren([landingRoute, loginRoute, overviewRoute]),
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   })
   render(
@@ -59,19 +59,19 @@ const renderSignedIn = (initialPath: string) => {
 }
 
 describe("SignedInRedirect", () => {
-  it("redirects a signed-in visitor from the landing and login to /today", async () => {
+  it("redirects a signed-in visitor from the landing and login to overview", async () => {
     await i18n.changeLanguage("ru")
 
     const fromLanding = renderSignedIn("/")
     await waitFor(() => {
-      expect(fromLanding.state.location.pathname).toBe("/today")
+      expect(fromLanding.state.location.pathname).toBe("/overview")
     })
     expect(fromLanding.history.length).toBe(1)
     cleanup()
 
     const fromLogin = renderSignedIn("/login")
     await waitFor(() => {
-      expect(fromLogin.state.location.pathname).toBe("/today")
+      expect(fromLogin.state.location.pathname).toBe("/overview")
     })
     expect(fromLogin.history.length).toBe(1)
   })
@@ -88,7 +88,7 @@ describe("SignedInRedirect", () => {
     installApiMock(signedInRoutes())
     const fromLanding = renderApp("/")
     await waitFor(() => {
-      expect(fromLanding.router.state.location.pathname).toBe("/today")
+      expect(fromLanding.router.state.location.pathname).toBe("/overview")
     })
     expect(fromLanding.router.history.length).toBe(1)
     fromLanding.unmount()
@@ -96,7 +96,7 @@ describe("SignedInRedirect", () => {
     installApiMock(signedInRoutes())
     const fromLogin = renderApp("/login")
     await waitFor(() => {
-      expect(fromLogin.router.state.location.pathname).toBe("/today")
+      expect(fromLogin.router.state.location.pathname).toBe("/overview")
     })
     expect(fromLogin.router.history.length).toBe(1)
   })

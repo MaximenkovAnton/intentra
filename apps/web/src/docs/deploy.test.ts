@@ -65,6 +65,7 @@ describe("deployed CSP", () => {
       "/manifest.webmanifest",
       "/sw.js",
       "/today",
+      "/overview",
       "/intents/alpha",
       "/settings",
     ]) {

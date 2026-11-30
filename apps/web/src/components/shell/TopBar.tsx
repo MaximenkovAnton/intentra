@@ -37,7 +37,7 @@ export const TopBar = ({
 
   return (
     <header className="p-topbar">
-      <Link className="p-topbar__mark" to="/today" aria-label={t("app.name")}>
+      <Link className="p-topbar__mark" to="/overview" aria-label={t("app.name")}>
         <Logo />
       </Link>
       <button

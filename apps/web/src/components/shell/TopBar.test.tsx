@@ -29,7 +29,7 @@ describe("TopBar", () => {
   it("carries the mobile mark, the wide search and the tools", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    await renderMiniRouter("/today", () => topBar(), SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => topBar(), SHELL_ROUTES)
 
     const header = document.querySelector(".p-topbar")
     expect(header).not.toBeNull()
@@ -37,7 +37,7 @@ describe("TopBar", () => {
     expect(header?.querySelector(".p-brand-lockup")).toBeNull()
     const mark = scope.getByRole("link", { name: "Intentra" })
     expect(mark).toHaveClass("p-topbar__mark")
-    expect(mark).toHaveAttribute("href", "/today")
+    expect(mark).toHaveAttribute("href", "/overview")
     expect(
       scope.getByRole("button", { name: "Поиск по Intentra и её возможностям…" }),
     ).toBeInTheDocument()
@@ -51,7 +51,7 @@ describe("TopBar", () => {
   it("keeps the project list inside the account menu", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    await renderMiniRouter("/today", () => topBar({ userMenuOpen: true }), SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => topBar({ userMenuOpen: true }), SHELL_ROUTES)
 
     const header = document.querySelector(".p-topbar")
     const menu = await screen.findByRole("dialog", { name: /Меню пользователя/ })

@@ -76,7 +76,7 @@ test("shows the catalogue entry to an instance admin and keeps five bottom slots
   page,
 }) => {
   await installPulseApi(page, { isAdmin: true })
-  await page.goto("/today")
+  await page.goto("/overview")
 
   const sidebar = page.locator(".p-shell__sidebar")
   const entry = sidebar.getByRole("link", { name: "Команда агентов" })
@@ -96,8 +96,8 @@ test("shows the catalogue entry to an instance admin and keeps five bottom slots
 
 test("hides the catalogue from a non-admin and refuses the route", async ({ page }) => {
   await installPulseApi(page)
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Сегодня", level: 1 })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
   await expect(page.getByRole("link", { name: "Команда агентов" })).toHaveCount(0)
 
   await page.goto("/agents")

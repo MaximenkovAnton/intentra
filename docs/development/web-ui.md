@@ -16,7 +16,7 @@ desktop and phone. The shell switches at 767/768 px (bottom bar instead of sideb
 The router (`src/router.tsx`) has exactly two layout branches:
 
 - **public** (`PublicLayout`): `/`, `/login`, `/auth/error`, `/$` (public 404). `/` and `/login`
-  redirect a signed-in visitor to `/today`; `/login` carries `?returnTo=` into the Pocket ID link.
+  redirect a signed-in visitor to `/overview`; `/login` carries `?returnTo=` into the Pocket ID link.
 - **authenticated** (`AuthenticatedShell`, guarded by `beforeLoad` on `GET /api/auth/me`): every
   product route. A `401` becomes `/login?returnTo=<path+search+hash>`; a non-auth failure renders
   the boot error screen on the same path.
@@ -31,15 +31,15 @@ These are the routes registered in `src/router.tsx`:
 
 | Route | Screen | Data |
 |---|---|---|
-| `/` | public landing: hero with the illustrative product demo, problem, a new way to work, four steps, five ambition levels, trust and the final CTA | — (signed-in → `/today`); no new API call |
-| `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/today`) |
+| `/` | public landing: hero with the illustrative product demo, problem, a new way to work, four steps, five ambition levels, trust and the final CTA | — (signed-in → `/overview`); no new API call |
+| `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/overview`) |
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
-| `/today` (`?project=`) | daily pulse: greeting, «Требует вас», «В движении», «Раннеры», a memory entry card and the week pulse | today read model, user-scoped SSE |
+| `/today` (`?project=`) | legacy redirect to /overview, keeping `?project=` | — |
 | `/intents` (`?q=`, `?status=`, `?project=`, `?stage=`) | global intents index: one list grouped В работе → В очереди → Завершённые, a sticky panel with a title search, the three group filters, a project listbox, a stage listbox and «Новое намерение», and an 8+4 reveal from a scroll sentinel; `?status=` holds the three group ids; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=`/`?stage=` narrow; the cursor pages are accumulated client-side), `POST /api/projects/:key/intents` |
 | `/intents/:id` (`?office=1`) (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent case file overview and the seven deep-linked tabs; `?office=1` opens the front-office drawer | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
-| `/overview` | reserved ux-refresh Overview surface: a reserved placeholder until `ux2-overview-page` ships; `/today` stays live | — |
+| `/overview` (`?project=`) | canonical authenticated home: «Требует внимания» (escalations and awaiting acceptance), «В работе» (building/verifying title + ten dots), «Состояние системы» (the four real runner states) and «Последние результаты» (the three latest accepted) | `GET /api/today` and one `GET /api/intents?status=accepted` |
 | `/intents/:id/context` | reserved workspace Context surface inside the intent shell; no legacy tab is selected and the placeholder states that the section has no data yet | intent detail (shell only) |
 | `/intents/:id/execution` | reserved workspace Execution surface inside the intent shell | intent detail (shell only) |
 | `/intents/:id/acceptance` | reserved workspace Acceptance surface inside the intent shell | intent detail (shell only) |
@@ -283,8 +283,10 @@ only those fields.
 
 Some screens stay reachable and explain the state where the control plane has no endpoint yet:
 
-- **Today.** `/today` renders the read-model sections; the `Today` contract carries no memory
-  items, so the memory card links to `/memory?project=` instead of inventing data.
+- **Overview.** `/overview` is project-scoped (`GET /api/today` answers one project); the four
+  runner counters come from `today.runners` and the results are the 50 newest by `createdAt`
+  accepted intents re-sorted by `acceptedAt` on the client, because `GET /api/intents` has no
+  `acceptedAt` order.
 - **Settings.** User and organisation management is delegated to Pocket ID; `/settings` shows
   identity, the IANA time zone, language, theme and animation, plus the «Настройки уведомлений»
   link to `/settings/notifications`, where the event multi-select, quiet hours and push devices
@@ -332,7 +334,7 @@ Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
 
 ## PWA, offline and install
 
-The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url: "/today"`,
+The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url: "/overview"`,
 `scope: "/"`, `display: "standalone"`, both theme colours and one self-contained SVG icon declared
 as `purpose: any` and `purpose: maskable`. `index.html` links the manifest and carries a default
 `theme-color`; `applyTheme` rewrites it to `#F5F8FA`/`#05070A` when the resolved theme changes.
@@ -385,9 +387,10 @@ install remains a manual Chrome checklist. See `docs/adr/0008-pwa-offline-shell.
 | Spec | Proves |
 |---|---|
 | `e2e/pulse-flows.spec.ts` | the three acceptance flows: Anton answers an escalation on a 390 phone and accepts on a 1200 desktop, Marina lands publicly, signs in through the `returnTo` path, reads the spec and accepts, Viktor finds the failed `tests` gate on the runner and sends the intent to rework with the real `{reason, target}` body |
-| `e2e/pulse-a11y.spec.ts` | axe on Today, `/intents` and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
+| `e2e/pulse-a11y.spec.ts` | axe on Overview, `/intents` and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
+| `e2e/pulse-overview.spec.ts` | the three Overview zones from the today and accepted read models and the 390 px scroll containment |
 | `e2e/pulse-navigation.spec.ts` | `/projects/:key/intents` → `/intents?project=key`, `/projects/:key/memory` → `/memory?project=key`, deep-linked intent tabs, `?office=1`, and the public 404 |
-| `e2e/pulse-states.spec.ts` | empty Today with action, Today error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
+| `e2e/pulse-states.spec.ts` | empty Overview with the create-project action, Overview error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
 | `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/spec/build/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |

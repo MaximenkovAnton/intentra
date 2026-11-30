@@ -56,7 +56,7 @@ test("Marina lands on the public page, signs in, reads the spec and accepts the 
   expect(decodeURIComponent(page.url())).toContain(`/intents/${intentId}/spec`)
 
   await page.getByRole("link", { name: "Войти через Pocket ID" }).click()
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   expect(state.signedIn).toBe(true)
 
   await page.goto(`/intents/${intentId}/spec`)

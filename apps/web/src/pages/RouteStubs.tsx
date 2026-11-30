@@ -10,7 +10,6 @@ const ReservedSection = ({ titleKey }: { titleKey: string }) => {
   )
 }
 
-export const OverviewStub = () => <ReservedSection titleKey="titles.overview" />
 
 export const IntentContextStub = () => <ReservedSection titleKey="titles.intentContext" />
 

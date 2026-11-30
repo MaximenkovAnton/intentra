@@ -7,8 +7,8 @@ type IntentRowBaseProps = {
   title: string
   states: readonly ProgressDotState[]
   dotsLabel: string
-  time: string
-  timeTitle: string
+  time?: string
+  timeTitle?: string
   toggleLabel?: string
   depth?: number
   expanded?: boolean
@@ -45,6 +45,7 @@ export const IntentRow = (props: IntentRowProps) => {
     "p-intent-row",
     expanded ? undefined : "p-intent-row--collapsed",
     onToggle === undefined ? "p-intent-row--no-toggle" : undefined,
+    time === undefined ? "p-intent-row--no-time" : undefined,
   ]
     .filter(Boolean)
     .join(" ")
@@ -67,9 +68,11 @@ export const IntentRow = (props: IntentRowProps) => {
           closeLabel={closeLabel}
         />
       </span>
-      <time className="p-intent-row__time" title={timeTitle}>
-        {time}
-      </time>
+      {time === undefined ? null : (
+        <time className="p-intent-row__time" title={timeTitle}>
+          {time}
+        </time>
+      )}
       {onToggle === undefined || toggleLabel === undefined ? null : (
         <button
           type="button"

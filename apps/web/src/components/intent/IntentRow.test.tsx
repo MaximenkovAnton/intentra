@@ -65,6 +65,21 @@ describe("IntentRow", () => {
     expect(toggle).toHaveClass("p-intent-row__toggle--collapsed")
   })
 
+  it("renders the compact case without time", () => {
+    render(
+      <IntentRow
+        title="Собирать UI"
+        href="/intents/i1"
+        states={STATES}
+        dotsLabel="Прогресс 4 из 10, есть работа в процессе"
+      />,
+    )
+
+    expect(document.querySelector(".p-intent-row--no-time")).not.toBeNull()
+    expect(document.querySelector(".p-intent-row--no-toggle")).not.toBeNull()
+    expect(document.querySelector(".p-intent-row time")).toBeNull()
+  })
+
   it("renders a typed title link and drops the toggle when there is no subtree", () => {
     render(
       <IntentRow

@@ -135,6 +135,7 @@
   font-weight: var(--font-h3-weight);
   line-height: var(--font-h3-line);
   letter-spacing: var(--font-h3-tracking);
+  overflow-wrap: anywhere;
 }
 
 .p-card__footer {
@@ -1318,9 +1319,18 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
+.p-intent-row--no-time {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.p-intent-row--no-time.p-intent-row--no-toggle {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .p-intent-row__title {
   min-inline-size: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--color-text);
   font-size: var(--font-body-size);
   font-weight: var(--font-weight-medium);
@@ -1411,6 +1421,18 @@
       "title"
       "dots"
       "time";
+  }
+
+  .p-intent-row--no-time {
+    grid-template-areas:
+      "title toggle"
+      "dots dots";
+  }
+
+  .p-intent-row--no-time.p-intent-row--no-toggle {
+    grid-template-areas:
+      "title"
+      "dots";
   }
 
   .p-intent-row[data-depth="1"],

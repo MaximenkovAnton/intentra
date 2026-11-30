@@ -27,6 +27,17 @@ for (const route of LEGACY_REDIRECTS) {
   })
 }
 
+test("keeps the old link /today alive through its redirect", async ({ page }) => {
+  const consoleErrors = collectConsoleErrors(page)
+  await installPulseApi(page, { role: "owner", signedIn: true })
+
+  await page.goto("/today?project=alpha")
+  await expect(page).toHaveURL(/\/overview\?project=alpha$/)
+  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
+
+  expectNoConsoleErrors(consoleErrors)
+})
+
 test("opens the deep-linked intent tabs and the front-office drawer", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
   await installPulseApi(page, { role: "owner", signedIn: true })

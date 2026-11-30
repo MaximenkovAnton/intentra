@@ -18,7 +18,7 @@ const authMePatches = (fetchMock: ReturnType<typeof installApiMock>) =>
     return request.method.toUpperCase() === "PATCH" && url.pathname === "/api/auth/me"
   })
 
-const renderSwitcher = (path = "/today") =>
+const renderSwitcher = (path = "/overview") =>
   renderMiniRouter(
     path,
     () => (
@@ -52,7 +52,7 @@ describe("ProjectSwitcher", () => {
     if (request === undefined) throw new Error("expected a PATCH /api/auth/me request")
     const body: unknown = await request.clone().json()
     expect(body).toEqual({ activeProject: "beta" })
-    expect(view.state.location.pathname).toBe("/today")
+    expect(view.state.location.pathname).toBe("/overview")
   })
 
   it("moves a project-owned surface to the chosen project", async () => {
@@ -74,7 +74,7 @@ describe("ProjectSwitcher", () => {
     const user = userEvent.setup()
     let closed = 0
     await renderMiniRouter(
-      "/today",
+      "/overview",
       () => (
         <ProjectSwitcher
           projects={PROJECTS}

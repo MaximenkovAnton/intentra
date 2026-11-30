@@ -14,13 +14,13 @@ describe("MoreSheet", () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
 
     const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
     const slots = bottom.querySelectorAll(".p-bottom-nav__link")
     expect(slots).toHaveLength(5)
     expect(within(bottom).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "Сегодня",
+      "Обзор",
       "Интенты",
       "Runner’ы",
       "Память",
@@ -62,7 +62,7 @@ describe("MoreSheet", () => {
     await i18n.changeLanguage("ru")
     installShellApi({ isAdmin: true })
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
@@ -80,7 +80,7 @@ describe("MoreSheet", () => {
     cleanup()
     installShellApi()
     const regular = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
     const regularBottom = document.querySelector(".p-shell__bottom") as HTMLElement
     expect(regularBottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
@@ -95,7 +95,7 @@ describe("MoreSheet", () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
 
     const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
     await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
@@ -123,7 +123,7 @@ describe("MoreSheet", () => {
       }),
     )
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <AppShell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
 
     expect(screen.queryByRole("button", { name: "Установить приложение" })).toBeNull()
 
