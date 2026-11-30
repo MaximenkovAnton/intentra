@@ -9,6 +9,8 @@ const iconNames = [
   "PlusIcon",
   "ChevronDownIcon",
   "ChevronLeftIcon",
+  "ChevronRightIcon",
+  "CopyIcon",
   "ArrowRightIcon",
   "XIcon",
   "CheckIcon",
@@ -31,14 +33,14 @@ const iconNames = [
 ]
 
 describe("icons", () => {
-  it("renders the 25-icon set on the 24 grid", () => {
+  it("renders the 27-icon set on the 24 grid", () => {
     const exported = iconSet as unknown as Record<string, unknown>
     for (const name of iconNames) {
       expect(typeof exported[name]).toBe("function")
     }
 
-    expect(iconSet.icons).toHaveLength(25)
-    expect(new Set(iconSet.icons).size).toBe(25)
+    expect(iconSet.icons).toHaveLength(27)
+    expect(new Set(iconSet.icons).size).toBe(27)
 
     for (const IconComponent of iconSet.icons) {
       const { container, unmount } = render(<IconComponent />)

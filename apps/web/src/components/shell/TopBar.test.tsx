@@ -26,7 +26,7 @@ const topBar = (props: { userMenuOpen?: boolean } = {}) => (
 )
 
 describe("TopBar", () => {
-  it("carries only the brand, the palette trigger, the bell and the account menu", async () => {
+  it("carries the mobile mark, the wide search and the tools", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     await renderMiniRouter("/today", () => topBar(), SHELL_ROUTES)
@@ -34,8 +34,14 @@ describe("TopBar", () => {
     const header = document.querySelector(".p-topbar")
     expect(header).not.toBeNull()
     const scope = within(header as HTMLElement)
-    expect(scope.getByRole("link", { name: "Intentra" })).toHaveAttribute("href", "/today")
-    expect(scope.getByRole("button", { name: "Поиск или команда" })).toBeInTheDocument()
+    expect(header?.querySelector(".p-brand-lockup")).toBeNull()
+    const mark = scope.getByRole("link", { name: "Intentra" })
+    expect(mark).toHaveClass("p-topbar__mark")
+    expect(mark).toHaveAttribute("href", "/today")
+    expect(
+      scope.getByRole("button", { name: "Поиск по Intentra и её возможностям…" }),
+    ).toBeInTheDocument()
+    expect(document.querySelector(".p-palette-trigger__shortcut")?.textContent).toBe("/")
     expect(scope.getByRole("button", { name: "Уведомления" })).toBeInTheDocument()
     expect(scope.getByRole("button", { name: /Меню пользователя/ })).toHaveTextContent("AL")
     expect(scope.queryByRole("button", { name: /Alpha/ })).toBeNull()

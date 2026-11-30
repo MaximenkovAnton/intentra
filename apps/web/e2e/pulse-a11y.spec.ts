@@ -151,7 +151,9 @@ test("walks the keyboard from the skip link through the palette and back to the 
   }
   await page.keyboard.press("Escape")
   await expect(palette).toBeHidden()
-  await expect(page.getByRole("button", { name: "Поиск или команда" }).first()).toBeFocused()
+  await expect(
+    page.getByRole("button", { name: "Поиск по Intentra и её возможностям…" }).first(),
+  ).toBeFocused()
 
   await page.getByRole("link", { name: "Интенты", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Интенты", level: 1 })).toBeVisible()

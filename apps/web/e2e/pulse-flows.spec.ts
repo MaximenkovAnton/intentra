@@ -102,7 +102,8 @@ test("Viktor finds the failed gate on the runner and sends the intent to rework"
   await page.goto(`/intents/${intentId}`)
   await page.getByRole("button", { name: "Отправить на доработку" }).click()
   await page.getByLabel("Причина доработки").fill("Гейт tests упал — исправить сборку")
-  await page.getByLabel("Что переделать").selectOption("build")
+  await page.getByRole("button", { name: /Что переделать/ }).click()
+  await page.getByRole("option", { name: "Исполнение" }).click()
   await page.locator("form.p-intent-rework").getByRole("button", { name: "Отправить на доработку" }).click()
   await expect.poll(() => state.reworkBody).toEqual({
     reason: "Гейт tests упал — исправить сборку",

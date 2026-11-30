@@ -76,8 +76,18 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return
       if (moreOpen || userMenuOpen) return
+      const target = event.target
+      const editable =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey
+      const alias = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
+      if (!slash && !alias) return
+      if (slash && editable) return
       event.preventDefault()
       paletteTriggerRef.current?.focus()
       setPaletteOpen(true)
@@ -144,7 +154,7 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
           onLogout={handleLogout}
         />
         <Sidebar onNewIntent={() => void navigate({ to: "/intents" })} isAdmin={isAdmin} />
-        <Rail isAdmin={isAdmin} />
+        <Rail onNewIntent={() => void navigate({ to: "/intents" })} isAdmin={isAdmin} />
         <main id="main-content" tabIndex={-1} className="p-shell__main">
           {children ?? <Outlet />}
         </main>

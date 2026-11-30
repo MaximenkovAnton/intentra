@@ -188,8 +188,8 @@ describe("MemorySurfacePage", () => {
 
     expect(await screen.findByText("Свежо")).toBeInTheDocument()
     expect(screen.getByRole("textbox", { name: "Поиск по памяти" })).toBeInTheDocument()
-    expect(screen.getByRole("combobox", { name: "Тип" })).toBeInTheDocument()
-    expect(screen.getByRole("combobox", { name: "Свежесть" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Тип/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Свежесть/ })).toBeInTheDocument()
 
     Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false })
     window.dispatchEvent(new Event("offline"))

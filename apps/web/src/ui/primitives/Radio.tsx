@@ -7,11 +7,19 @@ export type RadioGroupProps = {
   value: string
   onChange: (value: string) => void
   options: { value: string; label: string; detail?: ReactNode }[]
+  variant?: "inline" | "card"
 }
 
-export const RadioGroup = ({ label, value, onChange, options }: RadioGroupProps) => {
+export const RadioGroup = ({
+  label,
+  value,
+  onChange,
+  options,
+  variant = "inline",
+}: RadioGroupProps) => {
   const id = useId()
   const labelId = `${id}-label`
+  const card = variant === "card"
   return (
     <div className="p-field">
       <span className="p-field__label" id={labelId}>
@@ -26,13 +34,15 @@ export const RadioGroup = ({ label, value, onChange, options }: RadioGroupProps)
         {options.map((option) => {
           const optionId = `${id}-${option.value}`
           return (
-            <div className="p-radio" key={option.value}>
+            <div className={card ? "p-control p-control--card" : "p-radio"} key={option.value}>
               <RadioGroupPrimitive.Item
                 id={optionId}
                 value={option.value}
-                className="p-radio__control"
+                className={card ? "p-radio__control p-control__control" : "p-radio__control"}
               />
-              <label htmlFor={optionId}>{option.label}</label>
+              <label htmlFor={optionId} className={card ? "p-control__label" : undefined}>
+                {option.label}
+              </label>
               {option.detail === undefined ? null : (
                 <span className="p-radio__detail">{option.detail}</span>
               )}

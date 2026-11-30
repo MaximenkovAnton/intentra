@@ -1,12 +1,11 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
-import { Input, Select, Textarea } from "./Field"
+import { Input, Textarea } from "./Field"
 
 const cases = [
   { label: "Имя", error: "Укажите имя", role: "textbox", tag: "INPUT", placeholder: "Введите имя" },
   { label: "Описание", error: "Слишком короткое описание", role: "textbox", tag: "TEXTAREA" },
-  { label: "Статус", error: "Выберите статус", role: "combobox", tag: "SELECT" },
 ] as const
 
 const renderFields = () =>
@@ -14,10 +13,6 @@ const renderFields = () =>
     <form>
       <Input label="Имя" error="Укажите имя" placeholder="Введите имя" />
       <Textarea label="Описание" error="Слишком короткое описание" />
-      <Select label="Статус" error="Выберите статус">
-        <option value="open">Открыт</option>
-        <option value="closed">Закрыт</option>
-      </Select>
     </form>,
   )
 
@@ -37,8 +32,6 @@ describe("links labels and errors to every field", () => {
       expect(error?.textContent).toBe(item.error)
       expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(`${field.id}-error`)
     }
-    expect(screen.getByRole("combobox")).toHaveClass("p-select")
-    expect(screen.getByRole("combobox").tagName).toBe("SELECT")
   })
 
   it("keeps the placeholder out of the accessible name", async () => {

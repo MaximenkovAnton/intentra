@@ -39,6 +39,11 @@ These are the routes registered in `src/router.tsx`:
 | `/today` (`?project=`) | daily pulse: greeting, «Требует вас», «В движении», «Раннеры», a memory entry card and the week pulse | today read model, user-scoped SSE |
 | `/intents` (`?project=`, `?status=`, `?stage=`) | global intents surface with URL filters and table→cards; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=` narrows), `POST /api/projects/:key/intents` |
 | `/intents/:id` (`?office=1`) (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent case file overview and the seven deep-linked tabs; `?office=1` opens the front-office drawer | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
+| `/overview` | reserved ux-refresh Overview surface: a reserved placeholder until `ux2-overview-page` ships; `/today` stays live | — |
+| `/intents/:id/context` | reserved workspace Context surface inside the intent shell; no legacy tab is selected and the placeholder states that the section has no data yet | intent detail (shell only) |
+| `/intents/:id/execution` | reserved workspace Execution surface inside the intent shell | intent detail (shell only) |
+| `/intents/:id/acceptance` | reserved workspace Acceptance surface inside the intent shell | intent detail (shell only) |
+| `/intents/:id/office` | reserved Front Office page inside the intent shell; `?office=1` drawer stays until `ux2-front-office-participants` | intent detail (shell only) |
 | `/projects` | project list and creation from the shared context, with role and counts | `GET /api/me/context`, `POST /api/projects` |
 | `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
@@ -401,3 +406,12 @@ Known gaps, not claimed as passes: the 120 ms skeleton delay from `EXPERIENCE.md
 implemented (the skeleton is asserted while the request is pending, not its threshold), SSE
 escalation throttling is covered by the shell unit tests rather than an e2e stream, and the
 iOS install remains the documented manual checklist.
+
+## Shell contract (UX refresh)
+
+The authenticated shell keeps the Intentra brand at the top of the sidebar (desktop lockup, the
+768–1199 px rail uses the mark), puts «Новое намерение» at the bottom of the sidebar and the rail,
+and has no brand in the desktop topbar; the phone topbar carries the mark. The wide search trigger
+shows the `/` shortcut (Ctrl+K stays an alias and is not displayed; `/` never hijacks an input or
+textarea). The layout is proved at 390/768/1200 px by `apps/web/e2e/pulse-shell.spec.ts`, and the
+reserved ux-refresh URLs above render `stub.message` until their owners ship.

@@ -10,7 +10,7 @@ import { IntentCreateDialog } from "../components/IntentCreateDialog"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
 import { useShellStream } from "../components/shell/ShellStreamContext"
 import { formatDuration } from "../i18n/format"
-import { Badge, Banner, Button, DataTable, EmptyState, Select, Skeleton } from "../ui/primitives"
+import { Badge, Banner, Button, DataTable, EmptyState, Listbox, Skeleton } from "../ui/primitives"
 import { intentTone } from "../ui/status"
 
 const LIST_LIMIT = 50
@@ -127,52 +127,45 @@ export const IntentsPage = () => {
         <p className="p-screen__meta">{t("intents.viewerReadOnly")}</p>
       ) : null}
       <div className="p-screen__toolbar">
-        <Select
+        <Listbox
           label={t("intents.filters.project")}
           value={search.project ?? ""}
-          onChange={(event) => {
-            updateFilter({
-              project: event.target.value === "" ? undefined : event.target.value,
-            })
+          onValueChange={(next) => {
+            updateFilter({ project: next === "" ? undefined : next })
           }}
-        >
-          <option value="">{t("intents.filters.all")}</option>
-          {projects.map((project) => (
-            <option key={project.key} value={project.key}>
-              {project.name}
-            </option>
-          ))}
-        </Select>
-        <Select
+          options={[
+            { value: "", label: t("intents.filters.all") },
+            ...projects.map((project) => ({ value: project.key, label: project.name })),
+          ]}
+        />
+        <Listbox
           label={t("intents.filters.status")}
           value={search.status ?? ""}
-          onChange={(event) => {
-            const next = INTENT_STATUSES.find((value) => value === event.target.value)
-            updateFilter({ status: next })
+          onValueChange={(next) => {
+            updateFilter({ status: INTENT_STATUSES.find((value) => value === next) })
           }}
-        >
-          <option value="">{t("intents.filters.all")}</option>
-          {INTENT_STATUSES.map((value) => (
-            <option key={value} value={value}>
-              {t(`intents.statuses.${value}`)}
-            </option>
-          ))}
-        </Select>
-        <Select
+          options={[
+            { value: "", label: t("intents.filters.all") },
+            ...INTENT_STATUSES.map((value) => ({
+              value,
+              label: t(`intents.statuses.${value}`),
+            })),
+          ]}
+        />
+        <Listbox
           label={t("intents.filters.stage")}
           value={search.stage ?? ""}
-          onChange={(event) => {
-            const next = STAGE_KINDS.find((value) => value === event.target.value)
-            updateFilter({ stage: next })
+          onValueChange={(next) => {
+            updateFilter({ stage: STAGE_KINDS.find((value) => value === next) })
           }}
-        >
-          <option value="">{t("intents.filters.all")}</option>
-          {STAGE_KINDS.map((value) => (
-            <option key={value} value={value}>
-              {t(`intent.build.stageKinds.${value}`)}
-            </option>
-          ))}
-        </Select>
+          options={[
+            { value: "", label: t("intents.filters.all") },
+            ...STAGE_KINDS.map((value) => ({
+              value,
+              label: t(`intent.build.stageKinds.${value}`),
+            })),
+          ]}
+        />
       </div>
       {intents.isError && intents.data === undefined ? (
         <Banner

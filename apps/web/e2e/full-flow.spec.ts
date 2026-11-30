@@ -356,7 +356,7 @@ test("signs in, creates an intent, answers the escalation, reads the spec and bu
   await page.locator("#main-content").getByRole("button", { name: "Новый интент" }).click()
   await expect(page.getByRole("heading", { name: "Новый интент" })).toBeVisible()
   await page.getByLabel("Название").fill("Хранить интенты")
-  await page.getByLabel("Намерение").fill("Нужно хранить интенты и их историю.")
+  await page.getByLabel("Намерение", { exact: true }).fill("Нужно хранить интенты и их историю.")
   await page.getByRole("button", { name: "Создать интент" }).click()
   await expect(page.getByRole("cell", { name: "Хранить интенты" })).toBeVisible()
   await page.getByRole("link", { name: "Открыть" }).click()

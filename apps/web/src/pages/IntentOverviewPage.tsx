@@ -12,18 +12,13 @@ import { FrontOfficePanel } from "../components/intent/FrontOfficePanel"
 import { IntentMemoryBlock } from "../components/memory/IntentMemoryBlock"
 import { StatusBadge } from "../components/StatusBadge"
 import { formatDateTime } from "../i18n/format"
+import { formatElapsedClock } from "../i18n/time"
 import { Button } from "../ui/primitives/Button"
 import { Skeleton } from "../ui/primitives/Skeleton"
 import { railNodes, railPosition, StageRail } from "../ui/primitives/StageRail"
 import type { RailNode, StageKind } from "../ui/primitives/StageRail"
 import { readDiffSummary } from "../api/results"
-import {
-  currentRailKind,
-  formatElapsedClock,
-  nextRailKind,
-  projectRole,
-  stageTabPath,
-} from "./intentWorkspace"
+import { currentRailKind, nextRailKind, projectRole, stageTabPath } from "./intentWorkspace"
 
 type StageTabTo =
   | "/intents/$id/spec"

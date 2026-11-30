@@ -5,8 +5,9 @@ owner: pulse-entry-shell
 
 ## What it is
 
-The authenticated shell around every screen: the full-width 56 px top bar with the Intentra brand
-lockup, the command palette trigger, the notification bell and the account menu, the 240 px sidebar
+The authenticated shell around every screen: the full-width 56 px top bar with the wide search
+trigger and its `/` shortcut, the notification bell and the account menu (no brand on desktop), the
+240 px sidebar with the Intentra brand at the top and «Новое намерение» at the bottom,
 at ≥1200 px, the 72 px icon rail at 768–1199 px, the 64 px bottom bar plus
 `env(safe-area-inset-bottom)` below 768 px, the six-section navigation for a regular user plus the
 instance-admin «Команда агентов» entry (seven sections) that is also listed in the rail, the phone
@@ -49,11 +50,14 @@ tests:
 - `apps/web/e2e/pulse-a11y.spec.ts`
 - `apps/web/e2e/pulse-navigation.spec.ts`
 - `apps/web/e2e/pulse-states.spec.ts`
+- `apps/web/e2e/pulse-shell.spec.ts`
 
 ## Switcher, palette and context
 
-The top bar shows the brand lockup (the link home), the command palette trigger, the notification
-bell and the account menu. The account menu shows the caller's identity, the project switcher, the
+The desktop top bar has no brand: the sidebar owns the lockup (the rail and the phone topbar use
+the mark) and «Новое намерение» sits at the bottom of the sidebar and the rail. The top bar shows the
+wide search trigger with the `/` hint (`/` opens the palette outside an editable field, Ctrl+K is an
+undisplayed alias), the notification bell and the account menu. The account menu shows the caller's identity, the project switcher, the
 settings link, the instance-admin «Команда агентов» entry and sign-out; language and theme live only
 on `/settings`. The project switcher shows the current project's name, the caller's role and the
 member/runner counts from `GET /api/me/context`; choosing a project persists it with

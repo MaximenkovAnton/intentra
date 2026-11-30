@@ -6,7 +6,7 @@ import { MemoryGraph } from "../components/memory/MemoryGraph"
 import { MemorySearch } from "../components/memory/MemorySearch"
 import { useOnline } from "../components/memory/useOnline"
 import { announce } from "../components/shell/LiveRegions"
-import { Banner, Button, Select, Skeleton } from "../ui/primitives"
+import { Banner, Button, Listbox, Skeleton } from "../ui/primitives"
 
 const STATUS_FILTERS = ["fresh", "stale", "contradicted", "unverified"] as const
 const SERVICES = ["falkordb", "qdrant", "ollama"] as const
@@ -66,18 +66,18 @@ export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
           <h2 id="memory-claims-title" className="p-memory__section-title">
             {t("memory.claimsTitle")}
           </h2>
-          <Select
+          <Listbox
             label={t("memory.freshnessLabel")}
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
-          >
-            <option value="">{t("memory.allFreshness")}</option>
-            {STATUS_FILTERS.map((value) => (
-              <option key={value} value={value}>
-                {t(`memory.statuses.${value}`)}
-              </option>
-            ))}
-          </Select>
+            onValueChange={setStatus}
+            options={[
+              { value: "", label: t("memory.allFreshness") },
+              ...STATUS_FILTERS.map((value) => ({
+                value,
+                label: t(`memory.statuses.${value}`),
+              })),
+            ]}
+          />
         </header>
         {bundle.isPending ? (
           <div role="status" className="p-memory__loading">

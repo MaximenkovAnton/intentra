@@ -136,7 +136,8 @@ describe("IntentsPage", () => {
     const { router } = renderApp("/intents?project=alpha&status=building&stage=build")
     await screen.findByRole("table", { name: "Интенты" })
 
-    await user.selectOptions(within(main()).getByLabelText("Статус"), "accepted")
+    await user.click(within(main()).getByRole("button", { name: /Статус/ }))
+    await user.click(screen.getByRole("option", { name: "Принят" }))
 
     await waitFor(() => {
       expect(router.state.location.search).toEqual({

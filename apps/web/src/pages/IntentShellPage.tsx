@@ -22,7 +22,8 @@ import { useUnsavedWork } from "../pwa/unsavedWork"
 import { projectRole } from "./intentWorkspace"
 import { Button } from "../ui/primitives/Button"
 import { Dialog } from "../ui/primitives/Dialog"
-import { Select, Textarea } from "../ui/primitives/Field"
+import { Textarea } from "../ui/primitives/Field"
+import { Listbox } from "../ui/primitives/Listbox"
 import { intentTone } from "../ui/status"
 
 const TERMINAL = new Set(["accepted", "rejected", "cancelled"])
@@ -57,18 +58,17 @@ const ReworkForm = ({ intentId, onClose }: { intentId: string; onClose: () => vo
         error={error ?? undefined}
         onChange={(event) => setReason(event.target.value)}
       />
-      <Select
+      <Listbox
         label={t("intent.actions.reworkTarget")}
         value={target}
-        onChange={(event) => {
-          if (event.target.value === "build" || event.target.value === "plan") {
-            setTarget(event.target.value)
-          }
+        onValueChange={(next) => {
+          if (next === "build" || next === "plan") setTarget(next)
         }}
-      >
-        <option value="build">{t("intent.actions.targets.build")}</option>
-        <option value="plan">{t("intent.actions.targets.plan")}</option>
-      </Select>
+        options={[
+          { value: "build", label: t("intent.actions.targets.build") },
+          { value: "plan", label: t("intent.actions.targets.plan") },
+        ]}
+      />
       {rework.isError ? (
         <p className="field__error" role="alert">
           {apiErrorMessage(rework.error)}

@@ -385,6 +385,7 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string }> = [
   { path: "/runners", heading: "Runner’ы" },
   { path: "/memory", heading: "Память" },
   { path: "/settings", heading: "Настройки" },
+  { path: "/notifications", heading: "Уведомления" },
   { path: "/settings/notifications", heading: "Каналы уведомлений" },
   { path: "/agents", heading: "Команда агентов" },
 ]
@@ -626,5 +627,37 @@ describe("persisted boot", () => {
 
     expect(await screen.findByRole("heading", { name: "Сегодня" })).toBeInTheDocument()
     expect(screen.queryByText("Какую базу использовать?")).toBeNull()
+  })
+})
+
+describe("reserved ux-refresh routes", () => {
+  it("reserves the ux-refresh routes with an honest placeholder", async () => {
+    await i18n.changeLanguage("ru")
+    const routes = [
+      { path: "/overview", heading: "Обзор" },
+      { path: `/intents/${intentId}/context`, heading: "Контекст" },
+      { path: `/intents/${intentId}/execution`, heading: "Исполнение" },
+      { path: `/intents/${intentId}/acceptance`, heading: "Приёмка" },
+      { path: `/intents/${intentId}/office`, heading: "Фронт-офис" },
+    ]
+    for (const { path, heading } of routes) {
+      installApiMock(appRoutes())
+      const view = renderApp(path)
+      expect(
+        await screen.findByRole("heading", { name: heading, level: 1 }),
+      ).toBeInTheDocument()
+      expect(screen.getByText("Раздел пока не содержит данных.")).toBeInTheDocument()
+      view.unmount()
+    }
+
+    installApiMock(appRoutes())
+    const context = renderApp(`/intents/${intentId}/context`)
+    expect(
+      await screen.findByRole("heading", { name: "Контекст", level: 1 }),
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(document.title.endsWith("Контекст — Intentra")).toBe(true)
+    })
+    context.unmount()
   })
 })

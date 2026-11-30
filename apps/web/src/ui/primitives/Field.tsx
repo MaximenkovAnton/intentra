@@ -1,10 +1,5 @@
 import { useId } from "react"
-import type {
-  InputHTMLAttributes,
-  ReactNode,
-  SelectHTMLAttributes,
-  TextareaHTMLAttributes,
-} from "react"
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react"
 
 type FieldProps = {
   label: string
@@ -15,7 +10,6 @@ type FieldProps = {
 
 export type InputProps = FieldProps & InputHTMLAttributes<HTMLInputElement>
 export type TextareaProps = FieldProps & TextareaHTMLAttributes<HTMLTextAreaElement>
-export type SelectProps = FieldProps & SelectHTMLAttributes<HTMLSelectElement>
 
 const withClassName = (base: string, className: string | undefined): string =>
   className === undefined || className === "" ? base : `${base} ${className}`
@@ -104,23 +98,6 @@ export const Textarea = ({ label, error, hint, id, className, ...rest }: Textare
         aria-invalid={error === undefined ? undefined : true}
         aria-describedby={describedBy(rest["aria-describedby"], errorId, hintId)}
       />
-    </FieldFrame>
-  )
-}
-
-export const Select = ({ label, error, hint, id, className, children, ...rest }: SelectProps) => {
-  const { fieldId, errorId, hintId } = useFieldIds(id, error, hint)
-  return (
-    <FieldFrame label={label} fieldId={fieldId} error={error} errorId={errorId} hint={hint} hintId={hintId}>
-      <select
-        {...rest}
-        id={fieldId}
-        className={withClassName("p-select", className)}
-        aria-invalid={error === undefined ? undefined : true}
-        aria-describedby={describedBy(rest["aria-describedby"], errorId, hintId)}
-      >
-        {children}
-      </select>
     </FieldFrame>
   )
 }

@@ -41,7 +41,8 @@ describe("IntentSpecTab", () => {
     expect(await screen.findByText("aa".repeat(32))).toBeInTheDocument()
     expect(screen.getByText(/# Спека/)).toBeInTheDocument()
 
-    await userEventApi.selectOptions(screen.getByLabelText("Версия"), "1")
+    await userEventApi.click(screen.getByRole("button", { name: /Версия/ }))
+    await userEventApi.click(screen.getByRole("option", { name: "v1" }))
 
     expect(await screen.findByText("bb".repeat(32))).toBeInTheDocument()
     expect(screen.getByText("Заменена")).toBeInTheDocument()
