@@ -170,7 +170,6 @@ describe("TodayPage", () => {
 
     renderApp("/today?project=beta")
 
-    expect(await screen.findByText("Beta")).toBeInTheDocument()
     expect(await screen.findByRole("heading", { level: 1, name: "Сегодня" })).toBeInTheDocument()
     await waitFor(() => {
       expect(seen.url).not.toBeNull()
@@ -415,7 +414,7 @@ describe("TodayPage", () => {
     })
   })
 
-  it("renders the mobile notification link and hides the top-bar bell", async () => {
+  it("keeps the top-bar bell on the phone too", async () => {
     installMedia(true)
     install({
       "GET /api/notifications/unread-count": () => jsonResponse({ count: 2 }),
@@ -423,25 +422,12 @@ describe("TodayPage", () => {
         jsonResponse({ items: [], nextCursor: null, unreadCount: 2 }),
     })
 
-    const phoneView = renderApp("/today")
-
-    const link = await screen.findByRole("link", { name: "Уведомления" })
-    expect(link).toHaveAttribute("href", "/notifications")
-    expect(await within(link).findByText("2")).toBeInTheDocument()
-    expect(document.querySelector("header .p-topbar__bell")).toBeNull()
-    phoneView.unmount()
-
-    installMedia(false)
-    install({
-      "GET /api/notifications/unread-count": () => jsonResponse({ count: 2 }),
-      "GET /api/notifications": () =>
-        jsonResponse({ items: [], nextCursor: null, unreadCount: 2 }),
-    })
     renderApp("/today")
 
-    await waitFor(() => {
-      expect(document.querySelector(".p-topbar__bell")).not.toBeNull()
-    })
+    const bell = await screen.findByRole("button", { name: "Уведомления, 2 новых" })
+    expect(bell).toHaveClass("p-topbar__bell")
+    expect(within(bell).getByText("2")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Уведомления" })).toBeNull()
   })
 
   it("keeps the cached Today data when a refetch fails", async () => {

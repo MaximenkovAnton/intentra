@@ -1,69 +1,65 @@
-import type { ReactNode, RefObject } from "react"
-import type { ProjectAccess } from "../../auth/permissions"
+import { Link } from "@tanstack/react-router"
+import type { RefObject } from "react"
 import { useTranslation } from "react-i18next"
+import { BrandLockup } from "../../ui/brand"
 import { SearchIcon } from "../../ui/icons"
-import { ProjectSwitcher } from "./ProjectSwitcher"
-import type { ProjectSummary } from "./ProjectSwitcher"
+import { NotificationBell } from "./NotificationBell"
 import { UserMenu } from "./UserMenu"
 import type { UserSummary } from "./UserMenu"
+import type { ProjectSummary } from "./ProjectSwitcher"
 
 type TopBarProps = {
   projects: ProjectSummary[]
   currentKey?: string
-  currentName?: string
-  role: ProjectAccess | null
   user: UserSummary | undefined
+  isAdmin: boolean
   paletteOpen: boolean
   paletteTriggerRef: RefObject<HTMLButtonElement | null>
   onOpenPalette: () => void
   userMenuOpen: boolean
   onUserMenuOpenChange: (open: boolean) => void
   onLogout: () => void
-  bell?: ReactNode
 }
 
 export const TopBar = ({
   projects,
   currentKey,
-  currentName,
-  role,
   user,
+  isAdmin,
   paletteOpen,
   paletteTriggerRef,
   onOpenPalette,
   userMenuOpen,
   onUserMenuOpenChange,
   onLogout,
-  bell,
 }: TopBarProps) => {
   const { t } = useTranslation()
 
   return (
     <header className="p-topbar">
-      <div className="p-topbar__project">
-        <ProjectSwitcher
-          projects={projects}
-          currentKey={currentKey}
-          currentName={currentName}
-          role={role}
-        />
-      </div>
+      <Link className="p-topbar__brand" to="/today" aria-label={t("app.name")}>
+        <BrandLockup />
+      </Link>
+      <button
+        ref={paletteTriggerRef}
+        type="button"
+        className="p-palette-trigger"
+        aria-haspopup="dialog"
+        aria-expanded={paletteOpen}
+        aria-label={t("palette.trigger")}
+        onClick={onOpenPalette}
+      >
+        <SearchIcon />
+        <span className="p-palette-trigger__label">{t("palette.trigger")}</span>
+      </button>
       <div className="p-topbar__tools">
-        {bell}
-        <button
-          ref={paletteTriggerRef}
-          type="button"
-          className="p-palette-trigger"
-          aria-haspopup="dialog"
-          aria-expanded={paletteOpen}
-          onClick={onOpenPalette}
-        >
-          <SearchIcon />
-          <span>{t("palette.trigger")}</span>
-        </button>
+        <NotificationBell />
         {user === undefined ? null : (
           <UserMenu
             user={user}
+            isAdmin={isAdmin}
+            projects={projects}
+            currentKey={currentKey}
             open={userMenuOpen}
             onOpenChange={onUserMenuOpenChange}
             onLogout={onLogout}

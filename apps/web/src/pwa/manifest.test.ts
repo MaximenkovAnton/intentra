@@ -36,15 +36,30 @@ describe("web app manifest", () => {
     expect(manifest.lang).toBe("ru")
     expect(manifest.theme_color).toBe("#05070A")
     expect(manifest.background_color).toBe("#05070A")
-    expect(manifest.icons).toHaveLength(2)
+    expect(manifest.icons).toHaveLength(3)
     expect(manifest.icons.map((icon) => icon.src)).toEqual([
-      "/icons/pulse-icon.svg",
-      "/icons/pulse-icon.svg",
+      "/icons/intentra-192.png",
+      "/icons/intentra-512.png",
+      "/icons/intentra-512.png",
     ])
-    expect(manifest.icons.map((icon) => icon.purpose)).toEqual(["any", "maskable"])
-    for (const icon of manifest.icons) expect(icon.sizes).toBe("any")
+    expect(manifest.icons.map((icon) => icon.type)).toEqual([
+      "image/png",
+      "image/png",
+      "image/png",
+    ])
+    expect(manifest.icons.map((icon) => icon.purpose)).toEqual(["any", "any", "maskable"])
+    expect(manifest.icons.map((icon) => icon.sizes)).toEqual([
+      "192x192",
+      "512x512",
+      "512x512",
+    ])
     expect(html).toContain('rel="manifest"')
     expect(html).toContain('href="/manifest.webmanifest"')
+    expect(html).toContain('href="/favicon.svg?v=2"')
+    expect(html).toContain('href="/favicon-32.png?v=2"')
+    expect(html).toContain('href="/favicon-24.png?v=2"')
+    expect(html).toContain('href="/favicon-16.png?v=2"')
+    expect(html).toContain('href="/apple-touch-icon.png?v=2"')
     expect(html).toContain('name="theme-color"')
     expect(html).toContain('content="#05070A"')
   })

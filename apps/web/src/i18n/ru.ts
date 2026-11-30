@@ -814,6 +814,7 @@ const resource = {
     logout: "Выйти",
   },
   userMenu: {
+    project: "Проект",
     label: "Меню пользователя",
     settings: "Настройки",
     logout: "Выйти",

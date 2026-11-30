@@ -18,7 +18,7 @@ deployed nginx headers/CSP plus the built-image e2e prove the production contrac
 
 entry points:
 - `apps/web/public/manifest.webmanifest`
-- `apps/web/public/icons/pulse-icon.svg`
+- `apps/web/public/icons/intentra-512.png`
 - `apps/web/public/sw.js`
 - `apps/web/public/offline.html`
 - `apps/web/scripts/build-sw.mjs`

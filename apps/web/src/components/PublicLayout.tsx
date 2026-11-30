@@ -2,6 +2,7 @@ import { Outlet } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { DEFAULT_RETURN_TO } from "../auth/returnTo"
+import { BrandLockup } from "../ui/brand"
 import { LanguageSwitcher } from "./LanguageSwitcher"
 import { ThemeToggle } from "./ThemeToggle"
 
@@ -16,8 +17,8 @@ export const PublicLayout = ({ children }: { children?: ReactNode }) => {
         {t("common.skipToContent")}
       </a>
       <header className="p-public__header">
-        <a className="p-public__wordmark" href="/">
-          {t("app.name")}
+        <a className="p-public__brand" href="/" aria-label={t("app.name")}>
+          <BrandLockup />
         </a>
         <div className="p-public__tools">
           <LanguageSwitcher />

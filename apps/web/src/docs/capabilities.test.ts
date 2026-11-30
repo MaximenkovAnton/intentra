@@ -208,7 +208,6 @@ describe("capability map", () => {
       "apps/web/src/components/shell/NotificationBell.tsx",
       "apps/web/src/components/shell/NotificationRow.tsx",
       "apps/web/src/components/shell/NotificationToasts.tsx",
-      "apps/web/src/components/shell/useIsCompact.ts",
       "apps/api/src/routes/notifications.ts",
       "apps/api/src/read-models/notifications.ts",
       "apps/api/src/notifications/service.ts",

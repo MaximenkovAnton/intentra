@@ -816,6 +816,7 @@ export const en: typeof ru = {
     logout: "Sign out",
   },
   userMenu: {
+    project: "Project",
     label: "User menu",
     settings: "Settings",
     logout: "Sign out",
