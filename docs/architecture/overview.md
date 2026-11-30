@@ -74,7 +74,8 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    as a provisional assumption → statuses, findings, verdicts and a content-free diff summary come
    back → the human accepts. The intake, spec writer and spec critic prompts render the project memory context pack as it
    is at that stage, and every stage prompt carries the results of the stages before it: the writer revises the previous spec
-   against the current findings, the spec critic re-checks the findings of the rejected round, the
+   against the current findings and may change only the criteria those findings name (drift is a
+   mechanical `scope` finding), the spec critic re-checks the findings of the rejected round, the
    planner revises its rejected plan with the plan findings, build sees the review findings, the
    previous verify report, its previous attempt and a human rework reason, review re-checks its
    carried findings and the previous verify, verify sees the changed files, review verdicts and its
