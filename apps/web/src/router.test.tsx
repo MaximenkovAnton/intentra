@@ -443,6 +443,28 @@ describe("authenticated routes", () => {
     expect(screen.queryByRole("heading", { name: "Alpha" })).toBeNull()
   })
 
+  it("validates and canonicalizes the intents search", async () => {
+    await i18n.changeLanguage("ru")
+
+    installApiMock(appRoutes())
+    const canonical = renderApp("/intents?q=%20abc%20&status=done,active&stage=build")
+    await waitFor(() => {
+      expect(canonical.router.state.location.search).toEqual({
+        q: "abc",
+        status: "active,done",
+        stage: "build",
+      })
+    })
+    canonical.unmount()
+
+    installApiMock(appRoutes())
+    const legacy = renderApp("/intents?status=building")
+    await waitFor(() => {
+      expect(legacy.router.state.location.search).toEqual({})
+    })
+    legacy.unmount()
+  })
+
   it("keeps every intent deep link on its own tab and selects exactly one tab", async () => {
     await i18n.changeLanguage("ru")
 

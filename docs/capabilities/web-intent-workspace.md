@@ -26,6 +26,8 @@ entry points:
 - `apps/web/src/components/intent`
 - `apps/web/src/api/readModels.ts`
 - `apps/web/src/styles/screens.css`
+- `apps/web/src/pages/IntentsPage.tsx`
+- `apps/web/src/pages/intentList.ts`
 
 ## Tests
 
@@ -42,6 +44,9 @@ tests:
 - `apps/web/src/pages/screens.a11y.test.tsx`
 - `apps/web/e2e/pulse-flows.spec.ts`
 - `apps/web/e2e/pulse-navigation.spec.ts`
+- `apps/web/src/pages/IntentsPage.test.tsx`
+- `apps/web/src/pages/intentList.test.ts`
+- `apps/web/e2e/pulse-intents.spec.ts`
 
 ## Contract
 
@@ -65,3 +70,31 @@ reuses the `Sheet` side variant; the routed tablist keeps every tab a real URL.
 inside the intent shell with no legacy tab selected (`#intent-panel-reserved`) and the honest
 `stub.message`. The legacy seven tabs and the `?office=1` drawer stay until their owners migrate;
 `src/router.test.tsx` and `src/components/intent/IntentTabs.test.tsx` hold the proof.
+
+## Intents index
+
+`/intents` is one continuous list over the accumulated `IntentSummary` pages of `GET /api/intents`:
+three groups В работе → В очереди → Завершённые, ordered by `activeSince` DESC, `createdAt` ASC and
+completion time DESC; a sticky panel with a title search, the three groups, a project listbox, a
+stage listbox and «Новое намерение»; every row is the title, ten `ProgressDots` and the time in
+state. The URL carries `q`, `status` (the three group ids), `project` and `stage`; the page fetches
+each cursor page of the `project`/`stage` set before it renders, then reveals 8 rows and 4 more from
+a scroll sentinel with the reveal height kept per canonical search for Back. The client-side model
+lives in `apps/web/src/pages/intentList.ts` (`groupOf`, `groupIntents`, `dotsFor`, `dotsLabel`,
+`matchesQuery`, `canonicalSearch`, the reveal helpers), so `ux2-overview-page` can reuse the
+status→group and status→dots rules.
+
+## Shortcuts
+
+- Full cursor accumulation, then a client-side reveal: upgrade at ~300 accessible intents or when
+  `GET /api/intents` gains `group`/`sort`/`q`.
+- «В очереди» means the pre-execution statuses (`draft`…`planned`), not "a job waiting for a
+  runner"; the list DTO has no active job. Upgrade: `activeJob` on `IntentSummary`.
+- The 4–7 dots are one aggregate live dot while building. Upgrade: a task-count summary on
+  `IntentSummary`.
+- Search matches the title only. Upgrade: `q` on `GET /api/intents` (the trigram indexes exist),
+  never `/api/search`.
+- Rejected and cancelled rows have no completion time: they show `—` after the accepted rows.
+  Upgrade: a `completedAt`/terminal-transition timestamp.
+- The reveal count is a module map for the SPA session. Upgrade: `sessionStorage` or a `shown` URL
+  param when a hard reload or a shareable height is required.

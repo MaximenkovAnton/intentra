@@ -496,4 +496,22 @@ describe("repository documentation", () => {
     }
     expect(missing).toEqual([])
   })
+
+  it("records the intents index in the capability map and ADR-0011", () => {
+    const capability = readDoc("docs/capabilities/web-intent-workspace.md")
+    const adr = readDoc("docs/adr/0011-intent-index-list-model.md")
+
+    expect(capability).toContain("## Intents index")
+    for (const path of [
+      "apps/web/src/pages/IntentsPage.tsx",
+      "apps/web/src/pages/intentList.ts",
+      "apps/web/src/pages/IntentsPage.test.tsx",
+      "apps/web/src/pages/intentList.test.ts",
+      "apps/web/e2e/pulse-intents.spec.ts",
+    ]) {
+      expect(capability, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("Supersedes: ADR-0005 decision 5")
+  })
 })

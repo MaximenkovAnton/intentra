@@ -1,25 +1,46 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { useIntentList, useMeContext } from "../api/readModels"
-import type { IntentFilters } from "../api/readModels"
-import { INTENT_STATUSES, STAGE_KINDS } from "../api/types"
-import type { IntentStatus, StageKindValue } from "../api/types"
+import { useIntentPages, useMeContext } from "../api/readModels"
+import { STAGE_KINDS } from "../api/types"
+import type { IntentSummary } from "../api/types"
 import { canEdit } from "../auth/permissions"
 import { IntentCreateDialog } from "../components/IntentCreateDialog"
+import { IntentRow } from "../components/intent/IntentRow"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
 import { useShellStream } from "../components/shell/ShellStreamContext"
-import { formatDuration } from "../i18n/format"
-import { Badge, Banner, Button, DataTable, EmptyState, Listbox, Skeleton } from "../ui/primitives"
-import { intentTone } from "../ui/status"
+import { formatElapsedClock, formatRelativeTime } from "../i18n/time"
+import { XIcon } from "../ui/icons"
+import {
+  Banner,
+  Button,
+  Checkbox,
+  EmptyState,
+  Input,
+  Listbox,
+  Popover,
+  Skeleton,
+} from "../ui/primitives"
+import {
+  INTENT_GROUPS,
+  REVEAL_STEP,
+  allIntents,
+  canonicalSearch,
+  dotsFor,
+  dotsLabel,
+  groupIntents,
+  groupOf,
+  groupsParam,
+  matchesQuery,
+  parseGroups,
+  readReveal,
+  resetReveal,
+  shownGroups,
+  writeReveal,
+} from "./intentList"
+import type { IntentGroup, IntentsSearch } from "./intentList"
 
-const LIST_LIMIT = 50
-
-type IntentsSearch = {
-  project?: string
-  status?: IntentStatus
-  stage?: StageKindValue
-}
+const SEARCH_DEBOUNCE_MS = 180
 
 export const IntentsPage = () => {
   const { t, i18n } = useTranslation()
@@ -27,77 +48,169 @@ export const IntentsPage = () => {
   const navigate = useNavigate()
   const context = useMeContext()
   const online = useOnline()
-  const status = useShellStream()
-  const [cursor, setCursor] = useState<string | null>(null)
-  const [isCreating, setIsCreating] = useState(false)
-
-  const filters: IntentFilters = {
-    project: search.project,
-    status: search.status,
-    stage: search.stage,
-    limit: LIST_LIMIT,
-    ...(cursor === null ? {} : { cursor }),
-  }
-  const intents = useIntentList(filters)
+  const stream = useShellStream()
   const locale = i18n.resolvedLanguage ?? "ru"
+  const now = new Date()
+
+  const q = search.q ?? ""
+  const selectedGroups = useMemo(() => parseGroups(search.status), [search.status])
+  const revealKey = canonicalSearch({
+    q,
+    status: selectedGroups,
+    project: search.project,
+    stage: search.stage,
+  })
+
+  const intents = useIntentPages({ project: search.project, stage: search.stage })
+  const { hasNextPage, isPending, isFetchingNextPage, isError, fetchNextPage } = intents
 
   useEffect(() => {
-    setCursor(null)
-  }, [search.project, search.status, search.stage])
+    if (hasNextPage && !isPending && !isFetchingNextPage && !isError) void fetchNextPage()
+  }, [hasNextPage, isPending, isFetchingNextPage, isError, fetchNextPage])
 
-  const updateFilter = (next: Partial<IntentsSearch>) => {
-    void navigate({
-      to: "/intents",
-      search: {
-        project: search.project,
-        status: search.status,
-        stage: search.stage,
-        ...next,
-      },
-      replace: true,
+  const loaded = useMemo(() => (intents.data?.pages ?? []).flatMap((page) => page.items), [intents.data])
+  const matching = useMemo(
+    () =>
+      loaded.filter(
+        (intent) =>
+          (selectedGroups.length === 0 || selectedGroups.includes(groupOf(intent.status))) &&
+          matchesQuery(intent, q),
+      ),
+    [loaded, selectedGroups, q],
+  )
+  const groups = useMemo(() => groupIntents(matching), [matching])
+  const ordered = useMemo(() => allIntents(groups), [groups])
+
+  const [reveal, setReveal] = useState(() => readReveal(revealKey))
+  useEffect(() => {
+    setReveal(readReveal(revealKey))
+  }, [revealKey])
+  const shown = Math.min(reveal, ordered.length)
+  const visible = useMemo(
+    () => shownGroups(groups, ordered, shown),
+    [groups, ordered, shown],
+  )
+
+  const revealMore = useCallback(() => {
+    setReveal((current) => {
+      const next = Math.min(ordered.length, current + REVEAL_STEP)
+      writeReveal(revealKey, next)
+      return next
     })
+  }, [ordered.length, revealKey])
+
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const node = sentinelRef.current
+    if (node === null || typeof IntersectionObserver === "undefined") return
+    if (shown >= ordered.length) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) revealMore()
+      },
+      { rootMargin: "320px" },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [revealMore, shown, ordered.length])
+
+  const writtenQ = useRef(q)
+  const [query, setQuery] = useState(q)
+  useEffect(() => {
+    if (q !== writtenQ.current) {
+      writtenQ.current = q
+      setQuery(q)
+    }
+  }, [q])
+
+  const applySearch = useCallback(
+    (patch: Partial<IntentsSearch>) => {
+      const next: IntentsSearch = {
+        q: search.q,
+        status: search.status,
+        project: search.project,
+        stage: search.stage,
+        ...patch,
+      }
+      resetReveal(
+        canonicalSearch({
+          q: next.q ?? "",
+          status: parseGroups(next.status),
+          project: next.project,
+          stage: next.stage,
+        }),
+      )
+      void navigate({ to: "/intents", search: next, replace: true })
+    },
+    [search.q, search.status, search.project, search.stage, navigate],
+  )
+
+  useEffect(() => {
+    if (query.trim() === q) return
+    const timer = setTimeout(() => {
+      const nextQ = query.trim()
+      writtenQ.current = nextQ
+      applySearch({ q: nextQ === "" ? undefined : nextQ })
+    }, SEARCH_DEBOUNCE_MS)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [query, q, applySearch])
+
+  const toggleGroup = (group: IntentGroup, checked: boolean) => {
+    const next = checked
+      ? groupsParam([...selectedGroups, group])
+      : groupsParam(selectedGroups.filter((entry) => entry !== group))
+    applySearch({ status: next })
+  }
+
+  const resetFilters = () => {
+    applySearch({ q: undefined, status: undefined, project: undefined, stage: undefined })
   }
 
   const projects = context.data?.projects ?? []
   const editableProjects = projects.filter((project) => canEdit(project.role))
   const selectedProject = projects.find((project) => project.key === search.project)
   const createProject =
-    selectedProject ??
-    (search.project === undefined ? editableProjects[0] : undefined)
+    selectedProject ?? (search.project === undefined ? editableProjects[0] : undefined)
   const canCreate = createProject !== undefined && canEdit(createProject.role)
-  const createProjectKey =
-    createProject !== undefined && canCreate ? createProject.key : null
+  const createProjectKey = createProject !== undefined && canCreate ? createProject.key : null
+  const [isCreating, setIsCreating] = useState(false)
 
-  const items = intents.data?.items ?? []
-  const nextCursor = intents.data?.nextCursor ?? null
-  const columns = [
-    { key: "title", label: t("intents.columns.title") },
-    { key: "project", label: t("intents.columns.project"), priority: "secondary" as const },
-    { key: "status", label: t("intents.columns.status") },
-    { key: "stage", label: t("intents.columns.stage") },
-    { key: "active", label: t("intents.columns.active"), priority: "secondary" as const },
-    { key: "findings", label: t("intents.columns.findings"), priority: "secondary" as const },
-    { key: "open", label: t("intents.columns.open") },
-  ]
-  const rows = items.map((intent) => ({
-    id: intent.id,
-    title: intent.title,
-    project: intent.project.name,
-    status: (
-      <Badge tone={intentTone(intent.status)}>{t(`intents.statuses.${intent.status}`)}</Badge>
-    ),
-    stage:
-      intent.stage === null
-        ? t("common.notAvailable")
-        : t(`intent.build.stageKinds.${intent.stage.kind}`),
-    active: formatDuration(intent.elapsedMs, locale),
-    findings: intent.findings.open,
-    open: (
-      <Link to="/intents/$id" params={{ id: intent.id }}>
-        {t("intents.columns.open")}
-      </Link>
-    ),
-  }))
+  const filterCount =
+    (selectedGroups.length > 0 ? 1 : 0) +
+    (search.project === undefined ? 0 : 1) +
+    (search.stage === undefined ? 0 : 1)
+  const filterLabel =
+    filterCount === 0
+      ? t("intents.index.filters")
+      : t("intents.index.filtersCount", { count: filterCount })
+  const hasFilters =
+    q !== "" || selectedGroups.length > 0 || search.project !== undefined || search.stage !== undefined
+
+  const timeFor = (intent: IntentSummary): { value: string; title: string } => {
+    const group = groupOf(intent.status)
+    if (group === "active") {
+      return { value: formatElapsedClock(intent.elapsedMs), title: t("intents.index.timeInState") }
+    }
+    if (group === "queued") {
+      return {
+        value: formatRelativeTime(intent.createdAt, now, locale),
+        title: t("intents.index.timeQueued"),
+      }
+    }
+    if (intent.acceptedAt !== null) {
+      return {
+        value: formatRelativeTime(intent.acceptedAt, now, locale),
+        title: t("intents.index.timeCompleted"),
+      }
+    }
+    return { value: "—", title: t("intents.index.timeUnknown") }
+  }
+
+  const loading = isPending || (hasNextPage && !isError)
+  const firstPageError = isError && (intents.data === undefined || hasNextPage)
+  const stale = isError && !hasNextPage && intents.data !== undefined
 
   return (
     <section className="p-screen" aria-labelledby="intents-title">
@@ -108,66 +221,106 @@ export const IntentsPage = () => {
             <p className="p-screen__meta">{t("intents.subtitle", { key: search.project })}</p>
           )}
         </div>
-        <div className="p-screen__actions">
-          <Button variant="secondary" onClick={() => void intents.refetch()}>
-            {t("intents.refresh")}
-          </Button>
-          {createProjectKey === null ? null : (
-            <Button disabled={!online} onClick={() => setIsCreating(true)}>
-              {t("intents.create")}
-            </Button>
-          )}
-        </div>
       </header>
-      <LiveStatusBanner stream={status} online={online} />
-      {intents.isError && intents.data !== undefined ? (
-        <Banner severity="warning">{t("common.staleData")}</Banner>
-      ) : null}
+      <LiveStatusBanner stream={stream} online={online} />
       {context.isSuccess && createProjectKey === null ? (
         <p className="p-screen__meta">{t("intents.viewerReadOnly")}</p>
       ) : null}
-      <div className="p-screen__toolbar">
-        <Listbox
-          label={t("intents.filters.project")}
-          value={search.project ?? ""}
-          onValueChange={(next) => {
-            updateFilter({ project: next === "" ? undefined : next })
-          }}
-          options={[
-            { value: "", label: t("intents.filters.all") },
-            ...projects.map((project) => ({ value: project.key, label: project.name })),
-          ]}
-        />
-        <Listbox
-          label={t("intents.filters.status")}
-          value={search.status ?? ""}
-          onValueChange={(next) => {
-            updateFilter({ status: INTENT_STATUSES.find((value) => value === next) })
-          }}
-          options={[
-            { value: "", label: t("intents.filters.all") },
-            ...INTENT_STATUSES.map((value) => ({
-              value,
-              label: t(`intents.statuses.${value}`),
-            })),
-          ]}
-        />
-        <Listbox
-          label={t("intents.filters.stage")}
-          value={search.stage ?? ""}
-          onValueChange={(next) => {
-            updateFilter({ stage: STAGE_KINDS.find((value) => value === next) })
-          }}
-          options={[
-            { value: "", label: t("intents.filters.all") },
-            ...STAGE_KINDS.map((value) => ({
-              value,
-              label: t(`intent.build.stageKinds.${value}`),
-            })),
-          ]}
-        />
+      <div className="p-intents-toolbar">
+        <div className="p-intents-toolbar__search">
+          <Input
+            type="search"
+            label={t("intents.index.searchLabel")}
+            placeholder={t("intents.index.searchPlaceholder")}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query === "" ? null : (
+            <button
+              type="button"
+              className="p-intents-toolbar__clear"
+              aria-label={t("intents.index.searchClear")}
+              onClick={() => {
+                writtenQ.current = ""
+                setQuery("")
+                applySearch({ q: undefined })
+              }}
+            >
+              <XIcon />
+            </button>
+          )}
+        </div>
+        <div className="p-intents-toolbar__actions">
+          <Popover
+            trigger={
+              <button type="button" className="p-button p-button--secondary p-button--md">
+                {filterLabel}
+              </button>
+            }
+            label={filterLabel}
+            closeLabel={t("common.close")}
+            className="p-intents-filters"
+          >
+            <div
+              role="group"
+              aria-label={t("intents.index.filterState")}
+              className="p-intents-filters__section"
+            >
+              <p className="p-intents-filters__label">{t("intents.index.filterState")}</p>
+              <div className="p-intents-filters__stack">
+                {INTENT_GROUPS.map((group) => (
+                  <Checkbox
+                    key={group}
+                    variant="card"
+                    label={t(`intents.index.groups.${group}`)}
+                    checked={selectedGroups.includes(group)}
+                    onChange={(checked) => toggleGroup(group, checked)}
+                  />
+                ))}
+              </div>
+            </div>
+            <Listbox
+              label={t("intents.index.filterProject")}
+              value={search.project ?? ""}
+              onValueChange={(next) => {
+                applySearch({ project: next === "" ? undefined : next })
+              }}
+              options={[
+                { value: "", label: t("intents.index.filterAll") },
+                ...projects.map((project) => ({ value: project.key, label: project.name })),
+              ]}
+            />
+            <Listbox
+              label={t("intents.index.filterStage")}
+              value={search.stage ?? ""}
+              onValueChange={(next) => {
+                applySearch({
+                  stage: STAGE_KINDS.find((value) => value === next),
+                })
+              }}
+              options={[
+                { value: "", label: t("intents.index.filterAll") },
+                ...STAGE_KINDS.map((value) => ({
+                  value,
+                  label: t(`intent.build.stageKinds.${value}`),
+                })),
+              ]}
+            />
+            <p className="p-intents-filters__note">{t("intents.index.filterNote")}</p>
+            <div className="p-intents-filters__reset">
+              <Button size="sm" variant="secondary" onClick={resetFilters}>
+                {t("intents.index.filterReset")}
+              </Button>
+            </div>
+          </Popover>
+          {createProjectKey === null ? null : (
+            <Button disabled={!online} onClick={() => setIsCreating(true)}>
+              {t("shell.newIntent")}
+            </Button>
+          )}
+        </div>
       </div>
-      {intents.isError && intents.data === undefined ? (
+      {firstPageError ? (
         <Banner
           severity="actionError"
           action={
@@ -179,33 +332,98 @@ export const IntentsPage = () => {
           {t("intents.loadError")}
         </Banner>
       ) : null}
-      {intents.isPending ? (
+      {stale ? (
+        <Banner
+          severity="warning"
+          action={
+            <Button size="sm" variant="secondary" onClick={() => void intents.refetch()}>
+              {t("intents.refresh")}
+            </Button>
+          }
+        >
+          {t("common.staleData")}
+        </Banner>
+      ) : null}
+      {loading ? (
         <section className="p-screen__section" aria-busy="true" aria-label={t("intents.title")}>
           <Skeleton lines={4} />
         </section>
       ) : null}
-      {intents.data !== undefined ? (
+      {!loading && !firstPageError && intents.data !== undefined ? (
         <section className="p-screen__section" aria-busy={intents.isFetching || undefined}>
-          {items.length === 0 ? (
-            <EmptyState
-              title={t("intents.listEmpty")}
-              description={t("intents.empty")}
-            />
+          {ordered.length === 0 ? (
+            hasFilters ? (
+              <EmptyState
+                title={t("intents.index.noMatchTitle")}
+                description={t("intents.index.noMatchDescription")}
+                action={
+                  <Button size="sm" variant="secondary" onClick={resetFilters}>
+                    {t("intents.index.reset")}
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title={t("intents.index.emptyAll")}
+                description=""
+              />
+            )
           ) : (
-            <DataTable
-              caption={t("intents.tableCaption")}
-              columns={columns}
-              rows={rows}
-              getRowKey={(row) => String(row.id)}
-              className="p-screen__stretch"
-            />
-          )}
-          {nextCursor === null ? null : (
-            <div className="p-screen__actions">
-              <Button variant="secondary" onClick={() => setCursor(nextCursor)}>
-                {t("intents.more")}
-              </Button>
-            </div>
+            <>
+              {INTENT_GROUPS.map((group) => {
+                const items = visible[group]
+                if (items.length === 0) return null
+                return (
+                  <section key={group} className="p-intents-group">
+                    <div className="p-intents-group__head">
+                      <h2 className="p-intents-group__title">
+                        {t(`intents.index.groups.${group}`)}
+                      </h2>
+                      <span className="p-intents-group__count" aria-hidden="true">
+                        {`· ${groups[group].length}`}
+                      </span>
+                    </div>
+                    <div className="p-intent-row-list">
+                      {items.map((intent) => {
+                        const states = dotsFor(intent)
+                        const time = timeFor(intent)
+                        return (
+                          <IntentRow
+                            key={intent.id}
+                            title={intent.title}
+                            titleLink={
+                              <Link
+                                className="p-intent-row__title"
+                                to="/intents/$id"
+                                params={{ id: intent.id }}
+                              >
+                                {intent.title}
+                              </Link>
+                            }
+                            states={states}
+                            dotsLabel={dotsLabel(states, t)}
+                            time={time.value}
+                            timeTitle={time.title}
+                            legend={t("intent.dots.legend")}
+                            legendRegress={t("intent.dots.legendRegress")}
+                            legendTrigger={t("intent.dots.legendTrigger")}
+                            closeLabel={t("common.close")}
+                          />
+                        )
+                      })}
+                    </div>
+                  </section>
+                )
+              })}
+              {shown < ordered.length ? (
+                <div className="p-intents-footer" ref={sentinelRef}>
+                  <span className="p-intents-footer__spinner" aria-hidden="true" />
+                  <span>{t("intents.index.loadMore")}</span>
+                </div>
+              ) : (
+                <div className="p-intents-footer">{t("intents.index.listEnd")}</div>
+              )}
+            </>
           )}
         </section>
       ) : null}
