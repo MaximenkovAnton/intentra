@@ -852,7 +852,10 @@ export async function submitVerdict(
     throw new HttpError('CONFLICT', 'Verdict is bound to a different artifact', { expected });
   }
   const sha256 = input.artifactSha256 ?? expected;
-  if (input.decision === 'approve') {
+  // The spec critic is a single lens: its approve must not paper over its own open findings.
+  // A review stage has several lenses; one lens approving while another still files a blocking
+  // finding is normal, and the orchestrator refuses to pass that stage when the last lens votes.
+  if (input.decision === 'approve' && input.role === SPEC_CRITIC_ROLE) {
     const open = await deps.db
       .select({ id: findings.id })
       .from(findings)

@@ -7,6 +7,7 @@ import {
   type IntentStatus,
   type JobPayload,
   type JobResultStatus,
+  type Plan,
   type StageKind,
   type VerifyReport,
 } from '@intentra/contracts';
@@ -78,6 +79,7 @@ import {
   cancelStageJobs,
   carryOpenFindings,
   closeCarriedFindings,
+  closeFindings,
   enqueueJob,
   finishJob,
   finishStageRow,
@@ -641,13 +643,45 @@ const reviewVerdicts = async (
   return [...byTask.values()].sort((left, right) => left.taskId.localeCompare(right.taskId));
 };
 
+export interface BuildKickoffOptions extends StageKickoffOptions {
+  /**
+   * Re-run only these build tasks. A review rework names the tasks whose acceptance covers its
+   * blocking findings: every other task already landed on the branch, so re-running it would
+   * spend the runner's time without changing the bytes the finding is about.
+   */
+  readonly taskIds?: readonly string[];
+}
+
+// A finding names the acceptance criterion it fails; the plan already maps every criterion to at
+// least one build task. A finding without an AC (or an AC no task accepts) cannot be scoped, so
+// the rework falls back to the whole plan rather than skipping the fix.
+const reworkTaskIds = (
+  plan: Plan,
+  findings: readonly FindingView[],
+): readonly string[] | undefined => {
+  const blocking = findings.filter((finding) => finding.severity === 'blocking');
+  if (blocking.length === 0) return undefined;
+  if (blocking.some((finding) => finding.acId === undefined || finding.acId === null)) return undefined;
+  const acIds = new Set(
+    blocking.flatMap((finding) => (finding.acId === undefined || finding.acId === null ? [] : [finding.acId])),
+  );
+  const selected = plan.tasks.filter((task) => task.acceptance.some((acId) => acIds.has(acId)));
+  return selected.length === 0 ? undefined : selected.map((task) => task.id);
+};
+
 export async function startBuild(
   deps: OrchestratorDeps,
   intent: IntentRow,
-  options: StageKickoffOptions = {},
+  options: BuildKickoffOptions = {},
 ): Promise<StageRow> {
   const plan = await readPlan(deps.db, intent.id);
   if (!plan || plan.tasks.length === 0) throw new HttpError('CONFLICT', 'A plan is required before build');
+  const scoped = options.taskIds === undefined ? null : new Set(options.taskIds);
+  // A scoped rework runs the named tasks alone: the branch already carries the other tasks' work,
+  // so their dependencies are satisfied by the commits, not by a sibling job in this stage.
+  const tasks = scoped === null ? plan.tasks : plan.tasks.filter((task) => scoped.has(task.id));
+  const runTasks = tasks.length === 0 ? plan.tasks : tasks;
+  const runTaskIds = new Set(runTasks.map((task) => task.id));
   const current = await advance(deps, intent, 'building');
   const specMd = (await latestSpecMd(deps, current.id)) ?? '';
   const [reviewFindings, verify, work] = await Promise.all([
@@ -656,7 +690,7 @@ export async function startBuild(
     buildWork(deps, current.id),
   ]);
   const stage = await startStageRow(deps, current, 'build');
-  for (const task of plan.tasks) {
+  for (const task of runTasks) {
     const agent =
       task.stack === undefined
         ? EMPTY_AGENT_CONTEXT
@@ -676,7 +710,7 @@ export async function startBuild(
         }),
         {
           taskId: task.id,
-          dependsOn: task.dependsOn,
+          dependsOn: task.dependsOn.filter((dependsOn) => runTaskIds.has(dependsOn)),
           ...agent.payload,
         },
       ),
@@ -716,6 +750,9 @@ const reviewPayloads = async (deps: OrchestratorDeps, intent: IntentRow): Promis
 };
 
 export async function startReview(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
+  // Findings open when a pass starts are context for its reviewers, not approvals: carry them so
+  // the pass decision counts only the findings this pass files against the current bytes.
+  await carryOpenFindings(deps, intent.id, REVIEW_ROLE);
   const payloads = await reviewPayloads(deps, intent);
   const stage = await startStageRow(deps, intent, 'review');
   for (const payload of payloads) await enqueueJob(deps, intent, stage, payload);
@@ -806,24 +843,59 @@ export async function resumeBlockedStage(
   }
   await assertNoActiveJob(deps, current.id);
   if (stage.kind === 'review') {
-    const payloads = await reviewPayloads(deps, current);
+    const findings = await openFindings(deps, current.id, REVIEW_ROLE);
+    const blocking = findings.filter((finding) => finding.severity === 'blocking');
+    if (blocking.length > 0) {
+      // A review stage cannot clear a code finding by re-reading the same bytes: its next real
+      // input is a build round that carries the findings. Close the blocked stage before the
+      // resume audit, so the fresh review budget counts only the work that follows.
+      const plan = await readPlan(deps.db, current.id);
+      if (plan === null) throw new HttpError('CONFLICT', 'A plan is required before the build');
+      const taskIds = reworkTaskIds(plan, blocking);
+      const now = deps.now();
+      const [closed] = await deps.db
+        .update(stages)
+        .set({
+          status: 'failed',
+          finishedAt: now,
+          error: 'resumed: reworking build with the review findings',
+        })
+        .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
+        .returning();
+      if (!closed) throw new HttpError('CONFLICT', 'The stage was resumed concurrently');
+      publishStage(deps, current, closed);
+      await carryOpenFindings(deps, current.id, REVIEW_ROLE);
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: actor.id,
+        action: 'intent.stage.resume',
+        target: current.id,
+        meta: { stageId: stage.id, kind: stage.kind, reopened: 'build' },
+      });
+      const resumed = await reload(deps, current.id);
+      await startBuild(deps, resumed, { taskIds });
+      return resumed;
+    }
+    // No blocking finding is left: the earlier round failed on nits or an empty changes verdict,
+    // so re-run the reviewers in a fresh stage. The old jobs of the blocked visit must not sit in
+    // the same stage, or their failed verdicts would keep the next pass from ever passing.
     const now = deps.now();
+    const [closed] = await deps.db
+      .update(stages)
+      .set({ status: 'failed', finishedAt: now, error: 'resumed: re-running the review' })
+      .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
+      .returning();
+    if (!closed) throw new HttpError('CONFLICT', 'The stage was resumed concurrently');
+    publishStage(deps, current, closed);
     await recordAudit(deps.db, {
       actorKind: 'user',
       actorId: actor.id,
       action: 'intent.stage.resume',
       target: current.id,
-      meta: { stageId: stage.id, kind: stage.kind },
+      meta: { stageId: stage.id, kind: stage.kind, reopened: 'review' },
     });
-    const [updated] = await deps.db
-      .update(stages)
-      .set({ status: 'running', startedAt: now, finishedAt: null, error: null, attempt: stage.attempt + 1 })
-      .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
-      .returning();
-    if (!updated) throw new HttpError('CONFLICT', 'The stage was resumed concurrently');
-    publishStage(deps, current, updated);
     const resumed = await reload(deps, current.id);
-    for (const payload of payloads) await enqueueJob(deps, resumed, updated, payload);
+    await startReview(deps, resumed);
     return resumed;
   }
 
@@ -1016,6 +1088,35 @@ const stageTasksDone = async (deps: OrchestratorDeps, job: JobRow): Promise<bool
   if (!stage) return false;
   const siblings = await deps.db.select().from(jobs).where(eq(jobs.stageId, stage.id));
   return siblings.every((sibling) => sibling.status === 'succeeded');
+};
+
+// A review pass decides only when the last lens has voted: the first changes verdict must not
+// cancel the rest, or every build round fixes one finding and the next lens discovers another.
+const stageHasActiveJobs = async (deps: OrchestratorDeps, stageId: string): Promise<boolean> => {
+  const [active] = await deps.db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.stageId, stageId), inArray(jobs.status, ['queued', 'offered', 'running'])))
+    .limit(1);
+  return active !== undefined;
+};
+
+// The latest verdict of every review job in the stage; a retried job may hold several.
+const stageVerdictDecisions = async (
+  deps: OrchestratorDeps,
+  stageId: string,
+): Promise<Map<string, string>> => {
+  const rows = await deps.db
+    .select({ jobId: verdicts.jobId, decision: verdicts.decision, round: verdicts.round })
+    .from(verdicts)
+    .innerJoin(jobs, eq(jobs.id, verdicts.jobId))
+    .where(eq(jobs.stageId, stageId))
+    .orderBy(desc(verdicts.round));
+  const byJob = new Map<string, string>();
+  for (const row of rows) {
+    if (!byJob.has(row.jobId)) byJob.set(row.jobId, row.decision);
+  }
+  return byJob;
 };
 
 const intentTerminal = (status: IntentStatus): boolean =>
@@ -1211,27 +1312,51 @@ async function onReviewResult(
     await retryOrBlock(deps, job, 'review result has no verdict');
     return;
   }
-  if (verdict.decision === 'approve') {
-    if ((await finishJob(deps, job, 'succeeded')) === null) return;
-    if (!(await stageTasksDone(deps, job))) return;
-    await closeCarriedFindings(deps, intent.id, REVIEW_ROLE);
-    if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-    await startVerify(deps, await reload(deps, intent.id));
-    return;
+  const finished =
+    verdict.decision === 'approve'
+      ? await finishJob(deps, job, 'succeeded')
+      : await finishJob(deps, job, 'failed');
+  if (finished === null) return;
+  // Wait for the other lenses of this pass: their findings belong to the same rework decision.
+  if (await stageHasActiveJobs(deps, stage.id)) return;
+
+  const decisions = await stageVerdictDecisions(deps, stage.id);
+  const stageJobs = await deps.db.select({ id: jobs.id }).from(jobs).where(eq(jobs.stageId, stage.id));
+  const approvedEverywhere =
+    stageJobs.length > 0 && stageJobs.every((row) => decisions.get(row.id) === 'approve');
+  if (approvedEverywhere) {
+    // An approving lens that left a blocking finding open contradicts itself: treat the pass as
+    // changes so the finding reaches the build instead of passing into verify.
+    const open = await openFindings(deps, intent.id, REVIEW_ROLE);
+    if (!open.some((finding) => finding.severity === 'blocking' && finding.status === 'open')) {
+      await closeFindings(deps, intent.id, REVIEW_ROLE, ['open', 'carried']);
+      if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
+      await startVerify(deps, await reload(deps, intent.id));
+      return;
+    }
   }
+
+  // Only the findings this pass filed are open; an older carried finding was already re-checked by
+  // its lens in this pass, so an approve means it is fixed and only the new blockers drive the
+  // rework scope.
+  const findings = (await openFindings(deps, intent.id, REVIEW_ROLE)).filter(
+    (finding) => finding.status !== 'carried',
+  );
   if ((await reviewPassRound(deps, intent.id)) >= STAGE_LIMITS.review) {
-    await finishJob(deps, job, 'failed');
-    if ((await finishStageRow(deps, intent, stage, 'blocked', 'review round limit reached')) === null) return;
+    await carryOpenFindings(deps, intent.id, REVIEW_ROLE);
+    if ((await finishStageRow(deps, intent, stage, 'blocked', 'review round limit reached')) === null) {
+      return;
+    }
     await cancelStageJobs(deps, intent, stage.id);
     return;
   }
-  if ((await finishJob(deps, job, 'failed')) === null) return;
+  const plan = await readPlan(deps.db, intent.id);
+  const taskIds = plan === null ? undefined : reworkTaskIds(plan, findings);
+  await carryOpenFindings(deps, intent.id, REVIEW_ROLE);
   if ((await finishStageRow(deps, intent, stage, 'failed', 'review requested changes; reworking build')) === null) {
     return;
   }
-  await cancelStageJobs(deps, intent, stage.id);
-  await carryOpenFindings(deps, intent.id);
-  await startBuild(deps, await reload(deps, intent.id));
+  await startBuild(deps, await reload(deps, intent.id), { taskIds });
 }
 
 async function onVerifyResult(

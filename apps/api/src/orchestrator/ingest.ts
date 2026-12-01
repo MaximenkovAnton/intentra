@@ -12,7 +12,6 @@ import {
   type IntentDeps,
 } from '../intents/service.js';
 import {
-  closeCarriedFindings,
   commitRunnerSeq,
   isRunnerSeqNew,
   jobPayloadOf,
@@ -141,7 +140,9 @@ export async function handleRunnerMessage(
       if (!requireSeq(job, message.seq)) return;
       const intent = await loadIntentRow(deps.db, job);
       const role = jobRole(job);
-      if (message.decision === 'approve') await closeCarriedFindings(deps, intent.id, role);
+      // A verdict only records one lens's decision: findings close when the whole stage passes,
+      // not when the first lens approves (which would lose them for the remaining lenses and for a
+      // later rework).
       await submitVerdict(intentsDeps(deps), runnerActor(runnerId), intent, {
         jobId: job.id,
         role,
