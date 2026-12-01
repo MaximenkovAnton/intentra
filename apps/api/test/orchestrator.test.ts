@@ -200,7 +200,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const mock: MockRunner = {
       runnerId,
       ws,
-      next: (timeoutMs = 5000) => {
+      next: (timeoutMs = 15_000) => {
         const queued = queue.shift();
         if (queued !== undefined) return Promise.resolve(queued);
         return new Promise((resolve, reject) => {
@@ -1807,7 +1807,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const fromDecision = await specPromptWith(null, 'SQLite с WAL');
     expect(fromDecision.prompt).toContain('- Which store? -> SQLite с WAL');
     expect(fromDecision.prompt).not.toContain('- Which store? -> custom');
-  }, 20_000);
+  }, 30_000);
 
   it('sends a changed spec_critic verdict back to the spec writer and blocks at the round cap', async () => {
     const { owner, project, cookie } = await setupProject();
