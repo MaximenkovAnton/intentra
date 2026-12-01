@@ -231,6 +231,9 @@ test("offers the update toast when the image serves a new worker @update", async
   await page.goto("/overview")
   await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await waitForController(page)
+  // The today query resolves after the heading; wait for the work rows so a late
+  // insertion cannot shift the scroll position that the update restore asserts.
+  await expect(page.locator(".p-intent-row")).toHaveCount(20)
   await page.evaluate(() => {
     ;(window as unknown as { __pwaUpdateBeforeReload?: string }).__pwaUpdateBeforeReload = "set"
   })
