@@ -223,14 +223,15 @@ describe("IntentOfficePage", () => {
   it("answers an escalation with a custom variant", async () => {
     await i18n.changeLanguage("ru")
     const bodies: unknown[] = []
+    let deliverAnswer: (response: Response) => void = () => undefined
+    const answerDelivered = new Promise<Response>((resolve) => {
+      deliverAnswer = resolve
+    })
     installApiMock(
       routes({
         [`POST /api/intents/${intentId}/answer`]: async (request: Request) => {
           bodies.push(await request.json())
-          return jsonResponse({
-            escalation: { ...escalation, status: "answered", answerOption: "custom" },
-            decision: { ...emptyEvidence.decisions[0], answer: "SQLite с WAL" },
-          })
+          return answerDelivered
         },
       }),
     )
@@ -247,7 +248,16 @@ describe("IntentOfficePage", () => {
     await waitFor(() => {
       expect(bodies).toEqual([{ escalationId, customAnswer: "SQLite с WAL" }])
     })
+    deliverAnswer(
+      jsonResponse({
+        escalation: { ...escalation, status: "answered", answerOption: "custom" },
+        decision: { ...emptyEvidence.decisions[0], answer: "SQLite с WAL" },
+      }),
+    )
     expect(await screen.findByText("Ответ отправлен")).toBeInTheDocument()
+    expect(screen.getByRole("article", { name: escalation.question })).toHaveTextContent(
+      "Ответ отправлен",
+    )
   })
 
   it("requires text for the custom variant", async () => {
