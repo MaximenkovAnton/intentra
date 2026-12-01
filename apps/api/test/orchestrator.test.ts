@@ -178,6 +178,14 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     mocks.length = 0;
   });
 
+  const describeJobs = async (runnerId: string): Promise<string> => {
+    const rows = await harness.db
+      .select({ id: jobs.id, status: jobs.status, runnerId: jobs.runnerId, intentId: jobs.intentId })
+      .from(jobs)
+      .where(eq(jobs.runnerId, runnerId));
+    return `runner ${runnerId} jobs: ${rows.map((row) => `${row.status}:${row.intentId}`).join(', ') || 'none'}`;
+  };
+
   const createMockRunner = async (runnerId: string, token: string): Promise<MockRunner> => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/api/runners/ws?token=${encodeURIComponent(token)}`);
     const queue: WsMessage[] = [];
@@ -203,9 +211,27 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       next: (timeoutMs = 15_000) => {
         const queued = queue.shift();
         if (queued !== undefined) return Promise.resolve(queued);
+        // The stack names the test line that waits, so a timeout says which offer is missing.
+        const callSite = new Error('next() call site').stack ?? '';
         return new Promise((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error('timeout waiting for a runner message')), timeoutMs);
-          waiters.push({ resolve, timer });
+          const waiter = {
+            resolve,
+            timer: setTimeout(() => {
+              // A timed-out waiter must not swallow the next message: drop it before rejecting.
+              const index = waiters.indexOf(waiter);
+              if (index !== -1) waiters.splice(index, 1);
+              void (async () => {
+                let state = 'runner state unavailable';
+                try {
+                  state = await describeJobs(runnerId);
+                } catch {
+                  // The snapshot is a diagnostic; the timeout is the failure.
+                }
+                reject(new Error(`timeout waiting for a runner message (${state})\n${callSite}`));
+              })();
+            }, timeoutMs),
+          };
+          waiters.push(waiter);
         });
       },
       send: (message) => ws.send(JSON.stringify(message)),
