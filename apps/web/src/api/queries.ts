@@ -240,24 +240,6 @@ export const useAnswerEscalation = (intentId: string) => {
           body: input,
         }),
       ),
-    onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.intent(intentId) })
-      const previous = queryClient.getQueryData<IntentDetail>(queryKeys.intent(intentId))
-      if (previous !== undefined) {
-        queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), {
-          ...previous,
-          openEscalations: previous.openEscalations.filter(
-            (escalation) => escalation.id !== input.escalationId,
-          ),
-        })
-      }
-      return { previous }
-    },
-    onError: (_error, _input, context) => {
-      if (context?.previous !== undefined) {
-        queryClient.setQueryData(queryKeys.intent(intentId), context.previous)
-      }
-    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
       void queryClient.invalidateQueries({ queryKey: ["today"] })

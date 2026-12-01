@@ -145,7 +145,8 @@ a legacy row with no author, with the viewer's own marked «это я». The int
 derived server-side from the creator, the escalation answerers and the Front Office writers — no
 observers and no project-membership fan-out — and render through one `IntentParticipants`
 component also used by «Контекст». An open escalation is answered with a ready option or a
-free-text «Свой вариант» through one `EscalationAnswerForm` shared with the «Обзор» sheet. There is
+free-text «Свой вариант» through one `EscalationAnswerForm` shared with the «Обзор» sheet; a
+successful answer replaces the form with the answered card carrying «Ответ отправлен». There is
 no reserved route and no drawer; a viewer gets the read-only history, and browser Back returns to
 the workspace.
 
