@@ -2581,6 +2581,41 @@
               "openQuestions"
             ]
           },
+          "participants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "participant"
+                  ]
+                }
+              },
+              "required": [
+                "userId",
+                "name",
+                "avatarUrl",
+                "role"
+              ]
+            }
+          },
           "openEscalations": {
             "type": "array",
             "items": {
@@ -2727,6 +2762,7 @@
         "required": [
           "intent",
           "card",
+          "participants",
           "openEscalations"
         ]
       },
@@ -2850,6 +2886,33 @@
           "body": {
             "type": "string"
           },
+          "author": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "userId",
+              "name",
+              "avatarUrl"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2860,6 +2923,7 @@
           "intentId",
           "role",
           "body",
+          "author",
           "createdAt"
         ]
       },
@@ -3138,14 +3202,18 @@
             "type": "string",
             "minLength": 1
           },
+          "customAnswer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
           "note": {
             "type": "string",
             "maxLength": 2000
           }
         },
         "required": [
-          "escalationId",
-          "optionId"
+          "escalationId"
         ]
       },
       "ReworkIntentInput": {
@@ -16484,6 +16552,41 @@
                         "openQuestions"
                       ]
                     },
+                    "participants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "avatarUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "participant"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "name",
+                          "avatarUrl",
+                          "role"
+                        ]
+                      }
+                    },
                     "openEscalations": {
                       "type": "array",
                       "items": {
@@ -16630,6 +16733,7 @@
                   "required": [
                     "intent",
                     "card",
+                    "participants",
                     "openEscalations"
                   ]
                 }
@@ -17195,6 +17299,33 @@
                           "body": {
                             "type": "string"
                           },
+                          "author": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "userId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "avatarUrl": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "name",
+                              "avatarUrl"
+                            ]
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -17205,6 +17336,7 @@
                           "intentId",
                           "role",
                           "body",
+                          "author",
                           "createdAt"
                         ]
                       }
@@ -17364,6 +17496,33 @@
                     "body": {
                       "type": "string"
                     },
+                    "author": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "avatarUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "userId",
+                        "name",
+                        "avatarUrl"
+                      ]
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -17374,6 +17533,7 @@
                     "intentId",
                     "role",
                     "body",
+                    "author",
                     "createdAt"
                   ]
                 }
@@ -17563,14 +17723,18 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "customAnswer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
                   "note": {
                     "type": "string",
                     "maxLength": 2000
                   }
                 },
                 "required": [
-                  "escalationId",
-                  "optionId"
+                  "escalationId"
                 ]
               }
             }

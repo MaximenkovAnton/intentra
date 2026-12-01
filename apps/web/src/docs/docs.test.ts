@@ -195,27 +195,51 @@ describe("repository documentation", () => {
     }
   })
 
-  it("documents the intent workspace overview and its drawer", () => {
+  it("documents the front office page, the authors and the custom answer", () => {
     const webUi = readDoc("docs/development/web-ui.md")
 
-    expect(webUi).toContain("?office=1")
-    expect(webUi).not.toContain("remain with `pulse-intent-workspace`")
-    expect(webUi).not.toContain("belong to `pulse-intent-workspace`")
-    const limitsAt = webUi.indexOf("## Limits of this increment")
-    expect(limitsAt).toBeGreaterThan(-1)
-    const limitsEnd = webUi.indexOf("\n## ", limitsAt + 1)
-    const limits = webUi.slice(limitsAt, limitsEnd === -1 ? undefined : limitsEnd)
-    expect(limits).not.toContain("Intent overview")
+    const officeRow = webUi
+      .split(/\r?\n/)
+      .find((line) => line.includes("| `/intents/:id/office` |"))
+    expect(officeRow, "web-ui.md must document the /intents/:id/office row").toBeDefined()
     for (const literal of [
-      "/intents/:id/spec",
-      "/intents/:id/critic",
-      "/intents/:id/plan",
-      "/intents/:id/build",
-      "/intents/:id/memory",
-      "/intents/:id/evidence",
+      "standalone Front Office page",
+      "Front Office",
+      "Свой вариант",
+      "Показать более ранние",
+      "Автор не указан",
     ]) {
-      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+      expect(officeRow ?? "", `the office row must carry ${literal}`).toContain(literal)
     }
+
+    const intentRow = webUi
+      .split(/\r?\n/)
+      .find(
+        (line) => line.startsWith("| `/intents/:id`") && line.includes("`?office=1`"),
+      )
+    expect(intentRow, "web-ui.md must document the /intents/:id row").toBeDefined()
+    expect(intentRow ?? "").toContain(
+      "`?office=1` is accepted and ignored: it opens the default «Обзор» tab and no dialog",
+    )
+
+    for (const retired of [
+      "opens the front-office drawer",
+      "drawer stays live",
+      "stays reserved",
+      "reserved Front Office page",
+      "drawer stays until",
+      "and the reserved `/intents/:id/office`",
+      "reserved ux-refresh URLs",
+    ]) {
+      expect(webUi, `web-ui.md must not claim ${retired}`).not.toContain(retired)
+    }
+
+    const shellAt = webUi.indexOf("## Shell contract (UX refresh)")
+    expect(shellAt).toBeGreaterThan(-1)
+    const shellEnd = webUi.indexOf("\n## ", shellAt + 1)
+    const shell = webUi.slice(shellAt, shellEnd === -1 ? undefined : shellEnd)
+    expect(shell).not.toContain("reserved")
+    expect(shell).not.toContain("stub.message")
   })
 
   it("documents the Pulse screen data flow and ADR-0005", () => {

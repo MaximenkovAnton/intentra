@@ -18,6 +18,7 @@ import { INTENT_CARD, VALID_SPEC } from './fixtures.js';
 import {
   artifacts,
   auditLog,
+  decisions,
   escalations,
   findings,
   intents,
@@ -1598,6 +1599,123 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const refused = await mock.next();
     expect(text(refused, 'type')).toBe('job.answer');
     expect(refused.answer).toEqual({ cancelled: true });
+  }, 20_000);
+
+  it('forwards a custom answer to the runner as the custom label', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    const { job } = await seedRunningJob(intent.id, mock.runnerId, 'review', 'orchestrator-api');
+
+    mock.send({
+      type: 'job.question',
+      seq: 1,
+      jobId: job.id,
+      question: {
+        stage: 'review',
+        question: 'Which store?',
+        context: 'Both options fit the budget.',
+        trigger: 'E2',
+        options: [
+          { id: 'a', label: 'Postgres' },
+          { id: 'b', label: 'SQLite' },
+        ],
+        defaultOption: 'a',
+      },
+    });
+    await expect
+      .poll(async () => (await harness.db.select().from(escalations).where(eq(escalations.intentId, intent.id))).length)
+      .toBe(1);
+    const [escalation] = await harness.db
+      .select()
+      .from(escalations)
+      .where(eq(escalations.intentId, intent.id));
+    if (escalation === undefined) throw new Error('escalation was not stored');
+
+    const answered = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/answer`,
+      headers: cookie,
+      payload: { escalationId: escalation.id, customAnswer: 'SQLite с WAL' },
+    });
+    expect(answered.statusCode).toBe(200);
+
+    const answer = await mock.next();
+    expect(text(answer, 'type')).toBe('job.answer');
+    expect(text(answer, 'jobId')).toBe(job.id);
+    expect(answer.answer).toEqual({
+      escalationId: escalation.id,
+      optionId: 'custom',
+      label: 'SQLite с WAL',
+    });
+  }, 20_000);
+
+  it('reads a custom answer as its text in the agent prompt', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+
+    const specPromptWith = async (
+      answerCustom: string | null,
+      decisionAnswer: string,
+    ): Promise<{ readonly prompt: string; readonly intentId: string }> => {
+      const intentId = await createIntentThroughApi(cookie);
+      const intakeJob = await offerFor(mock, 'intake');
+      const [decision] = await harness.db
+        .insert(decisions)
+        .values({
+          projectId: project.id,
+          intentId,
+          question: 'Which store?',
+          answer: decisionAnswer,
+          status: 'accepted',
+          authorKind: 'user',
+          authorId: owner.id,
+        })
+        .returning();
+      if (!decision) throw new Error('decision insert returned no row');
+      await harness.db.insert(escalations).values({
+        intentId,
+        stage: 'intake',
+        question: 'Which store?',
+        context: 'Both options fit the budget.',
+        options: [
+          { id: 'a', label: 'Postgres' },
+          { id: 'b', label: 'SQLite' },
+        ],
+        defaultOption: 'a',
+        status: 'answered',
+        answerOption: 'custom',
+        answerCustom,
+        answeredBy: owner.id,
+        answeredAt: new Date(),
+        decisionId: decision.id,
+      });
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: intakeJob,
+        status: 'succeeded',
+        result: { card: INTENT_CARD },
+      });
+      const specJob = await offerFor(mock, 'spec');
+      return { prompt: jobPayloadOf(await currentJob(specJob)).prompt, intentId };
+    };
+
+    // Only one job runs per runner, so the first intent is cancelled before the second case.
+    const stored = await specPromptWith('SQLite с WAL', 'SQLite с WAL');
+    expect(stored.prompt).toContain('- Which store? -> SQLite с WAL');
+    expect(stored.prompt).not.toContain('- Which store? -> custom');
+    const firstCancelled = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${stored.intentId}/cancel`,
+      headers: cookie,
+    });
+    expect(firstCancelled.statusCode).toBe(200);
+
+    // A row that survived a down + re-apply has answer_custom = NULL and only the decision's answer.
+    const fromDecision = await specPromptWith(null, 'SQLite с WAL');
+    expect(fromDecision.prompt).toContain('- Which store? -> SQLite с WAL');
+    expect(fromDecision.prompt).not.toContain('- Which store? -> custom');
   }, 20_000);
 
   it('sends a changed spec_critic verdict back to the spec writer and blocks at the round cap', async () => {

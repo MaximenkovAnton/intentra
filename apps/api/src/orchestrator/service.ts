@@ -263,21 +263,28 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     accept: (actor, intent) => acceptIntent(orchestratorDeps, actor, intent),
     answerEscalation: async (actor, intent, input) => {
       const result = await answerEscalation(orchestratorDeps, actor, intent, input);
-      const label = result.escalation.options.find((option) => option.id === input.optionId)?.label;
       const [job] = await deps.db
         .select({ id: jobs.id, runnerId: jobs.runnerId })
         .from(jobs)
         .where(and(eq(jobs.intentId, intent.id), eq(jobs.status, 'running'), isNotNull(jobs.runnerId)))
         .orderBy(desc(jobs.startedAt))
         .limit(1);
-      if (job !== undefined && job.runnerId !== null) {
+      const answerOption = result.escalation.answerOption;
+      if (job !== undefined && job.runnerId !== null && answerOption !== null) {
+        // The custom branch sends its sentinel plus the stored text (the decision carries it); a
+        // ready option keeps sending the option id and its label.
+        const label =
+          answerOption === 'custom'
+            ? result.decision.answer
+            : result.escalation.options.find((option) => option.id === answerOption)?.label ??
+              answerOption;
         hub.sendAnswer(job.runnerId, {
           type: 'job.answer',
           jobId: job.id,
           answer: {
             escalationId: result.escalation.id,
-            optionId: input.optionId,
-            label: label ?? input.optionId,
+            optionId: answerOption,
+            label,
           },
         });
       }

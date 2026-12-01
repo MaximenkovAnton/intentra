@@ -219,6 +219,29 @@ describe("capability map", () => {
     }
   })
 
+  it("names the front office page in the intent workspace capability", () => {
+    const workspace = read("docs/capabilities/web-intent-workspace.md")
+
+    for (const path of [
+      "apps/web/src/pages/IntentOfficePage.tsx",
+      "apps/web/src/components/intent/IntentParticipants.tsx",
+      "apps/web/src/components/intent/EscalationAnswerForm.tsx",
+      "apps/web/src/pages/IntentOfficePage.test.tsx",
+    ]) {
+      expect(workspace, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+    for (const claim of [
+      "drawer stays reachable",
+      "still reserved",
+      "stub.message",
+      "RouteStubs",
+    ]) {
+      expect(workspace, `web-intent-workspace.md must not claim ${claim}`).not.toContain(
+        claim,
+      )
+    }
+  })
+
   it("maps ten capabilities including web-notifications", () => {
     const rows = parseRows(read(indexPath))
     expect(rows).toHaveLength(12)

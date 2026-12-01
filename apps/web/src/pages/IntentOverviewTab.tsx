@@ -5,8 +5,10 @@ import { useEvidence, useIntent, usePlan } from "../api/queries"
 import { useIntentOverview, useMeContext } from "../api/readModels"
 import type { Escalation, StageKindValue } from "../api/types"
 import { canEdit } from "../auth/permissions"
-import { EscalationAnswerSheet, EscalationCard } from "../components/intent/EscalationCard"
+import { EscalationAnswerForm } from "../components/intent/EscalationAnswerForm"
+import { EscalationCard } from "../components/intent/EscalationCard"
 import { Button } from "../ui/primitives/Button"
+import { Sheet } from "../ui/primitives/Sheet"
 import { Skeleton } from "../ui/primitives/Skeleton"
 import { intentTimeInState, nextRailKind, projectRole, taskState } from "./intentWorkspace"
 
@@ -221,21 +223,33 @@ export const IntentOverviewTab = ({ intentId }: { intentId: string }) => {
           >
             {t("intent.acceptance.title")}
           </Link>
+          <Link
+            className="p-button p-button--secondary p-button--md"
+            to="/intents/$id/office"
+            params={{ id: intentId }}
+          >
+            {t("intent.office.title")}
+          </Link>
         </div>
       </section>
       {answerTarget === null ? null : (
-        <EscalationAnswerSheet
-          intentId={intentId}
-          escalation={answerTarget}
+        <Sheet
           open
           onOpenChange={(open) => {
             if (!open) setAnswerTarget(null)
           }}
-          onAnswered={(escalationId) => {
-            setAnsweredIds((current) => [...current, escalationId])
-            setAnswerTarget(null)
-          }}
-        />
+          title={answerTarget.question}
+          closeLabel={t("common.close")}
+        >
+          <EscalationAnswerForm
+            intentId={intentId}
+            escalation={answerTarget}
+            onAnswered={(escalationId) => {
+              setAnsweredIds((current) => [...current, escalationId])
+              setAnswerTarget(null)
+            }}
+          />
+        </Sheet>
       )}
     </div>
   )

@@ -169,6 +169,50 @@ function downStatements(sql: string): string[] {
     .map((statement) => `${statement};`);
 }
 
+interface JournalEntry {
+  readonly tag: string;
+}
+
+function journalEntries(): readonly JournalEntry[] {
+  return (
+    JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+      entries: JournalEntry[];
+    }
+  ).entries;
+}
+
+/** AC-FO-23: the next free journal tag at generation time (0009 on this branch). */
+function lastJournalTag(): string {
+  const entries = journalEntries();
+  const [last] = entries.slice(-1);
+  if (last === undefined) throw new Error('the migration journal is empty');
+  return last.tag;
+}
+
+it('commits the front-office migration and its rollback', () => {
+  const tag = lastJournalTag();
+  expect(tag).toMatch(/^\d{4}_/);
+  const number = Number.parseInt(tag.slice(0, 4), 10);
+  expect(number).toBeGreaterThanOrEqual(9);
+
+  const upSql = readFileSync(join(drizzleDir, `${tag}.sql`), 'utf8');
+  const up = upStatements(upSql);
+  expect(up[0]).toBe("SET lock_timeout = '10s';");
+  expect(upSql).toContain('ADD COLUMN "author_user_id"');
+  expect(upSql).toContain('ADD COLUMN "answer_custom"');
+  expect(upSql).toContain('CONSTRAINT "intent_messages_author_user_id_users_id_fk"');
+  expect(upSql).toContain('ON DELETE set null');
+
+  const rollbackPath = join(drizzleDir, 'rollback', `${tag.slice(0, 4)}_front_office.down.sql`);
+  const downSql = readFileSync(rollbackPath, 'utf8');
+  const down = downStatements(downSql);
+  expect(down[0]).toBe("SET lock_timeout = '10s';");
+  expect(downSql).toContain('DROP COLUMN IF EXISTS "author_user_id"');
+  expect(downSql).toContain('DROP COLUMN IF EXISTS "answer_custom"');
+
+  expect(existsSync(join(drizzleDir, 'meta', `${tag.slice(0, 4)}_snapshot.json`))).toBe(true);
+});
+
 describe.skipIf(!hasDatabase)('migration client', () => {
   it('disables the interactive statement timeout for one-shot migrations', async () => {
     const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
@@ -504,6 +548,73 @@ describe.skipIf(!hasDatabase)('migration client', () => {
       expect((await indexDefs(pool, Object.keys(catalogueIndexes))).size).toBe(
         Object.keys(catalogueIndexes).length,
       );
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('applies, rolls back and re-applies the front-office migration', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      // 1. The global setup applied the generated migration: both columns exist, nullable.
+      const frontOfficeColumns = async (): Promise<ReadonlyMap<string, string>> => {
+        const result = await pool.query<{ table_name: string; column_name: string; is_nullable: string }>(
+          `select table_name, column_name, is_nullable
+             from information_schema.columns
+            where table_schema = 'public'
+              and ((table_name = 'intent_messages' and column_name = 'author_user_id')
+                or (table_name = 'escalations' and column_name = 'answer_custom'))`,
+        );
+        return new Map(
+          result.rows.map((row) => [`${row.table_name}.${row.column_name}`, row.is_nullable]),
+        );
+      };
+      const applied = await frontOfficeColumns();
+      expect([...applied.keys()].sort()).toEqual(['escalations.answer_custom', 'intent_messages.author_user_id']);
+      for (const nullable of applied.values()) expect(nullable).toBe('YES');
+
+      const foreignKey = async (): Promise<{ conname: string; confdeltype: string }[]> => {
+        const result = await pool.query<{ conname: string; confdeltype: string }>(
+          `select conname, confdeltype::text as confdeltype
+             from pg_constraint
+            where conname = 'intent_messages_author_user_id_users_id_fk' and contype = 'f'`,
+        );
+        return result.rows;
+      };
+      expect(await foreignKey()).toEqual([
+        { conname: 'intent_messages_author_user_id_users_id_fk', confdeltype: 'n' },
+      ]);
+
+      // No index is added: the participant derivation reads the existing intent/created and
+      // intent/status indexes and the users primary key (spec §5).
+      const addedIndexes = await pool.query<{ indexname: string }>(
+        `select indexname from pg_indexes
+          where schemaname = 'public' and indexdef like '%author_user_id%'`,
+      );
+      expect(addedIndexes.rows).toEqual([]);
+
+      const tag = lastJournalTag();
+      const number = tag.slice(0, 4);
+      const upSql = readFileSync(join(drizzleDir, `${tag}.sql`), 'utf8');
+      const statements = upStatements(upSql);
+      const downSql = readFileSync(join(drizzleDir, 'rollback', `${number}_front_office.down.sql`), 'utf8');
+      const down = downStatements(downSql);
+      expect(down[0]).toBe("SET lock_timeout = '10s';");
+
+      // 2. Rehearse the rollback: both columns and the FK disappear.
+      for (const statement of down) await pool.query(statement);
+      expect((await frontOfficeColumns()).size).toBe(0);
+      expect(await foreignKey()).toEqual([]);
+
+      // 3. Re-apply the committed SQL directly (a second runMigrations would skip a recorded tag).
+      for (const statement of statements) await pool.query(statement);
+      expect([...(await frontOfficeColumns()).keys()].sort()).toEqual([
+        'escalations.answer_custom',
+        'intent_messages.author_user_id',
+      ]);
+      expect(await foreignKey()).toEqual([
+        { conname: 'intent_messages_author_user_id_users_id_fk', confdeltype: 'n' },
+      ]);
     } finally {
       await pool.end();
     }

@@ -13,7 +13,7 @@ import {
   type Harness,
 } from './harness.js';
 import { INTENT_CARD, VALID_SPEC } from './fixtures.js';
-import { escalations, intents, jobs, projectMembers } from '../src/db/schema.js';
+import { escalations, decisions, intentMessages, intents, jobs, projectMembers } from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
 import {
   SPEC_CRITIC_ROLE,
@@ -246,6 +246,227 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     });
     expect(response.statusCode).toBe(410);
     expect(response.json()).toMatchObject({ code: 'ESCALATION_EXPIRED' });
+  });
+
+  it('answers an escalation with a custom answer', async () => {
+    const { owner, editor, project } = await setupProject();
+    const intent = await clarified(project.id, actorOf(owner.user));
+    const escalation = await escalate(deps(), actorOf(owner.user), intent, ESCALATION);
+
+    const response = await call(editor.headers, 'POST', `/api/intents/${intent.id}/answer`, {
+      escalationId: escalation.id,
+      customAnswer: 'SQLite с WAL',
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json<{
+      escalation: { status: string };
+      decision: { answer: string; alternatives: string[] };
+    }>();
+    expect(body.decision.answer).toBe('SQLite с WAL');
+    expect(body.decision.alternatives).toEqual(['DSH', 'Generic CLI']);
+
+    const [row] = await harness.db.select().from(escalations).where(eq(escalations.id, escalation.id));
+    expect(row).toMatchObject({
+      status: 'answered',
+      answerOption: 'custom',
+      answerCustom: 'SQLite с WAL',
+      answeredBy: editor.user.id,
+    });
+
+    const detail = await call(editor.headers, 'GET', `/api/intents/${intent.id}`);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json<{ openEscalations: unknown[] }>().openEscalations).toHaveLength(0);
+  });
+
+  it('rejects an answer that is not exactly one choice', async () => {
+    const { owner, editor, project } = await setupProject();
+    const intent = await clarified(project.id, actorOf(owner.user));
+    const escalation = await escalate(deps(), actorOf(owner.user), intent, ESCALATION);
+
+    const rejections: readonly {
+      readonly name: string;
+      readonly payload: Record<string, unknown>;
+      readonly status: number;
+      readonly code: string;
+    }[] = [
+      {
+        name: 'both choices',
+        payload: { escalationId: escalation.id, optionId: 'dsh', customAnswer: 'SQLite с WAL' },
+        status: 400,
+        code: 'VALIDATION',
+      },
+      {
+        name: 'neither choice',
+        payload: { escalationId: escalation.id },
+        status: 400,
+        code: 'VALIDATION',
+      },
+      {
+        name: 'a blank custom answer',
+        payload: { escalationId: escalation.id, customAnswer: ' ' },
+        status: 400,
+        code: 'VALIDATION',
+      },
+      {
+        name: 'an unknown ready option',
+        payload: { escalationId: escalation.id, optionId: 'nope' },
+        status: 400,
+        code: 'VALIDATION',
+      },
+    ];
+    for (const rejection of rejections) {
+      const response = await call(
+        editor.headers,
+        'POST',
+        `/api/intents/${intent.id}/answer`,
+        rejection.payload,
+      );
+      expect(response.statusCode, rejection.name).toBe(rejection.status);
+      expect(response.json(), rejection.name).toMatchObject({ code: rejection.code });
+    }
+    const [stillOpen] = await harness.db.select().from(escalations).where(eq(escalations.id, escalation.id));
+    expect(stillOpen?.status).toBe('open');
+    expect(await harness.db.select().from(decisions).where(eq(decisions.intentId, intent.id))).toHaveLength(0);
+
+    const otherIntent = await clarified(project.id, actorOf(owner.user));
+    const foreign = await escalate(deps(), actorOf(owner.user), otherIntent, ESCALATION);
+    const notFound = await call(editor.headers, 'POST', `/api/intents/${intent.id}/answer`, {
+      escalationId: foreign.id,
+      optionId: 'dsh',
+    });
+    expect(notFound.statusCode).toBe(404);
+    expect(notFound.json()).toMatchObject({ code: 'NOT_FOUND' });
+    const [foreignRow] = await harness.db.select().from(escalations).where(eq(escalations.id, foreign.id));
+    expect(foreignRow?.status).toBe('open');
+    expect(await harness.db.select().from(decisions).where(eq(decisions.intentId, otherIntent.id))).toHaveLength(0);
+
+    const answered = await call(editor.headers, 'POST', `/api/intents/${intent.id}/answer`, {
+      escalationId: escalation.id,
+      optionId: 'dsh',
+    });
+    expect(answered.statusCode).toBe(200);
+    expect(await harness.db.select().from(decisions).where(eq(decisions.intentId, intent.id))).toHaveLength(1);
+    const conflict = await call(editor.headers, 'POST', `/api/intents/${intent.id}/answer`, {
+      escalationId: escalation.id,
+      customAnswer: 'SQLite с WAL',
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({ code: 'CONFLICT' });
+    expect(await harness.db.select().from(decisions).where(eq(decisions.intentId, intent.id))).toHaveLength(1);
+  });
+
+  it('returns the author of a posted message and null for a legacy one', async () => {
+    const { editor, project } = await setupProject();
+    const intent = await clarified(project.id, actorOf(editor.user));
+
+    const posted = await call(editor.headers, 'POST', `/api/intents/${intent.id}/messages`, {
+      body: 'A message with an author',
+    });
+    expect(posted.statusCode).toBe(201);
+    const message = posted.json<{
+      id: string;
+      role: string;
+      body: string;
+      author: { userId: string; name: string; avatarUrl: string | null } | null;
+    }>();
+    expect(message.author).toEqual({
+      userId: editor.user.id,
+      name: editor.user.name,
+      avatarUrl: null,
+    });
+    expect(message).toMatchObject({ role: 'user', body: 'A message with an author' });
+
+    const [legacy] = await harness.db
+      .insert(intentMessages)
+      .values({ intentId: intent.id, role: 'user', body: 'Written before authors existed' })
+      .returning();
+    const [assistant] = await harness.db
+      .insert(intentMessages)
+      .values({ intentId: intent.id, role: 'assistant', body: 'Intentra replied' })
+      .returning();
+    if (!legacy || !assistant) throw new Error('message insert returned no row');
+
+    const history = await call(editor.headers, 'GET', `/api/intents/${intent.id}/messages`);
+    expect(history.statusCode).toBe(200);
+    const items = history.json<{
+      items: { id: string; role: string; body: string; author: unknown }[];
+    }>().items;
+    const legacyItem = items.find((item) => item.id === legacy.id);
+    const assistantItem = items.find((item) => item.id === assistant.id);
+    expect(legacyItem).toMatchObject({ role: 'user', body: 'Written before authors existed', author: null });
+    expect(assistantItem).toMatchObject({ role: 'assistant', body: 'Intentra replied', author: null });
+  });
+
+  it('derives the participants from the creator, answers and office messages', async () => {
+    const owner = await seedUser(harness.db, { name: 'Owner One' });
+    const answerer = await seedUser(harness.db, { name: 'Ada Lovelace' });
+    const writer = await seedUser(harness.db, { name: 'Grace Hopper' });
+    const idle = await seedUser(harness.db, { name: 'Zoe Idle' });
+    const project = await seedProject(harness.db, owner.id, 'acme');
+    await harness.db.insert(projectMembers).values([
+      { projectId: project.id, userId: answerer.id, role: 'editor' },
+      { projectId: project.id, userId: writer.id, role: 'editor' },
+      { projectId: project.id, userId: idle.id, role: 'viewer' },
+    ]);
+    const headersOf = async (user: UserRow): Promise<Session['headers']> =>
+      authCookie(await seedSession(harness.db, user.id));
+    const ownerHeaders = await headersOf(owner);
+    const answererHeaders = await headersOf(answerer);
+    const writerHeaders = await headersOf(writer);
+
+    const created = await createIntentThroughApi(ownerHeaders);
+    const intent = await reload(created.id);
+    const escalation = await escalate(deps(), actorOf(owner), intent, ESCALATION);
+    const answered = await call(answererHeaders, 'POST', `/api/intents/${intent.id}/answer`, {
+      escalationId: escalation.id,
+      optionId: 'dsh',
+    });
+    expect(answered.statusCode).toBe(200);
+    const written = await call(writerHeaders, 'POST', `/api/intents/${intent.id}/messages`, {
+      body: 'The queue is checked',
+    });
+    expect(written.statusCode).toBe(201);
+
+    const detail = await call(ownerHeaders, 'GET', `/api/intents/${intent.id}`);
+    expect(detail.statusCode).toBe(200);
+    const participants = detail.json<{
+      participants: { userId: string; name: string; avatarUrl: string | null; role: string }[];
+    }>().participants;
+    expect(participants).toHaveLength(3);
+    expect(participants[0]).toEqual({
+      userId: owner.id,
+      name: 'Owner One',
+      avatarUrl: null,
+      role: 'owner',
+    });
+    expect(participants[1]).toEqual({
+      userId: answerer.id,
+      name: 'Ada Lovelace',
+      avatarUrl: null,
+      role: 'participant',
+    });
+    expect(participants[2]).toEqual({
+      userId: writer.id,
+      name: 'Grace Hopper',
+      avatarUrl: null,
+      role: 'participant',
+    });
+    expect(participants.some((participant) => participant.userId === idle.id)).toBe(false);
+    expect(new Set(participants.map((participant) => participant.userId)).size).toBe(3);
+
+    // A user who answered and wrote is one participant: the second answer adds no entry.
+    const second = await escalate(deps(), actorOf(owner), await reload(intent.id), {
+      ...ESCALATION,
+      question: 'Which storage backs the queue?',
+    });
+    const secondAnswer = await call(writerHeaders, 'POST', `/api/intents/${intent.id}/answer`, {
+      escalationId: second.id,
+      optionId: 'cli',
+    });
+    expect(secondAnswer.statusCode).toBe(200);
+    const again = await call(ownerHeaders, 'GET', `/api/intents/${intent.id}`);
+    const repeated = again.json<{ participants: unknown[] }>().participants;
+    expect(repeated).toHaveLength(3);
   });
 
   it('cancels, accepts and reworks an intent', async () => {

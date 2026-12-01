@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import type {
   ActiveJobRef,
   DiffSummary,
   IntentMessageList,
   IntentOverview,
+  IntentParticipant,
   IntentStatus,
   IntentSummary,
   LastEvent,
@@ -12,7 +13,7 @@ import type {
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
 import { afterCreatedAt, createdAtText, encodeCursor, pageOf } from '../pagination.js';
-import { toIntentDto, toIntentMessageDto } from '../dto.js';
+import { toIntentAuthorDto, toIntentDto, toIntentMessageDto } from '../dto.js';
 import {
   activeJobOrder,
   compareDatesDesc,
@@ -34,6 +35,7 @@ import {
   runners,
   specs,
   stages,
+  users,
   type ArtifactRow,
   type IntentRow,
   type JobRow,
@@ -479,15 +481,69 @@ export async function messageList(
   const conditions = [eq(intentMessages.intentId, intentId)];
   if (cursor !== null) conditions.push(afterCreatedAt(intentMessages.createdAt, intentMessages.id, cursor));
   const rows = await db
-    .select({ message: intentMessages, cursorAt: createdAtText(intentMessages.createdAt) })
+    .select({
+      message: intentMessages,
+      author: users,
+      cursorAt: createdAtText(intentMessages.createdAt),
+    })
     .from(intentMessages)
+    .leftJoin(users, eq(users.id, intentMessages.authorUserId))
     .where(and(...conditions))
     .orderBy(desc(intentMessages.createdAt), desc(intentMessages.id))
     .limit(limit + 1);
   const { page, nextCursor } = pageOf(rows, limit, (row) =>
     encodeCursor({ createdAt: row.cursorAt, id: row.message.id }),
   );
-  return { items: page.map((row) => toIntentMessageDto(row.message)), nextCursor };
+  return {
+    items: page.map((row) =>
+      toIntentMessageDto(row.message, row.author === null ? null : toIntentAuthorDto(row.author)),
+    ),
+    nextCursor,
+  };
+}
+
+/**
+ * The intent's participants, derived per read: the creator as `owner`, plus every distinct user who
+ * answered an escalation or wrote in the Front Office. Project membership is deliberately not read
+ * (an idle member is not a participant) and neither is `decisions.author_id` (the answer itself
+ * already records the answerer). Users a foreign key cannot resolve are omitted.
+ */
+export async function intentParticipants(
+  db: Database,
+  intent: IntentRow,
+): Promise<readonly IntentParticipant[]> {
+  const answered = exists(
+    db
+      .select({ one: sql`1` })
+      .from(escalations)
+      .where(
+        and(eq(escalations.intentId, intent.id), eq(escalations.answeredBy, users.id)),
+      ),
+  );
+  const wrote = exists(
+    db
+      .select({ one: sql`1` })
+      .from(intentMessages)
+      .where(
+        and(eq(intentMessages.intentId, intent.id), eq(intentMessages.authorUserId, users.id)),
+      ),
+  );
+  const rows = await db
+    .selectDistinct({ id: users.id, name: users.name, avatarUrl: users.avatarUrl })
+    .from(users)
+    .where(or(eq(users.id, intent.createdBy), answered, wrote));
+  const participants: IntentParticipant[] = rows.map((row) => ({
+    userId: row.id,
+    name: row.name,
+    avatarUrl: row.avatarUrl,
+    role: row.id === intent.createdBy ? 'owner' : 'participant',
+  }));
+  return participants.sort((a, b) => {
+    if (a.role !== b.role) return a.role === 'owner' ? -1 : 1;
+    if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+    if (a.userId === b.userId) return 0;
+    return a.userId < b.userId ? -1 : 1;
+  });
 }
 
 interface SpecCountRow {

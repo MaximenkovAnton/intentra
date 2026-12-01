@@ -2863,6 +2863,14 @@ export interface paths {
                                 risks: string[];
                                 openQuestions: string[];
                             } | null;
+                            participants: {
+                                /** Format: uuid */
+                                userId: string;
+                                name: string;
+                                avatarUrl: string | null;
+                                /** @enum {string} */
+                                role: "owner" | "participant";
+                            }[];
                             openEscalations: {
                                 /** Format: uuid */
                                 id: string;
@@ -3104,6 +3112,12 @@ export interface paths {
                                 /** @enum {string} */
                                 role: "user" | "assistant";
                                 body: string;
+                                author: {
+                                    /** Format: uuid */
+                                    userId: string;
+                                    name: string;
+                                    avatarUrl: string | null;
+                                } | null;
                                 /** Format: date-time */
                                 createdAt: string;
                             }[];
@@ -3174,6 +3188,12 @@ export interface paths {
                             /** @enum {string} */
                             role: "user" | "assistant";
                             body: string;
+                            author: {
+                                /** Format: uuid */
+                                userId: string;
+                                name: string;
+                                avatarUrl: string | null;
+                            } | null;
                             /** Format: date-time */
                             createdAt: string;
                         };
@@ -3267,7 +3287,8 @@ export interface paths {
                     "application/json": {
                         /** Format: uuid */
                         escalationId: string;
-                        optionId: string;
+                        optionId?: string;
+                        customAnswer?: string;
                         note?: string;
                     };
                 };
@@ -8014,6 +8035,14 @@ export interface components {
                 risks: string[];
                 openQuestions: string[];
             } | null;
+            participants: {
+                /** Format: uuid */
+                userId: string;
+                name: string;
+                avatarUrl: string | null;
+                /** @enum {string} */
+                role: "owner" | "participant";
+            }[];
             openEscalations: {
                 /** Format: uuid */
                 id: string;
@@ -8067,6 +8096,12 @@ export interface components {
             /** @enum {string} */
             role: "user" | "assistant";
             body: string;
+            author: {
+                /** Format: uuid */
+                userId: string;
+                name: string;
+                avatarUrl: string | null;
+            } | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -8135,7 +8170,8 @@ export interface components {
         AnswerIntentInput: {
             /** Format: uuid */
             escalationId: string;
-            optionId: string;
+            optionId?: string;
+            customAnswer?: string;
             note?: string;
         };
         ReworkIntentInput: {

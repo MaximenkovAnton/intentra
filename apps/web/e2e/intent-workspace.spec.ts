@@ -15,6 +15,7 @@ const SURFACES: readonly Surface[] = [
   { path: `/intents/${intentId}/context`, heading: intent.title, tab: true },
   { path: `/intents/${intentId}/execution`, heading: intent.title, tab: true },
   { path: `/intents/${intentId}/acceptance`, heading: intent.title, tab: true },
+  { path: `/intents/${intentId}/office`, heading: "Front Office", tab: false },
   { path: `/intents/${intentId}/tasks/web-ui`, heading: "Web UI", tab: false },
 ]
 
@@ -58,6 +59,23 @@ test("keeps the workspace surfaces inside a 390 px viewport", async ({ page }) =
     await expectNoHorizontalOverflow(page)
     await expect(page.locator(".p-shell__bottom")).toBeVisible()
   }
+
+  expectNoConsoleErrors(consoleErrors)
+})
+
+test("opens the front office from the workspace and returns with Back", async ({ page }) => {
+  const consoleErrors = collectConsoleErrors(page)
+  await installPulseApi(page, { role: "owner", signedIn: true })
+
+  await page.goto(`/intents/${intentId}`)
+  await expect(page.getByRole("heading", { name: intent.title, level: 1 })).toBeVisible()
+  await page.locator("#front-office-trigger").click()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/office$`))
+  await expect(page.getByRole("heading", { name: "Front Office", level: 1 })).toBeVisible()
+
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}$`))
+  await expect(page.getByRole("heading", { name: intent.title, level: 1 })).toBeVisible()
 
   expectNoConsoleErrors(consoleErrors)
 })

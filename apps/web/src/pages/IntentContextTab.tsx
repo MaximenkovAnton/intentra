@@ -5,6 +5,7 @@ import { useEvidence, useIntent } from "../api/queries"
 import { useMeContext } from "../api/readModels"
 import type { Decision } from "../api/types"
 import { IntentMemoryBlock } from "../components/memory/IntentMemoryBlock"
+import { IntentParticipants } from "../components/intent/IntentParticipants"
 import { Badge } from "../ui/primitives/Badge"
 import { Skeleton } from "../ui/primitives/Skeleton"
 
@@ -48,8 +49,6 @@ export const IntentContextTab = ({ intentId }: { intentId: string }) => {
   const card = detail.data.card
   const decisions = evidence.data?.decisions ?? []
   const me = context.data?.user
-  const isCreator = me !== undefined && intent.createdBy === me.id
-  const creatorName = isCreator && me !== undefined ? me.name : intent.createdBy
   const openEscalations = detail.data.openEscalations.length
 
   return (
@@ -107,6 +106,13 @@ export const IntentContextTab = ({ intentId }: { intentId: string }) => {
         <h2 id="intent-context-clarifications-title" className="p-intent-block__title">
           {t("intent.context.clarifications")}
         </h2>
+        <Link
+          className="p-intent-block__link"
+          to="/intents/$id/office"
+          params={{ id: intentId }}
+        >
+          {t("intent.office.title")}
+        </Link>
         <h3 className="p-screen__section-title">{t("intent.context.decisions")}</h3>
         {evidence.isPending ? <Skeleton lines={2} /> : null}
         {evidence.isError ? (
@@ -149,19 +155,7 @@ export const IntentContextTab = ({ intentId }: { intentId: string }) => {
         </h2>
         <IntentMemoryBlock intentId={intentId} />
       </section>
-      <section className="p-intent-block" aria-labelledby="intent-context-participants-title">
-        <h2 id="intent-context-participants-title" className="p-intent-block__title">
-          {t("intent.context.participants")}
-        </h2>
-        <dl className="facts">
-          <dt>{t("intent.context.creator")}</dt>
-          <dd>
-            <span>{creatorName}</span>{" "}
-            {isCreator ? <Badge tone="info">{t("intent.context.you")}</Badge> : null}
-          </dd>
-        </dl>
-        <p className="muted">{t("intent.context.participantsGap")}</p>
-      </section>
+      <IntentParticipants participants={detail.data.participants ?? []} meId={me?.id} />
     </div>
   )
 }

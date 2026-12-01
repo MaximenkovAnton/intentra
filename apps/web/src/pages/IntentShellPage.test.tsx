@@ -118,6 +118,17 @@ describe("IntentShellPage", () => {
     expect(paths.filter((path) => path.endsWith("/members"))).toHaveLength(0)
   })
 
+  it("links the header action to the front office page", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes("clarifying"))
+    renderApp(`/intents/${intentId}`)
+
+    await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
+    const triggers = document.querySelectorAll("#front-office-trigger")
+    expect(triggers).toHaveLength(1)
+    expect(triggers[0]).toHaveAttribute("href", `/intents/${intentId}/office`)
+  })
+
   it.each(STATUSES_WITHOUT_REWORK)("offers no rework while the intent is %s", async (status) => {
     await i18n.changeLanguage("ru")
     installApiMock(routes(status))

@@ -375,7 +375,7 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?
   { path: `/intents/${intentId}/execution`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/acceptance`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/tasks/web-ui`, heading: "Web UI" },
-  { path: `/intents/${intentId}/office`, heading: "Фронт-офис" },
+  { path: `/intents/${intentId}/office`, heading: "Front Office" },
   { path: "/projects", heading: "Проекты" },
   { path: "/projects/alpha", heading: "Alpha" },
   { path: "/projects/alpha/members", heading: "Участники" },
@@ -701,26 +701,27 @@ describe("persisted boot", () => {
   })
 })
 
-describe("reserved ux-refresh routes", () => {
-  it("keeps only the front-office surface a placeholder", async () => {
+describe("removed office search parameter", () => {
+  it("ignores the removed office search parameter", async () => {
     await i18n.changeLanguage("ru")
     installApiMock(appRoutes())
-    const office = renderApp(`/intents/${intentId}/office`)
-    expect(
-      await screen.findByRole("heading", { name: "Фронт-офис", level: 2 }),
-    ).toBeInTheDocument()
-    expect(screen.getByText("Раздел пока не содержит данных.")).toBeInTheDocument()
-    office.unmount()
+    const view = renderApp(`/intents/${intentId}?office=1`)
 
-    installApiMock(appRoutes())
-    const context = renderApp(`/intents/${intentId}/context`)
     expect(
       await screen.findByRole("heading", { name: "Хранить интенты", level: 1 }),
     ).toBeInTheDocument()
-    expect(screen.queryByText("Раздел пока не содержит данных.")).toBeNull()
     await waitFor(() => {
-      expect(document.title.endsWith("Контекст — Intentra")).toBe(true)
+      expect(view.router.state.location.pathname).toBe(`/intents/${intentId}`)
     })
-    context.unmount()
+    expect(screen.getByRole("tab", { name: "Обзор" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.getElementById("front-office-trigger")).toHaveAttribute(
+      "href",
+      `/intents/${intentId}/office`,
+    )
+    expect(screen.queryByText("Фронт-офис")).toBeNull()
   })
 })

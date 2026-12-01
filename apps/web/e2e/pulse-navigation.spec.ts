@@ -38,7 +38,7 @@ test("keeps the old link /today alive through its redirect", async ({ page }) =>
   expectNoConsoleErrors(consoleErrors)
 })
 
-test("opens the deep-linked intent tabs and the front-office drawer", async ({ page }) => {
+test("opens the deep-linked intent tabs and keeps the removed office parameter inert", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
   await installPulseApi(page, { role: "owner", signedIn: true })
 
@@ -54,10 +54,13 @@ test("opens the deep-linked intent tabs and the front-office drawer", async ({ p
   await expect(page.getByText("AC-1")).toBeVisible()
 
   await page.goto(`/intents/${intentId}?office=1`)
-  await expect(page.getByRole("dialog", { name: "Фронт-офис" })).toBeVisible()
-  await page.keyboard.press("Escape")
-  await expect(page.getByRole("dialog", { name: "Фронт-офис" })).toBeHidden()
-  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}$`))
+  await expect(page.getByRole("heading", { name: "Хранить интенты", level: 1 })).toBeVisible()
+  await expect(page.getByRole("tab", { name: "Обзор" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  expect(new URL(page.url()).pathname).toBe(`/intents/${intentId}`)
 
   expectNoConsoleErrors(consoleErrors)
 })

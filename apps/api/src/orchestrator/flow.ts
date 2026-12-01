@@ -188,10 +188,13 @@ const escalationAnswers = async (
       question: escalations.question,
       options: escalations.options,
       answerOption: escalations.answerOption,
+      answerCustom: escalations.answerCustom,
       answerNote: escalations.answerNote,
       status: escalations.status,
+      decisionAnswer: decisions.answer,
     })
     .from(escalations)
+    .leftJoin(decisions, eq(decisions.id, escalations.decisionId))
     .where(
       and(
         eq(escalations.intentId, intentId),
@@ -201,7 +204,13 @@ const escalationAnswers = async (
     .orderBy(escalations.createdAt);
   return rows.map((row) => {
     const option = row.options.find((item) => item.id === row.answerOption);
-    const answer = option?.label ?? row.answerOption ?? '(no answer)';
+    // A custom answer is stored as the `custom` sentinel; the prompt must carry the text, not the
+    // sentinel. After a down + re-apply `answer_custom` is NULL, so the decision's answer is the
+    // surviving copy of the text (AC-FO-33).
+    const answer =
+      row.answerOption === 'custom'
+        ? row.answerCustom ?? row.decisionAnswer ?? option?.label ?? '(no answer)'
+        : option?.label ?? row.answerOption ?? '(no answer)';
     const note =
       row.status === 'expired'
         ? 'expired; the default was applied as an assumption'

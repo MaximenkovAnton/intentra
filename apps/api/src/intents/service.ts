@@ -2,6 +2,7 @@ import type { Channels } from '../channels/service.js';
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import type {
+  AnswerIntentInput,
   CreateEscalationInput,
   IntentAnswerResult,
   IntentCard,
@@ -153,9 +154,15 @@ export async function postMessage(
   input: PostIntentMessageInput & { readonly role?: 'user' | 'assistant' },
 ): Promise<{ readonly message: IntentMessageRow; readonly intent: IntentRow }> {
   if (isTerminalStatus(intent.status)) throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
+  const role = input.role ?? 'user';
   const [message] = await deps.db
     .insert(intentMessages)
-    .values({ intentId: intent.id, role: input.role ?? 'user', body: input.body })
+    .values({
+      intentId: intent.id,
+      role,
+      body: input.body,
+      authorUserId: role === 'user' && actor.kind === 'user' ? actor.id : null,
+    })
     .returning();
   if (!message) throw new Error('intent message insert returned no row');
   const updated =
@@ -642,7 +649,7 @@ export async function answerEscalation(
   deps: IntentDeps,
   actor: Actor,
   intent: IntentRow,
-  input: { readonly escalationId: string; readonly optionId: string; readonly note?: string },
+  input: AnswerIntentInput,
 ): Promise<IntentAnswerResult> {
   if (isTerminalStatus(intent.status)) throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
   await expireDueEscalations(deps, actor, intent);
@@ -658,11 +665,34 @@ export async function answerEscalation(
     });
   }
   if (escalation.status !== 'open') throw new HttpError('CONFLICT', `Escalation is ${escalation.status}`);
-  const option = escalation.options.find((item) => item.id === input.optionId);
-  if (!option) {
-    throw new HttpError('VALIDATION', 'Unknown escalation option', {
-      options: escalation.options.map((item) => item.id),
-    });
+  const custom = input.customAnswer;
+  const optionId = input.optionId;
+  if ((custom === undefined) === (optionId === undefined)) {
+    throw new HttpError('VALIDATION', 'Exactly one of optionId or customAnswer is required');
+  }
+  let answer: string;
+  let answerOption: string;
+  let answerCustom: string | null;
+  let alternatives: readonly string[];
+  if (custom !== undefined) {
+    answer = custom.trim();
+    if (answer.length === 0) throw new HttpError('VALIDATION', 'A custom answer is required');
+    answerOption = 'custom';
+    answerCustom = answer;
+    alternatives = escalation.options.map((item) => item.label);
+  } else {
+    const option = escalation.options.find((item) => item.id === optionId);
+    if (!option) {
+      throw new HttpError('VALIDATION', 'Unknown escalation option', {
+        options: escalation.options.map((item) => item.id),
+      });
+    }
+    answer = option.label;
+    answerOption = option.id;
+    answerCustom = null;
+    alternatives = escalation.options
+      .filter((item) => item.id !== optionId)
+      .map((item) => item.label);
   }
   const decision = await resolveDecision(
     { db: deps.db, now: deps.now },
@@ -670,14 +700,12 @@ export async function answerEscalation(
       projectId: intent.projectId,
       intentId: intent.id,
       question: escalation.question,
-      answer: option.label,
+      answer,
       status: 'accepted',
       authorKind: 'user',
       authorId: actor.id,
       rationale: input.note ?? null,
-      alternatives: escalation.options
-        .filter((item) => item.id !== input.optionId)
-        .map((item) => item.label),
+      alternatives,
       evidence: `escalation:${escalation.id}`,
     },
   );
@@ -685,7 +713,8 @@ export async function answerEscalation(
     .update(escalations)
     .set({
       status: 'answered',
-      answerOption: input.optionId,
+      answerOption,
+      answerCustom,
       answerNote: input.note ?? null,
       answeredBy: actor.id,
       answeredAt: deps.now(),
