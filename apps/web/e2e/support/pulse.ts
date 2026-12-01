@@ -337,6 +337,11 @@ const acceptedResults = [
   acceptedAt: entry.acceptedAt,
 }))
 
+export type ChannelPatch = {
+  preferences?: { kind: string; channel: string; enabled: boolean }[]
+  quietHours?: { enabled?: boolean; start?: string; end?: string }
+}
+
 export type PulseState = {
   signedIn: boolean
   intentStatus: string
@@ -348,7 +353,49 @@ export type PulseState = {
   todayDelayMs: number
   todayFailsAfterFirst: boolean
   todayCalls: number
+  channelPatches: ChannelPatch[]
 }
+
+const channelKinds = ["escalation", "acceptance", "gate_failed", "runner_offline"] as const
+
+const initialChannelSettings = () => ({
+  channels: {
+    push: { available: true, reason: null },
+    telegram: { available: true, reason: null },
+    email: { available: true, reason: null },
+  },
+  preferences: channelKinds.map((kind) => ({
+    kind,
+    inApp: true,
+    push: false,
+    telegram: false,
+    email: false,
+  })),
+  quietHours: { enabled: true, start: "22:00", end: "08:00", timezone: "Europe/Berlin" },
+  push: { publicKey: null, subscriptions: [] },
+  telegram: { linked: false, username: null },
+  digestHour: "08:00",
+})
+
+type ChannelSettingsFixture = ReturnType<typeof initialChannelSettings>
+
+const applyChannelPatch = (
+  current: ChannelSettingsFixture,
+  patch: ChannelPatch,
+): ChannelSettingsFixture => ({
+  ...current,
+  preferences: current.preferences.map((preference) => {
+    const changes = (patch.preferences ?? []).filter((change) => change.kind === preference.kind)
+    if (changes.length === 0) return preference
+    const next: Record<string, unknown> = { ...preference }
+    for (const change of changes) next[change.channel] = change.enabled
+    return next as (typeof current.preferences)[number]
+  }),
+  quietHours:
+    patch.quietHours === undefined
+      ? current.quietHours
+      : { ...current.quietHours, ...patch.quietHours },
+})
 
 export type PulseOptions = {
   role?: Role
@@ -383,6 +430,7 @@ export const installPulseApi = async (
     todayDelayMs: options.todayDelayMs ?? 0,
     todayFailsAfterFirst: options.todayFailsAfterFirst ?? false,
     todayCalls: 0,
+    channelPatches: [],
   }
 
   await page.route("**/favicon.ico", (route) => route.fulfill({ status: 204, body: "" }))
@@ -464,6 +512,14 @@ export const installPulseApi = async (
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )
+  let channelSettings = initialChannelSettings()
+  await page.route("**/api/channels", (route) => {
+    if (route.request().method() !== "PATCH") return json(route, channelSettings)
+    const patch = route.request().postDataJSON() as ChannelPatch
+    state.channelPatches.push(patch)
+    channelSettings = applyChannelPatch(channelSettings, patch)
+    return json(route, channelSettings)
+  })
   await page.route("**/api/today*", async (route) => {
     state.todayCalls += 1
     if (state.todayDelayMs > 0) {

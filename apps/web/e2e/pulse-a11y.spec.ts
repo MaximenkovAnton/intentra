@@ -11,6 +11,10 @@ const AUTHENTICATED_SURFACES: Surface[] = [
   { name: "overview", path: "/overview", heading: "Обзор" },
   { name: "intents", path: "/intents?project=alpha", heading: "Интенты" },
   { name: "intent", path: `/intents/${intentId}`, heading: intent.title },
+  { name: "intent-execution", path: `/intents/${intentId}/execution`, heading: intent.title },
+  { name: "intent-acceptance", path: `/intents/${intentId}/acceptance`, heading: intent.title },
+  { name: "intent-office", path: `/intents/${intentId}/office`, heading: "Front Office" },
+  { name: "notifications", path: "/settings/notifications", heading: "Настройки уведомлений" },
 ]
 
 const setTheme = async (page: Page, theme: "dark" | "light"): Promise<void> => {
