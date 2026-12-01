@@ -76,6 +76,13 @@ const accessibleName = (element: Element): string => {
       .trim()
     if (text !== "") return text
   }
+  if (element.id !== "") {
+    const label = Array.from(document.querySelectorAll("label")).find(
+      (entry) => entry.htmlFor === element.id,
+    )
+    const labelText = (label?.textContent ?? "").trim()
+    if (labelText !== "") return labelText
+  }
   if (
     element instanceof HTMLInputElement ||
     element instanceof HTMLTextAreaElement ||
@@ -104,7 +111,7 @@ const routes = [
   { path: `/intents/${intentId}/execution`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/acceptance`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/tasks/web-ui`, heading: "Web UI" },
-  { path: `/intents/${intentId}/office`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/office`, heading: "Front Office" },
   { path: "/agents", heading: "Команда агентов" },
 ] as const
 

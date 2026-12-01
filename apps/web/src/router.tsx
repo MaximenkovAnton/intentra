@@ -226,14 +226,9 @@ const intentsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/IntentsPage"), "IntentsPage"),
 })
 
-const intentSearch = (search: Record<string, unknown>): { office?: "1" } => ({
-  office: search.office === "1" || search.office === 1 ? "1" : undefined,
-})
-
 const intentRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/intents/$id",
-  validateSearch: intentSearch,
   staticData: { titleKey: "titles.intent" },
   component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentLayoutRoute"),
 })
@@ -266,10 +261,10 @@ const intentAcceptanceRoute = createRoute({
 })
 
 const intentOfficeRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "office",
+  getParentRoute: () => authenticatedRoute,
+  path: "/intents/$id/office",
   staticData: { titleKey: "titles.intentOffice" },
-  component: lazyRouteComponent(() => import("./pages/RouteStubs"), "IntentOfficeStub"),
+  component: lazyRouteComponent(() => import("./pages/IntentOfficePage"), "IntentOfficeRoute"),
 })
 
 const intentSpecRoute = createRoute({
@@ -465,8 +460,8 @@ export const routeTree = rootRoute.addChildren([
       intentContextRoute,
       intentExecutionRoute,
       intentAcceptanceRoute,
-      intentOfficeRoute,
     ]),
+    intentOfficeRoute,
     intentTaskRoute,
     projectsRoute,
     projectRoute.addChildren([

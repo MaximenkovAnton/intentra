@@ -5,6 +5,7 @@ export const userId = "00000000-0000-4000-8000-000000000002"
 export const projectId = "00000000-0000-4000-8000-000000000001"
 export const intentId = "00000000-0000-4000-8000-000000000003"
 export const escalationId = "00000000-0000-4000-8000-000000000004"
+export const teammateId = "00000000-0000-4000-8000-000000000028"
 export const runnerId = "00000000-0000-4000-8000-000000000021"
 
 export type Role = "owner" | "editor" | "viewer"
@@ -521,16 +522,26 @@ export const installPulseApi = async (
     })
   })
   await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
-    state.answerBody = route.request().postDataJSON()
+    const body = route.request().postDataJSON() as {
+      optionId?: string
+      customAnswer?: string
+    }
+    state.answerBody = body
     state.intentStatus = "awaiting_acceptance"
+    const custom = body.customAnswer ?? null
+    const option = escalation.options.find((entry) => entry.id === body.optionId)
     return json(route, {
-      escalation: { ...escalation, status: "answered", answerOption: "sqlite" },
+      escalation: {
+        ...escalation,
+        status: "answered",
+        answerOption: custom === null ? (body.optionId ?? null) : "custom",
+      },
       decision: {
         id: "00000000-0000-4000-8000-000000000005",
         projectId,
         intentId,
         question: escalation.question,
-        answer: "SQLite",
+        answer: custom ?? option?.label ?? "",
         rationale: null,
         alternatives: ["PostgreSQL"],
         status: "accepted",
@@ -618,7 +629,27 @@ export const installPulseApi = async (
     }),
   )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/messages(\?.*)?$/, (route) =>
-    json(route, { items: [], nextCursor: null }),
+    json(route, {
+      items: [
+        {
+          id: "00000000-0000-4000-8000-000000000301",
+          intentId,
+          role: "user",
+          body: "Какая база нужна?",
+          author: { userId: teammateId, name: "Grace Hopper", avatarUrl: null },
+          createdAt: "2026-01-01T00:02:00.000Z",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000302",
+          intentId,
+          role: "assistant",
+          body: "Контекст намерения собран.",
+          author: null,
+          createdAt: "2026-01-01T00:01:00.000Z",
+        },
+      ],
+      nextCursor: null,
+    }),
   )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/memory$/, (route) =>
     json(route, { claims: [], decisions: [] }),
@@ -638,6 +669,10 @@ export const installPulseApi = async (
     json(route, {
       intent: { ...intent, status: state.intentStatus },
       card: null,
+      participants: [
+        { userId, name: user.name, avatarUrl: user.avatarUrl, role: "owner" },
+        { userId: teammateId, name: "Grace Hopper", avatarUrl: null, role: "participant" },
+      ],
       openEscalations:
         state.answerBody === null && state.intentStatus === "awaiting_acceptance"
           ? [escalation]

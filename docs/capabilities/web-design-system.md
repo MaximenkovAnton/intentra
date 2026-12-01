@@ -73,3 +73,7 @@ collapse — keep their contract (`apps/web/src/components/intent/IntentRow.test
 
 The truth of this capability map and of the development docs is checked by
 `apps/web/src/docs/docs.test.ts` and `apps/web/src/docs/capabilities.test.ts`.
+
+`Avatar` renders an image only for a same-origin path or a `data:image/…` URI and falls back to
+initials otherwise, so the pinned `img-src 'self' data:` CSP is never widened by a remote avatar
+URL; the rule is proved by `apps/web/src/ui/primitives/Avatar.test.tsx`.

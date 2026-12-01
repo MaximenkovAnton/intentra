@@ -1,4 +1,4 @@
-import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router"
+import { Link, Outlet } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
@@ -16,7 +16,6 @@ import {
 import { useIntentOverview, useMeContext } from "../api/readModels"
 import type { ReworkIntentInput } from "../api/types"
 import { canEdit, canManage } from "../auth/permissions"
-import { FrontOfficeDrawer } from "../components/intent/FrontOfficeDrawer"
 import { IntentTabs } from "../components/intent/IntentTabs"
 import { StatusBadge } from "../components/StatusBadge"
 import { useUnsavedWork } from "../pwa/unsavedWork"
@@ -124,8 +123,6 @@ const CancelConfirm = ({ intentId, onClose }: { intentId: string; onClose: () =>
 export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
-  const navigate = useNavigate()
-  const search = useSearch({ strict: false }) as { office?: string }
   const intent = useIntent(intentId)
   const overview = useIntentOverview(intentId)
   const plan = usePlan(intentId)
@@ -152,11 +149,6 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
 
   const closeCancelConfirm = () => {
     setIsConfirmingCancel(false)
-  }
-
-  const closeOffice = () => {
-    void navigate({ to: "/intents/$id", params: { id: intentId }, search: {} })
-    window.setTimeout(() => document.getElementById("front-office-trigger")?.focus(), 0)
   }
 
   if (intent.isPending) {
@@ -264,11 +256,10 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
           <Link
             id="front-office-trigger"
             className="p-button p-button--secondary p-button--md"
-            to="/intents/$id"
+            to="/intents/$id/office"
             params={{ id: intentId }}
-            search={{ office: "1" }}
           >
-            {t("intent.office.drawerTitle")}
+            {t("intent.office.title")}
           </Link>
           {manage && data.intent.status === "awaiting_acceptance" && !isReworking ? (
             <Button variant="secondary" onClick={() => setIsReworking(true)}>
@@ -344,15 +335,6 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
       <IntentTabs intentId={intentId}>
         <Outlet />
       </IntentTabs>
-      <FrontOfficeDrawer
-        intentId={intentId}
-        detail={data}
-        open={search.office === "1"}
-        onOpenChange={(open) => {
-          if (!open) closeOffice()
-        }}
-        canWrite={edit}
-      />
     </section>
   )
 }

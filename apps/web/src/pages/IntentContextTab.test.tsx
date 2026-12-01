@@ -45,18 +45,31 @@ describe("IntentContextTab", () => {
     expect(within(panel).getByText("PostgreSQL")).toBeInTheDocument()
   })
 
-  it("shows the creator and an honest participants gap", async () => {
+  it("shows the participants instead of the gap", async () => {
     await i18n.changeLanguage("ru")
     installApiMock(routes())
     renderApp(`/intents/${intentId}/context`)
 
     const panel = await screen.findByRole("tabpanel")
-    expect(await within(panel).findByText("Ada Lovelace")).toBeInTheDocument()
+    expect(await within(panel).findByText("Участники")).toBeInTheDocument()
+    expect(within(panel).getByText("Владелец")).toBeInTheDocument()
+    expect(within(panel).getByText("Ada Lovelace")).toBeInTheDocument()
     expect(within(panel).getByText("Вы")).toBeInTheDocument()
     expect(
-      within(panel).getByText("Полная модель участников появится вместе с Front Office."),
-    ).toBeInTheDocument()
-    expect(screen.queryAllByText("Наблюдатель")).toHaveLength(0)
+      within(panel).queryByText("Полная модель участников появится вместе с Front Office."),
+    ).toBeNull()
+    expect(within(panel).queryAllByText("Наблюдатели")).toHaveLength(0)
+  })
+
+  it("links to the front office page from the context", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes())
+    renderApp(`/intents/${intentId}/context`)
+
+    const panel = await screen.findByRole("tabpanel")
+    const links = within(panel).getAllByRole("link", { name: "Front Office" })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute("href", `/intents/${intentId}/office`)
   })
 
   it("shows the honest empty context instead of a fabricated objective", async () => {

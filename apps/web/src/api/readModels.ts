@@ -13,7 +13,6 @@ import type {
   AgentList,
   CreateAgentBody,
   CreateSkillInput,
-  IntentMessagePage,
   IntentOverview,
   IntentStatus,
   MeContext,
@@ -122,13 +121,23 @@ export const useIntentOverview = (intentId: string) =>
     enabled: intentId.length > 0,
   })
 
-export const useIntentMessagePage = (intentId: string) =>
-  useQuery<IntentMessagePage>({
+export const useIntentMessageHistory = (intentId: string) =>
+  useInfiniteQuery({
     queryKey: readModelKeys.intentMessages(intentId),
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       unwrapResponse(
-        api.GET("/api/intents/{id}/messages", { params: { path: { id: intentId } } }),
+        api.GET("/api/intents/{id}/messages", {
+          params: {
+            path: { id: intentId },
+            query: {
+              limit: 50,
+              ...(pageParam === undefined ? {} : { cursor: pageParam }),
+            },
+          },
+        }),
       ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: intentId.length > 0,
   })
 

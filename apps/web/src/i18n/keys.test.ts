@@ -13,7 +13,20 @@ const flatten = (value: unknown, prefix = ""): Array<[string, string]> => {
 const keys = (resource: unknown): string[] => flatten(resource).map(([key]) => key).sort()
 
 const UX_REFRESH_KEYS = [
-  "stub.message",
+  "intent.office.title",
+  "intent.office.backToOverview",
+  "intent.office.authorUnknown",
+  "intent.office.authorSelf",
+  "intent.office.intentra",
+  "intent.office.customOption",
+  "intent.office.customPlaceholder",
+  "intent.office.customRequired",
+  "intent.office.loadEarlier",
+  "intent.office.historyEnd",
+  "intent.office.notFound",
+  "intent.participants.title",
+  "intent.participants.owner",
+  "intent.participants.you",
   "intent.dots.label",
   "intent.dots.liveSuffix",
   "intent.dots.legend",
@@ -104,10 +117,44 @@ const UX_REFRESH_KEYS = [
   "intent.execution.workflowBadge",
   "intent.execution.emptyTitle",
   "intent.overview.positionEstablished",
-  "intent.context.participantsGap",
   "intent.acceptance.noTime",
   "intent.findings.title",
   "intent.time.inState",
+]
+
+const RETIRED_FRONT_OFFICE_KEYS = [
+  "intent.office.drawerTitle",
+  "intent.office.roles.user",
+  "intent.office.roles.assistant",
+  "intent.office.cardTitle",
+  "intent.office.cardEmpty",
+  "intent.office.objective",
+  "intent.office.chatTitle",
+  "intent.office.chatHint",
+  "intent.office.later",
+  "intent.office.optionRequired",
+  "intent.context.participantsGap",
+  "intent.context.participants",
+  "intent.context.creator",
+  "intent.context.you",
+  "stub.message",
+]
+
+const FRONT_OFFICE_KEYS = [
+  "intent.office.title",
+  "intent.office.backToOverview",
+  "intent.office.authorUnknown",
+  "intent.office.authorSelf",
+  "intent.office.intentra",
+  "intent.office.customOption",
+  "intent.office.customPlaceholder",
+  "intent.office.customRequired",
+  "intent.office.loadEarlier",
+  "intent.office.historyEnd",
+  "intent.office.notFound",
+  "intent.participants.title",
+  "intent.participants.owner",
+  "intent.participants.you",
 ]
 
 const RETIRED_KEYS = [
@@ -148,6 +195,19 @@ describe("i18n resources", () => {
   it.each(locales)("retires the matrix keys in %s", (locale, resource) => {
     const present = RETIRED_KEYS.filter((key) => read(resource, key) !== undefined)
     expect(present, locale).toEqual([])
+  })
+
+  it("carries the front-office keys in en", () => {
+    const missing = FRONT_OFFICE_KEYS.filter((key) => {
+      const value = read(en, key)
+      return typeof value !== "string" || value.trim() === ""
+    })
+    expect(missing).toEqual([])
+  })
+
+  it("retires the front-office keys in en", () => {
+    const present = RETIRED_FRONT_OFFICE_KEYS.filter((key) => read(en, key) !== undefined)
+    expect(present).toEqual([])
   })
 
   it("has no empty strings in either locale", () => {

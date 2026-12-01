@@ -75,16 +75,4 @@ describe("IntentTabs", () => {
     expect(overviewTab).toHaveFocus()
     expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(1)
   })
-
-  it("leaves the front-office route without a selected workspace tab", async () => {
-    await i18n.changeLanguage("ru")
-    installApiMock(routes)
-    renderApp(`/intents/${intentId}/office`)
-
-    expect(
-      await screen.findByRole("heading", { name: "Фронт-офис", level: 2 }),
-    ).toBeInTheDocument()
-    expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(0)
-    expect(screen.queryByRole("tabpanel")).toBeNull()
-  })
 })

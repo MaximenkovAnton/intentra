@@ -17,12 +17,31 @@ export const initialsOf = (name: string): string => {
     .toUpperCase()
 }
 
+const SAME_ORIGIN = "https://intentra.invalid"
+
+const hasUnsafeChar = (src: string): boolean =>
+  src.includes("\\") ||
+  Array.from(src).some((char) => {
+    const code = char.codePointAt(0) ?? 0
+    return code < 0x20 || code === 0x7f
+  })
+
+const isCspSafeSrc = (src: string): boolean => {
+  if (/^data:image\//.test(src)) return true
+  if (!src.startsWith("/") || hasUnsafeChar(src)) return false
+  try {
+    return new URL(src, SAME_ORIGIN).origin === SAME_ORIGIN
+  } catch {
+    return false
+  }
+}
+
 export const Avatar = ({ name, src, size = "md", decorative = false }: AvatarProps) => {
   const classes = ["p-avatar", size === "md" ? undefined : `p-avatar--${size}`]
     .filter(Boolean)
     .join(" ")
   const hidden = decorative || undefined
-  if (src !== undefined && src !== null && src !== "") {
+  if (src !== undefined && src !== null && src !== "" && isCspSafeSrc(src)) {
     return (
       <span className={classes} aria-hidden={hidden}>
         <img src={src} alt={name} />

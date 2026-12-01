@@ -4,6 +4,7 @@ export const userId = "00000000-0000-4000-8000-000000000002"
 export const projectId = "00000000-0000-4000-8000-000000000001"
 export const intentId = "00000000-0000-4000-8000-000000000003"
 export const escalationId = "00000000-0000-4000-8000-000000000004"
+export const graceUserId = "00000000-0000-4000-8000-000000000028"
 
 export const user = {
   id: userId,
@@ -146,6 +147,20 @@ export const intentDetail = {
     risks: [],
     openQuestions: [],
   },
+  participants: [
+    {
+      userId,
+      name: "Ada Lovelace",
+      avatarUrl: "/avatars/ada.png",
+      role: "owner" as const,
+    },
+    {
+      userId: graceUserId,
+      name: "Grace Hopper",
+      avatarUrl: null,
+      role: "participant" as const,
+    },
+  ],
   openEscalations: [escalation],
 }
 
@@ -526,6 +541,11 @@ export const intentMessageList = {
       intentId,
       role: "user",
       body: "второе сообщение",
+      author: {
+        userId,
+        name: "Ada Lovelace",
+        avatarUrl: "/avatars/ada.png",
+      },
       createdAt: "2026-01-01T00:02:00.000Z",
     },
     {
@@ -533,6 +553,7 @@ export const intentMessageList = {
       intentId,
       role: "assistant",
       body: "первое сообщение",
+      author: null,
       createdAt: "2026-01-01T00:01:00.000Z",
     },
   ],

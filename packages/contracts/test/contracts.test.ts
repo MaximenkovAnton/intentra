@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   AddMemberInputSchema,
+  AnswerEscalationInputSchema,
+  AnswerIntentInputSchema,
   CreateProjectInputSchema,
   ErrorCodeSchema,
   EscalationSchema,
+  IntentDetailSchema,
+  IntentMessageSchema,
   IntentStatusSchema,
   JobPayloadSchema,
   RegisterRunnerInputSchema,
@@ -121,5 +125,83 @@ describe('intent status contract', () => {
     expect(IntentStatusSchema.options).toContain('awaiting_acceptance');
     expect(IntentStatusSchema.safeParse('awaiting_acceptance').success).toBe(true);
     expect(IntentStatusSchema.safeParse('done').success).toBe(false);
+  });
+});
+
+describe('front office contracts', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const intent = {
+    id,
+    projectId: id,
+    title: 'Хранить интенты',
+    statement: 'Нужно хранить интенты.',
+    status: 'clarifying' as const,
+    createdBy: id,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    acceptedAt: null,
+  };
+
+  it('carries the message author, the intent participants and the custom answer', () => {
+    expect(Object.keys(IntentMessageSchema.shape)).toContain('author');
+    expect(Object.keys(IntentDetailSchema.shape)).toContain('participants');
+
+    const message = IntentMessageSchema.parse({
+      id,
+      intentId: id,
+      role: 'user',
+      body: 'привет',
+      author: { userId: id, name: 'Ada Lovelace', avatarUrl: null },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(message.author).toEqual({ userId: id, name: 'Ada Lovelace', avatarUrl: null });
+    expect(
+      IntentMessageSchema.parse({
+        id,
+        intentId: id,
+        role: 'assistant',
+        body: 'привет',
+        author: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }).author,
+    ).toBeNull();
+
+    const detail = IntentDetailSchema.parse({
+      intent,
+      card: null,
+      participants: [
+        { userId: id, name: 'Ada Lovelace', avatarUrl: null, role: 'owner' },
+        { userId: '00000000-0000-4000-8000-000000000002', name: 'Grace Hopper', avatarUrl: null, role: 'participant' },
+      ],
+      openEscalations: [],
+    });
+    expect(detail.participants.map((participant) => participant.role)).toEqual([
+      'owner',
+      'participant',
+    ]);
+    expect(() =>
+      IntentDetailSchema.parse({
+        intent,
+        card: null,
+        participants: [{ userId: id, name: 'Ada', avatarUrl: null, role: 'observer' }],
+        openEscalations: [],
+      }),
+    ).toThrow();
+
+    for (const schema of [AnswerIntentInputSchema, AnswerEscalationInputSchema]) {
+      expect(schema.safeParse({ escalationId: id, optionId: 'a' }).success).toBe(true);
+      expect(schema.safeParse({ escalationId: id, customAnswer: 'SQLite с WAL' }).success).toBe(
+        true,
+      );
+      expect(schema.safeParse({ escalationId: id }).success).toBe(false);
+      expect(
+        schema.safeParse({ escalationId: id, optionId: 'a', customAnswer: 'SQLite' }).success,
+      ).toBe(false);
+    }
+    expect(AnswerIntentInputSchema.parse({ escalationId: id, customAnswer: '  SQLite  ' })).toEqual(
+      { escalationId: id, customAnswer: 'SQLite' },
+    );
+    expect(
+      AnswerIntentInputSchema.safeParse({ escalationId: id, customAnswer: '   ' }).success,
+    ).toBe(false);
   });
 });

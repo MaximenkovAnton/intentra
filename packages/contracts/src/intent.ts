@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { IdSchema, IsoDateSchema } from './common.js';
 import { DecisionSchema } from './decision.js';
-import { EscalationSchema } from './escalation.js';
+import {
+  AnswerChoiceSchema,
+  EscalationSchema,
+  exactlyOneAnswer,
+} from './escalation.js';
 
 export const IntentStatusSchema = z.enum([
   'draft',
@@ -42,11 +46,19 @@ export const CreateIntentInputSchema = z.object({
 });
 export type CreateIntentInput = z.infer<typeof CreateIntentInputSchema>;
 
+export const IntentAuthorSchema = z.object({
+  userId: IdSchema,
+  name: z.string().min(1),
+  avatarUrl: z.string().nullable(),
+});
+export type IntentAuthor = z.infer<typeof IntentAuthorSchema>;
+
 export const IntentMessageSchema = z.object({
   id: IdSchema,
   intentId: IdSchema,
   role: z.enum(['user', 'assistant']),
   body: z.string(),
+  author: IntentAuthorSchema.nullable(),
   createdAt: IsoDateSchema,
 });
 export type IntentMessage = z.infer<typeof IntentMessageSchema>;
@@ -62,11 +74,15 @@ export const PostIntentMessageInputSchema = z.object({
 });
 export type PostIntentMessageInput = z.infer<typeof PostIntentMessageInputSchema>;
 
-export const AnswerIntentInputSchema = z.object({
-  escalationId: IdSchema,
-  optionId: z.string().min(1),
-  note: z.string().max(2000).optional(),
-});
+export const AnswerIntentInputSchema = z
+  .object({
+    escalationId: IdSchema,
+    ...AnswerChoiceSchema.shape,
+  })
+  .refine(exactlyOneAnswer, {
+    message: 'Exactly one of optionId or customAnswer is required',
+    path: ['optionId'],
+  });
 export type AnswerIntentInput = z.infer<typeof AnswerIntentInputSchema>;
 
 export const ReworkIntentInputSchema = z.object({
@@ -92,9 +108,15 @@ export type IntentCard = z.infer<typeof IntentCardSchema>;
 export const SubmitIntentCardInputSchema = IntentCardSchema;
 export type SubmitIntentCardInput = z.infer<typeof SubmitIntentCardInputSchema>;
 
+export const IntentParticipantSchema = IntentAuthorSchema.extend({
+  role: z.enum(['owner', 'participant']),
+});
+export type IntentParticipant = z.infer<typeof IntentParticipantSchema>;
+
 export const IntentDetailSchema = z.object({
   intent: IntentSchema,
   card: IntentCardSchema.nullable(),
+  participants: z.array(IntentParticipantSchema),
   openEscalations: z.array(EscalationSchema),
 });
 export type IntentDetail = z.infer<typeof IntentDetailSchema>;

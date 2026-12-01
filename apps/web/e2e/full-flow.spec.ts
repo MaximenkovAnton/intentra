@@ -319,6 +319,7 @@ const installApi = async (
     json(route, {
       intent: { ...intent, status: state.intentStatus },
       card: null,
+      participants: [{ userId, name: user.name, avatarUrl: null, role: "owner" }],
       openEscalations: state.answerBody === null ? [escalation] : [],
     }),
   )
@@ -425,9 +426,8 @@ test("signs in, creates an intent, answers the escalation, reads the four tabs a
 
   await page.getByRole("tab", { name: "Контекст", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/context$`))
-  await expect(
-    page.getByText("Полная модель участников появится вместе с Front Office."),
-  ).toBeVisible()
+  await expect(page.getByRole("region", { name: "Участники" })).toBeVisible()
+  await expect(page.getByText("Владелец")).toBeVisible()
 
   await page.getByRole("tab", { name: "Исполнение", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/execution$`))

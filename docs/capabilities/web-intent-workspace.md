@@ -9,7 +9,7 @@ The intent workspace: one header (breadcrumb «Намерения › …», `h1
 ten progress dots and the intent `statement`) over four routed tabs — «Обзор» at `/intents/:id`,
 «Контекст», «Исполнение» and «Приёмка». «Обзор» shows the truthful current position (established,
 now, next, attention); «Контекст» holds the request, objective and success signals, the scope
-bounds, clarifications, decisions, memory and participants with no fabricated values;
+bounds, clarifications, decisions, memory and the derived participants with no fabricated values;
 «Исполнение» renders one data-driven hierarchy — intent root → plan tasks → each task's workflow
 steps — through the shared `IntentRow`; «Приёмка» is the acceptance surface: DoD rows ordered
 time/duration-first with one status column at the right, gates, verdicts, the spec version with its
@@ -19,8 +19,9 @@ workflow steps from its jobs plus its spec, dependencies, paths, review lens, ac
 and the findings of its review job, with «К исполнению» returning to execution. Findings stay
 behind a secondary disclosure on «Приёмка» and on the task page. The six legacy tab URLs redirect
 to the canonical tabs (`/spec`, `/critic`, `/plan`, `/build` → `/execution`; `/memory` →
-`/context`; `/evidence` → `/acceptance`); the `?office=1` front-office drawer stays reachable from
-the header and «Контекст».
+`/context`; `/evidence` → `/acceptance`). A standalone Front Office page at
+`/intents/:id/office` is the one front-office surface: it shows every message's author,
+the intent's derived participants and a free-text «Свой вариант» answer to an open escalation.
 
 ## Entry points
 
@@ -28,6 +29,10 @@ entry points:
 - `apps/web/src/pages/IntentShellPage.tsx`
 - `apps/web/src/pages/IntentOverviewTab.tsx`
 - `apps/web/src/pages/IntentContextTab.tsx`
+- `apps/web/src/pages/IntentOfficePage.tsx`
+- `apps/web/src/components/intent/IntentParticipants.tsx`
+- `apps/web/src/components/intent/EscalationAnswerForm.tsx`
+- `apps/web/src/components/intent/FrontOfficePanel.tsx`
 - `apps/web/src/pages/IntentExecutionTab.tsx`
 - `apps/web/src/pages/IntentAcceptanceTab.tsx`
 - `apps/web/src/pages/IntentTaskPage.tsx`
@@ -47,6 +52,7 @@ tests:
 - `apps/web/src/pages/IntentShellPage.test.tsx`
 - `apps/web/src/pages/IntentOverviewTab.test.tsx`
 - `apps/web/src/pages/IntentContextTab.test.tsx`
+- `apps/web/src/pages/IntentOfficePage.test.tsx`
 - `apps/web/src/pages/IntentExecutionTab.test.tsx`
 - `apps/web/src/pages/IntentAcceptanceTab.test.tsx`
 - `apps/web/src/pages/IntentTaskPage.test.tsx`
@@ -128,13 +134,20 @@ job, offline, revoked) and «Последние результаты» (the thre
 calls `GET /api/today` once plus `GET /api/intents?status=accepted&limit=50` and invents no metric;
 the group and dots rules stay in `intentList.ts`.
 
-## Reserved ux-refresh routes
+## Front Office page
 
-Only `/intents/:id/office` is still reserved by the foundation through `src/pages/RouteStubs.tsx`:
-it renders inside the intent shell with no legacy tab selected (`#intent-panel-reserved`) and the
-honest `stub.message` until its owner migrates the front-office surface to a standalone page.
-`/intents/:id/context`, `/intents/:id/execution` and `/intents/:id/acceptance` are the live tabs
-above; `src/router.test.tsx` and `src/components/intent/IntentTabs.test.tsx` hold the proof.
+`/intents/:id/office` is a standalone lazy sibling route, not a workspace tab and not a drawer. It
+renders its own breadcrumb «Намерения › … › Front Office», an `h1`, «К обзору» and nothing else in
+the workspace chrome. The message history accumulates the `GET /api/intents/:id/messages` cursor
+pages behind «Показать более ранние» and renders oldest-first; every row carries its author (the
+intent's `IntentMessage.author`), «Intentra» for the assistant and an honest «Автор не указан» for
+a legacy row with no author, with the viewer's own marked «это я». The intent participants are
+derived server-side from the creator, the escalation answerers and the Front Office writers — no
+observers and no project-membership fan-out — and render through one `IntentParticipants`
+component also used by «Контекст». An open escalation is answered with a ready option or a
+free-text «Свой вариант» through one `EscalationAnswerForm` shared with the «Обзор» sheet. There is
+no reserved route and no drawer; a viewer gets the read-only history, and browser Back returns to
+the workspace.
 
 ## Intents index
 

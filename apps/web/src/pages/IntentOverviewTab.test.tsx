@@ -90,6 +90,55 @@ describe("IntentOverviewTab", () => {
     })
   })
 
+  it("answers an escalation with a custom variant from the overview sheet", async () => {
+    await i18n.changeLanguage("ru")
+    let answerBody: unknown = null
+    installApiMock(
+      routes({
+        [`POST /api/intents/${intentId}/answer`]: async (request: Request) => {
+          answerBody = await request.json()
+          return jsonResponse({
+            escalation: { ...escalation, status: "answered", answerOption: "custom" },
+            decision: { ...emptyEvidence.decisions[0], answer: "SQLite с WAL" },
+          })
+        },
+      }),
+    )
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}`)
+
+    await userEventApi.click(await screen.findByRole("button", { name: "Ответить" }))
+
+    const dialog = await screen.findByRole("dialog")
+    await userEventApi.click(within(dialog).getByRole("radio", { name: "Свой вариант" }))
+    await userEventApi.type(
+      within(dialog).getByRole("textbox", { name: "Свой вариант" }),
+      "SQLite с WAL",
+    )
+    await userEventApi.click(within(dialog).getByRole("button", { name: "Ответить" }))
+
+    await waitFor(() => {
+      expect(answerBody).toEqual({ escalationId, customAnswer: "SQLite с WAL" })
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+    expect(
+      screen.queryByRole("article", { name: "Какую базу использовать?" }),
+    ).toBeNull()
+  })
+
+  it("links to the front office page from the overview", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes())
+    renderApp(`/intents/${intentId}`)
+
+    const panel = await screen.findByRole("tabpanel")
+    const links = within(panel).getAllByRole("link", { name: "Front Office" })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute("href", `/intents/${intentId}/office`)
+  })
+
   it("sends acceptance to the acceptance tab", async () => {
     await i18n.changeLanguage("ru")
     installApiMock(

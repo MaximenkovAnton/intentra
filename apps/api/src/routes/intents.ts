@@ -33,6 +33,7 @@ import { HttpError } from '../errors.js';
 import {
   toEscalationDto,
   toFindingDto,
+  toIntentAuthorDto,
   toIntentDto,
   toIntentMessageDto,
   toJobDto,
@@ -50,6 +51,7 @@ import { escalations, findings, intents, jobs } from '../db/schema.js';
 import { readArtifactMeta } from '../intents/artifacts.js';
 import {
   intentOverview,
+  intentParticipants,
   listIntents,
   messageList,
   specVersionList,
@@ -197,16 +199,20 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       await expireDueEscalations(intentDeps, SYSTEM_ACTOR, intent);
-      const open = await deps.db
-        .select()
-        .from(escalations)
-        .where(and(eq(escalations.intentId, intent.id), eq(escalations.status, 'open')))
-        .orderBy(desc(escalations.createdAt));
-      const meta = await readArtifactMeta(deps.db, intent.id, INTENT_CARD_ARTIFACT);
+      const [open, meta, participants] = await Promise.all([
+        deps.db
+          .select()
+          .from(escalations)
+          .where(and(eq(escalations.intentId, intent.id), eq(escalations.status, 'open')))
+          .orderBy(desc(escalations.createdAt)),
+        readArtifactMeta(deps.db, intent.id, INTENT_CARD_ARTIFACT),
+        intentParticipants(deps.db, intent),
+      ]);
       const card = meta === null ? null : IntentCardSchema.safeParse(meta);
       return {
         intent: toIntentDto(intent),
         card: card !== null && card.success ? card.data : null,
+        participants: [...participants],
         openEscalations: open.map(toEscalationDto),
       };
     },
@@ -238,7 +244,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
         request.body,
       );
       reply.status(201);
-      return toIntentMessageDto(message);
+      return toIntentMessageDto(message, toIntentAuthorDto(user));
     },
   );
 
