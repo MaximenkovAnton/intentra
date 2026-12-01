@@ -1,4 +1,4 @@
-import type { Agent, Skill } from "../api/types"
+import type { Agent, Runner, RunnerDetail, RunnerSummary, Skill } from "../api/types"
 
 export const userId = "00000000-0000-4000-8000-000000000002"
 export const projectId = "00000000-0000-4000-8000-000000000001"
@@ -290,7 +290,7 @@ const activeJob = {
   stage: "build",
   status: "running",
   startedAt: isoNow,
-}
+} as const
 
 export const alphaContextProject = {
   id: projectId,
@@ -316,7 +316,7 @@ export const meContext = {
 
 export const adminMeContext = { ...meContext, user: adminUser }
 
-export const runner = {
+export const runner: Runner = {
   id: runnerId,
   name: "build-box",
   ownerUserId: userId,
@@ -324,6 +324,12 @@ export const runner = {
   arch: "x64",
   version: "1.4.0",
   capabilities: [],
+  adapters: [],
+  maxConcurrentJobs: null,
+  cpuCores: null,
+  cpuLoadPercent: null,
+  memoryUsedBytes: null,
+  memoryTotalBytes: null,
   status: "online",
   lastSeenAt: twoMinutesAgo(),
   revokedAt: null,
@@ -334,19 +340,21 @@ export const runner = {
   lastUpdate: null,
 }
 
-export const runnerSummary = {
+export const runnerSummary: RunnerSummary = {
   ...runner,
+  ownerName: "Ada Lovelace",
   lastSeenAt: twoMinutesAgo(),
   projectKeys: ["alpha"],
   activeJob,
 }
 
-export const runnerList = { items: [runner], nextCursor: null }
+export const runnerList = { items: [runnerSummary], nextCursor: null }
 
 export const runnerSummaryList = { items: [runnerSummary], nextCursor: null }
 
-export const runnerDetail = {
+export const runnerDetail: RunnerDetail = {
   runner,
+  ownerName: "Ada Lovelace",
   projectKeys: ["alpha"],
   activeJob,
   lastJob: null,

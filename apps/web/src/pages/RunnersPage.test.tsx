@@ -2,6 +2,7 @@ import { configure, fireEvent, screen, waitFor, within } from "@testing-library/
 
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
+import type { RunnerSummary } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
@@ -13,6 +14,7 @@ import {
   runnerDetail,
   runnerId,
   runnerList,
+  runnerSummary,
   user,
 } from "../test/fixtures"
 import { installShellApi } from "../test/miniRouter"
@@ -135,6 +137,9 @@ describe("RunnersPage", () => {
     expect(screen.queryByRole("button", { name: "Переименовать" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Новый токен" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Отозвать" })).toBeNull()
+    expect(screen.queryByText("Пин версии")).toBeNull()
+    expect(screen.queryByText("Обновление")).toBeNull()
+    expect(screen.queryByText("Автообновление")).toBeNull()
     expect(screen.getByText("Только просмотр")).toBeInTheDocument()
   })
 
@@ -272,6 +277,153 @@ describe("RunnersPage", () => {
 
     await waitFor(() => {
       expect(countPath(fetchMock, "/api/runners")).toBe(2)
+    })
+  })
+
+  it("groups runners by owner with the caller first and online before offline", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const own = (id: string, name: string, status: RunnerSummary["status"] = "online"): RunnerSummary => ({
+      ...runnerSummary,
+      id,
+      name,
+      status,
+      ownerUserId: user.id,
+      ownerName: "Яна",
+    })
+    const other = (id: string, name: string, ownerName: string): RunnerSummary => ({
+      ...runnerSummary,
+      id,
+      name,
+      ownerUserId: `${id}-owner`,
+      ownerName,
+    })
+    installApiMock({
+      ...shellRoutes(),
+      "GET /api/runners": () =>
+        jsonResponse({
+          items: [
+            other("boris-1", "boris-runner", "Борис"),
+            own("own-build", "build-box", "offline"),
+            other("anna-1", "anna-runner", "Анна"),
+            own("own-laptop", "laptop"),
+            own("own-desk", "desk"),
+          ],
+          nextCursor: null,
+        }),
+    })
+    renderApp("/runners")
+
+    expect(await screen.findByText("desk")).toBeInTheDocument()
+    expect(
+      [...document.querySelectorAll(".runner-owner-group__title")].map((element) => element.textContent),
+    ).toEqual(["Вы", "Анна", "Борис"])
+    const ownGroup = document.querySelector(".runner-owner-group")
+    if (ownGroup === null) throw new Error("the own owner group is absent")
+    expect(
+      within(ownGroup as HTMLElement)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["desk", "laptop", "build-box"])
+  })
+
+  it("shows the active job title on a grouped runner card", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock(runnerRoutes())
+    renderApp("/runners")
+
+    expect(await screen.findByText("Активная задача")).toBeInTheDocument()
+    expect(screen.getByText("Хранить интенты")).toBeInTheDocument()
+  })
+
+  it("keeps revoked runners out of the owner groups and in one collapsed section", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const revokedOwn = (id: string): RunnerSummary => ({
+      ...runnerSummary,
+      id,
+      name: id,
+      ownerUserId: user.id,
+      ownerName: "Яна",
+      status: "online",
+      revokedAt: new Date().toISOString(),
+    })
+    const foreign = (id: string, ownerUserId: string, ownerName: string, revoked: boolean): RunnerSummary => ({
+      ...runnerSummary,
+      id,
+      name: id,
+      ownerUserId,
+      ownerName,
+      status: "online",
+      revokedAt: revoked ? new Date().toISOString() : null,
+    })
+    installApiMock({
+      ...shellRoutes(),
+      "GET /api/runners": () =>
+        jsonResponse({
+          items: [
+            foreign("anna-active", "anna-owner", "Анна", false),
+            revokedOwn("old-box"),
+            revokedOwn("old-desk"),
+            foreign("old-anna", "anna-owner", "Анна", true),
+          ],
+          nextCursor: null,
+        }),
+    })
+    renderApp("/runners")
+
+    expect(await screen.findByText("anna-active")).toBeInTheDocument()
+    const details = document.querySelectorAll("details.runner-revoked")
+    expect(details).toHaveLength(1)
+    const revokedDetails = details[0] as HTMLDetailsElement
+    expect(revokedDetails.open).toBe(false)
+    expect(revokedDetails.querySelector("summary")?.textContent).toBe("Отозванные")
+
+    const groups = document.querySelectorAll(".runner-owner-group")
+    expect(groups).toHaveLength(1)
+    const groupText = [...groups].map((element) => element.textContent ?? "").join(" ")
+    for (const name of ["old-box", "old-desk", "old-anna"]) {
+      expect(groupText).not.toContain(name)
+    }
+    const lastGroup = groups[groups.length - 1] as HTMLElement
+    expect(
+      lastGroup.compareDocumentPosition(revokedDetails) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(revokedDetails.closest(".runner-owner-group")).toBeNull()
+
+    expect(within(revokedDetails).getAllByText("Отозван")).toHaveLength(3)
+    const revokedText = revokedDetails.textContent ?? ""
+    for (const literal of ["old-box", "old-desk", "old-anna", "Детали", "Только просмотр"]) {
+      expect(revokedText).toContain(literal)
+    }
+    expect(revokedText).not.toContain("Онлайн")
+    for (const label of ["Переименовать", "Новый токен", "Отозвать", "Обновление", "Автообновление"]) {
+      expect(screen.queryByText(label)).toBeNull()
+    }
+  })
+
+  it("tells the caller when only the first page of runners is shown", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...shellRoutes(),
+      "GET /api/runners": () => jsonResponse({ items: [runnerSummary], nextCursor: "cursor-1" }),
+    })
+    const view = renderApp("/runners")
+
+    expect(await screen.findByText("Показаны первые 50")).toBeInTheDocument()
+    view.unmount()
+
+    installShellApi()
+    installApiMock({
+      ...shellRoutes(),
+      "GET /api/runners": () => jsonResponse({ items: [runnerSummary], nextCursor: null }),
+    })
+    renderApp("/runners")
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByText("Показаны первые 50")).toBeNull()
     })
   })
 

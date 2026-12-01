@@ -52,10 +52,10 @@ These are the routes registered in `src/router.tsx`:
 | `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
 | `/projects/:key/settings` | project settings tab | `GET/PATCH /api/projects/:key` |
-| `/projects/:key/runners` | project runners tab | `GET /api/projects/:key/runners`, registration-token mutation |
+| `/projects/:key/runners` | project runners tab grouped by owner with a collapsed «Отозванные» section | `GET /api/projects/:key/runners`, registration-token mutation |
 | `/projects/:key/intents` | redirects to `/intents?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
-| `/runners` (`?runner=`) | all runners available to the user; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
+| `/runners` (`?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners` (summary with `ownerName` and telemetry), `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
 | `/memory` (`?project=`) | memory entry: project rows through the shared `IntentRow`, then per-project search, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail | `GET /api/projects`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search` |
 | `/settings` | profile, the IANA time zone, language, theme, the animation preference and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
@@ -110,7 +110,8 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
-| `GET /api/runners/:id` | runner detail scoped to the caller's projects; `PATCH /api/runners/:id` renames it for the runner owner only |
+| `GET /api/runners` | one summary statement over the caller's runners: `ownerName`, caller-visible `projectKeys`/`activeJob`, `adapters` and the reported telemetry, plus one batched releases query |
+| `GET /api/runners/:id` | runner detail scoped to the caller's projects with `ownerName`; `PATCH /api/runners/:id` renames it for the runner owner only |
 | `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |

@@ -21,7 +21,6 @@ import type {
   NotificationReadAll,
   RenameRunnerInput,
   RunnerDetail,
-  RunnerList,
   RunnerSummaryList,
   SkillList,
   SpecVersionList,
@@ -162,7 +161,7 @@ export const useSearch = (query: string) => {
 }
 
 export const useRunnerList = () =>
-  useQuery<RunnerList>({
+  useQuery<RunnerSummaryList>({
     queryKey: readModelKeys.runners,
     queryFn: () => unwrapResponse(api.GET("/api/runners")),
   })

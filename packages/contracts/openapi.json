@@ -486,6 +486,63 @@
               "type": "string"
             }
           },
+          "adapters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            },
+            "default": []
+          },
+          "maxConcurrentJobs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "cpuCores": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "cpuLoadPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "memoryUsedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "memoryTotalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -579,6 +636,11 @@
           "arch",
           "version",
           "capabilities",
+          "maxConcurrentJobs",
+          "cpuCores",
+          "cpuLoadPercent",
+          "memoryUsedBytes",
+          "memoryTotalBytes",
           "status",
           "lastSeenAt",
           "revokedAt",
@@ -622,6 +684,63 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "adapters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ]
+                  },
+                  "default": []
+                },
+                "maxConcurrentJobs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuCores": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuLoadPercent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "memoryUsedBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "memoryTotalBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
                 },
                 "status": {
                   "type": "string",
@@ -716,6 +835,11 @@
                 "arch",
                 "version",
                 "capabilities",
+                "maxConcurrentJobs",
+                "cpuCores",
+                "cpuLoadPercent",
+                "memoryUsedBytes",
+                "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
                 "revokedAt",
@@ -6206,6 +6330,63 @@
               "type": "string"
             }
           },
+          "adapters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            },
+            "default": []
+          },
+          "maxConcurrentJobs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "cpuCores": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "cpuLoadPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "memoryUsedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "memoryTotalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -6290,6 +6471,9 @@
             ],
             "additionalProperties": false
           },
+          "ownerName": {
+            "type": "string"
+          },
           "projectKeys": {
             "type": "array",
             "items": {
@@ -6369,6 +6553,11 @@
           "arch",
           "version",
           "capabilities",
+          "maxConcurrentJobs",
+          "cpuCores",
+          "cpuLoadPercent",
+          "memoryUsedBytes",
+          "memoryTotalBytes",
           "status",
           "lastSeenAt",
           "revokedAt",
@@ -6377,6 +6566,7 @@
           "latestVersion",
           "updateAvailable",
           "lastUpdate",
+          "ownerName",
           "projectKeys",
           "activeJob"
         ]
@@ -6414,6 +6604,63 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "adapters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ]
+                  },
+                  "default": []
+                },
+                "maxConcurrentJobs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuCores": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuLoadPercent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "memoryUsedBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "memoryTotalBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
                 },
                 "status": {
                   "type": "string",
@@ -6499,6 +6746,9 @@
                   ],
                   "additionalProperties": false
                 },
+                "ownerName": {
+                  "type": "string"
+                },
                 "projectKeys": {
                   "type": "array",
                   "items": {
@@ -6578,6 +6828,11 @@
                 "arch",
                 "version",
                 "capabilities",
+                "maxConcurrentJobs",
+                "cpuCores",
+                "cpuLoadPercent",
+                "memoryUsedBytes",
+                "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
                 "revokedAt",
@@ -6586,6 +6841,7 @@
                 "latestVersion",
                 "updateAvailable",
                 "lastUpdate",
+                "ownerName",
                 "projectKeys",
                 "activeJob"
               ]
@@ -6634,6 +6890,63 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "adapters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ]
+                },
+                "default": []
+              },
+              "maxConcurrentJobs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "cpuCores": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "cpuLoadPercent": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "memoryUsedBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "memoryTotalBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
               },
               "status": {
                 "type": "string",
@@ -6728,6 +7041,11 @@
               "arch",
               "version",
               "capabilities",
+              "maxConcurrentJobs",
+              "cpuCores",
+              "cpuLoadPercent",
+              "memoryUsedBytes",
+              "memoryTotalBytes",
               "status",
               "lastSeenAt",
               "revokedAt",
@@ -6737,6 +7055,9 @@
               "updateAvailable",
               "lastUpdate"
             ]
+          },
+          "ownerName": {
+            "type": "string"
           },
           "projectKeys": {
             "type": "array",
@@ -6936,6 +7257,7 @@
         },
         "required": [
           "runner",
+          "ownerName",
           "projectKeys",
           "activeJob",
           "lastJob",
@@ -7716,6 +8038,63 @@
                     "type": "string"
                   }
                 },
+                "adapters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ]
+                  },
+                  "default": []
+                },
+                "maxConcurrentJobs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuCores": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuLoadPercent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "memoryUsedBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "memoryTotalBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -7800,6 +8179,9 @@
                   ],
                   "additionalProperties": false
                 },
+                "ownerName": {
+                  "type": "string"
+                },
                 "projectKeys": {
                   "type": "array",
                   "items": {
@@ -7879,6 +8261,11 @@
                 "arch",
                 "version",
                 "capabilities",
+                "maxConcurrentJobs",
+                "cpuCores",
+                "cpuLoadPercent",
+                "memoryUsedBytes",
+                "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
                 "revokedAt",
@@ -7887,6 +8274,7 @@
                 "latestVersion",
                 "updateAvailable",
                 "lastUpdate",
+                "ownerName",
                 "projectKeys",
                 "activeJob"
               ]
@@ -10922,6 +11310,63 @@
                               "type": "string"
                             }
                           },
+                          "adapters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            },
+                            "default": []
+                          },
+                          "maxConcurrentJobs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuCores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuLoadPercent": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "memoryUsedBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
+                          "memoryTotalBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -11006,6 +11451,9 @@
                             ],
                             "additionalProperties": false
                           },
+                          "ownerName": {
+                            "type": "string"
+                          },
                           "projectKeys": {
                             "type": "array",
                             "items": {
@@ -11085,6 +11533,11 @@
                           "arch",
                           "version",
                           "capabilities",
+                          "maxConcurrentJobs",
+                          "cpuCores",
+                          "cpuLoadPercent",
+                          "memoryUsedBytes",
+                          "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
                           "revokedAt",
@@ -11093,6 +11546,7 @@
                           "latestVersion",
                           "updateAvailable",
                           "lastUpdate",
+                          "ownerName",
                           "projectKeys",
                           "activeJob"
                         ]
@@ -12701,6 +13155,63 @@
                               "type": "string"
                             }
                           },
+                          "adapters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            },
+                            "default": []
+                          },
+                          "maxConcurrentJobs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuCores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuLoadPercent": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "memoryUsedBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
+                          "memoryTotalBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -12784,6 +13295,79 @@
                               "createdAt"
                             ],
                             "additionalProperties": false
+                          },
+                          "ownerName": {
+                            "type": "string"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
+                          "activeJob": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "intentId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "intentTitle": {
+                                "type": "string"
+                              },
+                              "stage": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "enum": [
+                                  "intake",
+                                  "spec",
+                                  "spec_critic",
+                                  "plan",
+                                  "build",
+                                  "review",
+                                  "verify",
+                                  "accept",
+                                  null
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "queued",
+                                  "offered",
+                                  "running",
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled",
+                                  "expired"
+                                ]
+                              },
+                              "startedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "intentId",
+                              "intentTitle",
+                              "stage",
+                              "status",
+                              "startedAt"
+                            ]
                           }
                         },
                         "required": [
@@ -12794,6 +13378,11 @@
                           "arch",
                           "version",
                           "capabilities",
+                          "maxConcurrentJobs",
+                          "cpuCores",
+                          "cpuLoadPercent",
+                          "memoryUsedBytes",
+                          "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
                           "revokedAt",
@@ -12801,7 +13390,10 @@
                           "autoUpdate",
                           "latestVersion",
                           "updateAvailable",
-                          "lastUpdate"
+                          "lastUpdate",
+                          "ownerName",
+                          "projectKeys",
+                          "activeJob"
                         ]
                       }
                     },
@@ -12941,6 +13533,63 @@
                               "type": "string"
                             }
                           },
+                          "adapters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            },
+                            "default": []
+                          },
+                          "maxConcurrentJobs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuCores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuLoadPercent": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "memoryUsedBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
+                          "memoryTotalBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -13025,6 +13674,9 @@
                             ],
                             "additionalProperties": false
                           },
+                          "ownerName": {
+                            "type": "string"
+                          },
                           "projectKeys": {
                             "type": "array",
                             "items": {
@@ -13104,6 +13756,11 @@
                           "arch",
                           "version",
                           "capabilities",
+                          "maxConcurrentJobs",
+                          "cpuCores",
+                          "cpuLoadPercent",
+                          "memoryUsedBytes",
+                          "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
                           "revokedAt",
@@ -13112,6 +13769,7 @@
                           "latestVersion",
                           "updateAvailable",
                           "lastUpdate",
+                          "ownerName",
                           "projectKeys",
                           "activeJob"
                         ]
@@ -13658,6 +14316,63 @@
                             "type": "string"
                           }
                         },
+                        "adapters": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ]
+                          },
+                          "default": []
+                        },
+                        "maxConcurrentJobs": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1
+                        },
+                        "cpuCores": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1
+                        },
+                        "cpuLoadPercent": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "memoryUsedBytes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "memoryTotalBytes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -13751,6 +14466,11 @@
                         "arch",
                         "version",
                         "capabilities",
+                        "maxConcurrentJobs",
+                        "cpuCores",
+                        "cpuLoadPercent",
+                        "memoryUsedBytes",
+                        "memoryTotalBytes",
                         "status",
                         "lastSeenAt",
                         "revokedAt",
@@ -13760,6 +14480,9 @@
                         "updateAvailable",
                         "lastUpdate"
                       ]
+                    },
+                    "ownerName": {
+                      "type": "string"
                     },
                     "projectKeys": {
                       "type": "array",
@@ -13959,6 +14682,7 @@
                   },
                   "required": [
                     "runner",
+                    "ownerName",
                     "projectKeys",
                     "activeJob",
                     "lastJob",
@@ -14120,6 +14844,63 @@
                         "type": "string"
                       }
                     },
+                    "adapters": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      },
+                      "default": []
+                    },
+                    "maxConcurrentJobs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1
+                    },
+                    "cpuCores": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1
+                    },
+                    "cpuLoadPercent": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "memoryUsedBytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "memoryTotalBytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -14213,6 +14994,11 @@
                     "arch",
                     "version",
                     "capabilities",
+                    "maxConcurrentJobs",
+                    "cpuCores",
+                    "cpuLoadPercent",
+                    "memoryUsedBytes",
+                    "memoryTotalBytes",
                     "status",
                     "lastSeenAt",
                     "revokedAt",

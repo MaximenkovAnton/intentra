@@ -479,6 +479,97 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return row;
   };
 
+  it('stores the hello max concurrency and cpu cores', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    mock.send({ ...HELLO, maxConcurrentJobs: 4, cpuCores: 8 });
+
+    await expect
+      .poll(async () => {
+        const detail = await harness.app.inject({
+          method: 'GET',
+          url: `/api/runners/${mock.runnerId}`,
+          headers: cookie,
+        });
+        return detail.json<{ runner: { maxConcurrentJobs: number | null; cpuCores: number | null } }>()
+          .runner;
+      })
+      .toMatchObject({ maxConcurrentJobs: 4, cpuCores: 8 });
+  });
+
+  it('stores the adapter labels the hello reports', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    mock.send({ ...HELLO, adapters: [{ id: 'cli', label: 'CLI (codex)' }] });
+
+    await expect
+      .poll(async () => {
+        const detail = await harness.app.inject({
+          method: 'GET',
+          url: `/api/runners/${mock.runnerId}`,
+          headers: cookie,
+        });
+        return detail.json<{
+          runner: { adapters: unknown; capabilities: unknown };
+        }>().runner;
+      })
+      .toMatchObject({
+        adapters: [{ id: 'cli', label: 'CLI (codex)' }],
+        capabilities: ['cli'],
+      });
+  });
+
+  it('stores the heartbeat telemetry and clears each omitted field', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const detail = async () => {
+      const response = await harness.app.inject({
+        method: 'GET',
+        url: `/api/runners/${mock.runnerId}`,
+        headers: cookie,
+      });
+      return response.json<{
+        runner: {
+          cpuLoadPercent: number | null;
+          memoryUsedBytes: number | null;
+          memoryTotalBytes: number | null;
+        };
+      }>().runner;
+    };
+    const heartbeat = (extra: WsMessage): WsMessage => ({
+      type: 'heartbeat',
+      activeJobs: 0,
+      lastSeenAt: new Date().toISOString(),
+      ...extra,
+    });
+
+    mock.send(
+      heartbeat({
+        cpuLoadPercent: 42,
+        memoryUsedBytes: 8589934592,
+        memoryTotalBytes: 17179869184,
+      }),
+    );
+    await expect.poll(detail).toMatchObject({
+      cpuLoadPercent: 42,
+      memoryUsedBytes: 8589934592,
+      memoryTotalBytes: 17179869184,
+    });
+
+    mock.send(heartbeat({ cpuLoadPercent: 7 }));
+    await expect
+      .poll(detail)
+      .toMatchObject({ cpuLoadPercent: 7, memoryUsedBytes: null, memoryTotalBytes: null });
+
+    mock.send(heartbeat({ cpuLoadPercent: 0 }));
+    await expect.poll(detail).toMatchObject({ cpuLoadPercent: 0 });
+
+    mock.send(heartbeat({}));
+    await expect
+      .poll(detail)
+      .toMatchObject({ cpuLoadPercent: null, memoryUsedBytes: null, memoryTotalBytes: null });
+  });
+
   it(
     'drives intent, spec, critic, plan, build, review, verify and accept through a mock runner',
     async () => {

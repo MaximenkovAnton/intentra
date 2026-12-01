@@ -619,4 +619,66 @@ describe.skipIf(!hasDatabase)('migration client', () => {
       await pool.end();
     }
   });
+
+  it('applies, rolls back and re-applies the runner telemetry migration 0009', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    const telemetryColumns = [
+      'adapters',
+      'max_concurrent_jobs',
+      'cpu_cores',
+      'cpu_load_percent',
+      'memory_used_bytes',
+      'memory_total_bytes',
+    ];
+    const readColumns = async (): Promise<CatalogueColumn[]> => {
+      const result = await pool.query<CatalogueColumn>(
+        `select column_name, udt_name, is_nullable, column_default
+           from information_schema.columns
+          where table_schema = 'public' and table_name = 'runners'
+            and column_name = any($1::text[])
+          order by ordinal_position`,
+        [telemetryColumns],
+      );
+      return result.rows;
+    };
+    try {
+      expect(
+        (await readColumns()).map(
+          (column) =>
+            `${column.column_name} ${column.udt_name} ${column.is_nullable} ${column.column_default ?? '∅'}`,
+        ),
+      ).toEqual([
+        "adapters jsonb NO '[]'::jsonb",
+        'max_concurrent_jobs int4 YES ∅',
+        'cpu_cores int4 YES ∅',
+        'cpu_load_percent int4 YES ∅',
+        'memory_used_bytes int8 YES ∅',
+        'memory_total_bytes int8 YES ∅',
+      ]);
+
+      const migrationFiles = readdirSync(drizzleDir)
+        .filter((name) => /^0009_.*\.sql$/.test(name))
+        .sort();
+      expect(migrationFiles).toHaveLength(1);
+      const [migrationFile] = migrationFiles;
+      if (migrationFile === undefined) throw new Error('no 0009_*.sql migration found');
+      const upSql = readFileSync(join(drizzleDir, migrationFile), 'utf8');
+      const statements = upStatements(upSql);
+      expect(statements).toHaveLength(6);
+
+      const downSql = readFileSync(
+        join(drizzleDir, 'rollback', '0009_runners_telemetry.down.sql'),
+        'utf8',
+      );
+      const down = downStatements(downSql);
+      expect(down[0]).toBe("SET lock_timeout = '10s';");
+      for (const statement of down) await pool.query(statement);
+      expect(await readColumns()).toEqual([]);
+
+      for (const statement of statements) await pool.query(statement);
+      expect(await readColumns()).toHaveLength(telemetryColumns.length);
+    } finally {
+      await pool.end();
+    }
+  });
 });

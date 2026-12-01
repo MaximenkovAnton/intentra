@@ -9,6 +9,30 @@ const readDoc = (relativePath: string): string =>
   readFileSync(join(repoRoot, relativePath), "utf8")
 
 describe("repository documentation", () => {
+  it("documents the runner ownership, telemetry and revoked section", () => {
+    const runners = readDoc("docs/capabilities/web-runners.md")
+    const projectWorkspace = readDoc("docs/capabilities/web-project-workspace.md")
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adr = readDoc("docs/adr/0011-runner-ownership-and-telemetry.md")
+
+    for (const literal of [
+      "ownerName",
+      "maxConcurrentJobs",
+      "cpuLoadPercent",
+      "Отозванные",
+      "RunnerOwnerGroups",
+      "/api/runners",
+      "web-project-workspace",
+    ]) {
+      expect(runners).toContain(literal)
+    }
+    expect(projectWorkspace).toContain("RunnerOwnerGroups")
+    expect(projectWorkspace).toContain("Отозванные")
+    expect(webUi).toContain("GET /api/runners")
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("protocol-1")
+  })
+
   it("documents the foundation contract and decisions", () => {
     const agents = readDoc("AGENTS.md")
     const adr = readDoc("docs/adr/0001-pulse-design-foundation.md")

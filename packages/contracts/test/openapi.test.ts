@@ -358,6 +358,26 @@ describe('OpenAPI 3.1 document', () => {
     );
   });
 
+  it('exposes the runner summary and telemetry fields in the committed artifacts', () => {
+    const runner = document.components?.schemas?.Runner;
+    expect(runner).toEqual(
+      expect.objectContaining({
+        properties: expect.objectContaining({
+          adapters: expect.anything(),
+          maxConcurrentJobs: expect.anything(),
+          cpuLoadPercent: expect.anything(),
+          memoryTotalBytes: expect.anything(),
+        }),
+      }),
+    );
+    const summary = document.components?.schemas?.RunnerSummary;
+    expect(summary).toEqual(
+      expect.objectContaining({ properties: expect.objectContaining({ ownerName: expect.anything() }) }),
+    );
+    const webTypes = read('apps/web/src/api/schema.d.ts');
+    expect(webTypes).toContain('ownerName');
+  });
+
   it('keeps the committed openapi.json in sync with the generator', () => {
     const committed = readFileSync(fileURLToPath(new URL('../openapi.json', import.meta.url)), 'utf8');
     expect(committed).toBe(`${JSON.stringify(document, null, 2)}\n`);

@@ -114,6 +114,9 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
         os: message.os,
         arch: message.arch,
         capabilities: message.adapters.map((adapter) => adapter.id),
+        adapters: message.adapters,
+        maxConcurrentJobs: message.maxConcurrentJobs ?? null,
+        cpuCores: message.cpuCores ?? null,
         status: 'online',
         lastSeenAt: deps.now(),
       })
@@ -129,10 +132,20 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     if (handler) await handler.onReady(connection.runnerId);
   };
 
-  const handleHeartbeat = async (connection: Connection): Promise<void> => {
+  const handleHeartbeat = async (
+    connection: Connection,
+    message: RunnerToCenterMessage,
+  ): Promise<void> => {
+    if (message.type !== 'heartbeat') return;
     await deps.db
       .update(runners)
-      .set({ status: 'online', lastSeenAt: deps.now() })
+      .set({
+        status: 'online',
+        lastSeenAt: deps.now(),
+        cpuLoadPercent: message.cpuLoadPercent ?? null,
+        memoryUsedBytes: message.memoryUsedBytes ?? null,
+        memoryTotalBytes: message.memoryTotalBytes ?? null,
+      })
       .where(eq(runners.id, connection.runnerId));
   };
 
@@ -180,7 +193,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
       return;
     }
     if (message.type === 'heartbeat') {
-      await handleHeartbeat(connection);
+      await handleHeartbeat(connection, message);
       return;
     }
     if (!connection.hello) {

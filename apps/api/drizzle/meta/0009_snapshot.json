@@ -1,5 +1,5 @@
 {
-  "id": "de5cad77-50ef-4788-8147-1e73ecbae569",
+  "id": "27a44f3c-648e-4fff-9954-4d5b787e5709",
   "prevId": "b0ba86ff-4851-4adf-82f8-9e3553415ddf",
   "version": "7",
   "dialect": "postgresql",
@@ -825,12 +825,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "answer_custom": {
-          "name": "answer_custom",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "answer_note": {
           "name": "answer_note",
           "type": "text",
@@ -1165,12 +1159,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "author_user_id": {
-          "name": "author_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1214,19 +1202,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "intent_messages_author_user_id_users_id_fk": {
-          "name": "intent_messages_author_user_id_users_id_fk",
-          "tableFrom": "intent_messages",
-          "tableTo": "users",
-          "columnsFrom": [
-            "author_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -3554,6 +3529,43 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "adapters": {
+          "name": "adapters",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "max_concurrent_jobs": {
+          "name": "max_concurrent_jobs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cpu_cores": {
+          "name": "cpu_cores",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cpu_load_percent": {
+          "name": "cpu_load_percent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "memory_used_bytes": {
+          "name": "memory_used_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "memory_total_bytes": {
+          "name": "memory_total_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "status": {
           "name": "status",

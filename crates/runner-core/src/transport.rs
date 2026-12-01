@@ -15,6 +15,7 @@ use crate::protocol::{
     AdapterInfo, CenterMessage, Heartbeat, Hello, JobAccepted, JobDeclined, JobHeartbeat,
     PROTOCOL_VERSION, RunnerMessage, TokenRotate,
 };
+use crate::telemetry::{self, Telemetry};
 use crate::token::{self, StoredToken};
 use crate::util::now_iso;
 
@@ -30,6 +31,7 @@ pub struct ClientConfig {
     pub adapters: Vec<AdapterInfo>,
     pub workspaces: Vec<String>,
     pub heartbeat_seconds: u64,
+    pub max_concurrent_jobs: u32,
     pub hello: Option<watch::Sender<bool>>,
 }
 
@@ -49,6 +51,7 @@ impl ClientConfig {
             adapters,
             workspaces,
             heartbeat_seconds: DEFAULT_HEARTBEAT_SECONDS,
+            max_concurrent_jobs: crate::config::DEFAULT_MAX_CONCURRENT_JOBS,
             hello: None,
         }
     }
@@ -140,6 +143,8 @@ async fn session(
             arch: std::env::consts::ARCH.to_string(),
             adapters: config.adapters.clone(),
             workspaces: config.workspaces.clone(),
+            max_concurrent_jobs: Some(config.max_concurrent_jobs),
+            cpu_cores: Some(telemetry::cpu_cores()),
         }),
     )
     .await?;
@@ -258,10 +263,19 @@ async fn send(sink: &mut Sink, message: &RunnerMessage) -> Result<(), TransportE
 }
 
 fn heartbeat(jobs: &JobManager) -> RunnerMessage {
-    RunnerMessage::Heartbeat(Heartbeat {
+    heartbeat_with(jobs, telemetry::read())
+}
+
+fn heartbeat_with(jobs: &JobManager, telemetry_value: Option<Telemetry>) -> RunnerMessage {
+    let mut heartbeat = Heartbeat {
         active_jobs: jobs.active_jobs(),
         last_seen_at: now_iso(),
-    })
+        cpu_load_percent: None,
+        memory_used_bytes: None,
+        memory_total_bytes: None,
+    };
+    telemetry::attach(telemetry_value, &mut heartbeat);
+    RunnerMessage::Heartbeat(heartbeat)
 }
 
 #[cfg(test)]
@@ -361,7 +375,9 @@ mod tests {
             seen
         });
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let client = tokio::spawn(run(client_config(addr, &workspace), jobs, shutdown_rx));
+        let mut config = client_config(addr, &workspace);
+        config.max_concurrent_jobs = 4;
+        let client = tokio::spawn(run(config, jobs, shutdown_rx));
         let seen = tokio::time::timeout(Duration::from_secs(20), server)
             .await
             .expect("mock center receives a job result")
@@ -370,7 +386,17 @@ mod tests {
         assert_eq!(hello.len(), 1);
         assert_eq!(hello[0]["protocolVersion"], 1);
         assert_eq!(hello[0]["adapters"][0]["id"], "mock");
-        assert!(!find(&seen, "heartbeat").is_empty());
+        assert_eq!(hello[0]["maxConcurrentJobs"], 4);
+        assert!(hello[0]["cpuCores"].as_u64().unwrap_or(0) >= 1);
+        let heartbeats = find(&seen, "heartbeat");
+        assert!(!heartbeats.is_empty());
+        let heartbeat = heartbeats[0];
+        assert!(heartbeat["cpuLoadPercent"].as_u64().unwrap_or(101) <= 100);
+        let memory_total = heartbeat["memoryTotalBytes"]
+            .as_u64()
+            .expect("the heartbeat carries the host memory total");
+        assert!(memory_total > 0);
+        assert!(heartbeat["memoryUsedBytes"].as_u64().unwrap_or(0) <= memory_total);
         assert_eq!(find(&seen, "job.accept")[0]["jobId"], "job-1");
         let statuses: Vec<&str> = find(&seen, "job.status")
             .iter()
@@ -391,6 +417,17 @@ mod tests {
             .expect("runner stops after shutdown")
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn unavailable_telemetry_is_omitted_from_the_heartbeat() {
+        let (_dir, jobs) = manager(vec![Arc::new(MockAdapter::default())]).await;
+        let wire = serde_json::to_value(heartbeat_with(&jobs, None)).unwrap();
+        assert!(wire.get("cpuLoadPercent").is_none());
+        assert!(wire.get("memoryUsedBytes").is_none());
+        assert!(wire.get("memoryTotalBytes").is_none());
+        assert_eq!(wire["type"], "heartbeat");
+        assert_eq!(wire["activeJobs"], json!(0));
     }
 
     #[tokio::test]

@@ -117,3 +117,39 @@ test("Viktor finds the failed gate on the runner and sends the intent to rework"
 
   expectNoConsoleErrors(consoleErrors)
 })
+
+test("keeps the runner groups on one column without horizontal overflow on a phone", async ({
+  page,
+}) => {
+  const consoleErrors = collectConsoleErrors(page)
+  await installPulseApi(page, { role: "owner", signedIn: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  const assertNoOverflow = async (): Promise<void> => {
+    const overflow = await page.evaluate(() => {
+      const containers = [...document.querySelectorAll(".runner-owner-group, .p-screen__cards")]
+      return {
+        containers: containers.map(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+        document:
+          document.documentElement.scrollWidth === document.documentElement.clientWidth,
+      }
+    })
+    expect(overflow.containers.every(Boolean)).toBe(true)
+    expect(overflow.document).toBe(true)
+  }
+
+  await page.goto("/runners")
+  await expect(page.getByRole("heading", { name: "Runner’ы" })).toBeVisible()
+  await expect(page.getByText("Вы", { exact: true })).toBeVisible()
+  await expect(page.getByText("Отозванные", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Ещё" })).toBeVisible()
+  await assertNoOverflow()
+
+  await page.goto("/projects/alpha/runners")
+  await expect(page.getByText("macbook-antona")).toBeVisible()
+  await assertNoOverflow()
+
+  expectNoConsoleErrors(consoleErrors)
+})

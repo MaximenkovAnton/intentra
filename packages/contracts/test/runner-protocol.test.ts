@@ -56,6 +56,26 @@ describe('runner WS protocol', () => {
     expect(PROTOCOL_VERSION).toBe(1);
   });
 
+  it('parses a protocol-1 heartbeat without telemetry and a hello with it', () => {
+    expect(PROTOCOL_VERSION).toBe(1);
+    const hello = RunnerToCenterMessageSchema.parse(fixture('hello.json'));
+    if (hello.type !== 'hello') throw new Error('hello.json must parse as hello');
+    expect(hello.maxConcurrentJobs).toBe(4);
+    expect(hello.cpuCores).toBe(8);
+    const heartbeat = RunnerToCenterMessageSchema.parse(fixture('heartbeat.json'));
+    if (heartbeat.type !== 'heartbeat') throw new Error('heartbeat.json must parse as heartbeat');
+    expect(heartbeat.cpuLoadPercent).toBe(41);
+    const old = RunnerToCenterMessageSchema.safeParse({
+      type: 'heartbeat',
+      activeJobs: 0,
+      lastSeenAt: '2026-11-26T10:00:00.000Z',
+    });
+    expect(old.success).toBe(true);
+    if (old.success && old.data.type === 'heartbeat') {
+      expect(old.data.cpuLoadPercent).toBeUndefined();
+    }
+  });
+
   it('rejects an unknown message type', () => {
     expect(RunnerToCenterMessageSchema.safeParse({ type: 'shutdown' }).success).toBe(false);
   });

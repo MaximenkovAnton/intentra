@@ -253,6 +253,7 @@ async fn command_start(config_flag: Option<PathBuf>) -> i32 {
     );
     client.token_path = Some(token_path);
     client.runner_id = stored.runner_id;
+    client.max_concurrent_jobs = config.max_concurrent_jobs;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     spawn_shutdown(shutdown_tx);
     let pending_update = UpdateState::load(&state_dir)
