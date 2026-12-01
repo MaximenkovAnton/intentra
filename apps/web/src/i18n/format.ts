@@ -7,6 +7,8 @@ export const formatDateTime = (value: string, locale: string): string => {
 export const formatNumber = (value: number, locale: string): string =>
   new Intl.NumberFormat(locale).format(value)
 
+export const formatGiB = (bytes: number): string => (bytes / 1024 ** 3).toFixed(1)
+
 export const formatDuration = (milliseconds: number, locale: string): string => {
   const seconds = Math.max(0, Math.round(milliseconds / 1000))
   if (seconds < 60) {

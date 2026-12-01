@@ -8,10 +8,10 @@ import { useTheme } from "../../theme/ThemeProvider"
 import { Dialog } from "../../ui/primitives"
 import { NAV_SECTIONS, visibleSections } from "./navigation"
 
-type PaletteTarget = "/today" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
+type PaletteTarget = "/overview" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
 
 const HREFS: Record<PaletteTarget, string> = {
-  "/today": "/today",
+  "/overview": "/overview",
   "/intents": "/intents",
   "/projects": "/projects",
   "/runners": "/runners",

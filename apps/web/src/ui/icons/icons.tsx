@@ -60,6 +60,19 @@ export const ChevronLeftIcon = (props: IconProps) => (
   </IconBase>
 )
 
+export const ChevronRightIcon = (props: IconProps) => (
+  <IconBase {...props}>
+    <path d="m9 6 6 6-6 6" />
+  </IconBase>
+)
+
+export const CopyIcon = (props: IconProps) => (
+  <IconBase {...props}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+  </IconBase>
+)
+
 export const ArrowRightIcon = (props: IconProps) => (
   <IconBase {...props}>
     <path d="M4 12h15" />
@@ -200,6 +213,8 @@ export const icons: readonly IconComponent[] = [
   PlusIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
   ArrowRightIcon,
   XIcon,
   CheckIcon,

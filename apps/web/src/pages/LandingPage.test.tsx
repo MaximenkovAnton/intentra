@@ -12,7 +12,7 @@ const RU_SUBTITLE =
   "От простых повседневных задач до сложных проектов. Intentra превращает ваши намерения в реальные, проверенные результаты — без необходимости управлять каждым шагом."
 const RU_DEMO_LABEL =
   "Иллюстрация: Intentra превращает намерение в организованный проверенный результат"
-const LOGIN_HREF = "/api/auth/login?redirect=%2Ftoday"
+const LOGIN_HREF = "/api/auth/login?redirect=%2Foverview"
 
 const renderLanding = async (locale: "ru" | "en" = "ru") => {
   await i18n.changeLanguage(locale)

@@ -1,5 +1,8 @@
 {
   "type": "heartbeat",
   "activeJobs": 0,
-  "lastSeenAt": "2026-11-26T10:00:00.000Z"
+  "lastSeenAt": "2026-11-26T10:00:00.000Z",
+  "cpuLoadPercent": 41,
+  "memoryUsedBytes": 8589934592,
+  "memoryTotalBytes": 17179869184
 }

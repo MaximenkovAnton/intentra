@@ -22,7 +22,7 @@ describe("LoginPage", () => {
     expect(panelText).not.toContain("/today")
     expect(screen.getByRole("link", { name: "Войти через Pocket ID" })).toHaveAttribute(
       "href",
-      "/api/auth/login?redirect=%2Ftoday",
+      "/api/auth/login?redirect=%2Foverview",
     )
     expect(screen.getByText(/Пароль не запрашивается/)).toBeInTheDocument()
     expect(document.querySelector('input[type="password"]')).toBeNull()

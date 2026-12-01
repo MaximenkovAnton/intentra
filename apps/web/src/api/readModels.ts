@@ -1,6 +1,7 @@
 import {
   keepPreviousData,
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -12,7 +13,6 @@ import type {
   AgentList,
   CreateAgentBody,
   CreateSkillInput,
-  IntentMessagePage,
   IntentOverview,
   IntentStatus,
   MeContext,
@@ -21,7 +21,6 @@ import type {
   NotificationReadAll,
   RenameRunnerInput,
   RunnerDetail,
-  RunnerList,
   RunnerSummaryList,
   SkillList,
   SpecVersionList,
@@ -73,7 +72,7 @@ export const useToday = (project: string | null) =>
       ),
   })
 
-export const useIntentList = (filters: IntentFilters) =>
+export const useIntentList = (filters: IntentFilters, options: { enabled?: boolean } = {}) =>
   useQuery({
     queryKey: readModelKeys.intents(filters),
     queryFn: () =>
@@ -82,6 +81,33 @@ export const useIntentList = (filters: IntentFilters) =>
           params: { query: filters },
         }),
       ),
+    enabled: options.enabled ?? true,
+  })
+
+export const useIntentPages = (filters: {
+  project?: string
+  stage?: StageKindValue
+}) =>
+  useInfiniteQuery({
+    queryKey: readModelKeys.intents({
+      project: filters.project,
+      stage: filters.stage,
+      limit: 50,
+    }),
+    queryFn: ({ pageParam }) =>
+      unwrapResponse(
+        api.GET("/api/intents", {
+          params: {
+            query: {
+              ...filters,
+              limit: 50,
+              ...(pageParam === undefined ? {} : { cursor: pageParam }),
+            },
+          },
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   })
 
 export const useIntentOverview = (intentId: string) =>
@@ -94,13 +120,23 @@ export const useIntentOverview = (intentId: string) =>
     enabled: intentId.length > 0,
   })
 
-export const useIntentMessagePage = (intentId: string) =>
-  useQuery<IntentMessagePage>({
+export const useIntentMessageHistory = (intentId: string) =>
+  useInfiniteQuery({
     queryKey: readModelKeys.intentMessages(intentId),
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       unwrapResponse(
-        api.GET("/api/intents/{id}/messages", { params: { path: { id: intentId } } }),
+        api.GET("/api/intents/{id}/messages", {
+          params: {
+            path: { id: intentId },
+            query: {
+              limit: 50,
+              ...(pageParam === undefined ? {} : { cursor: pageParam }),
+            },
+          },
+        }),
       ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: intentId.length > 0,
   })
 
@@ -125,7 +161,7 @@ export const useSearch = (query: string) => {
 }
 
 export const useRunnerList = () =>
-  useQuery<RunnerList>({
+  useQuery<RunnerSummaryList>({
     queryKey: readModelKeys.runners,
     queryFn: () => unwrapResponse(api.GET("/api/runners")),
   })

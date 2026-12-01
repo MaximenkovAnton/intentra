@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import type { RefObject } from "react"
 import { useTranslation } from "react-i18next"
-import { BrandLockup } from "../../ui/brand"
+import { Logo } from "../../ui/brand"
 import { SearchIcon } from "../../ui/icons"
 import { NotificationBell } from "./NotificationBell"
 import { UserMenu } from "./UserMenu"
@@ -37,8 +37,8 @@ export const TopBar = ({
 
   return (
     <header className="p-topbar">
-      <Link className="p-topbar__brand" to="/today" aria-label={t("app.name")}>
-        <BrandLockup />
+      <Link className="p-topbar__mark" to="/overview" aria-label={t("app.name")}>
+        <Logo />
       </Link>
       <button
         ref={paletteTriggerRef}
@@ -51,6 +51,9 @@ export const TopBar = ({
       >
         <SearchIcon />
         <span className="p-palette-trigger__label">{t("palette.trigger")}</span>
+        <span className="p-palette-trigger__shortcut" aria-hidden="true">
+          /
+        </span>
       </button>
       <div className="p-topbar__tools">
         <NotificationBell />

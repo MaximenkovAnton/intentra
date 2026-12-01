@@ -165,7 +165,7 @@ test("is installable and worker-controlled in the built image (desktop and mobil
 test("serves no-cache shell headers and an immutable hashed asset from the image", async ({
   request,
 }) => {
-  for (const path of ["/", "/today", "/index.html", "/sw.js", "/manifest.webmanifest", "/offline.html"]) {
+  for (const path of ["/", "/overview", "/index.html", "/sw.js", "/manifest.webmanifest", "/offline.html"]) {
     const response = await request.get(path)
     expect(response.status(), path).toBe(200)
     expect(response.headers()["cache-control"], path).toBe("no-cache")
@@ -180,7 +180,7 @@ test("serves no-cache shell headers and an immutable hashed asset from the image
 })
 
 test("sends the worker/manifest CSP from the built image", async ({ request }) => {
-  for (const path of ["/", "/today", "/healthz"]) {
+  for (const path of ["/", "/overview", "/healthz"]) {
     const csp = (await request.get(path)).headers()["content-security-policy"] ?? ""
     expect(csp, path).toContain("worker-src 'self'")
     expect(csp, path).toContain("manifest-src 'self'")
@@ -193,23 +193,23 @@ test("sends the worker/manifest CSP from the built image", async ({ request }) =
   }
 })
 
-test("reloads /today offline from the precache and the persisted read cache", async ({
+test("reloads /overview offline from the precache and the persisted read cache", async ({
   page,
   context,
 }) => {
   await stubApi(page)
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await waitForController(page)
   await page.reload()
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await expect.poll(() => hasReadCache(page), { timeout: 20_000 }).toBe(true)
 
   await context.setOffline(true)
   await context.unroute("**/api/**")
   await page.reload()
 
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await expect(
     page.locator("#main-content").getByText("Нет связи. Показаны последние загруженные данные."),
   ).toBeVisible()
@@ -228,9 +228,12 @@ test("offers the update toast when the image serves a new worker @update", async
   execFileSync("docker", ["cp", original, `${container}:/usr/share/nginx/html/sw.js`])
 
   await stubApi(page)
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await waitForController(page)
+  // The today query resolves after the heading; wait for the work rows so a late
+  // insertion cannot shift the scroll position that the update restore asserts.
+  await expect(page.locator(".p-intent-row")).toHaveCount(20)
   await page.evaluate(() => {
     ;(window as unknown as { __pwaUpdateBeforeReload?: string }).__pwaUpdateBeforeReload = "set"
   })
@@ -284,13 +287,13 @@ test("signs out every open tab of the built image @signout", async ({ context })
   signedOut = false
   const first = await context.newPage()
   await stubApi(first)
-  await first.goto("/today")
-  await expect(first.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await first.goto("/overview")
+  await expect(first.getByRole("heading", { name: "Обзор" })).toBeVisible()
 
   const second = await context.newPage()
   await stubApi(second)
-  await second.goto("/today")
-  await expect(second.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await second.goto("/overview")
+  await expect(second.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await expect.poll(() => hasReadCache(second), { timeout: 20_000 }).toBe(true)
 
   await first.getByRole("button", { name: /Меню пользователя/ }).click()

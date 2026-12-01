@@ -5,6 +5,7 @@ export const userId = "00000000-0000-4000-8000-000000000002"
 export const projectId = "00000000-0000-4000-8000-000000000001"
 export const intentId = "00000000-0000-4000-8000-000000000003"
 export const escalationId = "00000000-0000-4000-8000-000000000004"
+export const teammateId = "00000000-0000-4000-8000-000000000028"
 export const runnerId = "00000000-0000-4000-8000-000000000021"
 
 export type Role = "owner" | "editor" | "viewer"
@@ -148,6 +149,21 @@ export const evidence = (gateStatus: "pass" | "fail") => ({
       startedAt: "2026-01-01T00:01:00.000Z",
       finishedAt: "2026-01-01T00:02:00.000Z",
     },
+    {
+      id: "00000000-0000-4000-8000-000000000007",
+      intentId,
+      stageId: null,
+      runnerId,
+      runtime: "dsh",
+      status: "succeeded",
+      payload: { kind: "review", taskId: "web-ui" },
+      result: null,
+      leaseUntil: null,
+      attempt: 1,
+      createdAt: "2026-01-01T00:02:00.000Z",
+      startedAt: "2026-01-01T00:02:00.000Z",
+      finishedAt: "2026-01-01T00:03:00.000Z",
+    },
   ],
   gates: [
     {
@@ -197,6 +213,22 @@ export const evidence = (gateStatus: "pass" | "fail") => ({
   },
 })
 
+export const plan = {
+  tasks: [
+    {
+      id: "web-ui",
+      title: "Web UI",
+      spec: "Экран рабочего пространства намерения.",
+      dependsOn: [],
+      paths: ["apps/web/src"],
+      acceptance: ["AC-1"],
+      reviewLens: "test-reviewer",
+      stack: "typescript",
+      workflow: "frontend",
+    },
+  ],
+}
+
 export const agent = {
   id: "00000000-0000-4000-8000-000000000030",
   slug: "java-dev",
@@ -242,6 +274,13 @@ export const runner = {
   arch: "x64",
   version: "0.1.0",
   capabilities: ["build", "test"],
+  adapters: [{ id: "cli", label: "CLI (codex)" }],
+  maxConcurrentJobs: 4,
+  cpuCores: 8,
+  cpuLoadPercent: 42,
+  memoryUsedBytes: 8589934592,
+  memoryTotalBytes: 17179869184,
+  ownerName: user.name,
   status: "online",
   lastSeenAt: "2026-01-01T00:00:00.000Z",
   revokedAt: null,
@@ -257,6 +296,15 @@ export const runner = {
     intentTitle: intent.title,
     stage: "build",
   },
+}
+
+export const revokedRunner = {
+  ...runner,
+  id: "00000000-0000-4000-8000-000000000022",
+  name: "old-box",
+  status: "revoked",
+  revokedAt: "2026-01-01T00:00:00.000Z",
+  activeJob: null,
 }
 
 const intentSummary = (status: string) => ({
@@ -277,6 +325,23 @@ const intentSummary = (status: string) => ({
   acceptedAt: null,
 })
 
+const acceptedResults = [
+  { id: "00000000-0000-4000-8000-000000000101", title: "Результат A", acceptedAt: "2026-01-04T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000102", title: "Результат B", acceptedAt: "2026-01-03T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000103", title: "Результат C", acceptedAt: "2026-01-02T10:00:00.000Z" },
+].map((entry) => ({
+  ...intentSummary("accepted"),
+  id: entry.id,
+  title: entry.title,
+  stage: null,
+  acceptedAt: entry.acceptedAt,
+}))
+
+export type ChannelPatch = {
+  preferences?: { kind: string; channel: string; enabled: boolean }[]
+  quietHours?: { enabled?: boolean; start?: string; end?: string }
+}
+
 export type PulseState = {
   signedIn: boolean
   intentStatus: string
@@ -288,7 +353,49 @@ export type PulseState = {
   todayDelayMs: number
   todayFailsAfterFirst: boolean
   todayCalls: number
+  channelPatches: ChannelPatch[]
 }
+
+const channelKinds = ["escalation", "acceptance", "gate_failed", "runner_offline"] as const
+
+const initialChannelSettings = () => ({
+  channels: {
+    push: { available: true, reason: null },
+    telegram: { available: true, reason: null },
+    email: { available: true, reason: null },
+  },
+  preferences: channelKinds.map((kind) => ({
+    kind,
+    inApp: true,
+    push: false,
+    telegram: false,
+    email: false,
+  })),
+  quietHours: { enabled: true, start: "22:00", end: "08:00", timezone: "Europe/Berlin" },
+  push: { publicKey: null, subscriptions: [] },
+  telegram: { linked: false, username: null },
+  digestHour: "08:00",
+})
+
+type ChannelSettingsFixture = ReturnType<typeof initialChannelSettings>
+
+const applyChannelPatch = (
+  current: ChannelSettingsFixture,
+  patch: ChannelPatch,
+): ChannelSettingsFixture => ({
+  ...current,
+  preferences: current.preferences.map((preference) => {
+    const changes = (patch.preferences ?? []).filter((change) => change.kind === preference.kind)
+    if (changes.length === 0) return preference
+    const next: Record<string, unknown> = { ...preference }
+    for (const change of changes) next[change.channel] = change.enabled
+    return next as (typeof current.preferences)[number]
+  }),
+  quietHours:
+    patch.quietHours === undefined
+      ? current.quietHours
+      : { ...current.quietHours, ...patch.quietHours },
+})
 
 export type PulseOptions = {
   role?: Role
@@ -323,6 +430,7 @@ export const installPulseApi = async (
     todayDelayMs: options.todayDelayMs ?? 0,
     todayFailsAfterFirst: options.todayFailsAfterFirst ?? false,
     todayCalls: 0,
+    channelPatches: [],
   }
 
   await page.route("**/favicon.ico", (route) => route.fulfill({ status: 204, body: "" }))
@@ -346,7 +454,7 @@ export const installPulseApi = async (
   )
   await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
     state.signedIn = true
-    return route.fulfill({ status: 302, headers: { location: "/today" } })
+    return route.fulfill({ status: 302, headers: { location: "/overview" } })
   })
   await page.route("**/api/me/context*", (route) =>
     json(
@@ -404,6 +512,14 @@ export const installPulseApi = async (
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )
+  let channelSettings = initialChannelSettings()
+  await page.route("**/api/channels", (route) => {
+    if (route.request().method() !== "PATCH") return json(route, channelSettings)
+    const patch = route.request().postDataJSON() as ChannelPatch
+    state.channelPatches.push(patch)
+    channelSettings = applyChannelPatch(channelSettings, patch)
+    return json(route, channelSettings)
+  })
   await page.route("**/api/today*", async (route) => {
     state.todayCalls += 1
     if (state.todayDelayMs > 0) {
@@ -445,18 +561,19 @@ export const installPulseApi = async (
     json(route, { items: [member(role)], nextCursor: null }),
   )
   await page.route("**/api/projects/alpha/runners", (route) =>
-    json(route, { items: [runner], nextCursor: null }),
+    json(route, { items: [runner, revokedRunner], nextCursor: null }),
   )
   await page.route("**/api/projects/alpha", (route) => json(route, project))
   await page.route("**/api/projects", (route) =>
     json(route, { items: noProjects ? [] : [project], nextCursor: null }),
   )
   await page.route("**/api/runners", (route) =>
-    json(route, { items: [runner], nextCursor: null }),
+    json(route, { items: [runner, revokedRunner], nextCursor: null }),
   )
   await page.route(/\/api\/runners\/[0-9a-f-]+$/, (route) =>
     json(route, {
       runner,
+      ownerName: runner.ownerName,
       projectKeys: ["alpha"],
       activeJob: runner.activeJob,
       lastJob: null,
@@ -467,23 +584,37 @@ export const installPulseApi = async (
       diff: { files: 1, additions: 12, deletions: 3, entries: [] },
     }),
   )
-  await page.route("**/api/intents*", (route) =>
-    json(route, {
-      items: [intentSummary(state.intentStatus)],
-      nextCursor: null,
-    }),
-  )
-  await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
-    state.answerBody = route.request().postDataJSON()
-    state.intentStatus = "awaiting_acceptance"
+  await page.route("**/api/intents*", (route) => {
+    const url = new URL(route.request().url())
     return json(route, {
-      escalation: { ...escalation, status: "answered", answerOption: "sqlite" },
+      items:
+        url.searchParams.get("status") === "accepted"
+          ? acceptedResults
+          : [intentSummary(state.intentStatus)],
+      nextCursor: null,
+    })
+  })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
+    const body = route.request().postDataJSON() as {
+      optionId?: string
+      customAnswer?: string
+    }
+    state.answerBody = body
+    state.intentStatus = "awaiting_acceptance"
+    const custom = body.customAnswer ?? null
+    const option = escalation.options.find((entry) => entry.id === body.optionId)
+    return json(route, {
+      escalation: {
+        ...escalation,
+        status: "answered",
+        answerOption: custom === null ? (body.optionId ?? null) : "custom",
+      },
       decision: {
         id: "00000000-0000-4000-8000-000000000005",
         projectId,
         intentId,
         question: escalation.question,
-        answer: "SQLite",
+        answer: custom ?? option?.label ?? "",
         rationale: null,
         alternatives: ["PostgreSQL"],
         status: "accepted",
@@ -543,7 +674,7 @@ export const installPulseApi = async (
           runnerId,
           runtime: "dsh",
           status: state.gateStatus === "fail" ? "failed" : "succeeded",
-          payload: { kind: "build" },
+          payload: { kind: "build", taskId: "web-ui" },
           result: null,
           leaseUntil: null,
           attempt: 1,
@@ -551,17 +682,52 @@ export const installPulseApi = async (
           startedAt: stage.startedAt,
           finishedAt: stage.finishedAt,
         },
+        {
+          id: "00000000-0000-4000-8000-000000000007",
+          intentId,
+          stageId: null,
+          runnerId,
+          runtime: "dsh",
+          status: "succeeded",
+          payload: { kind: "review", taskId: "web-ui" },
+          result: null,
+          leaseUntil: null,
+          attempt: 1,
+          createdAt: stage.finishedAt,
+          startedAt: stage.finishedAt,
+          finishedAt: stage.finishedAt,
+        },
       ],
       nextCursor: null,
     }),
   )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/messages(\?.*)?$/, (route) =>
-    json(route, { items: [], nextCursor: null }),
+    json(route, {
+      items: [
+        {
+          id: "00000000-0000-4000-8000-000000000301",
+          intentId,
+          role: "user",
+          body: "Какая база нужна?",
+          author: { userId: teammateId, name: "Grace Hopper", avatarUrl: null },
+          createdAt: "2026-01-01T00:02:00.000Z",
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000302",
+          intentId,
+          role: "assistant",
+          body: "Контекст намерения собран.",
+          author: null,
+          createdAt: "2026-01-01T00:01:00.000Z",
+        },
+      ],
+      nextCursor: null,
+    }),
   )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/memory$/, (route) =>
     json(route, { claims: [], decisions: [] }),
   )
-  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, { tasks: [] }))
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, plan))
   await page.route(/\/api\/intents\/[0-9a-f-]+\/overview$/, (route) =>
     json(route, {
       intent: { ...intent, status: state.intentStatus },
@@ -576,6 +742,10 @@ export const installPulseApi = async (
     json(route, {
       intent: { ...intent, status: state.intentStatus },
       card: null,
+      participants: [
+        { userId, name: user.name, avatarUrl: user.avatarUrl, role: "owner" },
+        { userId: teammateId, name: "Grace Hopper", avatarUrl: null, role: "participant" },
+      ],
       openEscalations:
         state.answerBody === null && state.intentStatus === "awaiting_acceptance"
           ? [escalation]

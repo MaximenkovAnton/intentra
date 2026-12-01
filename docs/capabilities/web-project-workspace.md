@@ -26,4 +26,6 @@ The shell reads `GET /api/me/context` for the role and counts, `GET /api/project
 project and opens one project-scoped SSE stream. Overview uses `GET /api/intents?project=:key&limit=5`;
 members use `GET/POST /api/projects/:key/members`; settings use `PATCH /api/projects/:key` for the
 owner and are read-only for everybody else; the runners tab uses
-`GET /api/projects/:key/runners`.
+`GET /api/projects/:key/runners`, groups the runners by owner with the shared
+`RunnerOwnerGroups` header and keeps revoked project runners read-only in one collapsed
+«Отозванные» section.

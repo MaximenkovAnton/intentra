@@ -96,6 +96,12 @@ const runner = {
   arch: 'x86_64',
   version: '1.0.0',
   capabilities: ['docker'],
+  adapters: [{ id: 'dsh', label: 'DSH' }],
+  maxConcurrentJobs: 4,
+  cpuCores: 8,
+  cpuLoadPercent: 42,
+  memoryUsedBytes: 8589934592,
+  memoryTotalBytes: 17179869184,
   status: 'online',
   lastSeenAt: '2026-11-27T22:29:57.000Z',
   revokedAt: null,
@@ -108,6 +114,7 @@ const runner = {
 
 const runnerSummary = {
   ...runner,
+  ownerName: 'Anton',
   projectKeys: ['alpha'],
   activeJob,
 };
@@ -191,6 +198,7 @@ const intentOverview = {
 
 const runnerDetail = {
   runner,
+  ownerName: 'Anton',
   projectKeys: ['alpha'],
   activeJob,
   lastJob: null,

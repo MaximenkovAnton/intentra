@@ -93,7 +93,8 @@ describe("ProjectWorkspace", () => {
     expect(await within(main).findByText("Ada Lovelace")).toBeInTheDocument()
 
     await user.type(within(main).getByLabelText("Email участника"), "bob@example.com")
-    await user.selectOptions(within(main).getByLabelText("Роль"), "editor")
+    await user.click(within(main).getByRole("button", { name: /Роль/ }))
+    await user.click(screen.getByRole("option", { name: "Редактор" }))
     await user.click(within(main).getByRole("button", { name: "Добавить участника" }))
 
     await waitFor(() => {

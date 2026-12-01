@@ -59,7 +59,7 @@ tests:
 - `apps/web/src/components/shell/AppShell.test.tsx`
 - `apps/web/src/components/SessionExpiryRedirect.test.tsx`
 - `apps/web/src/router.test.tsx`
-- `apps/web/src/pages/TodayPage.test.tsx`
+- `apps/web/src/pages/OverviewPage.test.tsx`
 - `apps/web/src/pages/IntentsPage.test.tsx`
 - `apps/web/src/pages/ProjectsPage.test.tsx`
 - `apps/web/src/pages/MemorySurfacePage.test.tsx`

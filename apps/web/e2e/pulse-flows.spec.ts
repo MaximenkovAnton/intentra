@@ -30,7 +30,8 @@ test("Anton answers the escalation on a phone and accepts the same intent on a d
   await expect(page.getByRole("dialog")).toBeHidden()
 
   await page.setViewportSize({ width: 1200, height: 900 })
-  await expect(page.getByRole("heading", { name: "Приёмка" })).toBeVisible()
+  await page.getByRole("tab", { name: "Приёмка", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
   await expect(page.getByText("1 из 1")).toBeVisible()
   await page.getByRole("button", { name: "Принять", exact: true }).click()
   await expect.poll(() => state.acceptCalls).toBe(1)
@@ -39,7 +40,7 @@ test("Anton answers the escalation on a phone and accepts the same intent on a d
   expectNoConsoleErrors(consoleErrors)
 })
 
-test("Marina lands on the public page, signs in, reads the spec and accepts the intent", async ({
+test("Marina lands on the public page, signs in, follows the legacy tabs and accepts the intent", async ({
   page,
 }) => {
   const consoleErrors = collectConsoleErrors(page)
@@ -56,15 +57,18 @@ test("Marina lands on the public page, signs in, reads the spec and accepts the 
   expect(decodeURIComponent(page.url())).toContain(`/intents/${intentId}/spec`)
 
   await page.getByRole("link", { name: "Войти через Pocket ID" }).click()
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   expect(state.signedIn).toBe(true)
 
   await page.goto(`/intents/${intentId}/spec`)
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/execution$`))
+  await expect(page.locator('.p-intent-row[data-depth="1"]', { hasText: "Web UI" })).toBeVisible()
+
+  await page.goto(`/intents/${intentId}/evidence`)
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
   await expect(page.getByText("AC-1")).toBeVisible()
-  await expect(page.getByText("Интент создаётся и хранится.")).toBeVisible()
   await expect(page.getByText("src/intents.test.ts")).toBeVisible()
 
-  await page.goto(`/intents/${intentId}`)
   await page.getByRole("button", { name: "Принять", exact: true }).click()
   await expect.poll(() => state.acceptCalls).toBe(1)
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
@@ -94,21 +98,58 @@ test("Viktor finds the failed gate on the runner and sends the intent to rework"
   await expect(runnerSheet).toBeHidden()
 
   await page.goto(`/intents/${intentId}/evidence`)
-  await expect(page.getByRole("heading", { name: "Гейты" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "tests" })).toBeVisible()
-  await expect(page.getByRole("table").getByText("Провален")).toBeVisible()
-  await expect(page.getByText("0 из 1")).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
+  await expect(page.getByText("Проверки", { exact: true })).toBeVisible()
+  await expect(page.getByText("tests")).toBeVisible()
+  await expect(page.getByText("Провален").first()).toBeVisible()
 
   await page.goto(`/intents/${intentId}`)
   await page.getByRole("button", { name: "Отправить на доработку" }).click()
   await page.getByLabel("Причина доработки").fill("Гейт tests упал — исправить сборку")
-  await page.getByLabel("Что переделать").selectOption("build")
+  await page.getByRole("button", { name: /Что переделать/ }).click()
+  await page.getByRole("option", { name: "Исполнение" }).click()
   await page.locator("form.p-intent-rework").getByRole("button", { name: "Отправить на доработку" }).click()
   await expect.poll(() => state.reworkBody).toEqual({
     reason: "Гейт tests упал — исправить сборку",
     target: "build",
   })
   await expect(page.locator("form.p-intent-rework")).toBeHidden()
+
+  expectNoConsoleErrors(consoleErrors)
+})
+
+test("keeps the runner groups on one column without horizontal overflow on a phone", async ({
+  page,
+}) => {
+  const consoleErrors = collectConsoleErrors(page)
+  await installPulseApi(page, { role: "owner", signedIn: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  const assertNoOverflow = async (): Promise<void> => {
+    const overflow = await page.evaluate(() => {
+      const containers = [...document.querySelectorAll(".runner-owner-group, .p-screen__cards")]
+      return {
+        containers: containers.map(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+        document:
+          document.documentElement.scrollWidth === document.documentElement.clientWidth,
+      }
+    })
+    expect(overflow.containers.every(Boolean)).toBe(true)
+    expect(overflow.document).toBe(true)
+  }
+
+  await page.goto("/runners")
+  await expect(page.getByRole("heading", { name: "Runner’ы" })).toBeVisible()
+  await expect(page.getByText("Вы", { exact: true })).toBeVisible()
+  await expect(page.getByText("Отозванные", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Ещё" })).toBeVisible()
+  await assertNoOverflow()
+
+  await page.goto("/projects/alpha/runners")
+  await expect(page.getByText("macbook-antona")).toBeVisible()
+  await assertNoOverflow()
 
   expectNoConsoleErrors(consoleErrors)
 })

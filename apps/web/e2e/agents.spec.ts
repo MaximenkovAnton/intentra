@@ -19,23 +19,21 @@ for (const width of [390, 768, 1200]) {
 
     await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
     await expect(page.getByText("Java dev")).toBeVisible()
+    await expect(page.locator(".p-intent-row")).toHaveCount(2)
 
     const metrics = await documentWidth(page)
     expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth)
 
     if (width === 390) {
-      await expect(page.locator(".p-table thead")).toHaveCSS("position", "absolute")
+      await page.getByRole("button", { name: "Показать детали" }).first().click()
+      await expect(page.getByText("java-dev")).toBeVisible()
+      const detailMetrics = await documentWidth(page)
+      expect(detailMetrics.scrollWidth).toBeLessThanOrEqual(detailMetrics.clientWidth)
       await page.getByRole("button", { name: "Создать агента" }).click()
       await expect(page.getByRole("dialog", { name: "Новый агент" })).toBeVisible()
       const sheetMetrics = await documentWidth(page)
       expect(sheetMetrics.scrollWidth).toBeLessThanOrEqual(sheetMetrics.clientWidth)
       await page.keyboard.press("Escape")
-    } else {
-      expect(
-        await page.locator(".p-table thead").evaluate((element) =>
-          getComputedStyle(element).position,
-        ),
-      ).not.toBe("absolute")
     }
   })
 }
@@ -76,7 +74,7 @@ test("shows the catalogue entry to an instance admin and keeps five bottom slots
   page,
 }) => {
   await installPulseApi(page, { isAdmin: true })
-  await page.goto("/today")
+  await page.goto("/overview")
 
   const sidebar = page.locator(".p-shell__sidebar")
   const entry = sidebar.getByRole("link", { name: "Команда агентов" })
@@ -96,15 +94,15 @@ test("shows the catalogue entry to an instance admin and keeps five bottom slots
 
 test("hides the catalogue from a non-admin and refuses the route", async ({ page }) => {
   await installPulseApi(page)
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Сегодня", level: 1 })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
   await expect(page.getByRole("link", { name: "Команда агентов" })).toHaveCount(0)
 
   await page.goto("/agents")
   await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
   await expect(page.getByText("Нужны права администратора интентра.")).toBeVisible()
   await expect(page.getByRole("button", { name: "Создать агента" })).toHaveCount(0)
-  await expect(page.locator(".p-table")).toHaveCount(0)
+  await expect(page.locator(".p-intent-row")).toHaveCount(0)
 })
 
 test("administrator creates, updates and deletes an agent through the catalogue", async ({
@@ -187,7 +185,8 @@ test("administrator creates, updates and deletes an agent through the catalogue"
     enabled: true,
   })
 
-  const row = page.getByRole("row", { name: /TS dev/ })
+  const row = page.locator(".p-intent-row-item").filter({ hasText: "TS dev" })
+  await row.getByRole("button", { name: "Показать детали" }).click()
   await row.getByRole("button", { name: "Изменить" }).click()
   const editSheet = page.getByRole("dialog", { name: "Агент TS dev" })
   await editSheet.getByLabel("Название").fill("TS developer")
@@ -198,7 +197,7 @@ test("administrator creates, updates and deletes an agent through the catalogue"
   expect(patch?.path).toBe(`/api/admin/agents/${created.id}`)
   expect(patch?.body).toMatchObject({ title: "TS developer" })
 
-  const editedRow = page.getByRole("row", { name: /TS developer/ })
+  const editedRow = page.locator(".p-intent-row-item").filter({ hasText: "TS developer" })
   await editedRow.getByRole("button", { name: "Удалить" }).click()
   const dialog = page.getByRole("dialog", { name: "Удалить агента?" })
   await dialog.getByRole("button", { name: "Удалить" }).click()

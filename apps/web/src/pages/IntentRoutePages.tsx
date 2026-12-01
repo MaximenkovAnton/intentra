@@ -1,12 +1,10 @@
 import { useParams } from "@tanstack/react-router"
-import { IntentBuildTab } from "./IntentBuildTab"
-import { IntentCriticTab } from "./IntentCriticTab"
-import { IntentEvidenceTab } from "./IntentEvidenceTab"
-import { IntentMemoryTab } from "./IntentMemoryTab"
-import { IntentOverviewPage } from "./IntentOverviewPage"
-import { IntentPlanTab } from "./IntentPlanTab"
+import { IntentAcceptanceTab } from "./IntentAcceptanceTab"
+import { IntentContextTab } from "./IntentContextTab"
+import { IntentExecutionTab } from "./IntentExecutionTab"
+import { IntentOverviewTab } from "./IntentOverviewTab"
 import { IntentShellPage } from "./IntentShellPage"
-import { IntentSpecTab } from "./IntentSpecTab"
+import { IntentTaskPage } from "./IntentTaskPage"
 
 const useIntentId = (): string | undefined =>
   (useParams({ strict: false }) as { id?: string }).id
@@ -18,35 +16,26 @@ export const IntentLayoutRoute = () => {
 
 export const IntentIndexRoute = () => {
   const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentOverviewPage intentId={intentId} />
+  return intentId === undefined ? null : <IntentOverviewTab intentId={intentId} />
 }
 
-export const IntentSpecRoute = () => {
+export const IntentContextRoute = () => {
   const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentSpecTab intentId={intentId} />
+  return intentId === undefined ? null : <IntentContextTab intentId={intentId} />
 }
 
-export const IntentCriticRoute = () => {
+export const IntentExecutionRoute = () => {
   const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentCriticTab intentId={intentId} />
+  return intentId === undefined ? null : <IntentExecutionTab intentId={intentId} />
 }
 
-export const IntentPlanRoute = () => {
+export const IntentAcceptanceRoute = () => {
   const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentPlanTab intentId={intentId} />
+  return intentId === undefined ? null : <IntentAcceptanceTab intentId={intentId} />
 }
 
-export const IntentBuildRoute = () => {
-  const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentBuildTab intentId={intentId} />
-}
-
-export const IntentMemoryRoute = () => {
-  const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentMemoryTab intentId={intentId} />
-}
-
-export const IntentEvidenceRoute = () => {
-  const intentId = useIntentId()
-  return intentId === undefined ? null : <IntentEvidenceTab intentId={intentId} />
+export const IntentTaskRoute = () => {
+  const params = useParams({ strict: false }) as { id?: string; taskId?: string }
+  if (params.id === undefined || params.taskId === undefined) return null
+  return <IntentTaskPage intentId={params.id} taskId={params.taskId} />
 }

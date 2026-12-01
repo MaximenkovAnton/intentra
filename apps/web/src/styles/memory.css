@@ -75,14 +75,11 @@
   align-items: end;
 }
 
-.p-memory-search__controls .p-input,
-.p-memory-search__controls .p-select,
-.p-memory-claims-section .p-select {
+.p-memory-search__controls .p-input {
   min-height: 44px;
 }
 
 .p-memory-results,
-.p-memory-claims,
 .p-memory-decisions {
   display: flex;
   flex-direction: column;
@@ -93,7 +90,6 @@
 }
 
 .p-memory-result,
-.p-memory-claim,
 .p-memory-decision {
   display: flex;
   flex-direction: column;
@@ -103,6 +99,13 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
+}
+
+.p-memory-claim__summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .p-memory-result__badges,

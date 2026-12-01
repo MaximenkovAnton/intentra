@@ -11,6 +11,7 @@ import {
   intentMessageList,
   intentOverview,
   meContext,
+  planWithTasks,
   specBundle,
   user,
 } from "../../test/fixtures"
@@ -23,12 +24,31 @@ const routes = {
   [`GET /api/intents/${intentId}/overview`]: () => jsonResponse(intentOverview),
   [`GET /api/intents/${intentId}/spec`]: () => jsonResponse(specBundle),
   [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(acceptanceEvidence),
+  [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
+  [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
   [`GET /api/intents/${intentId}/memory`]: () => jsonResponse(intentMemory),
 }
 
 describe("IntentTabs", () => {
-  it("moves between tabs with the arrow keys and keeps one tab selected", async () => {
+  it("renders the four workspace tabs with one selected", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes)
+    renderApp(`/intents/${intentId}`)
+
+    const tablist = await screen.findByRole("tablist", { name: "Разделы интента" })
+    const tabs = within(tablist).getAllByRole("tab")
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Обзор",
+      "Контекст",
+      "Исполнение",
+      "Приёмка",
+    ])
+    expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(1)
+  })
+
+  it("moves between the four tabs with the arrow keys and Enter", async () => {
     await i18n.changeLanguage("ru")
     installApiMock(routes)
     const userEventApi = userEvent.setup()
@@ -36,28 +56,23 @@ describe("IntentTabs", () => {
 
     const tablist = await screen.findByRole("tablist", { name: "Разделы интента" })
     const overviewTab = within(tablist).getByRole("tab", { name: "Обзор" })
-    const specTab = within(tablist).getByRole("tab", { name: "Спека" })
-
-    expect(overviewTab).toHaveAttribute("aria-selected", "true")
-    expect(specTab).toHaveAttribute("aria-selected", "false")
+    const contextTab = within(tablist).getByRole("tab", { name: "Контекст" })
+    const acceptanceTab = within(tablist).getByRole("tab", { name: "Приёмка" })
 
     overviewTab.focus()
     await userEventApi.keyboard("{ArrowRight}")
-    expect(specTab).toHaveFocus()
-    expect(overviewTab).toHaveAttribute("aria-selected", "true")
+    expect(contextTab).toHaveFocus()
 
     await userEventApi.keyboard("{Enter}")
     await waitFor(() => {
-      expect(view.router.state.location.pathname).toBe(`/intents/${intentId}/spec`)
-      expect(specTab).toHaveAttribute("aria-selected", "true")
+      expect(view.router.state.location.pathname).toBe(`/intents/${intentId}/context`)
     })
-    expect(overviewTab).toHaveAttribute("aria-selected", "false")
-    expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(1)
 
-    specTab.focus()
+    contextTab.focus()
+    await userEventApi.keyboard("{End}")
+    expect(acceptanceTab).toHaveFocus()
     await userEventApi.keyboard("{Home}")
     expect(overviewTab).toHaveFocus()
-    await userEventApi.keyboard("{End}")
-    expect(within(tablist).getByRole("tab", { name: "Доказательства" })).toHaveFocus()
+    expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(1)
   })
 })

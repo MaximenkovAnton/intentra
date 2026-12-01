@@ -1,88 +1,405 @@
 import { describe, expect, it } from "vitest"
-import {
-  acceptanceView,
-  currentRailKind,
-  formatElapsedClock,
-  projectRole,
-  selectedSpecVersion,
-  stageTabPath,
-} from "./intentWorkspace"
-import {
-  acceptanceEvidence,
-  buildEvidence,
-  intentOverview,
-  meContext,
-  projectId,
-  specBundle,
-  specVersionList,
-} from "../test/fixtures"
-import type { Evidence, IntentOverview, MeContext, SpecBundle, SpecVersion } from "../api/types"
+import type { Job, Plan, PlanTask, Stage, Verdict } from "../api/types"
+import { intentId } from "../test/fixtures"
+import { intentDots, intentTimeInState, taskDots, taskState, workflowOf } from "./intentWorkspace"
 
-const overview = intentOverview as unknown as IntentOverview
-const evidence = acceptanceEvidence as unknown as Evidence
-const bundle = specBundle as unknown as SpecBundle
-const versions = specVersionList.items as unknown as SpecVersion[]
-const context = meContext as unknown as MeContext
+const NOW = 1_000_000
 
-describe("intentWorkspace", () => {
-  it("maps the API stage to the seven-node rail and its tab", () => {
-    expect(currentRailKind(overview)).toBe("build")
-    expect(stageTabPath("build")).toBe("build")
-    expect(stageTabPath("verify")).toBe("build")
-    expect(stageTabPath("review")).toBe("build")
-    expect(stageTabPath("accept")).toBe("evidence")
-    expect(stageTabPath("spec_critic")).toBe("critic")
-    expect(stageTabPath("intake")).toBe("spec")
+const iso = (milliseconds: number): string => new Date(milliseconds).toISOString()
+
+const task: PlanTask = {
+  id: "web-ui",
+  title: "Web UI",
+  spec: "Все экраны §10.",
+  dependsOn: [],
+  paths: ["apps/web/src"],
+  acceptance: ["AC-1"],
+  reviewLens: "test-reviewer",
+  stack: "typescript",
+  workflow: "frontend",
+}
+
+const apiTask: PlanTask = { ...task, id: "api", title: "API", workflow: undefined }
+
+const build: Job = {
+  id: "job-build",
+  intentId,
+  stageId: null,
+  runnerId: null,
+  runtime: "dsh",
+  status: "succeeded",
+  payload: { kind: "build", taskId: "web-ui" },
+  result: null,
+  leaseUntil: null,
+  attempt: 1,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  startedAt: "2026-01-01T00:00:00.000Z",
+  finishedAt: "2026-01-01T00:01:00.000Z",
+}
+
+const review: Job = {
+  ...build,
+  id: "job-review",
+  status: "running",
+  payload: { kind: "review", taskId: "web-ui" },
+  finishedAt: null,
+}
+
+describe("intentWorkspace time and dots", () => {
+  it("maps the intent time-in-state from the read model", () => {
+    expect(
+      intentTimeInState(
+        {
+          status: "building",
+          createdAt: iso(0),
+          acceptedAt: null,
+          activeJob: { startedAt: iso(NOW - 42_000) },
+          stages: [],
+        },
+        NOW,
+        "ru",
+      ),
+    ).toEqual({ text: "00:42", titleKey: "intent.time.inState" })
+
+    expect(
+      intentTimeInState(
+        {
+          status: "accepted",
+          createdAt: iso(0),
+          acceptedAt: iso(NOW - 120_000),
+          activeJob: null,
+          stages: [],
+        },
+        NOW,
+        "ru",
+      ),
+    ).toEqual({ text: "2 мин. назад", titleKey: "intent.time.finished" })
+
+    expect(
+      intentTimeInState(
+        {
+          status: "clarifying",
+          createdAt: iso(NOW - 300_000),
+          acceptedAt: null,
+          activeJob: null,
+          stages: [],
+        },
+        NOW,
+        "ru",
+      ),
+    ).toEqual({ text: "5 мин. назад", titleKey: "intent.time.queued" })
   })
 
-  it("falls back to the last started stage and then intake", () => {
+  it("maps the task dots including a regression", () => {
+    expect(taskDots(task, [build], [])).toEqual(Array(10).fill("done"))
+
+    expect(taskDots(task, [build, review], [])).toEqual([
+      "done",
+      "done",
+      "done",
+      "done",
+      "done",
+      "live",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+    ])
+
+    const queuedReview: Job = { ...review, status: "queued", startedAt: null }
+    const changes: Verdict = {
+      id: "verdict-1",
+      jobId: review.id,
+      role: "test-reviewer",
+      decision: "changes",
+      artifactSha256: "a".repeat(64),
+      round: 2,
+    }
+    expect(taskDots(task, [build, queuedReview], [changes])[5]).toBe("regressed")
+  })
+
+  it("describes the current attempt after a rework round", () => {
+    const firstBuild: Job = {
+      ...build,
+      id: "job-build-1",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      finishedAt: "2026-01-01T00:01:00.000Z",
+    }
+    const firstReview: Job = {
+      ...review,
+      id: "job-review-1",
+      status: "failed",
+      createdAt: "2026-01-01T00:01:00.000Z",
+      finishedAt: "2026-01-01T00:02:00.000Z",
+    }
+    const secondBuild: Job = {
+      ...build,
+      id: "job-build-2",
+      createdAt: "2026-01-01T00:03:00.000Z",
+      finishedAt: "2026-01-01T00:04:00.000Z",
+    }
+    const secondReview: Job = {
+      ...review,
+      id: "job-review-2",
+      status: "succeeded",
+      createdAt: "2026-01-01T00:04:00.000Z",
+      finishedAt: "2026-01-01T00:05:00.000Z",
+    }
+    const changes: Verdict = {
+      id: "verdict-1",
+      jobId: firstReview.id,
+      role: "test-reviewer",
+      decision: "changes",
+      artifactSha256: "a".repeat(64),
+      round: 1,
+    }
+    const approve: Verdict = {
+      ...changes,
+      id: "verdict-2",
+      jobId: secondReview.id,
+      decision: "approve",
+      round: 2,
+    }
+
+    expect(taskState(task, [firstBuild, firstReview], [changes])).toBe("regressed")
+    expect(taskState(task, [firstBuild, firstReview, secondBuild, secondReview], [changes, approve])).toBe(
+      "done",
+    )
     expect(
-      currentRailKind({
-        ...overview,
-        activeJob: null,
-      }),
-    ).toBe("build")
-    expect(
-      currentRailKind({
-        ...overview,
-        activeJob: null,
-        stages: [],
-      }),
-    ).toBe("intake")
+      taskDots(task, [firstBuild, firstReview, secondBuild, secondReview], [changes, approve]),
+    ).toEqual(Array(10).fill("done"))
   })
 
   it.each([
-    [0, "00:00"],
-    [1_000, "00:01"],
-    [61_000, "01:01"],
-    [3_661_000, "1:01:01"],
-  ])("formats %i ms of elapsed time as %s", (milliseconds, expected) => {
-    expect(formatElapsedClock(milliseconds)).toBe(expected)
+    {
+      outcome: "a review the reviewers blocked",
+      jobs: [
+        build,
+        {
+          ...review,
+          id: "job-review-blocked",
+          status: "failed" as const,
+          finishedAt: "2026-01-01T00:02:00.000Z",
+        },
+      ],
+      verdicts: [
+        {
+          id: "verdict-block",
+          jobId: "job-review-blocked",
+          role: "test-reviewer",
+          decision: "block" as const,
+          artifactSha256: "a".repeat(64),
+          round: 1,
+        },
+      ],
+      state: "regressed",
+      dots: [
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "regressed",
+        "queued",
+        "queued",
+        "queued",
+        "queued",
+      ],
+    },
+    {
+      outcome: "a build that exhausted its retries",
+      jobs: [{ ...build, status: "expired" as const }],
+      verdicts: [],
+      state: "failed",
+      dots: Array<string>(10).fill("queued"),
+    },
+    {
+      outcome: "a cancelled build",
+      jobs: [{ ...build, status: "cancelled" as const }],
+      verdicts: [],
+      state: "failed",
+      dots: Array<string>(10).fill("queued"),
+    },
+    {
+      outcome: "an earlier expired build before a successful retry",
+      jobs: [
+        { ...build, id: "job-build-expired", status: "expired" as const },
+        {
+          ...build,
+          id: "job-build-retry",
+          createdAt: "2026-01-01T00:03:00.000Z",
+          finishedAt: "2026-01-01T00:04:00.000Z",
+        },
+      ],
+      verdicts: [],
+      state: "done",
+      dots: Array<string>(10).fill("done"),
+    },
+  ])("classifies $outcome as $state", ({ jobs, verdicts, state, dots }) => {
+    expect(taskState(task, jobs, verdicts)).toBe(state)
+    expect(taskDots(task, jobs, verdicts)).toEqual(dots)
   })
 
-  it("reads verified acceptance statuses per AC", () => {
-    const view = acceptanceView(evidence, bundle)
-    expect(view.source).toBe("verified")
-    expect([view.met, view.total]).toEqual([1, 2])
-    expect(view.rows.map((row) => [row.acId, row.status])).toEqual([
-      ["AC-1", "passed"],
-      ["AC-2", "pending"],
+  it("keeps a task with a queued review live until the review runs", () => {
+    const queued: Job = {
+      ...review,
+      id: "job-review-queued",
+      status: "queued",
+      startedAt: null,
+      createdAt: "2026-01-01T00:02:00.000Z",
+    }
+    expect(taskState(task, [build, queued], [])).toBe("live")
+    expect(taskDots(task, [build, queued], [])).toEqual([
+      "done",
+      "done",
+      "done",
+      "done",
+      "done",
+      "live",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
     ])
   })
 
-  it("never marks a spec-bundle row as passed before verification", () => {
-    const view = acceptanceView({ ...buildEvidence, acceptance: null } as unknown as Evidence, bundle)
-    expect(view.source).toBe("spec")
-    expect(view.rows.map((row) => row.status)).toEqual(bundle.requirements.map(() => "not-verified"))
+  it.each(["failed", "expired", "cancelled"] as const)(
+    "fails a task whose latest review ended %s with no verdict",
+    (status) => {
+      const ended: Job = {
+        ...review,
+        id: "job-review-ended",
+        status,
+        createdAt: "2026-01-01T00:02:00.000Z",
+        finishedAt: "2026-01-01T00:03:00.000Z",
+      }
+      expect(taskState(task, [build, ended], [])).toBe("failed")
+      expect(taskDots(task, [build, ended], [])).toEqual([
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "queued",
+        "queued",
+        "queued",
+        "queued",
+        "queued",
+      ])
+    },
+  )
+
+  it("keeps one live dot when a build stage runs with a live task", () => {
+    const intake: Stage = {
+      id: "stage-intake",
+      intentId,
+      kind: "intake",
+      status: "succeeded",
+      attempt: 1,
+      startedAt: iso(0),
+      finishedAt: iso(1),
+      error: null,
+    }
+    const spec: Stage = { ...intake, id: "stage-spec", kind: "spec" }
+    const critic: Stage = { ...intake, id: "stage-critic", kind: "spec_critic" }
+    const planStage: Stage = { ...intake, id: "stage-plan", kind: "plan" }
+    const buildStage: Stage = {
+      ...intake,
+      id: "stage-build",
+      kind: "build",
+      status: "running",
+      finishedAt: null,
+    }
+
+    expect(
+      intentDots({
+        status: "building",
+        stages: [intake, spec, critic, planStage, buildStage],
+        gates: [],
+        plan: { tasks: [task] },
+        jobs: [{ ...build, status: "running", finishedAt: null }],
+        verdicts: [],
+      }),
+    ).toEqual([
+      "done",
+      "done",
+      "done",
+      "live",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+    ])
   })
 
-  it("falls back to the highest spec version when the selection is absent", () => {
-    expect(selectedSpecVersion(versions, null)?.version).toBe(2)
-    expect(selectedSpecVersion(versions, 1)?.version).toBe(1)
+  it("maps the intent dots including a regression", () => {
+    const intake: Stage = {
+      id: "stage-intake",
+      intentId,
+      kind: "intake",
+      status: "succeeded",
+      attempt: 1,
+      startedAt: iso(0),
+      finishedAt: iso(1),
+      error: null,
+    }
+    const spec: Stage = { ...intake, id: "stage-spec", kind: "spec" }
+    const critic: Stage = { ...intake, id: "stage-critic", kind: "spec_critic" }
+    const planStage: Stage = { ...intake, id: "stage-plan", kind: "plan" }
+
+    const apiBuild: Job = {
+      ...build,
+      id: "job-api-build",
+      payload: { kind: "build", taskId: "api" },
+    }
+    const apiReview: Job = {
+      ...review,
+      id: "job-api-review",
+      payload: { kind: "review", taskId: "api" },
+      status: "queued",
+      startedAt: null,
+      finishedAt: null,
+    }
+    const apiVerdict: Verdict = {
+      id: "verdict-api",
+      jobId: apiReview.id,
+      role: "test-reviewer",
+      decision: "changes",
+      artifactSha256: "a".repeat(64),
+      round: 1,
+    }
+    const plan: Plan = { tasks: [task, apiTask] }
+
+    expect(
+      intentDots({
+        status: "building",
+        stages: [intake, spec, critic, planStage],
+        gates: [],
+        plan,
+        jobs: [build, apiBuild, apiReview],
+        verdicts: [apiVerdict],
+      }),
+    ).toEqual([
+      "done",
+      "done",
+      "done",
+      "done",
+      "done",
+      "regressed",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+    ])
   })
 
-  it("resolves the caller role from the me context", () => {
-    expect(projectRole(context, projectId)).toBe("owner")
-    expect(projectRole(undefined, projectId)).toBeNull()
+  it("falls back to stack and then reviewLens for the workflow badge", () => {
+    expect(workflowOf({ ...task, workflow: "frontend" })).toBe("frontend")
+    expect(workflowOf({ ...task, workflow: undefined, stack: "typescript" })).toBe("typescript")
+    expect(
+      workflowOf({ ...task, workflow: undefined, stack: undefined, reviewLens: "test-reviewer" }),
+    ).toBe("test-reviewer")
   })
 })

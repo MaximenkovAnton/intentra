@@ -1,14 +1,13 @@
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { createMemoryHistory } from "@tanstack/react-router"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import type { RouteHandler } from "../test/apiMock"
-import { intentDetail, intentSummaryList, member, meContext, project, today } from "../test/fixtures"
+import { intentDetail, intentSummary, intentSummaryList, member, meContext, project, today } from "../test/fixtures"
 import { installShellApi } from "../test/miniRouter"
 import { renderApp } from "../test/render"
+import { canonicalSearch, resetReveal, writeReveal } from "./intentList"
 
 type Listener = (event: MessageEvent<string>) => void
 
@@ -42,24 +41,52 @@ class FakeEventSource {
   }
 }
 
+type ObserverCallback = (entries: IntersectionObserverEntry[]) => void
+
+class FakeIntersectionObserver {
+  static instances: FakeIntersectionObserver[] = []
+  private readonly callback: ObserverCallback
+
+  constructor(callback: ObserverCallback) {
+    this.callback = callback
+    FakeIntersectionObserver.instances.push(this)
+  }
+
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+
+  trigger(): void {
+    this.callback([{ isIntersecting: true } as IntersectionObserverEntry])
+  }
+}
+
 const nativeEventSource = globalThis.EventSource
+const nativeIntersectionObserver = globalThis.IntersectionObserver
 
-type TestContext = typeof meContext
+const summary = (overrides: Record<string, unknown> = {}) => ({
+  ...intentSummary,
+  ...overrides,
+})
 
-const withAlphaRole = (role: "owner" | "editor" | "viewer"): TestContext =>
-  ({
-    ...meContext,
-    projects: meContext.projects.map((item) =>
-      item.key === "alpha" ? { ...item, role } : item,
-    ),
-  }) as TestContext
-
-type FetchMock = ReturnType<typeof installApiMock>
+const fourteen = (): ReturnType<typeof summary>[] =>
+  Array.from({ length: 14 }, (_, index) =>
+    summary({
+      id: `p${String(index)}`,
+      title: `Намерение ${String(index + 1)}`,
+      status: "planned",
+      createdAt: `2026-01-01T00:${String(index).padStart(2, "0")}:00.000Z`,
+    }),
+  )
 
 const installRoutes = (
-  context: TestContext = meContext,
-  overrides: Record<string, RouteHandler> = {},
-): FetchMock => {
+  options: {
+    context?: typeof meContext
+    list?: (url: URL) => Response | Promise<Response>
+    created?: (body: unknown) => void
+  } = {},
+) => {
+  const context = options.context ?? meContext
   installShellApi()
   return installApiMock({
     "GET /api/me/context": () => jsonResponse(context),
@@ -69,143 +96,464 @@ const installRoutes = (
     "GET /api/projects/alpha": () => jsonResponse(project),
     "GET /api/projects/alpha/members": () =>
       jsonResponse({ items: [member("owner")], nextCursor: null }),
-    "GET /api/intents": () => jsonResponse(intentSummaryList),
-    ...overrides,
+    "GET /api/intents": (request) =>
+      options.list === undefined
+        ? jsonResponse(intentSummaryList)
+        : options.list(new URL(request.url, "http://localhost")),
+    "POST /api/projects/alpha/intents": async (request) => {
+      options.created?.(await request.json())
+      return jsonResponse(intentDetail.intent, 201)
+    },
   })
 }
 
-const urlsFor = (fetchMock: FetchMock, path: string): URL[] =>
+const urlsFor = (fetchMock: ReturnType<typeof installApiMock>, path: string): URL[] =>
   fetchMock.mock.calls
     .map(([request]) => request)
     .filter((request) => request.method.toUpperCase() === "GET")
     .map((request) => new URL(request.url, "http://localhost"))
     .filter((url) => url.pathname === path)
 
-const readStyles = (name: string): string =>
-  readFileSync(resolve(process.cwd(), "src/styles", name), "utf8")
-
-const mediaBlock = (css: string, query: string): string => {
-  const start = css.indexOf(query)
-  if (start < 0) return ""
-  const open = css.indexOf("{", start)
-  let depth = 0
-  for (let index = open; index < css.length; index += 1) {
-    const symbol = css[index]
-    if (symbol === "{") depth += 1
-    if (symbol === "}") {
-      depth -= 1
-      if (depth === 0) return css.slice(open, index + 1)
-    }
-  }
-  return ""
-}
-
 const main = (): HTMLElement => screen.getByRole("main")
+
+const rowTitles = (): string[] =>
+  Array.from(document.querySelectorAll(".p-intent-row__title")).map(
+    (element) => element.textContent ?? "",
+  )
+
+const withAlphaRole = (role: "owner" | "editor" | "viewer"): typeof meContext =>
+  ({
+    ...meContext,
+    projects: meContext.projects.map((item) =>
+      item.key === "alpha" ? { ...item, role } : item,
+    ),
+  }) as typeof meContext
+
+const triggerSentinel = async (): Promise<void> => {
+  const observer = FakeIntersectionObserver.instances.at(-1)
+  if (observer === undefined) throw new Error("expected an IntersectionObserver")
+  await act(async () => {
+    observer.trigger()
+  })
+}
 
 describe("IntentsPage", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("ru")
     FakeEventSource.instances = []
     vi.stubGlobal("EventSource", FakeEventSource)
+    FakeIntersectionObserver.instances = []
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
+    resetReveal("")
   })
 
   afterEach(() => {
     vi.stubGlobal("EventSource", nativeEventSource)
+    vi.stubGlobal("IntersectionObserver", nativeIntersectionObserver)
     FakeEventSource.instances = []
   })
 
-  it("reads the filters from the URL and requests the read model once", async () => {
+  it("requests the list with project and stage only", async () => {
     const fetchMock = installRoutes()
-    renderApp("/intents?project=alpha&status=building&stage=build")
-    const table = await screen.findByRole("table", { name: "Интенты" })
-    expect(within(table).getByText("Хранить интенты")).toBeInTheDocument()
-    expect(within(table).getByText("Alpha")).toBeInTheDocument()
+    renderApp("/intents?project=alpha&stage=build")
+    await screen.findByText("Хранить интенты")
 
     const requests = urlsFor(fetchMock, "/api/intents")
     expect(requests).toHaveLength(1)
     const url = requests[0]
     expect(url?.searchParams.get("project")).toBe("alpha")
-    expect(url?.searchParams.get("status")).toBe("building")
     expect(url?.searchParams.get("stage")).toBe("build")
     expect(url?.searchParams.get("limit")).toBe("50")
+    expect(url?.searchParams.has("status")).toBe(false)
+    expect(url?.searchParams.has("q")).toBe(false)
   })
 
-  it("writes a filter change to the URL", async () => {
-    const user = userEvent.setup()
-    const fetchMock = installRoutes()
-    const { router } = renderApp("/intents?project=alpha&status=building&stage=build")
-    await screen.findByRole("table", { name: "Интенты" })
+  it("renders the three groups in order with their filtered counts", async () => {
+    let items: ReturnType<typeof summary>[] = [
+      summary({ id: "a1", title: "active-one", status: "building" }),
+      summary({ id: "a2", title: "active-two", status: "verifying" }),
+      summary({ id: "q1", title: "queued-one", status: "planned" }),
+      summary({ id: "d1", title: "done-one", status: "accepted" }),
+    ]
+    installRoutes({ list: () => jsonResponse({ items, nextCursor: null }) })
+    const view = renderApp("/intents")
+    await screen.findByText("active-one")
 
-    await user.selectOptions(within(main()).getByLabelText("Статус"), "accepted")
+    expect(
+      screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual(["В работе", "В очереди", "Завершённые"])
+    expect(screen.getByText("· 2")).toBeInTheDocument()
+    expect(screen.getAllByText("· 1")).toHaveLength(2)
+    view.unmount()
 
-    await waitFor(() => {
-      expect(router.state.location.search).toEqual({
-        project: "alpha",
-        status: "accepted",
-        stage: "build",
-      })
-    })
-    await waitFor(() => {
-      expect(urlsFor(fetchMock, "/api/intents").some((url) => url.searchParams.get("status") === "accepted")).toBe(true)
-    })
-    const accepted = urlsFor(fetchMock, "/api/intents").find(
-      (url) => url.searchParams.get("status") === "accepted",
+    items = Array.from({ length: 14 }, (_, index) =>
+      summary({
+        id: `q${String(index)}`,
+        title: `Намерение ${String(index + 1)}`,
+        status: "planned",
+        createdAt: `2026-01-01T00:${String(index).padStart(2, "0")}:00.000Z`,
+      }),
     )
-    expect(accepted?.searchParams.get("project")).toBe("alpha")
-    expect(accepted?.searchParams.get("stage")).toBe("build")
+    renderApp("/intents")
+    await screen.findByText("Намерение 1")
+
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      "В очереди",
+    ])
+    const queued = screen.getByRole("heading", { name: "В очереди" }).closest(".p-intents-group")
+    expect(queued?.querySelector(".p-intents-group__count")?.textContent).toBe("· 14")
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(8)
+
+    await triggerSentinel()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(12)
+    expect(queued?.querySelector(".p-intents-group__count")?.textContent).toBe("· 14")
   })
 
-  it("renders one semantic table with secondary columns hidden below 768 px", async () => {
+  it("renders one row per intent with the title, ten dots and the time in state", async () => {
     installRoutes()
-    renderApp("/intents?project=alpha")
+    renderApp("/intents")
+    const link = await screen.findByRole("link", { name: "Хранить интенты" })
+    expect(link).toHaveAttribute("href", `/intents/${intentSummary.id}`)
+
+    const row = link.closest(".p-intent-row")
+    if (row === null) throw new Error("expected an intent row")
+    expect(row.querySelectorAll(".p-dot")).toHaveLength(10)
+    expect(within(row as HTMLElement).getByText("02:00")).toHaveAttribute(
+      "title",
+      "В текущем состоянии",
+    )
+    expect(within(row as HTMLElement).queryByText("Alpha")).toBeNull()
+    expect(within(row as HTMLElement).queryByText("Исполнение")).toBeNull()
+  })
+
+  it("names the dots and exposes the ten-phase legend", async () => {
+    const user = userEvent.setup()
+    installRoutes()
+    renderApp("/intents")
+    await screen.findByRole("img", { name: "Прогресс 4 из 10, есть работа в процессе" })
+
+    await user.click(screen.getByRole("button", { name: "Легенда точек" }))
+    expect(
+      await screen.findByText(
+        "1 — уточнение · 2 — спецификация · 3 — план · 4–7 — задачи · 8 — проверка с DoD · 9 — тесты · 10 — готово",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it("writes the search and the state filter to the URL and restores them on load", async () => {
+    const user = userEvent.setup()
+    const fetchMock = installRoutes({
+      list: () =>
+        jsonResponse({
+          items: [
+            summary({ id: "i1", title: "Хранить интенты" }),
+            summary({ id: "i2", title: "Настроить runner" }),
+          ],
+          nextCursor: null,
+        }),
+    })
+    const view = renderApp("/intents")
     await screen.findByText("Хранить интенты")
 
-    const tables = screen.getAllByRole("table")
-    expect(tables).toHaveLength(1)
-    const table = tables[0]
-    if (table === undefined) throw new Error("expected the intents table")
-    expect(table.querySelector("caption")?.textContent).toBe("Интенты")
-    const headers = within(table)
-      .getAllByRole("columnheader")
-      .map((header) => header.textContent)
-    expect(headers).toEqual([
-      "Интент",
-      "Проект",
-      "Статус",
-      "Стадия",
-      "В работе",
-      "Находки",
-      "Открыть",
-    ])
-    const secondary = Array.from(table.querySelectorAll('td[data-priority="secondary"]'))
-    expect(secondary.map((cell) => cell.getAttribute("data-label"))).toEqual([
-      "Проект",
-      "В работе",
-      "Находки",
-    ])
-    const cells = Array.from(table.querySelectorAll("tbody td"))
-    expect(cells.length).toBeGreaterThan(0)
-    expect(cells.filter((cell) => (cell.getAttribute("data-label") ?? "") === "")).toEqual([])
+    await user.type(screen.getByLabelText("Поиск по намерениям"), "хранить")
+    await waitFor(() => {
+      expect((view.router.state.location.search as { q?: string }).q).toBe("хранить")
+    })
+    expect(rowTitles()).toEqual(["Хранить интенты"])
+    expect(urlsFor(fetchMock, "/api/intents").length).toBeGreaterThan(0)
 
-    const styles = readStyles("primitives.css")
-    expect(mediaBlock(styles, "@media (max-width: 767px)")).toContain(
-      '[data-priority="secondary"]',
-    )
+    view.unmount()
+    renderApp("/intents?q=хранить")
+    expect(await screen.findByLabelText("Поиск по намерениям")).toHaveValue("хранить")
+    await screen.findByRole("link", { name: "Хранить интенты" })
+    expect(rowTitles()).toEqual(["Хранить интенты"])
   })
 
-  it("creates an intent for an editor", async () => {
+  it("writes the search only after the 180 ms debounce and replaces the history entry", async () => {
+    installRoutes({
+      list: () =>
+        jsonResponse({
+          items: [summary({ id: "i1", title: "Хранить интенты" })],
+          nextCursor: null,
+        }),
+    })
+    const history = createMemoryHistory({ initialEntries: ["/intents"] })
+    const view = renderApp("/intents", history)
+    await screen.findByText("Хранить интенты")
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(screen.getByLabelText("Поиск по намерениям"), {
+        target: { value: "хранить" },
+      })
+      expect((view.router.state.location.search as { q?: string }).q).toBeUndefined()
+      expect(history.length).toBe(1)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(179)
+      })
+      expect((view.router.state.location.search as { q?: string }).q).toBeUndefined()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect((view.router.state.location.search as { q?: string }).q).toBe("хранить")
+      expect(history.length).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("filters by the three state groups", async () => {
     const user = userEvent.setup()
-    const bodies: string[] = []
-    installRoutes(withAlphaRole("editor"), {
-      "POST /api/projects/alpha/intents": async (request) => {
-        bodies.push(await request.text())
-        return jsonResponse(intentDetail.intent, 201)
+    installRoutes({
+      list: () =>
+        jsonResponse({
+          items: [
+            summary({ id: "a1", title: "active-one", status: "building" }),
+            summary({ id: "d1", title: "done-one", status: "accepted" }),
+          ],
+          nextCursor: null,
+        }),
+    })
+    const view = renderApp("/intents")
+    await screen.findByText("active-one")
+
+    await user.click(screen.getByRole("button", { name: "Фильтры" }))
+    const panel = await screen.findByRole("dialog", { name: "Фильтры" })
+    await user.click(within(panel).getByRole("checkbox", { name: "Завершённые" }))
+    await waitFor(() => {
+      expect((view.router.state.location.search as { status?: string }).status).toBe("done")
+    })
+    expect(rowTitles()).toEqual(["done-one"])
+
+    await user.click(within(panel).getByRole("checkbox", { name: "В работе" }))
+    await waitFor(() => {
+      expect((view.router.state.location.search as { status?: string }).status).toBe(
+        "active,done",
+      )
+    })
+    expect(rowTitles()).toEqual(["active-one", "done-one"])
+  })
+
+  it("opens only the real-data filters", async () => {
+    const user = userEvent.setup()
+    installRoutes()
+    const view = renderApp("/intents")
+    await screen.findByText("Хранить интенты")
+
+    await user.click(screen.getByRole("button", { name: "Фильтры" }))
+    const panel = await screen.findByRole("dialog", { name: "Фильтры" })
+
+    expect(within(panel).getAllByRole("checkbox")).toHaveLength(3)
+    expect(within(panel).getByRole("checkbox", { name: "В работе" })).toBeInTheDocument()
+    expect(within(panel).getByRole("checkbox", { name: "В очереди" })).toBeInTheDocument()
+    expect(within(panel).getByRole("checkbox", { name: "Завершённые" })).toBeInTheDocument()
+
+    const projectTrigger = within(panel).getByRole("button", { name: "Проект Все" })
+    const stageTrigger = within(panel).getByRole("button", { name: "Этап Все" })
+    expect(projectTrigger).toHaveAttribute("aria-haspopup", "listbox")
+    expect(stageTrigger).toHaveAttribute("aria-haspopup", "listbox")
+
+    await user.click(projectTrigger)
+    const projectMenu = await within(panel).findByRole("listbox", { name: "Проект" })
+    expect(
+      within(projectMenu)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Все", "Alpha", "Beta"])
+    await user.click(within(projectMenu).getByRole("option", { name: "Alpha" }))
+    await waitFor(() => {
+      expect((view.router.state.location.search as { project?: string }).project).toBe("alpha")
+    })
+
+    await user.click(within(panel).getByRole("button", { name: "Этап Все" }))
+    const stageMenu = await within(panel).findByRole("listbox", { name: "Этап" })
+    expect(within(stageMenu).getAllByRole("option")).toHaveLength(9)
+    await user.click(within(stageMenu).getByRole("option", { name: "Сборка" }))
+    await waitFor(() => {
+      expect((view.router.state.location.search as { stage?: string }).stage).toBe("build")
+    })
+
+    expect(within(panel).queryByText("Люди")).toBeNull()
+    expect(within(panel).queryByText("Дата")).toBeNull()
+  })
+
+  it("reveals eight rows and four more from the sentinel", async () => {
+    installRoutes({ list: () => jsonResponse({ items: fourteen(), nextCursor: null }) })
+    renderApp("/intents")
+    await screen.findByText("Намерение 1")
+
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(8)
+    expect(screen.getByText("Прокрутите, чтобы загрузить ещё")).toBeInTheDocument()
+
+    await triggerSentinel()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(12)
+
+    await triggerSentinel()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(14)
+    expect(screen.getByText("Это все намерения")).toBeInTheDocument()
+  })
+
+  it("appends rows without reordering the visible prefix", async () => {
+    installRoutes({ list: () => jsonResponse({ items: fourteen(), nextCursor: null }) })
+    renderApp("/intents")
+    await screen.findByText("Намерение 1")
+
+    const prefix = rowTitles()
+    expect(prefix).toHaveLength(8)
+
+    await triggerSentinel()
+    expect(rowTitles()).toHaveLength(12)
+    expect(rowTitles().slice(0, 8)).toEqual(prefix)
+  })
+
+  it("loads every cursor page and accumulates the rows", async () => {
+    const fetchMock = installRoutes({
+      list: (url) => {
+        if (url.searchParams.get("cursor") === "cursor-2") {
+          return jsonResponse({
+            items: [
+              summary({
+                id: "i2",
+                title: "Второе намерение",
+                activeSince: "2026-01-01T00:00:00.000Z",
+              }),
+            ],
+            nextCursor: null,
+          })
+        }
+        return jsonResponse({
+          items: [
+            summary({
+              id: "i1",
+              title: "Хранить интенты",
+              activeSince: "2026-01-02T00:00:00.000Z",
+            }),
+          ],
+          nextCursor: "cursor-2",
+        })
       },
     })
-    renderApp("/intents?project=alpha")
-    await screen.findByRole("table", { name: "Интенты" })
+    renderApp("/intents?project=alpha&stage=build")
+    await screen.findByText("Второе намерение")
 
-    await user.click(await within(main()).findByRole("button", { name: "Новый интент" }))
+    const requests = urlsFor(fetchMock, "/api/intents")
+    expect(requests).toHaveLength(2)
+    const second = requests[1]
+    expect(second?.searchParams.get("cursor")).toBe("cursor-2")
+    expect(second?.searchParams.get("project")).toBe("alpha")
+    expect(second?.searchParams.get("stage")).toBe("build")
+    expect(second?.searchParams.get("limit")).toBe("50")
+    expect(rowTitles()).toEqual(["Хранить интенты", "Второе намерение"])
+  })
+
+  it("shows the empty state when there are no intents", async () => {
+    installRoutes({ list: () => jsonResponse({ items: [], nextCursor: null }) })
+    renderApp("/intents")
+    expect(await screen.findByText("Пока ни одного намерения.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Сбросить фильтры" })).toBeNull()
+  })
+
+  it("shows the filtered empty state and resets the filters", async () => {
+    const user = userEvent.setup()
+    installRoutes({ list: () => jsonResponse({ items: [], nextCursor: null }) })
+    const view = renderApp("/intents?q=нет")
+    expect(await screen.findByText("Ничего не найдено")).toBeInTheDocument()
+    expect(screen.getByText("Попробуйте изменить запрос или сбросить фильтры.")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }))
+    await waitFor(() => {
+      expect(view.router.state.location.search).toEqual({})
+    })
+    expect(await screen.findByText("Пока ни одного намерения.")).toBeInTheDocument()
+  })
+
+  it("shows the skeleton while the pages load", async () => {
+    installRoutes({ list: () => new Promise<Response>(() => undefined) })
+    const view = renderApp("/intents")
+    await waitFor(() => {
+      expect(view.container.querySelectorAll(".p-skeleton").length).toBeGreaterThanOrEqual(1)
+    })
+    expect(document.querySelector(".p-screen__section[aria-busy='true']")).not.toBeNull()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(0)
+  })
+
+  it("shows the error banner and retries the first page", async () => {
+    let attempts = 0
+    const fetchMock = installRoutes({
+      list: () => {
+        attempts += 1
+        return attempts === 1
+          ? jsonResponse({ code: "INTERNAL", message: "boom" }, 500)
+          : jsonResponse(intentSummaryList)
+      },
+    })
+    const user = userEvent.setup()
+    renderApp("/intents")
+
+    expect(
+      await screen.findByText("Не получилось загрузить. Повторите попытку."),
+    ).toBeInTheDocument()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(0)
+
+    await user.click(screen.getByRole("button", { name: "Повторить" }))
+    expect(await screen.findByRole("link", { name: "Хранить интенты" })).toBeInTheDocument()
+    expect(urlsFor(fetchMock, "/api/intents")).toHaveLength(2)
+  })
+
+  it("shows only the error banner when a later cursor page fails", async () => {
+    installRoutes({
+      list: (url) =>
+        url.searchParams.get("cursor") === "cursor-2"
+          ? jsonResponse({ code: "INTERNAL", message: "boom" }, 500)
+          : jsonResponse({
+              items: [summary({ id: "i1", title: "Хранить интенты" })],
+              nextCursor: "cursor-2",
+            }),
+    })
+    renderApp("/intents")
+
+    expect(
+      await screen.findByText("Не получилось загрузить. Повторите попытку."),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeInTheDocument()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(0)
+    expect(document.querySelector(".p-skeleton")).toBeNull()
+    expect(document.querySelector(".p-screen__section[aria-busy='true']")).toBeNull()
+  })
+
+  it("keeps the cached rows and the stale banner when a refetch fails", async () => {
+    let fail = false
+    installRoutes({
+      list: () =>
+        fail ? Promise.reject(new Error("offline")) : jsonResponse(intentSummaryList),
+    })
+    const view = renderApp("/intents")
+    await screen.findByRole("link", { name: "Хранить интенты" })
+
+    fail = true
+    await act(async () => {
+      await view.queryClient.invalidateQueries({ queryKey: ["intents"] })
+    })
+
+    expect(
+      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Хранить интенты" })).toBeInTheDocument()
+  })
+
+  it("creates an intent for an editor with the new intent action", async () => {
+    const user = userEvent.setup()
+    const bodies: unknown[] = []
+    installRoutes({
+      context: withAlphaRole("editor"),
+      created: (body) => bodies.push(body),
+    })
+    renderApp("/intents?project=alpha")
+    await screen.findByRole("link", { name: "Хранить интенты" })
+
+    await user.click(within(main()).getByRole("button", { name: "Новое намерение" }))
     const dialog = await screen.findByRole("dialog", { name: "Новый интент" })
     await user.type(within(dialog).getByLabelText("Название"), "Хранить интенты")
     await user.type(
@@ -218,182 +566,42 @@ describe("IntentsPage", () => {
       expect(screen.queryByRole("dialog")).toBeNull()
     })
     expect(bodies).toEqual([
-      JSON.stringify({
-        title: "Хранить интенты",
-        statement: "Нужно хранить интенты и их историю.",
-      }),
+      { title: "Хранить интенты", statement: "Нужно хранить интенты и их историю." },
     ])
   })
 
   it("renders the viewer read-only state", async () => {
-    installRoutes(withAlphaRole("viewer"))
+    installRoutes({ context: withAlphaRole("viewer") })
     renderApp("/intents?project=alpha")
     await screen.findByText("Создавать интенты может редактор или владелец проекта.")
-    expect(within(main()).queryByRole("button", { name: "Новый интент" })).toBeNull()
+    expect(within(main()).queryByRole("button", { name: "Новое намерение" })).toBeNull()
   })
 
-  it("renders the empty state without the legacy endpoint", async () => {
-    const fetchMock = installRoutes(meContext, {
-      "GET /api/intents": () => jsonResponse({ items: [], nextCursor: null }),
-    })
-    renderApp("/intents?project=alpha")
-    await screen.findByText("Пока ни одного интента.")
-    const legacy = fetchMock.mock.calls
-      .map(([request]) => new URL(request.url, "http://localhost"))
-      .filter((url) => url.pathname === "/api/projects/alpha/intents")
-    expect(legacy).toHaveLength(0)
-  })
-
-  it("refetches on an intent event", async () => {
-    const fetchMock = installRoutes()
-    const { queryClient } = renderApp("/intents")
-    await screen.findByText("Хранить интенты")
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-
-    const source = FakeEventSource.instances[0]
-    if (source === undefined) throw new Error("expected an EventSource")
-    expect(source.url).toBe("/api/events")
-
-    await act(async () => {
-      source.emit("intent.updated", {
-        id: "evt-1",
-        type: "intent.updated",
-        projectId: project.id,
-        at: "2026-01-01T00:00:00.000Z",
-      })
-    })
-
-    await waitFor(() => {
-      expect(urlsFor(fetchMock, "/api/intents")).toHaveLength(2)
-    })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["intents"] })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["today"] })
-  })
-
-  it("pages with the returned cursor", async () => {
-    const user = userEvent.setup()
-    const fetchMock = installRoutes(meContext, {
-      "GET /api/intents": (request) => {
-        const cursor = new URL(request.url, "http://localhost").searchParams.get("cursor")
-        return jsonResponse({
-          ...intentSummaryList,
-          nextCursor: cursor === "cursor-2" ? null : "cursor-2",
-        })
-      },
-    })
-    renderApp("/intents?project=alpha")
-    await screen.findByRole("table", { name: "Интенты" })
-    await user.click(screen.getByRole("button", { name: "Показать ещё" }))
-
-    await waitFor(() => {
-      expect(
-        urlsFor(fetchMock, "/api/intents").some(
-          (url) => url.searchParams.get("cursor") === "cursor-2",
-        ),
-      ).toBe(true)
-    })
-  })
-
-  it("opens only the stream the surface needs", async () => {
-    installRoutes()
-    const first = renderApp("/intents")
-    await screen.findByRole("table", { name: "Интенты" })
-    expect(FakeEventSource.instances).toHaveLength(1)
-    expect(FakeEventSource.instances[0]?.url).toBe("/api/events")
-    first.unmount()
-
-    FakeEventSource.instances = []
-    renderApp("/intents?project=alpha")
-    await screen.findByRole("table", { name: "Интенты" })
-    expect(FakeEventSource.instances).toHaveLength(1)
-    expect(FakeEventSource.instances[0]?.url).toBe("/api/events")
-    expect(FakeEventSource.instances.some((source) => source.url.includes("project="))).toBe(false)
-  })
-
-  it("shows skeleton rows while the read model loads", async () => {
-    installRoutes(meContext, {
-      "GET /api/intents": () => new Promise<Response>(() => undefined),
-    })
-    const view = renderApp("/intents?project=alpha")
-
-    await waitFor(() => {
-      expect(view.container.querySelectorAll(".p-skeleton").length).toBeGreaterThanOrEqual(1)
-    })
-    expect(view.container.querySelector(".p-screen__section[aria-busy='true']")).not.toBeNull()
-  })
-
-  it("shows the error banner and retries the read model", async () => {
-    let attempts = 0
-    const fetchMock = installRoutes(meContext, {
-      "GET /api/intents": () => {
-        attempts += 1
-        return attempts === 1
-          ? jsonResponse({ code: "INTERNAL", message: "boom" }, 500)
-          : jsonResponse(intentSummaryList)
-      },
-    })
-    const user = userEvent.setup()
-    renderApp("/intents?project=alpha")
-
-    expect(
-      await screen.findByText("Не получилось загрузить. Повторите попытку."),
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Повторить" }))
-
-    expect(await screen.findByRole("table", { name: "Интенты" })).toBeInTheDocument()
-    expect(urlsFor(fetchMock, "/api/intents")).toHaveLength(2)
-  })
-
-  it("keeps the cached table, the offline banner and the refresh action", async () => {
-    installRoutes(withAlphaRole("editor"))
-    renderApp("/intents?project=alpha")
-    await screen.findByRole("table", { name: "Интенты" })
-
-    await act(async () => {
-      window.dispatchEvent(new Event("offline"))
-    })
-
-    expect(document.querySelector(".p-banner")?.textContent).toBe(
-      "Нет связи. Показаны последние загруженные данные.",
+  it("restores the state filter and the reveal height from the URL", async () => {
+    const done = Array.from({ length: 14 }, (_, index) =>
+      summary({
+        id: `done-${String(index)}`,
+        title: `Хранить интенты ${String(index + 1)}`,
+        status: "accepted",
+        acceptedAt: `2026-01-01T00:${String(index).padStart(2, "0")}:00.000Z`,
+      }),
     )
-    expect(screen.getByRole("table", { name: "Интенты" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Обновить" })).toBeEnabled()
-    expect(within(main()).getByRole("button", { name: "Новый интент" })).toBeDisabled()
+    const active = [summary({ id: "active-1", title: "Чинить сборку", status: "building" })]
+    installRoutes({ list: () => jsonResponse({ items: [...active, ...done], nextCursor: null }) })
+    const key = canonicalSearch({ status: ["done"] })
+    writeReveal(key, 12)
+    try {
+      renderApp("/intents?status=done")
+      await screen.findByRole("link", { name: "Хранить интенты 14" })
 
-    await act(async () => {
-      window.dispatchEvent(new Event("online"))
-    })
-  })
-
-  it("refetches the filter from the refresh action", async () => {
-    const fetchMock = installRoutes()
-    const user = userEvent.setup()
-    renderApp("/intents?project=alpha")
-    await screen.findByRole("table", { name: "Интенты" })
-
-    await user.click(screen.getByRole("button", { name: "Обновить" }))
-
-    await waitFor(() => {
-      expect(urlsFor(fetchMock, "/api/intents")).toHaveLength(2)
-    })
-  })
-
-  it("keeps the cached intents when a refetch fails", async () => {
-    let fail = false
-    installRoutes(meContext, {
-      "GET /api/intents": () =>
-        fail ? Promise.reject(new Error("offline")) : jsonResponse(intentSummaryList),
-    })
-    const user = userEvent.setup()
-    renderApp("/intents?project=alpha")
-
-    expect(await screen.findByRole("table", { name: "Интенты" })).toBeInTheDocument()
-    fail = true
-    await user.click(screen.getByRole("button", { name: "Обновить" }))
-
-    expect(
-      await screen.findByText("Нет связи. Показаны последние загруженные данные."),
-    ).toBeInTheDocument()
-    expect(screen.getByRole("table", { name: "Интенты" })).toBeInTheDocument()
+      expect(
+        screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
+      ).toEqual(["Завершённые"])
+      expect(document.querySelectorAll(".p-intent-row")).toHaveLength(12)
+      expect(rowTitles()).not.toContain("Чинить сборку")
+      expect(screen.getByText("· 14")).toBeInTheDocument()
+    } finally {
+      resetReveal(key)
+    }
   })
 })

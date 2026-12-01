@@ -9,6 +9,30 @@ const readDoc = (relativePath: string): string =>
   readFileSync(join(repoRoot, relativePath), "utf8")
 
 describe("repository documentation", () => {
+  it("documents the runner ownership, telemetry and revoked section", () => {
+    const runners = readDoc("docs/capabilities/web-runners.md")
+    const projectWorkspace = readDoc("docs/capabilities/web-project-workspace.md")
+    const webUi = readDoc("docs/development/web-ui.md")
+    const adr = readDoc("docs/adr/0011-runner-ownership-and-telemetry.md")
+
+    for (const literal of [
+      "ownerName",
+      "maxConcurrentJobs",
+      "cpuLoadPercent",
+      "Отозванные",
+      "RunnerOwnerGroups",
+      "/api/runners",
+      "web-project-workspace",
+    ]) {
+      expect(runners).toContain(literal)
+    }
+    expect(projectWorkspace).toContain("RunnerOwnerGroups")
+    expect(projectWorkspace).toContain("Отозванные")
+    expect(webUi).toContain("GET /api/runners")
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("protocol-1")
+  })
+
   it("documents the foundation contract and decisions", () => {
     const agents = readDoc("AGENTS.md")
     const adr = readDoc("docs/adr/0001-pulse-design-foundation.md")
@@ -48,6 +72,7 @@ describe("repository documentation", () => {
       "`/login`",
       "`/auth/error`",
       "`/today`",
+      "`/overview`",
       "`/intents`",
       "`/intents/:id`",
       "`/intents/:id/spec`",
@@ -68,6 +93,8 @@ describe("repository documentation", () => {
       expect(webUi, `web-ui.md must document ${route}`).toContain(route)
     }
     expect(webUi).toContain("/api/projects/:key/memory/search")
+    expect(webUi).toContain("legacy redirect to /overview")
+    expect(webUi).toContain("| `/overview` (`?project=`) |")
     expect(webUi).toContain("Planned (owner)")
     expect(webUi).not.toContain("not part of the current router")
 
@@ -92,6 +119,56 @@ describe("repository documentation", () => {
     expect(adr).toContain("740d8668")
   })
 
+  it("documents the ux-refresh routes and the shell contract", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    for (const literal of [
+      "| `/overview` (`?project=`) |",
+      "| `/intents/:id/context` |",
+      "| `/intents/:id/execution` |",
+      "| `/intents/:id/acceptance` |",
+      "| `/intents/:id/office` |",
+      "«Новое намерение»",
+      "`/`",
+      "pulse-shell.spec.ts",
+    ]) {
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+    }
+  })
+
+  it("documents the workspace tabs, the task route and the legacy redirects", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+
+    for (const route of [
+      "`/intents/:id`",
+      "`/intents/:id/context`",
+      "`/intents/:id/execution`",
+      "`/intents/:id/acceptance`",
+      "`/intents/:id/tasks/:taskId`",
+      "`/intents/:id/spec`",
+      "`/intents/:id/evidence`",
+    ]) {
+      expect(webUi, `web-ui.md must document ${route}`).toContain(route)
+    }
+
+    const compactWebUi = webUi.replace(/\s+/g, " ")
+    for (const redirect of [
+      "`/intents/:id/spec`, `/intents/:id/critic`, `/intents/:id/plan` and `/intents/:id/build` redirect to `/intents/:id/execution`",
+      "`/intents/:id/memory` redirects to `/intents/:id/context`",
+      "`/intents/:id/evidence` redirects to `/intents/:id/acceptance`",
+    ]) {
+      expect(compactWebUi, `web-ui.md must document the redirect ${redirect}`).toContain(redirect)
+    }
+
+    const executionAt = webUi.indexOf("### Execution hierarchy and the task page")
+    expect(executionAt).toBeGreaterThan(-1)
+    const executionEnd = webUi.indexOf("\n## ", executionAt + 1)
+    const execution = webUi.slice(executionAt, executionEnd === -1 ? undefined : executionEnd)
+    expect(execution).toContain("IntentRow")
+    expect(execution).toContain("workflow")
+    expect(execution).toContain("`/intents/:id/tasks/:taskId`")
+    expect(execution).toContain("`/intents/:id/execution`")
+  })
+
   it("documents the read-model contracts", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     const adr = readDoc("docs/adr/0003-read-model-contracts.md")
@@ -105,7 +182,7 @@ describe("repository documentation", () => {
     ]) {
       expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
     }
-    expect(webUi.indexOf("/api/today")).toBeGreaterThan(
+    expect(webUi.indexOf("| `GET /api/today` |")).toBeGreaterThan(
       webUi.indexOf("## Planned (owner)"),
     )
     expect(webUi).not.toContain("GET is missing")
@@ -142,27 +219,51 @@ describe("repository documentation", () => {
     }
   })
 
-  it("documents the intent workspace overview and its drawer", () => {
+  it("documents the front office page, the authors and the custom answer", () => {
     const webUi = readDoc("docs/development/web-ui.md")
 
-    expect(webUi).toContain("?office=1")
-    expect(webUi).not.toContain("remain with `pulse-intent-workspace`")
-    expect(webUi).not.toContain("belong to `pulse-intent-workspace`")
-    const limitsAt = webUi.indexOf("## Limits of this increment")
-    expect(limitsAt).toBeGreaterThan(-1)
-    const limitsEnd = webUi.indexOf("\n## ", limitsAt + 1)
-    const limits = webUi.slice(limitsAt, limitsEnd === -1 ? undefined : limitsEnd)
-    expect(limits).not.toContain("Intent overview")
+    const officeRow = webUi
+      .split(/\r?\n/)
+      .find((line) => line.includes("| `/intents/:id/office` |"))
+    expect(officeRow, "web-ui.md must document the /intents/:id/office row").toBeDefined()
     for (const literal of [
-      "/intents/:id/spec",
-      "/intents/:id/critic",
-      "/intents/:id/plan",
-      "/intents/:id/build",
-      "/intents/:id/memory",
-      "/intents/:id/evidence",
+      "standalone Front Office page",
+      "Front Office",
+      "Свой вариант",
+      "Показать более ранние",
+      "Автор не указан",
     ]) {
-      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
+      expect(officeRow ?? "", `the office row must carry ${literal}`).toContain(literal)
     }
+
+    const intentRow = webUi
+      .split(/\r?\n/)
+      .find(
+        (line) => line.startsWith("| `/intents/:id`") && line.includes("`?office=1`"),
+      )
+    expect(intentRow, "web-ui.md must document the /intents/:id row").toBeDefined()
+    expect(intentRow ?? "").toContain(
+      "`?office=1` is accepted and ignored: it opens the default «Обзор» tab and no dialog",
+    )
+
+    for (const retired of [
+      "opens the front-office drawer",
+      "drawer stays live",
+      "stays reserved",
+      "reserved Front Office page",
+      "drawer stays until",
+      "and the reserved `/intents/:id/office`",
+      "reserved ux-refresh URLs",
+    ]) {
+      expect(webUi, `web-ui.md must not claim ${retired}`).not.toContain(retired)
+    }
+
+    const shellAt = webUi.indexOf("## Shell contract (UX refresh)")
+    expect(shellAt).toBeGreaterThan(-1)
+    const shellEnd = webUi.indexOf("\n## ", shellAt + 1)
+    const shell = webUi.slice(shellAt, shellEnd === -1 ? undefined : shellEnd)
+    expect(shell).not.toContain("reserved")
+    expect(shell).not.toContain("stub.message")
   })
 
   it("documents the Pulse screen data flow and ADR-0005", () => {
@@ -389,6 +490,20 @@ describe("repository documentation", () => {
     }
   })
 
+  it("documents the notification settings page and ADR-0011", () => {
+    const adr = readDoc("docs/adr/0011-notification-settings-page.md")
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("Supersedes: ADR-0007 decision 8")
+
+    const channelsAdr = readDoc("docs/adr/0007-notification-channels.md")
+    expect(channelsAdr).toContain("Amended by: ADR-0011")
+
+    const webUi = readDoc("docs/development/web-ui.md")
+    expect(webUi).toContain("Настройки уведомлений")
+    expect(readDoc("docs/capabilities/web-notifications.md")).toContain("event multi-select")
+    expect(readDoc("docs/capabilities/web-settings.md")).toContain("PATCH /api/auth/me")
+  })
+
   it("documents the instance administrator and the AI agent team (ADR-0009)", () => {
     const adr = readDoc("docs/adr/0009-intentra-administrator-and-agent-team.md")
     const overview = readDoc("docs/architecture/overview.md")
@@ -465,5 +580,23 @@ describe("repository documentation", () => {
       }
     }
     expect(missing).toEqual([])
+  })
+
+  it("records the intents index in the capability map and ADR-0011", () => {
+    const capability = readDoc("docs/capabilities/web-intent-workspace.md")
+    const adr = readDoc("docs/adr/0011-intent-index-list-model.md")
+
+    expect(capability).toContain("## Intents index")
+    for (const path of [
+      "apps/web/src/pages/IntentsPage.tsx",
+      "apps/web/src/pages/intentList.ts",
+      "apps/web/src/pages/IntentsPage.test.tsx",
+      "apps/web/src/pages/intentList.test.ts",
+      "apps/web/e2e/pulse-intents.spec.ts",
+    ]) {
+      expect(capability, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("Supersedes: ADR-0005 decision 5")
   })
 })

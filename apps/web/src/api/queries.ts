@@ -7,6 +7,7 @@ import type {
   IntentDetail,
   JobList,
   AnswerIntentInput,
+  Me,
   PostIntentMessageInput,
   ReworkIntentInput,
   UpdatePolicyInput,
@@ -43,6 +44,32 @@ export const meQueryOptions = queryOptions({
 })
 
 export const useMe = () => useQuery(meQueryOptions)
+
+export const updateProfileTimezone = (timezone: string): Promise<Me> =>
+  unwrapResponse(api.PATCH("/api/auth/me", { body: { timezone } }))
+
+export const useUpdateTimezone = () => {
+  const queryClient = useQueryClient()
+  return useMutation<Me, unknown, string, { previous: Me | undefined }>({
+    mutationFn: updateProfileTimezone,
+    onMutate: async (timezone) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.me })
+      const previous = queryClient.getQueryData<Me>(queryKeys.me)
+      if (previous !== undefined) {
+        queryClient.setQueryData<Me>(queryKeys.me, { ...previous, timezone })
+      }
+      return { previous }
+    },
+    onError: (_error, _timezone, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData<Me>(queryKeys.me, context.previous)
+      }
+    },
+    onSuccess: (me) => {
+      queryClient.setQueryData<Me>(queryKeys.me, me)
+    },
+  })
+}
 
 export const useProjects = () =>
   useQuery({
@@ -213,24 +240,6 @@ export const useAnswerEscalation = (intentId: string) => {
           body: input,
         }),
       ),
-    onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.intent(intentId) })
-      const previous = queryClient.getQueryData<IntentDetail>(queryKeys.intent(intentId))
-      if (previous !== undefined) {
-        queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), {
-          ...previous,
-          openEscalations: previous.openEscalations.filter(
-            (escalation) => escalation.id !== input.escalationId,
-          ),
-        })
-      }
-      return { previous }
-    },
-    onError: (_error, _input, context) => {
-      if (context?.previous !== undefined) {
-        queryClient.setQueryData(queryKeys.intent(intentId), context.previous)
-      }
-    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
       void queryClient.invalidateQueries({ queryKey: ["today"] })

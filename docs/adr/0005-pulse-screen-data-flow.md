@@ -42,7 +42,9 @@ persisted and the command palette had no server search.
    rather than invented or added here.
 5. **URL-addressable list state.** `/intents` keeps `project`, `status` and `stage` in validated
    search params, so a reload restores the filter and a link is shareable. The API order is
-   newest-first with a cursor; there is no client-side sort.
+   newest-first with a cursor; there is no client-side sort. The no-client-side-sort half is
+   superseded for the `/intents` index by ADR-0011 (one client-side list model over the accumulated
+   cursor pages); the URL-state half still stands.
 
 ## Consequences
 

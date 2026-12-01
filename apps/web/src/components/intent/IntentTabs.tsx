@@ -5,12 +5,9 @@ import { useTranslation } from "react-i18next"
 
 const TABS = [
   { key: "overview", to: "/intents/$id", labelKey: "intent.tabs.overview" },
-  { key: "spec", to: "/intents/$id/spec", labelKey: "intent.tabs.spec" },
-  { key: "critic", to: "/intents/$id/critic", labelKey: "intent.tabs.critic" },
-  { key: "plan", to: "/intents/$id/plan", labelKey: "intent.tabs.plan" },
-  { key: "build", to: "/intents/$id/build", labelKey: "intent.tabs.build" },
-  { key: "memory", to: "/intents/$id/memory", labelKey: "intent.tabs.memory" },
-  { key: "evidence", to: "/intents/$id/evidence", labelKey: "intent.tabs.evidence" },
+  { key: "context", to: "/intents/$id/context", labelKey: "intent.tabs.context" },
+  { key: "execution", to: "/intents/$id/execution", labelKey: "intent.tabs.execution" },
+  { key: "acceptance", to: "/intents/$id/acceptance", labelKey: "intent.tabs.acceptance" },
 ] as const
 
 export type IntentTabsProps = {
@@ -26,7 +23,9 @@ export const IntentTabs = ({ intentId, children }: IntentTabsProps) => {
   const selectedIndex = TABS.findIndex((tab) =>
     tab.key === "overview" ? pathname === basePath : pathname === `${basePath}/${tab.key}`,
   )
-  const selected = TABS[selectedIndex] ?? TABS[0]
+  const selected = selectedIndex === -1 ? undefined : TABS[selectedIndex]
+  const reserved = selected === undefined
+  const activeIndex = reserved ? 0 : selectedIndex
 
   const focusTab = (index: number) => {
     refs.current[index]?.focus()
@@ -34,7 +33,7 @@ export const IntentTabs = ({ intentId, children }: IntentTabsProps) => {
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const focused = refs.current.findIndex((element) => element === document.activeElement)
-    const from = focused === -1 ? selectedIndex : focused
+    const from = focused === -1 ? activeIndex : focused
     const last = TABS.length - 1
     switch (event.key) {
       case "ArrowRight":
@@ -57,6 +56,8 @@ export const IntentTabs = ({ intentId, children }: IntentTabsProps) => {
         event.preventDefault()
         refs.current[from]?.click()
         break
+      default:
+        break
     }
   }
 
@@ -76,9 +77,9 @@ export const IntentTabs = ({ intentId, children }: IntentTabsProps) => {
             }}
             id={`intent-tab-${tab.key}`}
             role="tab"
-            aria-selected={tab.key === selected.key}
+            aria-selected={tab.key === selected?.key}
             aria-controls={`intent-panel-${tab.key}`}
-            tabIndex={tab.key === selected.key ? 0 : -1}
+            tabIndex={index === activeIndex ? 0 : -1}
             className="p-intent-tab"
             to={tab.to}
             params={{ id: intentId }}
@@ -88,9 +89,9 @@ export const IntentTabs = ({ intentId, children }: IntentTabsProps) => {
         ))}
       </div>
       <div
-        role="tabpanel"
-        id={`intent-panel-${selected.key}`}
-        aria-labelledby={`intent-tab-${selected.key}`}
+        role={reserved ? undefined : "tabpanel"}
+        id={reserved ? "intent-panel-reserved" : `intent-panel-${selected.key}`}
+        aria-labelledby={reserved ? undefined : `intent-tab-${selected.key}`}
         className="p-intent-panel"
       >
         {children}

@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react"
+import { configure, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { i18n } from "../i18n"
@@ -9,6 +9,19 @@ import { user } from "../test/fixtures"
 import { createInstallEnvironment, installPromptEvent } from "../test/pwaUpdate"
 import { renderWithProviders } from "../test/render"
 import { SettingsPage } from "./SettingsPage"
+
+configure({ asyncUtilTimeout: 5_000 })
+
+type FetchMock = ReturnType<typeof installApiMock>
+
+const requestCalls = (fetchMock: FetchMock, method: string, path: string): Request[] =>
+  fetchMock.mock.calls
+    .map(([request]) => request)
+    .filter(
+      (request) =>
+        request.method.toUpperCase() === method &&
+        new URL(request.url, "http://localhost").pathname === path,
+    )
 
 describe("SettingsPage", () => {
   it("renders identity, language, theme and the animation switch", async () => {
@@ -37,12 +50,62 @@ describe("SettingsPage", () => {
     expect(document.documentElement.dataset.motion).toBe("off")
   })
 
-  it("links to the notification channel settings", async () => {
+  it("renders the time zone from the profile", async () => {
     await i18n.changeLanguage("ru")
     installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
     renderWithProviders(<SettingsPage />)
 
-    const link = await screen.findByRole("link", { name: "Каналы уведомлений" })
+    const control = await screen.findByRole("button", { name: /Часовой пояс/ })
+    expect(control).toHaveTextContent("UTC")
+  })
+
+  it("saves the time zone through the profile route", async () => {
+    await i18n.changeLanguage("ru")
+    const bodies: unknown[] = []
+    const fetchMock = installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "PATCH /api/auth/me": async (request: Request) => {
+        bodies.push(await request.json())
+        return jsonResponse({ ...user, timezone: "Asia/Tokyo" })
+      },
+    })
+    const events = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await events.click(await screen.findByRole("button", { name: /Часовой пояс/ }))
+    await events.click(await screen.findByRole("option", { name: "Asia/Tokyo" }))
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Часовой пояс/ })).toHaveTextContent("Asia/Tokyo")
+    })
+    expect(bodies).toEqual([{ timezone: "Asia/Tokyo" }])
+    expect(requestCalls(fetchMock, "PATCH", "/api/channels")).toHaveLength(0)
+  })
+
+  it("rolls back a failed time-zone save", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "PATCH /api/auth/me": () => jsonResponse({ code: "INTERNAL", message: "boom" }, 500),
+    })
+    const events = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await events.click(await screen.findByRole("button", { name: /Часовой пояс/ }))
+    await events.click(await screen.findByRole("option", { name: "Asia/Tokyo" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось сохранить часовой пояс")
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Часовой пояс/ })).toHaveTextContent("UTC")
+    })
+  })
+
+  it("links to the notification settings", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
+    renderWithProviders(<SettingsPage />)
+
+    const link = await screen.findByRole("link", { name: "Настройки уведомлений" })
     expect(link).toHaveAttribute("href", "/settings/notifications")
   })
 

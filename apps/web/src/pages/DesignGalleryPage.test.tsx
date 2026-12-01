@@ -19,19 +19,23 @@ const sectionNames = [
   "avatar",
   "badge",
   "banner",
+  "breadcrumbs",
   "button",
   "card",
   "checkbox",
+  "code-chip",
   "data-table",
   "dialog",
   "empty-state",
   "input",
+  "intent-row",
   "list-row",
+  "listbox",
   "menu",
   "popover",
   "progress-bar",
+  "progress-dots",
   "radio",
-  "select",
   "sheet",
   "skeleton",
   "stage-rail",
@@ -56,9 +60,14 @@ describe("DesignGalleryPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Pulse design gallery" })).toBeInTheDocument()
 
     const sections = Array.from(document.querySelectorAll("[data-design-section]"))
-    expect(sections).toHaveLength(26)
+    expect(sections).toHaveLength(30)
     const names = sections.map((section) => section.getAttribute("data-design-section")).sort()
     expect(names).toEqual(sectionNames)
+    expect(names).toContain("listbox")
+    expect(names).not.toContain("select")
+    for (const primitive of ["progress-dots", "code-chip", "breadcrumbs", "intent-row"]) {
+      expect(names).toContain(primitive)
+    }
 
     for (const section of sections) {
       expect(section.querySelectorAll("[data-state]").length).toBeGreaterThan(0)

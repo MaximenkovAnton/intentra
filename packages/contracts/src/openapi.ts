@@ -465,7 +465,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     security: [{ session: [] }],
     request: { query: CursorQuery },
     responses: {
-      200: { description: 'Runners visible to the user', content: { 'application/json': { schema: RunnerListSchema } } },
+      200: { description: 'Runners visible to the user', content: { 'application/json': { schema: RunnerSummaryListSchema } } },
       401: errorResponse('Authentication required'),
     },
   });

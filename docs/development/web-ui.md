@@ -16,7 +16,7 @@ desktop and phone. The shell switches at 767/768 px (bottom bar instead of sideb
 The router (`src/router.tsx`) has exactly two layout branches:
 
 - **public** (`PublicLayout`): `/`, `/login`, `/auth/error`, `/$` (public 404). `/` and `/login`
-  redirect a signed-in visitor to `/today`; `/login` carries `?returnTo=` into the Pocket ID link.
+  redirect a signed-in visitor to `/overview`; `/login` carries `?returnTo=` into the Pocket ID link.
 - **authenticated** (`AuthenticatedShell`, guarded by `beforeLoad` on `GET /api/auth/me`): every
   product route. A `401` becomes `/login?returnTo=<path+search+hash>`; a non-auth failure renders
   the boot error screen on the same path.
@@ -31,41 +31,70 @@ These are the routes registered in `src/router.tsx`:
 
 | Route | Screen | Data |
 |---|---|---|
-| `/` | public landing: hero with the illustrative product demo, problem, a new way to work, four steps, five ambition levels, trust and the final CTA | — (signed-in → `/today`); no new API call |
-| `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/today`) |
+| `/` | public landing: hero with the illustrative product demo, problem, a new way to work, four steps, five ambition levels, trust and the final CTA | — (signed-in → `/overview`); no new API call |
+| `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/overview`) |
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
-| `/today` (`?project=`) | daily pulse: greeting, «Требует вас», «В движении», «Раннеры», a memory entry card and the week pulse | today read model, user-scoped SSE |
-| `/intents` (`?project=`, `?status=`, `?stage=`) | global intents surface with URL filters and table→cards; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=` narrows), `POST /api/projects/:key/intents` |
-| `/intents/:id` (`?office=1`) (+ `/spec`, `/critic`, `/plan`, `/build`, `/memory`, `/evidence`) | intent case file overview and the seven deep-linked tabs; `?office=1` opens the front-office drawer | `GET /api/intents/:id/overview`, `GET /api/intents/:id/messages`, `GET /api/intents/:id/spec/versions`, intent detail, spec, findings, plan, jobs, evidence with its `acceptance` block |
+| `/today` (`?project=`) | legacy redirect to /overview, keeping `?project=` | — |
+| `/intents` (`?q=`, `?status=`, `?project=`, `?stage=`) | global intents index: one list grouped В работе → В очереди → Завершённые, a sticky panel with a title search, the three group filters, a project listbox, a stage listbox and «Новое намерение», and an 8+4 reveal from a scroll sentinel; `?status=` holds the three group ids; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=`/`?stage=` narrow; the cursor pages are accumulated client-side), `POST /api/projects/:key/intents` |
+| `/overview` (`?project=`) | canonical authenticated home: «Требует внимания» (escalations and awaiting acceptance), «В работе» (building/verifying title + ten dots), «Состояние системы» (the four real runner states) and «Последние результаты» (the three latest accepted) | `GET /api/today` and one `GET /api/intents?status=accepted` |
+| `/intents/:id` (`?office=1`) | intent workspace «Обзор»: breadcrumb «Намерения › …», `h1`, state badge, time-in-state, ten dots and the `statement`; «Текущее положение» with «Что уже установлено», «Что происходит сейчас», «Какой шаг ожидается», «Требует вашего решения», the link «Проверить результат» to the acceptance tab and the «Front Office» navigation to `/intents/:id/office`; `?office=1` is accepted and ignored: it opens the default «Обзор» tab and no dialog | intent detail, `GET /api/intents/:id/overview`, `/plan`, `/evidence`, `/me/context`; spec accept and the rework/cancel/retry/resume mutations |
+| `/intents/:id/context` | «Контекст» workspace tab: the request, objective and success signals, in-scope/out-of-scope bounds, clarifications and decisions, memory, the shared participants block (owner and participants, «Вы» for the viewer), the open-escalation count and the «Front Office» navigation to `/intents/:id/office`; no fabricated values | intent detail, `GET /api/intents/:id/evidence` (decisions), `/overview`, `/memory`, `/me/context` |
+| `/intents/:id/execution` | «Исполнение» workspace tab: one hierarchy — intent root → plan tasks → each task's workflow steps — through the shared `IntentRow`, workflow badge, collapse and a task-title link to the task page; the honest empty state when the plan has no tasks, and no universal Spec/Critic/Plan/Build list | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts, stages, gates), `/overview` (active job) |
+| `/intents/:id/acceptance` | «Приёмка» workspace tab: DoD rows (time/duration first, one status column at the right), gates, verdicts, the spec version with its sha256 prefix chip and body disclosure, metrics and findings behind disclosures, and the only «Принять» action (a manager of an `awaiting_acceptance` intent) | intent detail, `GET /api/intents/:id/evidence`, `/spec`, `/findings`, `/me/context`, `POST /api/intents/:id/accept` |
+| `/intents/:id/tasks/:taskId` | standalone lazy task page: breadcrumb «Намерения › … › Исполнение › <задача>», `h1`, workflow badge, «К исполнению», the task's workflow steps from its jobs (build before review) with the build diff summary behind a disclosure, its spec, dependencies, files, review lens, acceptance criteria and its review findings; an honest not-found state for an unknown task | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts), `/findings` |
+| `/intents/:id/office` | standalone Front Office page (a lazy sibling route, not inside the workspace chrome): its own breadcrumb «Намерения › … › Front Office», `h1` «Front Office», «К обзору» to `/intents/:id`, the intent participants, every message with its author (`Intentra` for the assistant, «Автор не указан» for a legacy row with no author, «это я» on the viewer's own), the message time, the «Показать более ранние» cursor history with its honest end, an escalation answer form with «Свой вариант» and a 20 000-character composer; a viewer gets a read-only history and browser Back returns to the workspace | intent detail (participants, open escalations), `GET /api/intents/:id/messages`, `POST /api/intents/:id/messages`, `POST /api/intents/:id/answer`, `/me/context` |
+| `/intents/:id/spec`, `/intents/:id/critic`, `/intents/:id/plan`, `/intents/:id/build` | legacy tab URLs redirect (`replace`) to `/intents/:id/execution` | — |
+| `/intents/:id/memory` | legacy tab URL redirects to `/intents/:id/context` | — |
+| `/intents/:id/evidence` | legacy tab URL redirects to `/intents/:id/acceptance` | — |
 | `/projects` | project list and creation from the shared context, with role and counts | `GET /api/me/context`, `POST /api/projects` |
 | `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
 | `/projects/:key/settings` | project settings tab | `GET/PATCH /api/projects/:key` |
-| `/projects/:key/runners` | project runners tab | `GET /api/projects/:key/runners`, registration-token mutation |
+| `/projects/:key/runners` | project runners tab grouped by owner with a collapsed «Отозванные» section | `GET /api/projects/:key/runners`, registration-token mutation |
 | `/projects/:key/intents` | redirects to `/intents?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
-| `/runners` (`?runner=`) | all runners available to the user; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners`, `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
+| `/runners` (`?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners` (summary with `ownerName` and telemetry), `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
-| `/memory` (`?project=`) | memory entry: project list, then per-project search | `GET /api/projects`, `GET /api/projects/:key/memory/search` |
-| `/settings` | profile, language, theme, the animation preference and the «Каналы уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
-| `/settings/notifications` | notification channels: availability and browser-permission banners, the 4×3 matrix with read-only in-app cells, quiet hours (switch, start/end, IANA zone) and the push device list | `GET/PATCH /api/channels`, `PATCH /api/auth/me`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
-| `/agents` | instance-admin agent team catalogue: Agents/Skills tabs, CRUD sheets, optimistic enable switch and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
+| `/memory` (`?project=`) | memory entry: project rows through the shared `IntentRow`, then per-project search, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail | `GET /api/projects`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search` |
+| `/settings` | profile, the IANA time zone, language, theme, the animation preference and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
+| `/settings/notifications` | notification settings: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
+| `/agents` | instance-admin agent team catalogue: Agents/Skills tabs of shared `IntentRow` rows with an expandable detail (slug, stages, skills, description, goal or body) and a row enable switch, CRUD sheets and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
 redirects to `/intents?project=:key` and `/projects/:key/memory` redirects to `/memory?project=` with
 the project key.
-The intent subtree is `/intents/:id` plus `/intents/:id/spec`, `/intents/:id/critic`,
-`/intents/:id/plan`, `/intents/:id/build`, `/intents/:id/memory` and `/intents/:id/evidence`.
+The intent subtree is `/intents/:id` plus the three routed tabs `/intents/:id/context`,
+`/intents/:id/execution` and `/intents/:id/acceptance` beside «Обзор», the standalone task route
+`/intents/:id/tasks/:taskId`, and the standalone Front Office page `/intents/:id/office`. Six legacy tab URLs stay alive
+as `beforeLoad` redirects with `replace: true`: `/intents/:id/spec`, `/intents/:id/critic`,
+`/intents/:id/plan` and `/intents/:id/build` redirect to `/intents/:id/execution`;
+`/intents/:id/memory` redirects to `/intents/:id/context`; `/intents/:id/evidence` redirects to
+`/intents/:id/acceptance`.
+
+### Execution hierarchy and the task page
+
+«Исполнение» renders one data-driven hierarchy instead of a fixed stage list: the intent root is
+the first `IntentRow`, each plan task is a child row with its workflow badge, dots and time, and
+expanding a task appends the steps of the jobs whose payload carries that `taskId`, build before
+review. Collapse hides a task's steps and flips `aria-expanded`; dots are computed from plan, jobs
+and verdicts with the four fixed states (a failed task is a status subtitle, not a fifth dot). A
+task title opens the standalone `/intents/:id/tasks/:taskId` page outside the workspace chrome: it
+reads the same plan, jobs and verdicts for that task and shows that task's workflow steps, spec,
+dependencies, files, review lens, acceptance criteria and review findings; «К исполнению» and the
+browser Back button return to `/intents/:id/execution`. The plan is flat — `PlanTask` has no
+parent/children field — so the third level is the task's own workflow and a nested plan is the
+documented gap; `IntentRow.children` is already ready for it.
 
 ## Planned (owner)
 
-No product route is planned: the notification inbox and the intent case file are registered (see
-the route table above). The inbox is owned by `pulse-notifications-inapp`; the intent overview case
-file and the `?office=1` front-office drawer are delivered by `pulse-intent-workspace`, and the index
-of `/intents/:id` renders the overview.
+No product route is planned: the notification inbox, the intent workspace and the Front Office
+page are registered (see the route table above). The inbox is owned by
+`pulse-notifications-inapp`; the four workspace tabs and the task page are delivered by
+`pulse-intent-workspace`; the Front Office page is delivered by
+`ux2-front-office-participants`.
 
 ## Read-model APIs
 
@@ -77,11 +106,12 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 |---|---|
 | `GET /api/me/context` | the user, every accessible project with the caller's role and counts, and one resolved `activeProject` |
 | `GET /api/today` | the scoped project, `requiresYou`, `inMotion`, `runners` and a rolling 7-day accepted-intent week |
-| `GET /api/intents` | intent summaries across all accessible projects; `?project=` narrows, `?status=`/`?stage=` filter, cursor paging |
+| `GET /api/intents` | intent summaries across all accessible projects; `?project=` and `?stage=` narrow, cursor paging. `/intents` sends neither `status` nor `q` and applies its groups, order and title search client-side |
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
-| `GET /api/runners/:id` | runner detail scoped to the caller's projects; `PATCH /api/runners/:id` renames it for the runner owner only |
+| `GET /api/runners` | one summary statement over the caller's runners: `ownerName`, caller-visible `projectKeys`/`activeJob`, `adapters` and the reported telemetry, plus one batched releases query |
+| `GET /api/runners/:id` | runner detail scoped to the caller's projects with `ownerName`; `PATCH /api/runners/:id` renames it for the runner owner only |
 | `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
@@ -130,14 +160,18 @@ The OS `prefers-reduced-motion` rules take precedence over the preference.
 ## Memory
 
 `/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
-filter), the claim list from `GET /api/projects/:key/memory/bundle` (freshness, source, conflict, a
-detail sheet with the probe, expected result, verifier, commit and code reference), and the bounded
-graph from `GET /api/projects/:key/memory/graph` with node focus, a semantic list and the snapshot
-cap. `GET /api/memory/health` names the down service in a persistent banner while the Postgres
+filter), the claim list from `GET /api/projects/:key/memory/bundle` as shared `IntentRow`s (freshness,
+source and conflict in the row, a «Почему так» detail sheet with the probe, expected result, verifier,
+commit and code reference), and the bounded graph from `GET /api/projects/:key/memory/graph` with node
+focus, a semantic list and the snapshot cap. The project list and the project detail use the same rows;
+the detail carries a breadcrumb «Память › проект» and takes its heading from `GET /api/projects/:key`,
+so a project outside the first page of `GET /api/projects` still gets its name; a blank `?project=`
+falls back to the memory entry. `GET /api/memory/health` names the down service in a persistent banner while the Postgres
 reads stay usable; offline keeps the TanStack Query cache and offers «Обновить», viewers see «Только
-чтение и поиск». `/intents/:id/memory` renders the same claim list for one intent through
-`IntentMemoryBlock`. Claims are written only by the runner through the internal API, and
-`memory.updated` invalidates the `["memory"]` queries over the SSE stream.
+чтение и поиск». The «Контекст» tab (`/intents/:id/context`) renders the same claim list for one
+intent through `IntentMemoryBlock`; the legacy `/intents/:id/memory` URL redirects there. Claims are
+written only by the runner through the internal API, and `memory.updated` invalidates the
+`["memory"]` queries over the SSE stream.
 
 ## Roles
 
@@ -214,10 +248,10 @@ events.
 ## Notification channels
 
 Three out-of-band channels extend the inbox: Web Push (VAPID), Telegram through one operator bot
-and Email over SMTP. A notification is offered to every channel enabled for its kind in a 4×3
-matrix (the four kinds × `inApp`/`push`/`telegram`/`email`); the in-app cell is read-only, a
-channel the deployment has not configured is shown as unavailable, and delivery never blocks the
-request that produced the decision. An app-owned worker ticks every 5 s: a transient failure
+and Email over SMTP. A notification is offered to every channel enabled for its kind;
+`/settings/notifications` renders four event groups with an event multi-select of push, Telegram
+and email, the in-app row locked on, a channel the deployment has not configured disabled, and
+delivery never blocks the request that produced the decision. An app-owned worker ticks every 5 s: a transient failure
 retries at `min(1000 * 2^attempts, 300000)` ms up to five attempts, a push endpoint answering
 `410`, `404` or `403` is deleted and the delivery failed, and only pending rows whose notification
 is still unread and unresolved are sent. A run of non-escalation rows is condensed into one 08:00
@@ -227,7 +261,8 @@ Details are in [`docs/adr/0007-notification-channels.md`](../adr/0007-notificati
 Quiet hours are `22:00–08:00` in the profile IANA zone (`users.timezone`, `UTC` fallback),
 compared as a local `[start, end)` window that may cross midnight. An escalation passes through,
 the other three kinds are held and delivered at 08:00, not at the quiet-hours end. The zone has
-one writer: `PATCH /api/auth/me {timezone}`; `PATCH /api/channels` never stores it.
+one writer, General settings: `PATCH /api/auth/me {timezone}` from `/settings`; the notification
+settings page shows the effective zone read-only and `PATCH /api/channels` never stores it.
 
 | Method/path | Returns / use |
 |---|---|
@@ -259,7 +294,7 @@ logs and tokens are never included. Email and Telegram render the same fields, a
 serves the VAPID private key, the bot token, the webhook secret, the SMTP URL or the unsubscribe
 secret.
 
-`/settings/notifications` is a lazy route reached from the `/settings` link «Каналы уведомлений».
+`/settings/notifications` is a lazy route reached from the `/settings` link «Настройки уведомлений».
 The authenticated shell registers `/sw.js` exactly once (with `?sw=1` in development or in a
 production build) through `registerChannelWorker()`, and the sign-out path revokes this browser's
 push subscription before the logout request through `revokeChannelPush()`, best-effort: the
@@ -268,20 +303,23 @@ its deep link and closes and focuses or opens the matching route on click.
 
 ## Diff summary and privacy
 
-The Build tab renders `diffSummary` from the stored job result: file paths, statuses, additions
-and deletions, plus branch, commit, PR link and artifact links. It never renders file content,
-patches, logs or test output. `src/api/results.ts` parses that unknown JSON defensively and returns
-only those fields.
+The task page's build step renders `diffSummary` from the stored job result behind a secondary
+disclosure: file paths, statuses, additions and deletions, plus branch, commit, PR link and
+artifact links. It never renders file content, patches, logs or test output. `src/api/results.ts`
+parses that unknown JSON defensively and returns only those fields.
 
 ## Limits of this increment
 
 Some screens stay reachable and explain the state where the control plane has no endpoint yet:
 
-- **Today.** `/today` renders the read-model sections; the `Today` contract carries no memory
-  items, so the memory card links to `/memory?project=` instead of inventing data.
+- **Overview.** `/overview` is project-scoped (`GET /api/today` answers one project); the four
+  runner counters come from `today.runners` and the results are the 50 newest by `createdAt`
+  accepted intents re-sorted by `acceptedAt` on the client, because `GET /api/intents` has no
+  `acceptedAt` order.
 - **Settings.** User and organisation management is delegated to Pocket ID; `/settings` shows
-  identity, language, theme and animation, plus the «Каналы уведомлений» link to
-  `/settings/notifications`, where the channel matrix, quiet hours and push devices live.
+  identity, the IANA time zone, language, theme and animation, plus the «Настройки уведомлений»
+  link to `/settings/notifications`, where the event multi-select, quiet hours and push devices
+  live.
 - **Artifacts.** There is no artifacts endpoint; diff summary and links are read from `job.result`.
 - **AUTH_MODE=dev indicator.** `AUTH_MODE` is server-side only; `/api/auth/me` exposes no auth mode.
 
@@ -315,17 +353,19 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   languages (with the 24 `landing-<width>-<theme>-<locale>.png` attachments), the aligned header
   switches, `Get started` → `/register`, the signed-in redirects and reduced motion;
   `e2e/full-flow.spec.ts` covers login → `/intents?project=alpha` →
-  intent creation → escalation answer → spec → build diff summary → accept, the legacy URL
-  redirect, and the viewer read-only checks, asserting no console errors and no password fields;
-  `e2e/agents.spec.ts` covers the instance-admin catalogue at 390/768/1200 px in RU and EN: the
-  zero-horizontal-scroll layout (including the phone create sheet) and the axe scan.
+  intent creation → escalation answer → the four workspace tabs → accept on «Приёмка», the legacy
+  URL redirect, and the viewer read-only checks, asserting no console errors and no password fields;
+  `e2e/intent-workspace.spec.ts` proves the workspace at 390 px without horizontal overflow and the
+  execution tree → task page → browser Back round-trip; `e2e/agents.spec.ts` covers the
+  instance-admin catalogue at 390/768/1200 px in RU and EN: the zero-horizontal-scroll layout
+  (including the phone create sheet) and the axe scan.
 
 Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
 `pnpm --filter @intentra/web build`, and `pnpm --filter @intentra/web budget` (run after `build`).
 
 ## PWA, offline and install
 
-The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url: "/today"`,
+The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url: "/overview"`,
 `scope: "/"`, `display: "standalone"`, both theme colours and one self-contained SVG icon declared
 as `purpose: any` and `purpose: maskable`. `index.html` links the manifest and carries a default
 `theme-color`; `applyTheme` rewrites it to `#F5F8FA`/`#05070A` when the resolved theme changes.
@@ -353,7 +393,8 @@ the next restore and retries the deletion. Sign-out runs it together with the ru
 clear (precache and the worker registration stay), announces `{"type":"sign-out"}` on
 `BroadcastChannel("intentra.session")` and only then calls logout; the other tabs clear their query
 cache, persisted store and go to `/login`. A 401 query or boot request does the same clear. No IdP
-avatar origin is allowed: `img-src 'self' data:` stays and avatars are initials.
+avatar origin is allowed: `img-src 'self' data:` stays; `Avatar` renders a same-origin path or a
+`data:image/…` URI and falls back to initials.
 
 `/settings` and the «Ещё» sheet are the only install entries (no automatic banner):
 `beforeinstallprompt` is captured at startup, iOS gets `Поделиться → На экран «Домой»`, and the
@@ -378,12 +419,14 @@ install remains a manual Chrome checklist. See `docs/adr/0008-pwa-offline-shell.
 | Spec | Proves |
 |---|---|
 | `e2e/pulse-flows.spec.ts` | the three acceptance flows: Anton answers an escalation on a 390 phone and accepts on a 1200 desktop, Marina lands publicly, signs in through the `returnTo` path, reads the spec and accepts, Viktor finds the failed `tests` gate on the runner and sends the intent to rework with the real `{reason, target}` body |
-| `e2e/pulse-a11y.spec.ts` | axe on Today, `/intents` and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
-| `e2e/pulse-navigation.spec.ts` | `/projects/:key/intents` → `/intents?project=key`, `/projects/:key/memory` → `/memory?project=key`, deep-linked intent tabs, `?office=1`, and the public 404 |
-| `e2e/pulse-states.spec.ts` | empty Today with action, Today error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
+| `e2e/pulse-a11y.spec.ts` | axe on Overview, `/intents` and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
+| `e2e/pulse-overview.spec.ts` | the three Overview zones from the today and accepted read models and the 390 px scroll containment |
+| `e2e/pulse-navigation.spec.ts` | `/projects/:key/intents` → `/intents?project=key`, `/projects/:key/memory` → `/memory?project=key`, deep-linked intent tabs, the ignored `?office=1` parameter, and the public 404 |
+| `e2e/pulse-states.spec.ts` | empty Overview with the create-project action, Overview error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
-| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/spec/build/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
+| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/workspace tabs/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
+| `e2e/intent-workspace.spec.ts` | the workspace surfaces (`/execution`, `/acceptance`, `/office`) inside a 390 px viewport with the bottom navigation, the Front Office page opened from the workspace and returned from with browser Back, and the task page opened from the execution tree and returned from with browser Back |
 
 Screenshots of the scanned surfaces at every width and theme are attached to each axe test and
 land in `apps/web/test-results`; the Playwright config also keeps `trace: on-first-retry` and
@@ -401,3 +444,11 @@ Known gaps, not claimed as passes: the 120 ms skeleton delay from `EXPERIENCE.md
 implemented (the skeleton is asserted while the request is pending, not its threshold), SSE
 escalation throttling is covered by the shell unit tests rather than an e2e stream, and the
 iOS install remains the documented manual checklist.
+
+## Shell contract (UX refresh)
+
+The authenticated shell keeps the Intentra brand at the top of the sidebar (desktop lockup, the
+768–1199 px rail uses the mark), puts «Новое намерение» at the bottom of the sidebar and the rail,
+and has no brand in the desktop topbar; the phone topbar carries the mark. The wide search trigger
+shows the `/` shortcut (Ctrl+K stays an alias and is not displayed; `/` never hijacks an input or
+textarea). The layout is proved at 390/768/1200 px by `apps/web/e2e/pulse-shell.spec.ts`.

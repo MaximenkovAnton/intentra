@@ -9,7 +9,12 @@ import { Checkbox } from "../ui/primitives/Checkbox"
 import { DataTable } from "../ui/primitives/DataTable"
 import { Dialog } from "../ui/primitives/Dialog"
 import { EmptyState } from "../ui/primitives/EmptyState"
-import { Input, Select, Textarea } from "../ui/primitives/Field"
+import { Breadcrumbs } from "../ui/primitives/Breadcrumbs"
+import { CodeChip } from "../ui/primitives/CodeChip"
+import { Input, Textarea } from "../ui/primitives/Field"
+import { IntentRow } from "../components/intent/IntentRow"
+import { Listbox } from "../ui/primitives/Listbox"
+import { ProgressDots } from "../ui/primitives/ProgressDots"
 import { ListRow } from "../ui/primitives/ListRow"
 import { Menu } from "../ui/primitives/Menu"
 import { Popover } from "../ui/primitives/Popover"
@@ -91,6 +96,78 @@ const RadioDemo = () => {
         { value: "week", label: "Неделя" },
         { value: "all", label: "Всё время" },
       ]}
+    />
+  )
+}
+
+const ListboxDemo = () => {
+  const [value, setValue] = useState("build")
+  return (
+    <Listbox
+      label="Стадия"
+      value={value}
+      onValueChange={setValue}
+      options={[
+        { value: "intake", label: "Приём" },
+        { value: "build", label: "Исполнение" },
+        { value: "review", label: "Проверка" },
+      ]}
+    />
+  )
+}
+
+const galleryDots = [
+  "done",
+  "done",
+  "done",
+  "live",
+  "queued",
+  "queued",
+  "queued",
+  "queued",
+  "queued",
+  "regressed",
+] as const
+
+const galleryLegend =
+  "1 — уточнение · 2 — спецификация · 3 — план · 4–7 — задачи · 8 — проверка с DoD · 9 — тесты · 10 — готово"
+
+const ProgressDotsDemo = () => (
+  <ProgressDots
+    states={galleryDots}
+    label="Прогресс 4 из 10, есть работа в процессе"
+    legend={galleryLegend}
+    legendRegress="Регресс: янтарная точка — задача вернулась к работе после готовности."
+    legendTrigger="Легенда точек"
+    closeLabel="Закрыть"
+  />
+)
+
+const CodeChipDemo = () => (
+  <CodeChip
+    value="sha256:9f2c4d1e8a7b6c5d"
+    maxChars={12}
+    copyLabel="Скопировать"
+    copiedLabel="Скопировано"
+  />
+)
+
+const IntentRowDemo = () => {
+  const [expanded, setExpanded] = useState(true)
+  return (
+    <IntentRow
+      title="Хранить интенты в памяти"
+      href="/intents"
+      states={galleryDots}
+      dotsLabel="Прогресс 4 из 10, есть работа в процессе"
+      time="12:34"
+      timeTitle="В текущем состоянии"
+      toggleLabel={expanded ? "Свернуть подзадачи" : "Развернуть подзадачи"}
+      depth={1}
+      expanded={expanded}
+      onToggle={() => {
+        setExpanded((current) => !current)
+      }}
     />
   )
 }
@@ -334,18 +411,39 @@ export const DesignGalleryPage = () => (
       </StateRow>
     </DesignSection>
 
-    <DesignSection name="select" title="Select">
+    <DesignSection name="listbox" title="Listbox">
       <StateRow state="default">
-        <Select label="Стадия" defaultValue="build">
-          <option value="intake">Приём</option>
-          <option value="build">Исполнение</option>
-          <option value="review">Проверка</option>
-        </Select>
+        <ListboxDemo />
       </StateRow>
-      <StateRow state="disabled">
-        <Select label="Отключённая стадия" disabled>
-          <option value="build">Исполнение</option>
-        </Select>
+    </DesignSection>
+
+    <DesignSection name="progress-dots" title="ProgressDots">
+      <StateRow state="default">
+        <ProgressDotsDemo />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="code-chip" title="CodeChip">
+      <StateRow state="default">
+        <CodeChipDemo />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="breadcrumbs" title="Breadcrumbs">
+      <StateRow state="default">
+        <Breadcrumbs
+          label="Хлебные крошки"
+          items={[
+            { label: "Намерения", href: "/intents" },
+            { label: "Хранить интенты" },
+          ]}
+        />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="intent-row" title="IntentRow">
+      <StateRow state="default">
+        <IntentRowDemo />
       </StateRow>
     </DesignSection>
 

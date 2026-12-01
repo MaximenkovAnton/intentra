@@ -12,14 +12,14 @@ import {
 type IconComponent = typeof IntentIcon
 
 export type NavSection = {
-  to: "/today" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
+  to: "/overview" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
   labelKey: string
   Icon: IconComponent
   adminOnly?: true
 }
 
 export const NAV_SECTIONS: readonly NavSection[] = [
-  { to: "/today", labelKey: "nav.today", Icon: TodayIcon },
+  { to: "/overview", labelKey: "nav.overview", Icon: TodayIcon },
   { to: "/intents", labelKey: "nav.intents", Icon: IntentSectionIcon },
   { to: "/projects", labelKey: "nav.projects", Icon: ProjectIcon },
   { to: "/runners", labelKey: "nav.runners", Icon: RunnerIcon },

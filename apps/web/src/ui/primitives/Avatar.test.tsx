@@ -21,6 +21,34 @@ describe("names the avatar in both image and initials modes", () => {
     expect(document.querySelector(".p-avatar")).toHaveAttribute("aria-hidden", "true")
   })
 
+  it("renders only CSP-safe avatar sources", () => {
+    const { rerender } = render(<Avatar name="Ada Lovelace" src="/avatars/ada.png" />)
+    expect(screen.getByRole("img", { name: "Ada Lovelace" }).tagName).toBe("IMG")
+    expect(screen.getByRole("img", { name: "Ada Lovelace" })).toHaveAttribute(
+      "src",
+      "/avatars/ada.png",
+    )
+
+    for (const unsafe of [
+      "https://id.example/ada.png",
+      "//evil.example/a.png",
+      "/\\evil.example/pixel.png",
+      "/\t/evil.example/pixel.png",
+      "/\n/evil.example/pixel.png",
+    ]) {
+      rerender(<Avatar name="Ada Lovelace" src={unsafe} />)
+      expect(document.querySelector("img")).toBeNull()
+      expect(screen.getByRole("img", { name: "Ada Lovelace" }).tagName).toBe("SPAN")
+      expect(screen.getByText("AL")).toBeInTheDocument()
+    }
+
+    rerender(<Avatar name="Ada Lovelace" src="data:image/png;base64,iVBORw0KGgo=" />)
+    expect(document.querySelector("img")).toHaveAttribute(
+      "src",
+      "data:image/png;base64,iVBORw0KGgo=",
+    )
+  })
+
   it("supports the three sizes", () => {
     const { rerender } = render(<Avatar name="Alan Turing" size="sm" />)
     expect(document.querySelector(".p-avatar")).toHaveClass("p-avatar--sm")

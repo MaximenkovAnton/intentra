@@ -486,6 +486,63 @@
               "type": "string"
             }
           },
+          "adapters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            },
+            "default": []
+          },
+          "maxConcurrentJobs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "cpuCores": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "cpuLoadPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "memoryUsedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "memoryTotalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -579,6 +636,11 @@
           "arch",
           "version",
           "capabilities",
+          "maxConcurrentJobs",
+          "cpuCores",
+          "cpuLoadPercent",
+          "memoryUsedBytes",
+          "memoryTotalBytes",
           "status",
           "lastSeenAt",
           "revokedAt",
@@ -622,6 +684,63 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "adapters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ]
+                  },
+                  "default": []
+                },
+                "maxConcurrentJobs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuCores": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuLoadPercent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "memoryUsedBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "memoryTotalBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
                 },
                 "status": {
                   "type": "string",
@@ -716,6 +835,11 @@
                 "arch",
                 "version",
                 "capabilities",
+                "maxConcurrentJobs",
+                "cpuCores",
+                "cpuLoadPercent",
+                "memoryUsedBytes",
+                "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
                 "revokedAt",
@@ -2581,6 +2705,41 @@
               "openQuestions"
             ]
           },
+          "participants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "participant"
+                  ]
+                }
+              },
+              "required": [
+                "userId",
+                "name",
+                "avatarUrl",
+                "role"
+              ]
+            }
+          },
           "openEscalations": {
             "type": "array",
             "items": {
@@ -2727,6 +2886,7 @@
         "required": [
           "intent",
           "card",
+          "participants",
           "openEscalations"
         ]
       },
@@ -2850,6 +3010,33 @@
           "body": {
             "type": "string"
           },
+          "author": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "userId",
+              "name",
+              "avatarUrl"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2860,6 +3047,7 @@
           "intentId",
           "role",
           "body",
+          "author",
           "createdAt"
         ]
       },
@@ -3138,14 +3326,18 @@
             "type": "string",
             "minLength": 1
           },
+          "customAnswer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
           "note": {
             "type": "string",
             "maxLength": 2000
           }
         },
         "required": [
-          "escalationId",
-          "optionId"
+          "escalationId"
         ]
       },
       "ReworkIntentInput": {
@@ -3563,6 +3755,10 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 32
+                },
+                "workflow": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                 }
               },
               "required": [
@@ -3628,6 +3824,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "workflow": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
           }
         },
         "required": [
@@ -6130,6 +6330,63 @@
               "type": "string"
             }
           },
+          "adapters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            },
+            "default": []
+          },
+          "maxConcurrentJobs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "cpuCores": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "cpuLoadPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "memoryUsedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "memoryTotalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -6214,6 +6471,9 @@
             ],
             "additionalProperties": false
           },
+          "ownerName": {
+            "type": "string"
+          },
           "projectKeys": {
             "type": "array",
             "items": {
@@ -6293,6 +6553,11 @@
           "arch",
           "version",
           "capabilities",
+          "maxConcurrentJobs",
+          "cpuCores",
+          "cpuLoadPercent",
+          "memoryUsedBytes",
+          "memoryTotalBytes",
           "status",
           "lastSeenAt",
           "revokedAt",
@@ -6301,6 +6566,7 @@
           "latestVersion",
           "updateAvailable",
           "lastUpdate",
+          "ownerName",
           "projectKeys",
           "activeJob"
         ]
@@ -6338,6 +6604,63 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "adapters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ]
+                  },
+                  "default": []
+                },
+                "maxConcurrentJobs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuCores": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuLoadPercent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "memoryUsedBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "memoryTotalBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
                 },
                 "status": {
                   "type": "string",
@@ -6423,6 +6746,9 @@
                   ],
                   "additionalProperties": false
                 },
+                "ownerName": {
+                  "type": "string"
+                },
                 "projectKeys": {
                   "type": "array",
                   "items": {
@@ -6502,6 +6828,11 @@
                 "arch",
                 "version",
                 "capabilities",
+                "maxConcurrentJobs",
+                "cpuCores",
+                "cpuLoadPercent",
+                "memoryUsedBytes",
+                "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
                 "revokedAt",
@@ -6510,6 +6841,7 @@
                 "latestVersion",
                 "updateAvailable",
                 "lastUpdate",
+                "ownerName",
                 "projectKeys",
                 "activeJob"
               ]
@@ -6558,6 +6890,63 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "adapters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ]
+                },
+                "default": []
+              },
+              "maxConcurrentJobs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "cpuCores": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "cpuLoadPercent": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "memoryUsedBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "memoryTotalBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
               },
               "status": {
                 "type": "string",
@@ -6652,6 +7041,11 @@
               "arch",
               "version",
               "capabilities",
+              "maxConcurrentJobs",
+              "cpuCores",
+              "cpuLoadPercent",
+              "memoryUsedBytes",
+              "memoryTotalBytes",
               "status",
               "lastSeenAt",
               "revokedAt",
@@ -6661,6 +7055,9 @@
               "updateAvailable",
               "lastUpdate"
             ]
+          },
+          "ownerName": {
+            "type": "string"
           },
           "projectKeys": {
             "type": "array",
@@ -6860,6 +7257,7 @@
         },
         "required": [
           "runner",
+          "ownerName",
           "projectKeys",
           "activeJob",
           "lastJob",
@@ -7640,6 +8038,63 @@
                     "type": "string"
                   }
                 },
+                "adapters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ]
+                  },
+                  "default": []
+                },
+                "maxConcurrentJobs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuCores": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cpuLoadPercent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "memoryUsedBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "memoryTotalBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -7724,6 +8179,9 @@
                   ],
                   "additionalProperties": false
                 },
+                "ownerName": {
+                  "type": "string"
+                },
                 "projectKeys": {
                   "type": "array",
                   "items": {
@@ -7803,6 +8261,11 @@
                 "arch",
                 "version",
                 "capabilities",
+                "maxConcurrentJobs",
+                "cpuCores",
+                "cpuLoadPercent",
+                "memoryUsedBytes",
+                "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
                 "revokedAt",
@@ -7811,6 +8274,7 @@
                 "latestVersion",
                 "updateAvailable",
                 "lastUpdate",
+                "ownerName",
                 "projectKeys",
                 "activeJob"
               ]
@@ -10846,6 +11310,63 @@
                               "type": "string"
                             }
                           },
+                          "adapters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            },
+                            "default": []
+                          },
+                          "maxConcurrentJobs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuCores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuLoadPercent": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "memoryUsedBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
+                          "memoryTotalBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -10930,6 +11451,9 @@
                             ],
                             "additionalProperties": false
                           },
+                          "ownerName": {
+                            "type": "string"
+                          },
                           "projectKeys": {
                             "type": "array",
                             "items": {
@@ -11009,6 +11533,11 @@
                           "arch",
                           "version",
                           "capabilities",
+                          "maxConcurrentJobs",
+                          "cpuCores",
+                          "cpuLoadPercent",
+                          "memoryUsedBytes",
+                          "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
                           "revokedAt",
@@ -11017,6 +11546,7 @@
                           "latestVersion",
                           "updateAvailable",
                           "lastUpdate",
+                          "ownerName",
                           "projectKeys",
                           "activeJob"
                         ]
@@ -12625,6 +13155,63 @@
                               "type": "string"
                             }
                           },
+                          "adapters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            },
+                            "default": []
+                          },
+                          "maxConcurrentJobs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuCores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuLoadPercent": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "memoryUsedBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
+                          "memoryTotalBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -12708,6 +13295,79 @@
                               "createdAt"
                             ],
                             "additionalProperties": false
+                          },
+                          "ownerName": {
+                            "type": "string"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
+                          "activeJob": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "intentId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "intentTitle": {
+                                "type": "string"
+                              },
+                              "stage": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "enum": [
+                                  "intake",
+                                  "spec",
+                                  "spec_critic",
+                                  "plan",
+                                  "build",
+                                  "review",
+                                  "verify",
+                                  "accept",
+                                  null
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "queued",
+                                  "offered",
+                                  "running",
+                                  "succeeded",
+                                  "failed",
+                                  "cancelled",
+                                  "expired"
+                                ]
+                              },
+                              "startedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "intentId",
+                              "intentTitle",
+                              "stage",
+                              "status",
+                              "startedAt"
+                            ]
                           }
                         },
                         "required": [
@@ -12718,6 +13378,11 @@
                           "arch",
                           "version",
                           "capabilities",
+                          "maxConcurrentJobs",
+                          "cpuCores",
+                          "cpuLoadPercent",
+                          "memoryUsedBytes",
+                          "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
                           "revokedAt",
@@ -12725,7 +13390,10 @@
                           "autoUpdate",
                           "latestVersion",
                           "updateAvailable",
-                          "lastUpdate"
+                          "lastUpdate",
+                          "ownerName",
+                          "projectKeys",
+                          "activeJob"
                         ]
                       }
                     },
@@ -12865,6 +13533,63 @@
                               "type": "string"
                             }
                           },
+                          "adapters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            },
+                            "default": []
+                          },
+                          "maxConcurrentJobs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuCores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "cpuLoadPercent": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "memoryUsedBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
+                          "memoryTotalBytes": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 0
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -12949,6 +13674,9 @@
                             ],
                             "additionalProperties": false
                           },
+                          "ownerName": {
+                            "type": "string"
+                          },
                           "projectKeys": {
                             "type": "array",
                             "items": {
@@ -13028,6 +13756,11 @@
                           "arch",
                           "version",
                           "capabilities",
+                          "maxConcurrentJobs",
+                          "cpuCores",
+                          "cpuLoadPercent",
+                          "memoryUsedBytes",
+                          "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
                           "revokedAt",
@@ -13036,6 +13769,7 @@
                           "latestVersion",
                           "updateAvailable",
                           "lastUpdate",
+                          "ownerName",
                           "projectKeys",
                           "activeJob"
                         ]
@@ -13582,6 +14316,63 @@
                             "type": "string"
                           }
                         },
+                        "adapters": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ]
+                          },
+                          "default": []
+                        },
+                        "maxConcurrentJobs": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1
+                        },
+                        "cpuCores": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1
+                        },
+                        "cpuLoadPercent": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "memoryUsedBytes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "memoryTotalBytes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -13675,6 +14466,11 @@
                         "arch",
                         "version",
                         "capabilities",
+                        "maxConcurrentJobs",
+                        "cpuCores",
+                        "cpuLoadPercent",
+                        "memoryUsedBytes",
+                        "memoryTotalBytes",
                         "status",
                         "lastSeenAt",
                         "revokedAt",
@@ -13684,6 +14480,9 @@
                         "updateAvailable",
                         "lastUpdate"
                       ]
+                    },
+                    "ownerName": {
+                      "type": "string"
                     },
                     "projectKeys": {
                       "type": "array",
@@ -13883,6 +14682,7 @@
                   },
                   "required": [
                     "runner",
+                    "ownerName",
                     "projectKeys",
                     "activeJob",
                     "lastJob",
@@ -14044,6 +14844,63 @@
                         "type": "string"
                       }
                     },
+                    "adapters": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      },
+                      "default": []
+                    },
+                    "maxConcurrentJobs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1
+                    },
+                    "cpuCores": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1
+                    },
+                    "cpuLoadPercent": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "memoryUsedBytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "memoryTotalBytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -14137,6 +14994,11 @@
                     "arch",
                     "version",
                     "capabilities",
+                    "maxConcurrentJobs",
+                    "cpuCores",
+                    "cpuLoadPercent",
+                    "memoryUsedBytes",
+                    "memoryTotalBytes",
                     "status",
                     "lastSeenAt",
                     "revokedAt",
@@ -16476,6 +17338,41 @@
                         "openQuestions"
                       ]
                     },
+                    "participants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "avatarUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "participant"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "name",
+                          "avatarUrl",
+                          "role"
+                        ]
+                      }
+                    },
                     "openEscalations": {
                       "type": "array",
                       "items": {
@@ -16622,6 +17519,7 @@
                   "required": [
                     "intent",
                     "card",
+                    "participants",
                     "openEscalations"
                   ]
                 }
@@ -17187,6 +18085,33 @@
                           "body": {
                             "type": "string"
                           },
+                          "author": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "userId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "avatarUrl": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "name",
+                              "avatarUrl"
+                            ]
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -17197,6 +18122,7 @@
                           "intentId",
                           "role",
                           "body",
+                          "author",
                           "createdAt"
                         ]
                       }
@@ -17356,6 +18282,33 @@
                     "body": {
                       "type": "string"
                     },
+                    "author": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "avatarUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "userId",
+                        "name",
+                        "avatarUrl"
+                      ]
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -17366,6 +18319,7 @@
                     "intentId",
                     "role",
                     "body",
+                    "author",
                     "createdAt"
                   ]
                 }
@@ -17555,14 +18509,18 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "customAnswer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
                   "note": {
                     "type": "string",
                     "maxLength": 2000
                   }
                 },
                 "required": [
-                  "escalationId",
-                  "optionId"
+                  "escalationId"
                 ]
               }
             }
@@ -19992,6 +20950,10 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 32
+                          },
+                          "workflow": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                           }
                         },
                         "required": [

@@ -22,6 +22,8 @@ export const RunnerHelloSchema = z.object({
   arch: z.string(),
   adapters: z.array(AdapterDescriptorSchema),
   workspaces: z.array(z.string()),
+  maxConcurrentJobs: z.number().int().min(1).optional(),
+  cpuCores: z.number().int().min(1).optional(),
 });
 export type RunnerHello = z.infer<typeof RunnerHelloSchema>;
 
@@ -30,6 +32,9 @@ export const RunnerHeartbeatSchema = z.object({
   seq: RunnerSeqSchema.optional(),
   activeJobs: z.number().int().min(0),
   lastSeenAt: IsoDateSchema,
+  cpuLoadPercent: z.number().int().min(0).max(100).optional(),
+  memoryUsedBytes: z.number().int().min(0).optional(),
+  memoryTotalBytes: z.number().int().min(0).optional(),
 });
 export type RunnerHeartbeat = z.infer<typeof RunnerHeartbeatSchema>;
 

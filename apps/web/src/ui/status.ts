@@ -61,6 +61,9 @@ export const intentTone = (status: string): Tone => {
   }
 }
 
+export const runnerDisplayStatus = (runner: Pick<Runner, "status" | "revokedAt">): Runner["status"] =>
+  runner.revokedAt === null ? runner.status : "revoked"
+
 export const runnerTone = (status: string): Tone => {
   switch (status) {
     case "online":

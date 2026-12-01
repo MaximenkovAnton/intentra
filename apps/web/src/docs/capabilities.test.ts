@@ -154,12 +154,24 @@ describe("capability map", () => {
       expect(statusById.get(id), `${id} must be delivered by this change`).toBe("status: delivered")
     }
     expect(statusById.get("web-intent-workspace")).toBe("status: delivered")
+    const workspace = read("docs/capabilities/web-intent-workspace.md")
+    for (const path of [
+      "apps/web/src/pages/OverviewPage.tsx",
+      "apps/web/src/pages/OverviewPage.test.tsx",
+      "apps/web/e2e/pulse-overview.spec.ts",
+    ]) {
+      expect(workspace, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+    expect(workspace).toContain("## Home Overview")
     expect(statusById.get("web-pwa")).toBe("status: delivered")
     expect(statusById.get("web-agent-team")).toBe("status: delivered")
 
     const pwa = rows.find((row) => row.id === "web-pwa")
     expect(pwa?.owner).toBe("pulse-pwa")
     expect(pwa?.file).toBe("web-pwa.md")
+
+    const shellTests = read("docs/capabilities/web-app-shell.md")
+    expect(shellTests).toContain("apps/web/e2e/pulse-shell.spec.ts")
 
     const designSystem = rows.find((row) => row.id === "web-design-system")
     expect(designSystem?.status).toBe("status: delivered")
@@ -178,6 +190,8 @@ describe("capability map", () => {
     ]) {
       expect(delivered).toContain(path)
     }
+    expect(delivered).toContain("apps/web/src/ui/primitives/ProgressDots.tsx")
+    expect(delivered).toContain("apps/web/src/components/intent/IntentRow.tsx")
     for (const path of [
       "apps/web/src/styles/*.test.ts",
       "apps/web/src/ui/primitives/*.test.tsx",
@@ -188,6 +202,43 @@ describe("capability map", () => {
       "apps/web/src/theme/*.test.ts",
     ]) {
       expect(delivered).toContain(path)
+    }
+    for (const slot of ["href", "link", "subtitle", "children", "hasChildren", "states"]) {
+      expect(delivered, `web-design-system.md must record the ${slot} slot`).toContain(slot)
+    }
+    expect(delivered).toContain("apps/web/src/components/intent/IntentRow.test.tsx")
+
+    const workspaceSurface = read("docs/capabilities/web-intent-workspace.md")
+    for (const path of [
+      "apps/web/src/pages/IntentTaskPage.tsx",
+      "apps/web/src/pages/IntentExecutionTab.tsx",
+      "apps/web/src/pages/IntentAcceptanceTab.test.tsx",
+      "apps/web/e2e/intent-workspace.spec.ts",
+    ]) {
+      expect(workspaceSurface, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+  })
+
+  it("names the front office page in the intent workspace capability", () => {
+    const workspace = read("docs/capabilities/web-intent-workspace.md")
+
+    for (const path of [
+      "apps/web/src/pages/IntentOfficePage.tsx",
+      "apps/web/src/components/intent/IntentParticipants.tsx",
+      "apps/web/src/components/intent/EscalationAnswerForm.tsx",
+      "apps/web/src/pages/IntentOfficePage.test.tsx",
+    ]) {
+      expect(workspace, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+    for (const claim of [
+      "drawer stays reachable",
+      "still reserved",
+      "stub.message",
+      "RouteStubs",
+    ]) {
+      expect(workspace, `web-intent-workspace.md must not claim ${claim}`).not.toContain(
+        claim,
+      )
     }
   })
 

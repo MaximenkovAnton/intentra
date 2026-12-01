@@ -8,9 +8,13 @@ const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 type Surface = { name: string; path: string; heading: string }
 
 const AUTHENTICATED_SURFACES: Surface[] = [
-  { name: "today", path: "/today", heading: "Сегодня" },
+  { name: "overview", path: "/overview", heading: "Обзор" },
   { name: "intents", path: "/intents?project=alpha", heading: "Интенты" },
   { name: "intent", path: `/intents/${intentId}`, heading: intent.title },
+  { name: "intent-execution", path: `/intents/${intentId}/execution`, heading: intent.title },
+  { name: "intent-acceptance", path: `/intents/${intentId}/acceptance`, heading: intent.title },
+  { name: "intent-office", path: `/intents/${intentId}/office`, heading: "Front Office" },
+  { name: "notifications", path: "/settings/notifications", heading: "Настройки уведомлений" },
 ]
 
 const setTheme = async (page: Page, theme: "dark" | "light"): Promise<void> => {
@@ -68,8 +72,8 @@ for (const width of [390, 1200]) {
 test("turns every animation off when the visitor prefers reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   await installPulseApi(page, { role: "owner", signedIn: true, todayDelayMs: 8000 })
-  await page.goto("/today", { waitUntil: "commit" })
-  await expect(page.getByRole("heading", { name: "Сегодня", level: 1 })).toBeVisible()
+  await page.goto("/overview", { waitUntil: "commit" })
+  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
   await expect(page.locator(".p-skeleton").first()).toBeVisible({ timeout: 10_000 })
 
   const motion = await page.evaluate(() => {
@@ -103,9 +107,9 @@ for (const testCase of [
     )
     await installPulseApi(page, { role: "owner", signedIn: true })
     await page.setViewportSize({ width: testCase.width, height: 900 })
-    await page.goto("/today")
+    await page.goto("/overview")
     await page.addStyleTag({ content: TEXT_SPACING })
-    await expect(page.getByRole("heading", { name: testCase.locale === "en" ? "Today" : "Сегодня" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: testCase.locale === "en" ? "Overview" : "Обзор" })).toBeVisible()
 
     const layout = await page.evaluate(() => ({
       documentWidth: document.documentElement.scrollWidth,
@@ -125,8 +129,8 @@ test("walks the keyboard from the skip link through the palette and back to the 
   page,
 }) => {
   await installPulseApi(page, { role: "owner", signedIn: true })
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
 
   await page.keyboard.press("Tab")
   await expect(page.getByRole("link", { name: "Перейти к содержимому" })).toBeFocused()
@@ -151,7 +155,9 @@ test("walks the keyboard from the skip link through the palette and back to the 
   }
   await page.keyboard.press("Escape")
   await expect(palette).toBeHidden()
-  await expect(page.getByRole("button", { name: "Поиск или команда" }).first()).toBeFocused()
+  await expect(
+    page.getByRole("button", { name: "Поиск по Intentra и её возможностям…" }).first(),
+  ).toBeFocused()
 
   await page.getByRole("link", { name: "Интенты", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Интенты", level: 1 })).toBeVisible()
@@ -162,8 +168,8 @@ test("walks the keyboard from the skip link through the palette and back to the 
 
 test("announces connectivity through exactly three polite live regions", async ({ context, page }) => {
   await installPulseApi(page, { role: "owner", signedIn: true })
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
 
   const regions = page.locator('[aria-live="polite"]')
   await expect(regions).toHaveCount(3)
@@ -188,8 +194,8 @@ test("announces connectivity through exactly three polite live regions", async (
 test("keeps a solid 2 px focus ring in forced colors", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" })
   await installPulseApi(page, { role: "owner", signedIn: true })
-  await page.goto("/today")
-  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await page.goto("/overview")
+  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
   await page.keyboard.press("Tab")
   const outline = await page.evaluate(() => {
     const style = getComputedStyle(document.activeElement ?? document.body)

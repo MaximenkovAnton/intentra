@@ -1,5 +1,6 @@
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, configure, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { RunnerSummary } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
@@ -9,11 +10,14 @@ import {
   runnerDetail,
   runnerId,
   runnerList,
+  runnerSummary,
   runnerSummaryList,
   user,
 } from "../test/fixtures"
 import { installShellApi } from "../test/miniRouter"
 import { renderApp } from "../test/render"
+
+configure({ asyncUtilTimeout: 5_000 })
 
 type Listener = (event: MessageEvent<string>) => void
 
@@ -68,7 +72,7 @@ const countPath = (fetchMock: FetchMock, path: string): number =>
 
 describe("ProjectRunnersPage", () => {
   afterEach(() => {
-    vi.unstubAllGlobals()
+    vi.stubGlobal("EventSource", undefined)
     vi.useRealTimers()
     FakeEventSource.instances = []
   })
@@ -113,6 +117,104 @@ describe("ProjectRunnersPage", () => {
     await waitFor(() => {
       expect(countPath(fetchMock, "/api/projects/alpha/runners")).toBe(2)
     })
+  })
+
+  it("groups the project runners by owner and keeps the active job", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...projectRunnerRoutes(),
+      "GET /api/projects/alpha/runners": () =>
+        jsonResponse({
+          items: [
+            {
+              ...runnerSummary,
+              id: "own-runner",
+              name: "own-runner",
+              ownerUserId: user.id,
+              ownerName: "Яна",
+            },
+            {
+              ...runnerSummary,
+              id: "marina-runner",
+              name: "marina-runner",
+              ownerUserId: "marina-owner",
+              ownerName: "Marina",
+              activeJob: null,
+            },
+          ],
+          nextCursor: null,
+        }),
+    })
+    renderApp("/projects/alpha/runners")
+
+    expect(await screen.findByText("Marina")).toBeInTheDocument()
+    expect(
+      [...document.querySelectorAll(".runner-owner-group__title")].map((element) => element.textContent),
+    ).toEqual(["Вы", "Marina"])
+    expect(screen.getByText("Хранить интенты")).toBeInTheDocument()
+  })
+
+  it("keeps revoked project runners out of the groups and in the collapsed section", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const revoked = (id: string, ownerUserId: string, ownerName: string): RunnerSummary => ({
+      ...runnerSummary,
+      id,
+      name: id,
+      ownerUserId,
+      ownerName,
+      status: "online",
+      revokedAt: new Date().toISOString(),
+    })
+    installApiMock({
+      ...projectRunnerRoutes(),
+      "GET /api/projects/alpha/runners": () =>
+        jsonResponse({
+          items: [
+            {
+              ...runnerSummary,
+              id: "marina-active",
+              name: "marina-active",
+              ownerUserId: "marina-owner",
+              ownerName: "Marina",
+              activeJob: null,
+            },
+            revoked("old-alpha", user.id, "Яна"),
+            revoked("old-alpha-2", user.id, "Яна"),
+            revoked("old-marina", "marina-owner", "Marina"),
+          ],
+          nextCursor: null,
+        }),
+    })
+    renderApp("/projects/alpha/runners")
+
+    expect(await screen.findByText("marina-active")).toBeInTheDocument()
+    const details = document.querySelectorAll("details.runner-revoked")
+    expect(details).toHaveLength(1)
+    const revokedDetails = details[0] as HTMLDetailsElement
+    expect(revokedDetails.open).toBe(false)
+    expect(revokedDetails.querySelector("summary")?.textContent).toBe("Отозванные")
+
+    const groups = document.querySelectorAll(".runner-owner-group")
+    const groupText = [...groups].map((element) => element.textContent ?? "").join(" ")
+    for (const name of ["old-alpha", "old-alpha-2", "old-marina"]) {
+      expect(groupText).not.toContain(name)
+    }
+    const lastGroup = groups[groups.length - 1] as HTMLElement
+    expect(
+      lastGroup.compareDocumentPosition(revokedDetails) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(revokedDetails.closest(".runner-owner-group")).toBeNull()
+    expect(within(revokedDetails).getAllByText("Отозван")).toHaveLength(3)
+    const revokedText = revokedDetails.textContent ?? ""
+    for (const literal of ["old-alpha", "old-alpha-2", "old-marina", "Детали", "Только просмотр"]) {
+      expect(revokedText).toContain(literal)
+    }
+    expect(revokedText).not.toContain("Онлайн")
+    for (const label of ["Отозвать", "Обновление", "Автообновление"]) {
+      expect(screen.queryByText(label)).toBeNull()
+    }
   })
 
   it("keeps the relative heartbeat advancing", async () => {

@@ -1,13 +1,23 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
+import { Logo } from "../../ui/brand"
+import { PlusIcon } from "../../ui/icons"
 import { Tooltip } from "../../ui/primitives"
 import { NAV_SECTIONS, visibleSections } from "./navigation"
 
-export const Rail = ({ isAdmin }: { isAdmin: boolean }) => {
+type RailProps = {
+  onNewIntent: () => void
+  isAdmin: boolean
+}
+
+export const Rail = ({ onNewIntent, isAdmin }: RailProps) => {
   const { t } = useTranslation()
 
   return (
     <nav className="p-shell__rail" aria-label={t("nav.primary")}>
+      <Link className="p-shell__rail-brand" to="/overview" aria-label={t("app.name")}>
+        <Logo />
+      </Link>
       <ul className="p-rail-nav">
         {visibleSections(NAV_SECTIONS, isAdmin).map((section) => (
           <li key={section.to}>
@@ -24,6 +34,16 @@ export const Rail = ({ isAdmin }: { isAdmin: boolean }) => {
           </li>
         ))}
       </ul>
+      <Tooltip content={t("shell.newIntent")}>
+        <button
+          type="button"
+          className="p-shell__rail-action"
+          aria-label={t("shell.newIntent")}
+          onClick={onNewIntent}
+        >
+          <PlusIcon />
+        </button>
+      </Tooltip>
     </nav>
   )
 }

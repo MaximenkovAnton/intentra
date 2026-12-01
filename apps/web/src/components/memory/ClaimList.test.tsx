@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import { ClaimList } from "./ClaimList"
 import type { Claim } from "../../api/types"
@@ -35,31 +35,29 @@ describe("ClaimList", () => {
 
   it("lists claims with freshness, source, conflict and a detail sheet", async () => {
     render(
-      <ul>
-        <ClaimList
-          claims={[
-            claim({}),
-            claim({ id: "claim-2", key: "stale", statement: "The old path", status: "stale" }),
-            claim({
-              id: "claim-3",
-              key: "conflict",
-              statement: "The outdated statement",
-              status: "contradicted",
-            }),
-            claim({
-              id: "claim-4",
-              key: "unverified",
-              statement: "The new statement",
-              status: "unverified",
-              codeRef: null,
-              verifiedBy: null,
-              verifiedAt: null,
-              commit: null,
-              blobSha: null,
-            }),
-          ]}
-        />
-      </ul>,
+      <ClaimList
+        claims={[
+          claim({}),
+          claim({ id: "claim-2", key: "stale", statement: "The old path", status: "stale" }),
+          claim({
+            id: "claim-3",
+            key: "conflict",
+            statement: "The outdated statement",
+            status: "contradicted",
+          }),
+          claim({
+            id: "claim-4",
+            key: "unverified",
+            statement: "The new statement",
+            status: "unverified",
+            codeRef: null,
+            verifiedBy: null,
+            verifiedAt: null,
+            commit: null,
+            blobSha: null,
+          }),
+        ]}
+      />,
     )
 
     expect(screen.getByText("The embedding cache returns a hit")).toBeInTheDocument()
@@ -72,6 +70,9 @@ describe("ClaimList", () => {
     expect(screen.getByText("Конфликт")).toBeInTheDocument()
     expect(screen.getByText("Не проверено")).toBeInTheDocument()
     expect(screen.getByText("Источник не указан")).toBeInTheDocument()
+    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(4)
+    const rows = document.querySelectorAll(".p-intent-row")
+    expect(within(rows[0] as HTMLElement).getByText("runner-cache")).toBeInTheDocument()
 
     fireEvent.click(screen.getAllByRole("button", { name: "Почему так" })[0]!)
 
@@ -88,11 +89,7 @@ describe("ClaimList", () => {
   })
 
   it("shows the empty state for an empty claim list", () => {
-    render(
-      <ul>
-        <ClaimList claims={[]} />
-      </ul>,
-    )
+    render(<ClaimList claims={[]} />)
 
     expect(screen.getByText("Память пуста.")).toBeInTheDocument()
     expect(screen.getByText("Решения появятся после первой приёмки.")).toBeInTheDocument()

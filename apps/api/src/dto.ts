@@ -4,6 +4,7 @@ import type {
   Escalation,
   Finding,
   Intent,
+  IntentAuthor,
   IntentMessage,
   Job,
   Member,
@@ -87,6 +88,12 @@ export function toRunnerDto(runner: RunnerRow, view: RunnerUpdateView): Runner {
     arch: runner.arch,
     version: runner.version,
     capabilities: runner.capabilities,
+    adapters: runner.adapters,
+    maxConcurrentJobs: runner.maxConcurrentJobs,
+    cpuCores: runner.cpuCores,
+    cpuLoadPercent: runner.cpuLoadPercent,
+    memoryUsedBytes: runner.memoryUsedBytes,
+    memoryTotalBytes: runner.memoryTotalBytes,
     status: runner.status,
     lastSeenAt: isoOrNull(runner.lastSeenAt),
     revokedAt: isoOrNull(runner.revokedAt),
@@ -111,12 +118,20 @@ export function toIntentDto(intent: IntentRow): Intent {
   };
 }
 
-export function toIntentMessageDto(message: IntentMessageRow): IntentMessage {
+export function toIntentAuthorDto(user: Pick<UserRow, 'id' | 'name' | 'avatarUrl'>): IntentAuthor {
+  return { userId: user.id, name: user.name, avatarUrl: user.avatarUrl };
+}
+
+export function toIntentMessageDto(
+  message: IntentMessageRow,
+  author: IntentAuthor | null,
+): IntentMessage {
   return {
     id: message.id,
     intentId: message.intentId,
     role: message.role,
     body: message.body,
+    author,
     createdAt: iso(message.createdAt),
   };
 }

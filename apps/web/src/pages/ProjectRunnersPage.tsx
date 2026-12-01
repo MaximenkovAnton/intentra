@@ -7,6 +7,7 @@ import { manageRunner } from "../auth/permissions"
 import { useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
 import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
+import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
 import { formatDateTime } from "../i18n/format"
 import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
 
@@ -118,15 +119,19 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
           items.length === 0 ? (
             <EmptyState title={t("runners.emptyTitle")} description={t("runners.emptyText")} />
           ) : (
-            <div className="p-screen__cards">
-              {items.map((runner) => (
+            <RunnerOwnerGroups
+              items={items}
+              currentUserId={user?.id}
+              renderRunner={(runner) => (
                 <RunnerCard
                   key={runner.id}
                   runner={runner}
                   activeJob={runner.activeJob}
                   now={now}
                   locale={locale}
-                  canManage={manageRunner(runner.ownerUserId, user?.id)}
+                  canManage={
+                    manageRunner(runner.ownerUserId, user?.id) && runner.revokedAt === null
+                  }
                   onDetails={() => {
                     setDetailId(runner.id)
                   }}
@@ -140,8 +145,8 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
                     revokeRunner.mutate(runner.id, { onSuccess: refresh })
                   }}
                 />
-              ))}
-            </div>
+              )}
+            />
           )
         ) : null}
       </div>

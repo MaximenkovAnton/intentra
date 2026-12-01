@@ -38,9 +38,8 @@ describe("MemorySearch", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Поиск по памяти" }), {
       target: { value: "bubblewrap" },
     })
-    fireEvent.change(screen.getByRole("combobox", { name: "Тип" }), {
-      target: { value: "claim" },
-    })
+    fireEvent.click(screen.getByRole("button", { name: /Тип/ }))
+    fireEvent.click(screen.getByRole("option", { name: "claim" }))
 
     await act(async () => {
       vi.advanceTimersByTime(249)

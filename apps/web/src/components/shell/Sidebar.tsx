@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
+import { BrandLockup } from "../../ui/brand"
 import { PlusIcon } from "../../ui/icons"
 import { Button } from "../../ui/primitives"
 import { NAV_SECTIONS, visibleSections } from "./navigation"
@@ -14,9 +15,9 @@ export const Sidebar = ({ onNewIntent, isAdmin }: SidebarProps) => {
 
   return (
     <aside className="p-shell__sidebar">
-      <Button size="sm" icon={<PlusIcon />} onClick={onNewIntent}>
-        {t("shell.newIntent")}
-      </Button>
+      <Link className="p-shell__brand" to="/overview" aria-label={t("app.name")}>
+        <BrandLockup />
+      </Link>
       <nav aria-label={t("nav.primary")}>
         <ul className="p-nav">
           {visibleSections(NAV_SECTIONS, isAdmin).map((section) => (
@@ -33,6 +34,11 @@ export const Sidebar = ({ onNewIntent, isAdmin }: SidebarProps) => {
           ))}
         </ul>
       </nav>
+      <div className="p-shell__action">
+        <Button size="sm" icon={<PlusIcon />} onClick={onNewIntent}>
+          {t("shell.newIntent")}
+        </Button>
+      </div>
     </aside>
   )
 }

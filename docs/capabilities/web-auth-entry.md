@@ -40,12 +40,12 @@ tests:
 
 ## Rules
 
-`/` and `/login` render immediately and replace the location with `/today` for a signed-in user.
+`/` and `/login` render immediately and replace the location with `/overview` for a signed-in user.
 The landing is a product presentation with illustrative examples, not a product documentation page:
 it makes no API call of its own (the existing `GET /api/auth/me` probe of `SignedInRedirect`
 remains the only request) and marks the demo and the ambition examples as illustrative.
 `/register` is a public surface of the closed registration: one `h1`, the honest notice, Pocket ID
 sign-in and a back link, with no form, no endpoint and no second API call; a signed-in visitor is
-sent to `/today`. An invalid `returnTo` (missing, relative, `//`-prefixed, containing `\`, or
-longer than 500 characters) falls back to `/today`; the server keeps the final open-redirect
+sent to `/overview`. An invalid `returnTo` (missing, relative, `//`-prefixed, containing `\`, or
+longer than 500 characters) falls back to `/overview`; the server keeps the final open-redirect
 decision. The public `/$` catch-all renders the not-found surface without the auth guard.

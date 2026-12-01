@@ -1,5 +1,5 @@
-import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router"
-import { useState } from "react"
+import { Link, Outlet } from "@tanstack/react-router"
+import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
@@ -8,21 +8,24 @@ import {
   useCancelIntent,
   useEvidence,
   useIntent,
+  usePlan,
   useResumeStage,
   useRetryIntent,
   useReworkIntent,
 } from "../api/queries"
-import { useMeContext } from "../api/readModels"
+import { useIntentOverview, useMeContext } from "../api/readModels"
 import type { ReworkIntentInput } from "../api/types"
 import { canEdit, canManage } from "../auth/permissions"
-import { FrontOfficeDrawer } from "../components/intent/FrontOfficeDrawer"
 import { IntentTabs } from "../components/intent/IntentTabs"
 import { StatusBadge } from "../components/StatusBadge"
 import { useUnsavedWork } from "../pwa/unsavedWork"
-import { projectRole } from "./intentWorkspace"
+import { intentDots, intentTimeInState, projectRole } from "./intentWorkspace"
+import { Breadcrumbs } from "../ui/primitives/Breadcrumbs"
 import { Button } from "../ui/primitives/Button"
 import { Dialog } from "../ui/primitives/Dialog"
-import { Select, Textarea } from "../ui/primitives/Field"
+import { Textarea } from "../ui/primitives/Field"
+import { Listbox } from "../ui/primitives/Listbox"
+import { ProgressDots } from "../ui/primitives/ProgressDots"
 import { intentTone } from "../ui/status"
 
 const TERMINAL = new Set(["accepted", "rejected", "cancelled"])
@@ -57,18 +60,17 @@ const ReworkForm = ({ intentId, onClose }: { intentId: string; onClose: () => vo
         error={error ?? undefined}
         onChange={(event) => setReason(event.target.value)}
       />
-      <Select
+      <Listbox
         label={t("intent.actions.reworkTarget")}
         value={target}
-        onChange={(event) => {
-          if (event.target.value === "build" || event.target.value === "plan") {
-            setTarget(event.target.value)
-          }
+        onValueChange={(next) => {
+          if (next === "build" || next === "plan") setTarget(next)
         }}
-      >
-        <option value="build">{t("intent.actions.targets.build")}</option>
-        <option value="plan">{t("intent.actions.targets.plan")}</option>
-      </Select>
+        options={[
+          { value: "build", label: t("intent.actions.targets.build") },
+          { value: "plan", label: t("intent.actions.targets.plan") },
+        ]}
+      />
       {rework.isError ? (
         <p className="field__error" role="alert">
           {apiErrorMessage(rework.error)}
@@ -119,10 +121,11 @@ const CancelConfirm = ({ intentId, onClose }: { intentId: string; onClose: () =>
 }
 
 export const IntentShellPage = ({ intentId }: { intentId: string }) => {
-  const { t } = useTranslation()
-  const navigate = useNavigate()
-  const search = useSearch({ strict: false }) as { office?: string }
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage ?? "ru"
   const intent = useIntent(intentId)
+  const overview = useIntentOverview(intentId)
+  const plan = usePlan(intentId)
   const context = useMeContext()
   const evidence = useEvidence(intentId)
   const retry = useRetryIntent(intentId)
@@ -131,17 +134,21 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const apiErrorMessage = useApiErrorMessage()
   const [isReworking, setIsReworking] = useState(false)
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
   const projectId = intent.data?.intent.projectId
   const project = context.data?.projects.find((entry) => entry.id === projectId)
   const role = projectRole(context.data, projectId)
+  const activeStartedAt = overview.data?.activeJob?.startedAt ?? null
+
+  useEffect(() => {
+    if (activeStartedAt === null) return
+    setNow(Date.now())
+    const interval = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(interval)
+  }, [activeStartedAt])
 
   const closeCancelConfirm = () => {
     setIsConfirmingCancel(false)
-  }
-
-  const closeOffice = () => {
-    void navigate({ to: "/intents/$id", params: { id: intentId }, search: {} })
-    window.setTimeout(() => document.getElementById("front-office-trigger")?.focus(), 0)
   }
 
   if (intent.isPending) {
@@ -185,11 +192,41 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
     !terminal && latestStage !== undefined && latestStage.status === "blocked"
       ? latestStage
       : null
+  const dots = intentDots({
+    status: data.intent.status,
+    stages,
+    gates: evidence.data?.gates ?? [],
+    plan: plan.data,
+    jobs: evidence.data?.jobs ?? [],
+    verdicts: evidence.data?.verdicts ?? [],
+  })
+  const doneDots = dots.filter((state) => state === "done").length
+  const dotsLabel =
+    t("intent.dots.label", { done: doneDots }) +
+    (dots.includes("live") ? t("intent.dots.liveSuffix") : "")
+  const timeInState = intentTimeInState(
+    {
+      status: data.intent.status,
+      createdAt: data.intent.createdAt,
+      acceptedAt: data.intent.acceptedAt,
+      activeJob: overview.data?.activeJob ?? null,
+      stages,
+    },
+    now,
+    locale,
+  )
 
   return (
     <section className="p-intent-shell">
       <header className="p-intent-header">
         <div className="p-intent-header__title">
+          <Breadcrumbs
+            label={t("intent.breadcrumbs.label")}
+            items={[
+              { label: t("intent.breadcrumbs.root"), href: "/intents" },
+              { label: data.intent.title },
+            ]}
+          />
           <h1 id="intent-title" tabIndex={-1}>
             {data.intent.title}
           </h1>
@@ -198,17 +235,32 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
               label={t(`intents.statuses.${data.intent.status}`)}
               tone={intentTone(data.intent.status)}
             />
+            <time title={t(timeInState.titleKey)}>{timeInState.text}</time>
+            <ProgressDots
+              states={dots}
+              label={dotsLabel}
+              legend={t("intent.dots.legend")}
+              legendRegress={t("intent.dots.legendRegress")}
+              legendTrigger={t("intent.dots.legendTrigger")}
+              closeLabel={t("common.close")}
+            />
             {project === undefined ? null : (
-              <>
-                {" · "}
-                <Link to="/intents" search={{ project: project.key }}>
-                  {project.name}
-                </Link>
-              </>
+              <Link to="/intents" search={{ project: project.key }}>
+                {project.name}
+              </Link>
             )}
           </p>
+          <p className="p-intent-header__description">{data.intent.statement}</p>
         </div>
         <div className="p-screen__actions">
+          <Link
+            id="front-office-trigger"
+            className="p-button p-button--secondary p-button--md"
+            to="/intents/$id/office"
+            params={{ id: intentId }}
+          >
+            {t("intent.office.title")}
+          </Link>
           {manage && data.intent.status === "awaiting_acceptance" && !isReworking ? (
             <Button variant="secondary" onClick={() => setIsReworking(true)}>
               {t("intent.actions.rework")}
@@ -283,15 +335,6 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
       <IntentTabs intentId={intentId}>
         <Outlet />
       </IntentTabs>
-      <FrontOfficeDrawer
-        intentId={intentId}
-        detail={data}
-        open={search.office === "1"}
-        onOpenChange={(open) => {
-          if (!open) closeOffice()
-        }}
-        canWrite={edit}
-      />
     </section>
   )
 }

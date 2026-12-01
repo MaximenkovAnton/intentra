@@ -48,8 +48,18 @@ export const CreateEscalationInputSchema = z.object({
 });
 export type CreateEscalationInput = z.infer<typeof CreateEscalationInputSchema>;
 
-export const AnswerEscalationInputSchema = z.object({
-  optionId: z.string().min(1),
+export const AnswerChoiceSchema = z.object({
+  optionId: z.string().min(1).optional(),
+  customAnswer: z.string().trim().min(1).max(2000).optional(),
   note: z.string().max(2000).optional(),
+});
+export type AnswerChoice = z.infer<typeof AnswerChoiceSchema>;
+
+export const exactlyOneAnswer = (value: AnswerChoice): boolean =>
+  (value.optionId === undefined) !== (value.customAnswer === undefined);
+
+export const AnswerEscalationInputSchema = AnswerChoiceSchema.refine(exactlyOneAnswer, {
+  message: 'Exactly one of optionId or customAnswer is required',
+  path: ['optionId'],
 });
 export type AnswerEscalationInput = z.infer<typeof AnswerEscalationInputSchema>;

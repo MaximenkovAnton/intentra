@@ -9,6 +9,7 @@ import { ConnectRunnerDialog } from "../components/ConnectRunnerDialog"
 import { LiveStatusBanner, useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
 import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
+import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
 import { useShellStream } from "../components/shell/ShellStreamContext"
 import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
 
@@ -142,29 +143,39 @@ export const RunnersPage = () => {
               }
             />
           ) : (
-            <div className="p-screen__cards">
-              {items.map((runner) => (
-                <RunnerCard
-                  key={runner.id}
-                  runner={runner}
-                  now={now}
-                  locale={locale}
-                  canManage={manageRunner(runner.ownerUserId, user?.id)}
-                  onDetails={() => {
-                    setDetailId(runner.id)
-                  }}
-                  onRename={(name) => {
-                    renameRunner.mutate({ runnerId: runner.id, input: { name } })
-                  }}
-                  onRotate={() => {
-                    rotateToken.mutate(runner.id)
-                  }}
-                  onRevoke={() => {
-                    revokeRunner.mutate(runner.id)
-                  }}
-                />
-              ))}
-            </div>
+            <>
+              <RunnerOwnerGroups
+                items={items}
+                currentUserId={user?.id}
+                renderRunner={(runner) => (
+                  <RunnerCard
+                    key={runner.id}
+                    runner={runner}
+                    activeJob={runner.activeJob}
+                    now={now}
+                    locale={locale}
+                    canManage={
+                      manageRunner(runner.ownerUserId, user?.id) && runner.revokedAt === null
+                    }
+                    onDetails={() => {
+                      setDetailId(runner.id)
+                    }}
+                    onRename={(name) => {
+                      renameRunner.mutate({ runnerId: runner.id, input: { name } })
+                    }}
+                    onRotate={() => {
+                      rotateToken.mutate(runner.id)
+                    }}
+                    onRevoke={() => {
+                      revokeRunner.mutate(runner.id)
+                    }}
+                  />
+                )}
+              />
+              {runners.data?.nextCursor === null || runners.data?.nextCursor === undefined ? null : (
+                <p className="p-screen__meta">{t("runners.pagination.firstPage")}</p>
+              )}
+            </>
           )
         ) : null}
       </div>

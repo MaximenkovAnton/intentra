@@ -1,9 +1,10 @@
-import type { Agent, Skill } from "../api/types"
+import type { Agent, Runner, RunnerDetail, RunnerSummary, Skill } from "../api/types"
 
 export const userId = "00000000-0000-4000-8000-000000000002"
 export const projectId = "00000000-0000-4000-8000-000000000001"
 export const intentId = "00000000-0000-4000-8000-000000000003"
 export const escalationId = "00000000-0000-4000-8000-000000000004"
+export const graceUserId = "00000000-0000-4000-8000-000000000028"
 
 export const user = {
   id: userId,
@@ -146,6 +147,20 @@ export const intentDetail = {
     risks: [],
     openQuestions: [],
   },
+  participants: [
+    {
+      userId,
+      name: "Ada Lovelace",
+      avatarUrl: "/avatars/ada.png",
+      role: "owner" as const,
+    },
+    {
+      userId: graceUserId,
+      name: "Grace Hopper",
+      avatarUrl: null,
+      role: "participant" as const,
+    },
+  ],
   openEscalations: [escalation],
 }
 
@@ -275,7 +290,7 @@ const activeJob = {
   stage: "build",
   status: "running",
   startedAt: isoNow,
-}
+} as const
 
 export const alphaContextProject = {
   id: projectId,
@@ -301,7 +316,7 @@ export const meContext = {
 
 export const adminMeContext = { ...meContext, user: adminUser }
 
-export const runner = {
+export const runner: Runner = {
   id: runnerId,
   name: "build-box",
   ownerUserId: userId,
@@ -309,6 +324,12 @@ export const runner = {
   arch: "x64",
   version: "1.4.0",
   capabilities: [],
+  adapters: [],
+  maxConcurrentJobs: null,
+  cpuCores: null,
+  cpuLoadPercent: null,
+  memoryUsedBytes: null,
+  memoryTotalBytes: null,
   status: "online",
   lastSeenAt: twoMinutesAgo(),
   revokedAt: null,
@@ -319,19 +340,21 @@ export const runner = {
   lastUpdate: null,
 }
 
-export const runnerSummary = {
+export const runnerSummary: RunnerSummary = {
   ...runner,
+  ownerName: "Ada Lovelace",
   lastSeenAt: twoMinutesAgo(),
   projectKeys: ["alpha"],
   activeJob,
 }
 
-export const runnerList = { items: [runner], nextCursor: null }
+export const runnerList = { items: [runnerSummary], nextCursor: null }
 
 export const runnerSummaryList = { items: [runnerSummary], nextCursor: null }
 
-export const runnerDetail = {
+export const runnerDetail: RunnerDetail = {
   runner,
+  ownerName: "Ada Lovelace",
   projectKeys: ["alpha"],
   activeJob,
   lastJob: null,
@@ -526,6 +549,11 @@ export const intentMessageList = {
       intentId,
       role: "user",
       body: "второе сообщение",
+      author: {
+        userId,
+        name: "Ada Lovelace",
+        avatarUrl: "/avatars/ada.png",
+      },
       createdAt: "2026-01-01T00:02:00.000Z",
     },
     {
@@ -533,6 +561,7 @@ export const intentMessageList = {
       intentId,
       role: "assistant",
       body: "первое сообщение",
+      author: null,
       createdAt: "2026-01-01T00:01:00.000Z",
     },
   ],
@@ -562,6 +591,71 @@ export const specVersionList = {
       dodRows: 1,
     },
   ],
+}
+
+export const planWithTasks = {
+  tasks: [
+    {
+      id: "web-ui",
+      title: "Web UI",
+      spec: "Все экраны §10.",
+      dependsOn: [],
+      paths: ["apps/web/src"],
+      acceptance: ["AC-1"],
+      reviewLens: "test-reviewer",
+      stack: "typescript",
+      workflow: "frontend",
+    },
+  ],
+}
+
+export const reviewJob = {
+  id: "00000000-0000-4000-8000-000000000021",
+  intentId,
+  stageId: null,
+  runnerId: "00000000-0000-4000-8000-000000000007",
+  runtime: "dsh",
+  status: "succeeded",
+  payload: { kind: "review", taskId: "web-ui" },
+  result: null,
+  leaseUntil: null,
+  attempt: 1,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  startedAt: "2026-01-01T00:00:00.000Z",
+  finishedAt: "2026-01-01T00:00:00.000Z",
+}
+
+export const verdict = {
+  id: "00000000-0000-4000-8000-000000000022",
+  jobId: reviewJob.id,
+  role: "test-reviewer",
+  decision: "changes",
+  artifactSha256: "a".repeat(64),
+  round: 2,
+}
+
+export const finding = {
+  id: "00000000-0000-4000-8000-000000000023",
+  intentId,
+  jobId: reviewJob.id,
+  role: "code-reviewer",
+  acId: "AC-1",
+  class: "missing-evidence",
+  severity: "blocking",
+  requirement: "Вернуть клавиатурный обработчик",
+  evidence: "Кнопка перестала отвечать на пробел.",
+  requiredChange: "Вернуть обработчик клавиатуры.",
+  status: "open",
+  round: 1,
+}
+
+export const findingsList = { items: [finding], nextCursor: null }
+
+export const taskEvidence = {
+  ...buildEvidence,
+  jobs: [...buildEvidence.jobs, reviewJob],
+  verdicts: [verdict],
+  findings: [finding],
 }
 
 export const intentMemory = {

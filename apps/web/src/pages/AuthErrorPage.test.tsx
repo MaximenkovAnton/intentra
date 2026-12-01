@@ -22,7 +22,7 @@ describe("AuthErrorPage", () => {
     )
     expect(screen.getByRole("link", { name: "Попробовать снова" })).toHaveAttribute(
       "href",
-      "/api/auth/login?redirect=%2Ftoday",
+      "/api/auth/login?redirect=%2Foverview",
     )
     expect(screen.getByRole("link", { name: "Вернуться на страницу входа" })).toHaveAttribute(
       "href",

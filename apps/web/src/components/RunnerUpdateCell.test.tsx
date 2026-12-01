@@ -19,6 +19,12 @@ const runner = (overrides: Partial<Runner> = {}): Runner => ({
   arch: "x86_64",
   version: "0.1.0",
   capabilities: [],
+  adapters: [],
+  maxConcurrentJobs: null,
+  cpuCores: null,
+  cpuLoadPercent: null,
+  memoryUsedBytes: null,
+  memoryTotalBytes: null,
   status: "online",
   lastSeenAt: "2026-11-20T09:00:00.000Z",
   revokedAt: null,
@@ -87,7 +93,7 @@ describe("RunnerUpdateCell", () => {
       <RunnerUpdateCell runner={runner({ pinnedVersion: "0.2.0", autoUpdate: true })} canManage />,
     )
 
-    await userEventApi.click(screen.getByRole("checkbox", { name: "Автообновление" }))
+    await userEventApi.click(screen.getByRole("switch", { name: "Автообновление" }))
 
     await expect(policyBodies(fetchMock)).resolves.toEqual({
       path: `/api/runners/${RUNNER_ID}/update-policy`,
@@ -108,7 +114,7 @@ describe("RunnerUpdateCell", () => {
     const pinInput = screen.getByRole("textbox", { name: "Пин версии" })
     await userEventApi.clear(pinInput)
     await userEventApi.type(pinInput, "9.9.9")
-    await userEventApi.click(screen.getByRole("checkbox", { name: "Автообновление" }))
+    await userEventApi.click(screen.getByRole("switch", { name: "Автообновление" }))
 
     await expect(policyBodies(fetchMock)).resolves.toEqual({
       path: `/api/runners/${RUNNER_ID}/update-policy`,
@@ -148,7 +154,7 @@ describe("RunnerUpdateCell", () => {
     })
     const userEventApi = userEvent.setup()
     renderWithProviders(<RunnerUpdateCell runner={offRunner} canManage />)
-    const toggle = screen.getByRole("checkbox", { name: "Автообновление" })
+    const toggle = screen.getByRole("switch", { name: "Автообновление" })
     expect(toggle).not.toBeChecked()
 
     await userEventApi.click(toggle)
@@ -166,7 +172,7 @@ describe("RunnerUpdateCell", () => {
     )
 
     expect(screen.queryByRole("textbox")).toBeNull()
-    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByRole("switch")).toBeNull()
     expect(screen.queryByRole("button")).toBeNull()
     expect(
       screen.getByText("Закреплено: 0.2.0 · Автообновление: выключено"),

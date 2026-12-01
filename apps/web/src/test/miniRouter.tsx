@@ -17,7 +17,7 @@ import { createTestQueryClient } from "./render"
 export type MiniRoute = { path: string; element?: ReactNode }
 
 export const SHELL_ROUTES: readonly MiniRoute[] = [
-  { path: "/today", element: <h1>Сегодня</h1> },
+  { path: "/overview", element: <h1>Обзор</h1> },
   { path: "/intents", element: <h1>Интенты</h1> },
   { path: "/projects", element: <h1>Проекты</h1> },
   { path: "/projects/$key", element: <h1>Alpha</h1> },

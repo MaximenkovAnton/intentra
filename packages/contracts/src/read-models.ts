@@ -99,6 +99,7 @@ export const IntentSummaryListSchema = z.object({
 export type IntentSummaryList = z.infer<typeof IntentSummaryListSchema>;
 
 export const RunnerSummarySchema = RunnerSchema.extend({
+  ownerName: z.string(),
   projectKeys: z.array(ProjectKeySchema),
   activeJob: ActiveJobRefSchema.nullable(),
 });
@@ -112,6 +113,7 @@ export type RunnerSummaryList = z.infer<typeof RunnerSummaryListSchema>;
 
 export const RunnerDetailSchema = z.object({
   runner: RunnerSchema,
+  ownerName: z.string(),
   projectKeys: z.array(ProjectKeySchema),
   activeJob: ActiveJobRefSchema.nullable(),
   lastJob: ActiveJobRefSchema.nullable(),

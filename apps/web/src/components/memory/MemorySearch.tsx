@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useMemorySearch } from "../../api/queries"
-import { Input, Select } from "../../ui/primitives"
+import { Input, Listbox } from "../../ui/primitives"
 import { MemoryResult } from "./MemoryResult"
 
 const DEBOUNCE_MS = 250
@@ -53,14 +53,15 @@ export const MemorySearch = ({ projectKey }: MemorySearchProps) => {
           placeholder={t("memory.queryPlaceholder")}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <Select label={t("memory.kindLabel")} value={kind} onChange={(event) => setKind(event.target.value)}>
-          <option value="">{t("memory.allKinds")}</option>
-          {KINDS.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </Select>
+        <Listbox
+          label={t("memory.kindLabel")}
+          value={kind}
+          onValueChange={setKind}
+          options={[
+            { value: "", label: t("memory.allKinds") },
+            ...KINDS.map((value) => ({ value, label: value })),
+          ]}
+        />
       </div>
       {query.length === 0 ? (
         <p className="p-memory__hint">{t("memory.searchHint")}</p>

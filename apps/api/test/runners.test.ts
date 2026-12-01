@@ -352,6 +352,123 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     expect(memberBody.activeJob?.intentTitle).toBe('Beta private intent');
   });
 
+  it('returns the owner name, caller-visible projects and reported telemetry in the global list', async () => {
+    const anton = await seedUser(harness.db, { name: 'Anton' });
+    const alpha = await seedProject(harness.db, anton.id, 'alpha');
+    const outsider = await seedUser(harness.db, { name: 'Outsider' });
+    const beta = await seedProject(harness.db, outsider.id, 'beta');
+
+    const visible = await seedRunner(harness.db, { ownerUserId: anton.id });
+    await bindRunner(harness.db, alpha.id, visible.runner.id);
+    await harness.db
+      .update(runners)
+      .set({
+        adapters: [{ id: 'cli', label: 'CLI (codex)' }],
+        maxConcurrentJobs: 4,
+        cpuCores: 8,
+        cpuLoadPercent: 42,
+        memoryUsedBytes: 8589934592,
+        memoryTotalBytes: 17179869184,
+      })
+      .where(eq(runners.id, visible.runner.id));
+    const [alphaIntent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: alpha.id,
+        title: 'Хранить интенты',
+        statement: 'The runner shows its active job.',
+        status: 'building',
+        createdBy: anton.id,
+      })
+      .returning();
+    if (!alphaIntent) throw new Error('alpha intent insert returned no row');
+    await harness.db.insert(jobs).values({
+      intentId: alphaIntent.id,
+      stageId: null,
+      runnerId: visible.runner.id,
+      runtime: 'test',
+      status: 'running',
+      payload: {
+        kind: 'build',
+        prompt: 'fixture prompt',
+        context: '',
+        limits: { timeoutSeconds: 3600 },
+        dependsOn: [],
+        gateCriteria: [],
+      },
+      attempt: 1,
+      startedAt: new Date(),
+    });
+
+    const foreign = await seedRunner(harness.db, { ownerUserId: anton.id });
+    await bindRunner(harness.db, beta.id, foreign.runner.id);
+    const [betaIntent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: beta.id,
+        title: 'Beta private intent',
+        statement: 'The beta project is foreign to the runner owner.',
+        status: 'building',
+        createdBy: outsider.id,
+      })
+      .returning();
+    if (!betaIntent) throw new Error('beta intent insert returned no row');
+    await harness.db.insert(jobs).values({
+      intentId: betaIntent.id,
+      stageId: null,
+      runnerId: foreign.runner.id,
+      runtime: 'test',
+      status: 'running',
+      payload: {
+        kind: 'build',
+        prompt: 'fixture prompt',
+        context: '',
+        limits: { timeoutSeconds: 3600 },
+        dependsOn: [],
+        gateCriteria: [],
+      },
+      attempt: 1,
+      startedAt: new Date(),
+    });
+
+    const cookie = authCookie(await seedSession(harness.db, anton.id));
+    const response = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: cookie });
+    expect(response.statusCode).toBe(200);
+    const items = response.json<{
+      items: {
+        id: string;
+        ownerName: string;
+        projectKeys: string[];
+        activeJob: { intentTitle: string } | null;
+        maxConcurrentJobs: number | null;
+        cpuCores: number | null;
+        cpuLoadPercent: number | null;
+        memoryUsedBytes: number | null;
+        memoryTotalBytes: number | null;
+        adapters: { id: string; label: string }[];
+      }[];
+    }>().items;
+    expect(items).toHaveLength(2);
+    expect(items.find((item) => item.id === visible.runner.id)).toMatchObject({
+      ownerName: 'Anton',
+      projectKeys: ['alpha'],
+      activeJob: { intentTitle: 'Хранить интенты' },
+      maxConcurrentJobs: 4,
+      cpuCores: 8,
+      cpuLoadPercent: 42,
+      memoryUsedBytes: 8589934592,
+      memoryTotalBytes: 17179869184,
+      adapters: [{ id: 'cli', label: 'CLI (codex)' }],
+    });
+    expect(items.find((item) => item.id === foreign.runner.id)).toMatchObject({
+      projectKeys: [],
+      activeJob: null,
+    });
+    const serialized = JSON.stringify(items);
+    expect(serialized).not.toContain('"beta"');
+    expect(serialized).not.toContain('Beta private intent');
+  });
+
   it('lists runners without a per-runner releases query', async () => {
     const { admin, cookie } = await setup();
     await harness.db.insert(releases).values({

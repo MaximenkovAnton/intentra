@@ -5,6 +5,12 @@ import { RunnerLastUpdateSchema, SemVerSchema } from './release.js';
 export const RunnerStatusSchema = z.enum(['online', 'offline', 'revoked']);
 export type RunnerStatus = z.infer<typeof RunnerStatusSchema>;
 
+export const AdapterDescriptorSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+});
+export type AdapterDescriptor = z.infer<typeof AdapterDescriptorSchema>;
+
 export const RunnerSchema = z.object({
   id: IdSchema,
   name: z.string(),
@@ -13,6 +19,12 @@ export const RunnerSchema = z.object({
   arch: z.string(),
   version: z.string(),
   capabilities: z.array(z.string()),
+  adapters: z.array(AdapterDescriptorSchema).default([]),
+  maxConcurrentJobs: z.number().int().min(1).nullable(),
+  cpuCores: z.number().int().min(1).nullable(),
+  cpuLoadPercent: z.number().int().min(0).max(100).nullable(),
+  memoryUsedBytes: z.number().int().min(0).nullable(),
+  memoryTotalBytes: z.number().int().min(0).nullable(),
   status: RunnerStatusSchema,
   lastSeenAt: IsoDateSchema.nullable(),
   revokedAt: IsoDateSchema.nullable(),
@@ -66,9 +78,3 @@ export const RotateRunnerTokenResponseSchema = z.object({
   token: z.string(),
 });
 export type RotateRunnerTokenResponse = z.infer<typeof RotateRunnerTokenResponseSchema>;
-
-export const AdapterDescriptorSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().min(1),
-});
-export type AdapterDescriptor = z.infer<typeof AdapterDescriptorSchema>;

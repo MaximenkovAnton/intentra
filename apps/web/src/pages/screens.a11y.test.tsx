@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { screen, waitFor } from "@testing-library/react"
+import { configure, screen, waitFor } from "@testing-library/react"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
@@ -17,6 +17,7 @@ import {
   intentSummary,
   meContext,
   member,
+  planWithTasks,
   project,
   reactSkill,
   runnerList,
@@ -28,6 +29,8 @@ import {
   user,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
+
+configure({ asyncUtilTimeout: 5_000 })
 
 const appRoutes = {
   "GET /api/auth/me": () => jsonResponse(user),
@@ -51,7 +54,7 @@ const appRoutes = {
   [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(acceptanceEvidence),
   [`GET /api/intents/${intentId}/memory`]: () => jsonResponse(intentMemory),
   [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
-  [`GET /api/intents/${intentId}/plan`]: () => jsonResponse({ tasks: [] }),
+  [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
   "GET /api/search": () =>
     jsonResponse({
       query: "alp",
@@ -75,6 +78,13 @@ const accessibleName = (element: Element): string => {
       .trim()
     if (text !== "") return text
   }
+  if (element.id !== "") {
+    const label = Array.from(document.querySelectorAll("label")).find(
+      (entry) => entry.htmlFor === element.id,
+    )
+    const labelText = (label?.textContent ?? "").trim()
+    if (labelText !== "") return labelText
+  }
   if (
     element instanceof HTMLInputElement ||
     element instanceof HTMLTextAreaElement ||
@@ -89,7 +99,7 @@ const accessibleName = (element: Element): string => {
 }
 
 const routes = [
-  { path: "/today", heading: "Сегодня" },
+  { path: "/overview", heading: "Обзор" },
   { path: "/intents", heading: "Интенты" },
   { path: "/intents?project=alpha", heading: "Интенты" },
   { path: "/projects", heading: "Проекты" },
@@ -99,12 +109,11 @@ const routes = [
   { path: "/projects/alpha/runners", heading: "Alpha" },
   { path: "/runners", heading: "Runner’ы" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/spec`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/critic`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/plan`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/build`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/memory`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/evidence`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/context`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/execution`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/acceptance`, heading: "Хранить интенты" },
+  { path: `/intents/${intentId}/tasks/web-ui`, heading: "Web UI" },
+  { path: `/intents/${intentId}/office`, heading: "Front Office" },
   { path: "/agents", heading: "Команда агентов" },
 ] as const
 
@@ -120,6 +129,13 @@ describe("owned surfaces", () => {
         expect(document.querySelectorAll("h1")).toHaveLength(1)
         expect(document.getElementById("main-content")?.tagName).toBe("MAIN")
       })
+      const tabbed = ["", "/context", "/execution", "/acceptance"].some((suffix) =>
+        route.path.endsWith(`/intents/${intentId}${suffix}`),
+      )
+      expect(
+        document.querySelectorAll('[role="tab"][aria-selected="true"]').length,
+        `${route.path} selected tabs`,
+      ).toBe(tabbed ? 1 : 0)
 
       const controls = [
         ...document.querySelectorAll("button, a[href], input, select, textarea"),

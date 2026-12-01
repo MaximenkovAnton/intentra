@@ -76,7 +76,7 @@ describe("NotificationBell", () => {
         jsonResponse({ items: rows, nextCursor: null, unreadCount: 120 }),
     })
     const user = userEvent.setup()
-    await renderMiniRouter("/today", () => <NotificationBell />, SHELL_ROUTES)
+    await renderMiniRouter("/overview", () => <NotificationBell />, SHELL_ROUTES)
 
     const trigger = await screen.findByRole("button", { name: "Уведомления, 99+ новых" })
     expect(trigger).toHaveClass("p-topbar__bell")

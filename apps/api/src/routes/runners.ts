@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, asc, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import {
   ApiErrorSchema,
   RegisterRunnerInputSchema,
@@ -10,7 +10,6 @@ import {
   RenameRunnerInputSchema,
   RotateRunnerTokenResponseSchema,
   RunnerDetailSchema,
-  RunnerListSchema,
   RunnerSchema,
   RunnerSummaryListSchema,
 } from '@intentra/contracts';
@@ -20,8 +19,8 @@ import { canManageRunner, currentProject, currentUser } from '../auth/rbac.js';
 import { HttpError } from '../errors.js';
 import { toRunnerDto } from '../dto.js';
 import { generateToken, hashToken } from '../auth/session.js';
-import { afterId, decodeIdCursor, encodeIdCursor, pageOf } from '../pagination.js';
-import { projectRunnerSummaries, runnerDetail } from '../read-models/runners.js';
+import { decodeIdCursor } from '../pagination.js';
+import { globalRunnerSummaries, projectRunnerSummaries, runnerDetail } from '../read-models/runners.js';
 import {
   projectMembers,
   projectRunners,
@@ -29,7 +28,6 @@ import {
   runnerRegistrationTokens,
   runnerUpdateEvents,
   runners,
-  type RunnerUpdateEventRow,
 } from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
 
@@ -171,64 +169,21 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: AppDeps, guards
           cursor: z.string().min(1).max(200).optional(),
           limit: z.coerce.number().int().min(1).max(50).default(50),
         }),
-        response: { 200: RunnerListSchema, 401: ApiErrorSchema },
+        response: { 200: RunnerSummaryListSchema, 401: ApiErrorSchema },
       },
     },
     async (request) => {
       const user = currentUser(request);
-      const { limit } = request.query;
+      const allowedProjectIds = await guards.allowedProjectIds(user);
       const cursor = request.query.cursor ? decodeIdCursor(request.query.cursor) : null;
-      const conditions = cursor ? [afterId(runners.id, cursor)] : [];
-      const rows = await deps.db
-        .selectDistinct({ runner: runners })
-        .from(runners)
-        .leftJoin(projectRunners, eq(projectRunners.runnerId, runners.id))
-        .leftJoin(projects, eq(projects.id, projectRunners.projectId))
-        .leftJoin(
-          projectMembers,
-          and(
-            eq(projectMembers.projectId, projectRunners.projectId),
-            eq(projectMembers.userId, user.id),
-          ),
-        )
-        .where(
-          and(
-            ...conditions,
-            or(
-              eq(runners.ownerUserId, user.id),
-              and(eq(projectMembers.userId, user.id), isNull(projects.archivedAt)),
-            ),
-          ),
-        )
-        .orderBy(asc(runners.id))
-        .limit(limit + 1);
-      const { page, nextCursor } = pageOf(rows, limit, (row) => encodeIdCursor(row.runner.id));
-      const runnerIds = page.map((row) => row.runner.id);
-      const events =
-        runnerIds.length === 0
-          ? []
-          : await deps.db
-              .select()
-              .from(runnerUpdateEvents)
-              .where(inArray(runnerUpdateEvents.runnerId, runnerIds))
-              .orderBy(desc(runnerUpdateEvents.createdAt));
-      const lastUpdateByRunner = new Map<string, RunnerUpdateEventRow>();
-      for (const event of events) {
-        if (!lastUpdateByRunner.has(event.runnerId)) lastUpdateByRunner.set(event.runnerId, event);
-      }
-      const updates = await deps.releases.resolveUpdates(
-        page.map((row) => ({ runner: row.runner, channel: 'stable', current: null })),
+      return globalRunnerSummaries(
+        deps.db,
+        deps.releases,
+        user.id,
+        allowedProjectIds,
+        cursor,
+        request.query.limit,
       );
-      const items = page.map((row) => {
-        const update = updates.get(row.runner.id);
-        if (update === undefined) throw new HttpError('INTERNAL', 'runner update resolution is missing');
-        return toRunnerDto(row.runner, {
-          latestVersion: update.latestVersion,
-          updateAvailable: update.available,
-          lastUpdate: lastUpdateByRunner.get(row.runner.id) ?? null,
-        });
-      });
-      return { items, nextCursor };
     },
   );
 

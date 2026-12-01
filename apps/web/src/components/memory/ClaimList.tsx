@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { Claim, Decision } from "../../api/types"
+import { IntentRow } from "../intent/IntentRow"
 import { Badge, Button, EmptyState } from "../../ui/primitives"
 import { claimTone } from "../../ui/status"
 import { ClaimDetailSheet } from "./ClaimDetailSheet"
@@ -19,25 +20,34 @@ export const ClaimList = ({ claims }: ClaimListProps) => {
 
   return (
     <>
-      <ul className="p-memory-claims">
+      <div className="p-intent-row-list">
         {claims.map((claim) => (
-          <li key={claim.id} className="p-memory-claim">
-            <p className="p-memory-claim__statement">{claim.statement}</p>
-            <span className="p-memory-claim__badges">
-              <Badge tone={claimTone(claim.status)}>{t(`memory.statuses.${claim.status}`)}</Badge>
-              {claim.status === "contradicted" ? (
-                <Badge tone="danger">{t("memory.conflict")}</Badge>
-              ) : null}
-            </span>
-            <p className="p-memory-claim__source">
-              {claim.codeRef === null ? t("memory.sourceMissing") : claim.codeRef.path}
-            </p>
-            <Button variant="ghost" size="sm" onClick={() => setSelected(claim)}>
-              {t("memory.why")}
-            </Button>
-          </li>
+          <IntentRow
+            key={claim.id}
+            title={claim.key}
+            subtitle={
+              <span className="p-memory-claim__summary">
+                <span className="p-memory-claim__statement">{claim.statement}</span>
+                <span className="p-memory-claim__badges">
+                  <Badge tone={claimTone(claim.status)}>{t(`memory.statuses.${claim.status}`)}</Badge>
+                  {claim.status === "contradicted" ? (
+                    <Badge tone="danger">{t("memory.conflict")}</Badge>
+                  ) : null}
+                </span>
+                <span className="p-memory-claim__source">
+                  {claim.codeRef === null ? t("memory.sourceMissing") : claim.codeRef.path}
+                </span>
+              </span>
+            }
+            actions={
+              <Button variant="ghost" size="sm" onClick={() => setSelected(claim)}>
+                {t("memory.why")}
+              </Button>
+            }
+            hasChildren={false}
+          />
         ))}
-      </ul>
+      </div>
       <ClaimDetailSheet
         claim={selected}
         open={selected !== null}
