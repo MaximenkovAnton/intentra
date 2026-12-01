@@ -7,6 +7,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+### Added
+
+- UX/UI refresh around one model, «намерение → задачи → подзадачи»: the Overview, Intents and
+  intent workspace surfaces, the ten-phase row, the four workspace tabs, the standalone Front
+  Office page, the notification settings page and the owner-grouped Runners screen, all on the
+  Pulse palette with custom listbox/checkbox/switch/radio controls, keyboard shortcuts, browser
+  history and mobile/PWA parity.
+- Front Office: every message carries its author and «это я», the intent participants are shown in
+  the workspace and on the page, and an escalation can be answered with a free-text «Свой вариант»
+  (`AnswerIntentInput.customAnswer`, persisted in `escalations.answer_custom`).
+- Runner telemetry: the heartbeat carries the max concurrent jobs, CPU load, memory and the agent
+  list; the Runners screen groups runners by their owner from membership and shows the host
+  metrics, with an honest «Пока недоступно» until a runner reconnects with the new build.
+- `PlanTask.workflow`, an optional stable slug the UI renders per task and that is compatible with
+  a future workflow registry; no workflow engine is added.
+
+### Changed
+
+- The authenticated home is `/overview`; the old `/today` redirects to it. The Front Office is a
+  standalone page at `/intents/:id/office`, the workspace has four tabs (Обзор, Контекст,
+  Исполнение, Приёмка) and the plan is one intent → task → workflow-step hierarchy instead of
+  per-stage cards. The legacy `?office=1` parameter is accepted and ignored.
+- The workspace version is now `0.4.0`; `intentra-runner --version` and the `hello` message report it.
+
 ### Fixed
 
 - Review convergence: a review pass now waits for every lens before it decides, so the first
@@ -17,6 +43,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer dropped while a sibling lens still has a blocking finding open.
 - The seeded review lenses name only finding classes the protocol accepts (`code-defect` was
   listed in their instructions but rejected by the schema, which closed the runner socket).
+- Front Office: a successful answer now shows the «Ответ отправлен» card. The optimistic cache
+  update that removed the escalation before the mutation's per-call success ran was dropped, so the
+  server-confirmed refetch is the only writer of the answer cache.
 
 ## [0.3.0] - 2026-11-29
 
@@ -62,6 +91,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace version is now `0.2.0`; `intentra-runner --version` and the `hello` message report it.
 
-[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.1.0...v0.2.0
