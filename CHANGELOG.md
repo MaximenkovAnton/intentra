@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Writing guides in the seeded catalogue: the skills `writing-ru` and `writing-en` are attached to
+  every agent, so a job's skill catalogue carries the rules for Russian text a human reads (chat
+  replies, questions, status reports) and for English text on disk (commit messages, MR/PR
+  descriptions, docs, ADRs). The built-in catalogue now holds 15 skills, and the seed test allows
+  a skill body up to the contract's 8 KiB.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

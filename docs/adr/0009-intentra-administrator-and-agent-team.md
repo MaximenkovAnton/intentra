@@ -115,8 +115,8 @@ the build rules cover it.
   runner bindings in the same transaction, so a removed member's runner stops receiving jobs.
 - **Sign-in.** Membership in `intentra-admins` still makes the user an instance admin; users are
   added to that group in Pocket ID, outside the app (`docs/operations/idp.md`).
-- **Catalogue content in git.** The seed is committed content (23 agents, 13 skills, roughly
-  80 KB). It is inserted only into an empty table, so later edits by the administrator are never
+- **Catalogue content in git.** The seed is committed content (23 agents, 15 skills, roughly
+  95 KB). It is inserted only into an empty table, so later edits by the administrator are never
   overwritten by a deploy; a database restored from an older backup keeps its older catalogue.
 - **Payload size.** The payload carries the agent reference and the skill bodies of the selected
   agent. The zod limits bound the worst case at roughly 120 KB; an oversized catalogue fails

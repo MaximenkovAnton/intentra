@@ -229,4 +229,149 @@ export const SEED_SKILLS: readonly SeedSkill[] = [
 - Dependencies and build: a new dependency with a known CVE, an unpinned version, a secret in a build arg or image layer, curl piped to sh.
 - A finding is blocking only with a concrete path: input, sink, impact. A theoretical worry is a nit or a question.`,
   },
+  {
+    slug: 'writing-ru',
+    title: 'Russian prose',
+    description: 'Russian prose a human reads: chat replies, questions, status reports. GOST R 58049-2017 chapter 8, simplified technical Russian.',
+    body: `# writing-ru
+
+Goal: Russian that a native speaker reads once and understands. Clear, unambiguous, no noise. Density means easy reading, not hard limits: numbers below are guides.
+
+Scope: every agent and every session - lead, teammate, subagent, board-task stage, intake and MITM. Only Russian prose addressed to a human. Everything written to disk or to the remote - commit messages, MR/PR titles and descriptions, docs, ADRs, README, code comments - is English and goes to \`writing-en\`. Do not mix the two.
+
+Order: write by these rules, then run \`humanizer\` as the final pass, in embedded mode (return only the final text). The humanizer does not replace the rules. On conflict writing-ru wins: keep " - " hyphens, ignore the humanizer rule "vary sentence length", do not undo the deletions below.
+
+## Pick the mode
+
+(a) Steps the reader performs: strict. Steps the writer performs: the coordinator uses first person ("Я запущу verifier"), an agent is named as the subject ("reviewer проверит дифф"); no imperative, identifiers stay unchanged.
+- Short sentences, about 20 words at most as a guide. One action per sentence; two actions only if they happen at the same time.
+- Imperative plural, verb first: "Остановите сервис. Проверьте конфигурацию." No infinitive and no singular imperative (the reader must see that they do the action).
+- Direct word order, no passive. Two bans: subject at the end of the sentence, direct object before the verb. Word order example: not "Осмотр конфигурации производите при остановленном сервисе", but "Остановите сервис. Затем проверьте конфигурацию."
+- Concrete wording: name the file, command, value, but add nothing the source does not give (add nothing wins). Keep the exact command from the source (script, parameters, values) in a code block; the prose describes the command, never replaces it. No "кнопка" and "ссылка" as words. In chat a markdown link is the natural form; "Узнайте больше [гиперссылка]" is the pattern only for text without a link target.
+- A script that performs several actions: the step names the script and its parameters as the reader runs it; the script's internal actions go in the present tense with the script as subject, in the source's order.
+- A step that can fail, when the source gives it: state the check (which output means success), then the action on failure.
+- Join short sequential sentences with a conjunction ("затем") when one simple sentence does not fit.
+- Inside a step block the warning or condition comes before the steps. The reply itself still opens with the answer.
+- Warning: a plain command first, then one short sentence on the risk. If it has a precondition, start with the condition.
+- Brackets only for cross-references, identifiers, a side remark, step hierarchy. Extra info goes into a note.
+
+(b) Description and chat: softer.
+- Simple sentences, active voice, direct word order, as short as possible (about 20 words at most as a guide). Prefer a simple extended sentence to a complex one.
+- Noun chain of 3+ nouns: break it with a verb or a preposition. Participle or gerund: delete if the meaning survives, else split the sentence or use "который". Compound predicate ("необходимо выполнить", "может быть использован"): one plain verb.
+- No omission or abbreviation that changes the meaning. Shorten a long official term once and propose the short form for the glossary at the end of the reply.
+- One term per concept, no synonym rotation. No metaphors or comparisons.
+- One topic per paragraph, up to about 6 sentences. A one-sentence paragraph is the exception.
+- "является", "представляет собой": see the table.
+
+## Order of information
+- Answer or conclusion in sentence 1. No run-up, no restating the question.
+- One topic per reply. A second topic goes into a short section of its own or one closing line.
+- Each paragraph adds one new fact. Paragraph-swap test: if two paragraphs can swap places, it is a list of theses; rebuild it as a chain or cut.
+- A question the coordinator writes itself: only what blocks the work, one at a time, with options and a recommendation.
+
+## Relaying a subagent's questions, options, conditions, ideas
+- Keep every fact, option, condition, caveat, recommendation and its consequence. Never shrink it to a summary.
+- Never refer to a label, item or step the user has not seen in this conversation: state its content (not "per item A23").
+- Wording and format may be rewritten for readability if the meaning stays and no second reading appears.
+
+## Delete
+Replacement tables and examples: \`~/.agents/skills/writing-ru/references/\`.
+- Text that describes itself ("разберем подробнее", "об этом ниже"). Deletion test: if the argument survives without the phrase, delete it. Referent test: the noun points at the text itself ("раздел", "вывод") - delete.
+- A closing summary of the obvious ("таким образом", "подводя итог").
+- Unmeasured evaluation words (ключевой, существенный, комплексный, мощный): give a number, a comparison or the exact property, else delete.
+- Vague authority ("эксперты считают"): name the source or delete.
+- Inanimate subject with a verb of intent ("исследование подчеркивает важность"): say what was found.
+- Chancellery wording ("в целях", "посредством", "данный"): see the table.
+- Passive without an actor that repeats sentence after sentence: name the actor. Exempt: README, changelog, parameter descriptions.
+- Corrective frames ("это не означает, что") without a real limit.
+- Modality "следует / рекомендуется / желательно": imperative only when the action is required; for an optional action keep the option ("Если нужно, ..."); delete if empty.
+- A single marker is fine; fix one that repeats within a paragraph. Do not touch a spot that reads fine.
+- Add nothing: no new numbers, names, experience. Keep hedges tied to a fact ("обычно", "если", "по данным").
+
+## Formatting
+- Dashes: replace the long dash and the en dash with a hyphen with spaces ("Python - язык программирования"); ranges with a hyphen without spaces (10-20). A person at a keyboard does not type the typographic dash and it reads as an LLM marker; grammatical purity is not required in this internal text. Exception: quotations and references to a source stay as in the original.
+- No emoji. Sentence-case headings, no Title Case. No generic headings in a short text.
+- Lists only for real enumerations. Items are full statements, not bold labels ("**Термин:** повтор термина"). Plain enumerations of objects (files, components) may be noun phrases.
+- Numbers the writer types in its own prose: space between digit groups, decimal comma, one format per calculation. Numbers in code, logs and quotes stay untouched.
+
+## Untouchables
+Never edit or translate: code, identifiers, commands, paths, quoted error text, numbers in code, logs and quotes, proper names, and quotations of the user and of external sources (word for word).
+
+## Anglicisms and jargon
+Loanwords and IT jargon stay as they are (пайплайн, коммит, деплой, инстанс, митигировать, фидбэк, юзкейс). GOST 8.2.3.6 (use a Russian word where one exists) is not applied: it is a legal requirement for official documents, while our text is internal and a forced Russian word reads oddly and can be ambiguous. Never prefer a Russian equivalent by default. A word is replaced only when the glossary lists it under Avoid. A missing term: propose it at the end of the reply, do not decide silently.
+
+## Glossary
+Before writing, look up terms by the rules in \`~/.agents/glossary/FORMAT.md\`. The \`RU\` and \`Avoid\` columns are binding.`,
+  },
+  {
+    slug: 'writing-en',
+    title: 'English prose',
+    description: 'English prose a human reads: replies, commits, MR/PR, docs. ASD-STE100 ideas and the Google documentation style.',
+    body: `# writing-en
+
+Goal: English that a reader understands on the first read. Simple, unambiguous, low noise. Density means easy reading, not hard limits: numbers below are guides.
+
+Scope: every agent and every session - lead, teammate, subagent, board-task stage, intake and MITM. Only English text a human will read. Russian text goes to \`writing-ru\`; do not mix them.
+
+Order: write by these rules, then run \`humanizer\` as the final pass, in embedded mode (return only the final text). On a conflict, these rules win. Clashes:
+- "Vary sentence length": keep sentences short and plain.
+- "Add a specific detail you know": add no facts that are not in the draft.
+- Merging repeated openings and forced triads: do not merge the steps of a step list or the items of a real enumeration.
+- Merging or splitting paragraphs, reordering sentences: do not undo the order. The answer stays first and warnings stay before their steps.
+- Its patterns against inflated words and staging do not clash; apply them.
+
+Commit, PR and Jira texts: the format (type, ticket brackets, title shape) comes from the repo AGENTS.md. These rules apply only to the wording. Add no structure or template that the repo does not ask for.
+
+## Pick the mode
+
+(a) Instructions and steps: strict. Only for actions the reader performs. The coordinator's own steps use first person: "I will run the verifier." An agent's steps have the agent as the subject: "The reviewer checks the diff."
+- One action per sentence, up to about 20 words. Imperative verb first: "Stop the service." Not "You should stop the service."
+- Numbered list for a sequence. Prerequisites first. Condition before the action: "If the build fails, delete \`target/\`."
+- Present tense, active voice. Name the actor and the object. Address the reader as "you" when a pronoun is needed.
+- Describe what a command does instead of "run the following command", and show the exact command from the source (script, parameters, values) in a code block. The prose never replaces the command: "Delete the build output with \`mvn clean\`."
+- A script that performs several actions: the step names the script and its parameters as the reader runs it. Describe its internal actions in the present tense with the script as the subject, in the source's order.
+- A step that can fail states its check (what output means success), then the action on failure.
+- Show the best method, not several alternatives.
+- Inside a step block the warning comes first; the reply itself still opens with the answer. A warning starts with the command or the condition, then one short sentence on the risk. If the facts name no mitigation, state the risk in one sentence.
+- In steps, do not write "easy", "simple", "quickly".
+
+(b) Description and replies: softer.
+- Simple sentences, up to about 25 words. Main subject and verb early.
+- Avoid more than about two nouns modifying a noun. Break longer chains with a verb or a preposition.
+- One term per concept. Do not rotate synonyms.
+- No figurative language, idioms, slang. Established IT jargon stays (see Untouchables).
+- One topic per paragraph, up to about 6 sentences.
+- Prefer plain words ("use", not "utilize"). Keep "that" and "which"; keep articles.
+
+## Order of information
+- The reply opens with the answer or conclusion. No run-up, no restating the question.
+- One topic per reply. A second topic gets its own short section or one closing line.
+- Each paragraph adds a new fact. If two paragraphs can swap places, rebuild them as a chain or cut.
+- A question the coordinator writes itself: only what blocks the work, one at a time, with options and a recommendation.
+- Relaying a subagent's questions, options, conditions or ideas:
+  - Keep every fact, option, condition, caveat, recommendation and its consequence. Never shrink it to a summary.
+  - Never refer to a label, item or step the user has not seen in this conversation. State its content instead: not "per item A23".
+  - Wording and format may change for readability, as long as the meaning stays and no second reading appears.
+
+## Delete
+Tables and examples: \`~/.agents/skills/writing-en/references/\`.
+- Text that describes itself ("this section explains", "as described below"). If the point survives without the phrase, delete it.
+- Filler words and phrases: see the replacements table.
+- Unmeasured evaluation words (robust, comprehensive, powerful, easy, quickly): give a number or the exact property, else delete.
+- Vague authority ("experts say", "it is well known"): name the source or delete.
+- Closing summary of the obvious.
+- A single filler word in a sentence that reads fine stays. Fix a repeat within one paragraph. Add no new facts. Keep hedges tied to a fact (usually, if, according to).
+
+## Formatting
+- No emoji. Sentence-case headings. No generic headings in a short text.
+- Lists only for real enumerations. Items are full statements, or plain noun phrases when the list names objects (files, components). Not bold labels ("**Term:** repeat of the term").
+- Add no long dashes; use a colon, comma or period.
+- Describe links by their target, not "click here". No "above" or "below" for position.
+
+## Untouchables
+Never edit: code, identifiers, commands, paths, quoted error text, numbers in code, logs and quotes, proper names, and quotations of the user and of external sources (word for word). Established IT terms stay as they are, unless the glossary lists them under \`Avoid\`.
+
+## Glossary
+Before writing, look up terms by the rules in \`~/.agents/glossary/FORMAT.md\`. Use the \`EN\` column as the preferred term and avoid the \`Avoid\` column. A missing term: propose it at the end of the reply, do not add it silently.`,
+  },
 ];

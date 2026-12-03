@@ -183,6 +183,8 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
       'react-19',
       'typescript-strict',
       'web-accessibility',
+      'writing-en',
+      'writing-ru',
     ]);
     const prompt = promptOf(job);
     expect(
@@ -247,10 +249,10 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     await startBuild(deps, unknownStack);
     const specialist = await latestJobOf(unknownStack.id, 'build');
     expect(agentOf(specialist)).toEqual({ slug: 'specialist', title: 'Specialist' });
-    expect(specialist.payload.skills).toBeUndefined();
+    expect(skillsOf(specialist).map((skill) => skill.slug).sort()).toEqual(['writing-en', 'writing-ru']);
     expect(promptOf(specialist).startsWith('## Agent\nYou are Specialist (specialist).')).toBe(true);
     expect(promptOf(specialist)).toContain('\n\n## Task\nYou are the build agent for Intentra.');
-    expect(promptOf(specialist).includes('## Skills')).toBe(false);
+    expect(promptOf(specialist).includes('## Skills')).toBe(true);
 
     await harness.db.update(agents).set({ enabled: false }).where(eq(agents.fallback, false));
     const fallback = await seedIntent();
@@ -259,10 +261,10 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     await startBuild(deps, fallback);
     const fallbackJob = await latestJobOf(fallback.id, 'build');
     expect(agentOf(fallbackJob)).toEqual({ slug: 'general-purpose', title: 'General purpose' });
-    expect(fallbackJob.payload.skills).toBeUndefined();
+    expect(skillsOf(fallbackJob).map((skill) => skill.slug).sort()).toEqual(['writing-en', 'writing-ru']);
     expect(promptOf(fallbackJob)).toContain('You are the build agent for Intentra.');
     expect(promptOf(fallbackJob)).toContain('\n\n## Task\nYou are the build agent for Intentra.');
-    expect(promptOf(fallbackJob).includes('## Skills')).toBe(false);
+    expect(promptOf(fallbackJob).includes('## Skills')).toBe(true);
   });
 
   it('plan stack', async () => {
@@ -351,7 +353,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     await startSpec(deps, intent);
     const job = await latestJobOf(intent.id, 'spec');
     expect(agentOf(job).slug).toBe('spec-writer');
-    expect(skillsOf(job).map((skill) => skill.slug)).toEqual(['spec-craft']);
+    expect(skillsOf(job).map((skill) => skill.slug).sort()).toEqual(['spec-craft', 'writing-en', 'writing-ru']);
 
     await harness.db.update(agents).set({ enabled: false }).where(eq(agents.slug, 'spec-writer'));
     await harness.db.update(jobs).set({ status: 'running', attempt: 1 }).where(eq(jobs.id, job.id));
@@ -368,7 +370,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
 
     const rerendered = await reloadJob(job.id);
     expect(agentOf(rerendered).slug).toBe('architect');
-    expect(rerendered.payload.skills).toBeUndefined();
+    expect(skillsOf(rerendered).map((skill) => skill.slug).sort()).toEqual(['writing-en', 'writing-ru']);
     expect(promptOf(rerendered).startsWith('## Agent\nYou are Architect (architect).')).toBe(true);
   });
 
@@ -432,6 +434,8 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
       'react-19',
       'typescript-strict',
       'web-accessibility',
+      'writing-en',
+      'writing-ru',
     ]);
     expect(String(item.payload.prompt).startsWith('## Agent')).toBe(true);
   });
