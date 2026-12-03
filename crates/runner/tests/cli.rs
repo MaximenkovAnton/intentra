@@ -15,6 +15,10 @@ fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_intentra-runner")
 }
 
+fn cli_binary() -> &'static str {
+    env!("CARGO_BIN_EXE_intentra")
+}
+
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
         .args(args)
@@ -215,6 +219,10 @@ fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
 const ARCHIVE_BINARY: &str = "intentra-runner";
 #[cfg(windows)]
 const ARCHIVE_BINARY: &str = "intentra-runner.exe";
+#[cfg(unix)]
+const CLI_ARCHIVE_BINARY: &str = "intentra";
+#[cfg(windows)]
+const CLI_ARCHIVE_BINARY: &str = "intentra.exe";
 
 fn header_end(buffer: &[u8]) -> Option<usize> {
     buffer
@@ -764,4 +772,47 @@ fn update_apply_replaces_the_binary() {
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 2);
     assert!(requests[1].starts_with("GET /api/runners/update/artifact/"));
+}
+
+#[test]
+fn update_apply_replaces_the_invoked_intentra_binary() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = dir.path().join("token");
+    write_token(&token);
+    let copied = dir
+        .path()
+        .join(format!("intentra{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(cli_binary(), &copied).unwrap();
+    let copied = copied.canonicalize().unwrap();
+    let original = std::fs::read(&copied).unwrap();
+    let replacement: &[u8] = b"#!/bin/sh\necho 0.2.0\n";
+    let runner: &[u8] = b"#!/bin/sh\necho runner\n";
+    let archive = archive(&[
+        (CLI_ARCHIVE_BINARY, replacement),
+        (ARCHIVE_BINARY, runner),
+        ("man/intentra.1", b".TH INTENTRA 1\n"),
+    ]);
+    let (addr, server) = serve_http(vec![
+        (200, "application/json", signed_update(&archive)),
+        (200, "application/octet-stream", archive),
+    ]);
+    let config = write_update_config(dir.path(), &token, &format!("ws://{addr}"));
+    let output = Command::new(&copied)
+        .args(["daemon", "update", "--apply", "--yes", "--config"])
+        .arg(&config)
+        .env("INTENTRA_UPDATE_PUBKEY", TEST_PUBKEY.trim())
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read(&copied).unwrap(), replacement);
+    let mut backup = copied.as_os_str().to_owned();
+    backup.push(".prev");
+    assert_eq!(std::fs::read(PathBuf::from(backup)).unwrap(), original);
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2, "{requests:?}");
 }

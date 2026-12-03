@@ -1044,6 +1044,13 @@ fn help_catalogue_is_complete() {
         .find(|command| command["path"] == "whoami")
         .expect("whoami command");
     assert_eq!(whoami["exitCodes"], json!([0, 1, 2, 3, 4, 6, 7, 8]));
+    let update = commands
+        .iter()
+        .find(|command| command["path"] == "daemon update")
+        .expect("daemon update command");
+    assert_eq!(update["exitCodes"], json!([0, 1, 2, 3, 4]));
+    assert!(!text.contains("archive carries it"), "{text}");
+    assert!(!text.contains("refused self-update"), "{text}");
 }
 
 #[test]
@@ -1369,49 +1376,6 @@ fn destructive_commands_require_confirmation() {
         let captured = strip_ansi(&strip_carriage_returns(&stdout_text(&declined)));
         assert!(captured.contains("Continue? [y/N]"), "{captured}");
     }
-}
-
-#[test]
-fn cli_apply_refuses_until_the_archive_carries_intentra() {
-    let home = TempHome::new();
-    let dir = tempfile::tempdir().expect("temp install directory");
-    let copy = dir
-        .path()
-        .join(format!("intentra{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(binary(), &copy).expect("copy the intentra binary");
-    let original = std::fs::read(&copy).expect("read the copied binary");
-    let output = std::process::Command::new(&copy)
-        .args(["daemon", "update", "--apply", "--yes", "--output", "plain"])
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env_remove("INTENTRA_SERVER")
-        .env_remove("INTENTRA_TOKEN")
-        .env_remove("NO_COLOR")
-        .env(
-            "INTENTRA_CONFIG",
-            home.path().join("absent-daemon-config.toml"),
-        )
-        .output()
-        .expect("run daemon update --apply --yes");
-    assert_eq!(exit_code(&output), Some(7), "{}", stderr_text(&output));
-    assert!(
-        stderr_text(&output).contains(
-            "self-update for intentra is not available in this build; use intentra-runner update --apply"
-        ),
-        "{}",
-        stderr_text(&output)
-    );
-    assert_eq!(
-        std::fs::read(&copy).expect("read the binary after the refusal"),
-        original,
-        "the refusal must not replace the binary"
-    );
-    let mut backup = copy.clone().into_os_string();
-    backup.push(".prev");
-    assert!(
-        !std::path::PathBuf::from(backup).exists(),
-        "the refusal must not leave a .prev file"
-    );
 }
 
 #[test]

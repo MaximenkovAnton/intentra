@@ -23,7 +23,6 @@ use tracing_subscriber::EnvFilter;
 use crate::cli::Options;
 use crate::cli::args::DaemonCommand;
 use crate::cli::commands::confirm;
-use crate::cli::error::EXIT_CONFLICT;
 use crate::cli::output::Renderer;
 
 pub async fn run(
@@ -425,13 +424,6 @@ async fn command_update(
             }
             Err(error) => return renderer.emit_error(&error),
         }
-        // shortcut: intentra self-update refuses until cli-release ships both binaries in the archive.
-        if cli_mode {
-            eprintln!(
-                "error: self-update for intentra is not available in this build; use intentra-runner update --apply"
-            );
-            return EXIT_CONFLICT;
-        }
     }
     let (config, _config_path) = match load_config(config_flag) {
         Ok(loaded) => loaded,
@@ -508,9 +500,14 @@ async fn command_update(
     report_outcome(Some(&client), outcome.report()).await;
     match outcome {
         intentra_runner_core::update::apply::ApplyOutcome::Applied { version } => {
+            let start = if cli_mode {
+                "intentra daemon start"
+            } else {
+                "intentra-runner start"
+            };
             renderer.emit_object(
                 "daemon update",
-                &json!({"applied": version, "restart": "run `intentra-runner start` to load it"}),
+                &json!({"applied": version, "restart": format!("run `{start}` to load it")}),
             );
             EXIT_OK
         }

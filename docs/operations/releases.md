@@ -1,9 +1,9 @@
-# Runner releases
+# Releases
 
-A release is one tag on `main`: `.github/workflows/release.yml` builds the `intentra-runner`
-binary for five targets, packages each one, writes an Ed25519-signed update manifest and publishes
-everything as a GitHub Release. The control plane then stores the same manifest and serves it to
-runners, so a runner never talks to GitHub itself (see
+A release is one tag on `main`: `.github/workflows/release.yml` builds the `intentra` and
+`intentra-runner` binaries for five targets, packages each pair, writes an Ed25519-signed update
+manifest and publishes everything as a GitHub Release. The control plane then stores the same
+manifest and serves it to runners, so a runner never talks to GitHub itself (see
 [`docs/operations/updates.md`](updates.md) for the consumer side).
 
 | Piece | Path |
@@ -17,16 +17,22 @@ runners, so a runner never talks to GitHub itself (see
 | first consumer | `GET /api/runners/update`, `GET /api/runners/update/artifact/:fileName` in `apps/api/src/routes/runner-updates.ts` |
 
 The version lives in `[workspace.package] version` in `Cargo.toml`; the tag is `v` plus that
-version, and `intentra-runner --version` reports `CARGO_PKG_VERSION`, so the binary version equals
-the tag. A version with a SemVer prerelease (`0.2.0-beta.1`) is published to the `beta` channel;
+version, and both `intentra --version` and `intentra-runner --version` report `CARGO_PKG_VERSION`,
+so the binary version equals the tag. A version with a SemVer prerelease (`0.2.0-beta.1`) is published to the `beta` channel;
 every other version goes to `stable` (`deriveChannel` in `scripts/release/channel.mjs`).
 
 ## What a release contains
 
-Five archives, one per target: `intentra-runner-<version>-<target>.tar.gz` (Linux, macOS) and
-`.zip` (Windows). Each archive holds the binary and `LICENSE`; next to each archive sits
-`<archive>.sha256` in `sha256sum` format. The release also carries:
+Five archives, one per target: `intentra-<version>-<target>.tar.gz` (Linux, macOS) and `.zip`
+(Windows). Each archive holds `intentra`, `intentra-runner`, `LICENSE`, one man page per command
+under `man/`, and the bash, zsh and fish completion scripts under `completions/`; next to each
+archive sits `<archive>.sha256` in `sha256sum` format. The release also carries:
 
+- `intentra-man-<version>.tar.gz` and `intentra-completions-<version>.tar.gz` — the same `man/`
+  and `completions/` trees as separate assets, each with a `.sha256` file.
+  `scripts/release/assets.sh` runs `intentra man` and `intentra completions bash|zsh|fish` on the
+  host build; cross-compiled targets cannot run their binary, so the same files ship in every
+  archive and in these two assets.
 - `update-manifest.json` — compact JSON with `schemaVersion`, `version`, `channel`,
   `protocolVersion`, `publishedAt`, `notes` and one asset per target (`target`, `fileName`, `url`,
   `sizeBytes`, `sha256`); `sha256` is the archive hash, `url` points at the GitHub asset.
@@ -91,7 +97,9 @@ it checks the channel derivation, that a tag which disagrees with `Cargo.toml` i
 `manifest.mjs` writes a manifest the shared schema accepts and signs it, that a signature the
 chosen public key cannot verify is refused, that the committed `release.pub` is a real 32-byte key
 and the all-zero placeholder is refused, that a `--version` different from `Cargo.toml` is
-refused, and that `release.yml` still builds every target on its runner. Observed:
+refused, that `assets.sh` writes the man pages, the three completions and their release archives,
+that `package.sh` ships both binaries and the generated assets in the host archive, and that
+`release.yml` still builds every target on its runner. Observed:
 
 ```text
 ✔ deriveChannel reads the SemVer prerelease and ignores build metadata
@@ -101,40 +109,49 @@ refused, and that `release.yml` still builds every target on its runner. Observe
 ✔ committed release.pub is a real 32-byte key
 ✔ manifest.mjs refuses a placeholder release public key
 ✔ manifest.mjs refuses a version that differs from Cargo.toml
+✔ assets.sh writes man pages, three completions and their release archives
+✔ package.sh ships both binaries and the generated assets in the host archive
 ✔ release.yml parses and builds every target on its runner
-ℹ tests 8; pass 8; fail 0
+ℹ tests 10; pass 10; fail 0
 ```
 
-`bash scripts/release/package.sh` builds the release binary for the host target (or the target you
-pass), checks that the binary reports the workspace version, and writes the archive and checksum
-into `dist/release/`:
+`bash scripts/release/package.sh` builds the release binaries for the host target (or the target
+you pass), checks that each binary reports the workspace version, generates the man pages and
+completions from the host `intentra`, and writes the archive and checksum into `dist/release/`.
+For a cross target it needs `RELEASE_ASSETS_DIR` with the `man/` and `completions/` directories
+that the `assets` workflow job generates. Observed:
 
 ```text
-release: version 0.2.0, target x86_64-unknown-linux-gnu
-release: archive .../dist/release/intentra-runner-0.2.0-x86_64-unknown-linux-gnu.tar.gz
-release: checksum .../intentra-runner-0.2.0-x86_64-unknown-linux-gnu.tar.gz.sha256
+release: man pages 21 in <tmp>/man
+release: completions bash zsh fish in <tmp>/completions
+release: assets <tmp>/intentra-man-<version>.tar.gz <tmp>/intentra-completions-<version>.tar.gz
+release: version <version>, target x86_64-unknown-linux-gnu
+release: binaries intentra intentra-runner
+release: archive .../dist/release/intentra-<version>-x86_64-unknown-linux-gnu.tar.gz
+release: checksum .../intentra-<version>-x86_64-unknown-linux-gnu.tar.gz.sha256
 ```
 
 Verify the archive the same way a user would:
 
 ```bash
 cd dist/release
-tar -tzvf intentra-runner-0.2.0-x86_64-unknown-linux-gnu.tar.gz
-sha256sum -c intentra-runner-0.2.0-x86_64-unknown-linux-gnu.tar.gz.sha256
+tar -tzvf intentra-<version>-x86_64-unknown-linux-gnu.tar.gz
+sha256sum -c intentra-<version>-x86_64-unknown-linux-gnu.tar.gz.sha256
 ```
 
-Observed: the archive lists `intentra-runner` (mode `-rwxr-xr-x`) and `LICENSE`, and the checksum
-line reports `intentra-runner-0.2.0-x86_64-unknown-linux-gnu.tar.gz: OK`. A locally built
-`--target` binary reports the version too:
-`target/x86_64-unknown-linux-gnu/release/intentra-runner --version` prints
-`intentra-runner 0.2.0`.
+Observed: the archive lists `intentra` and `intentra-runner` (mode `-rwxr-xr-x`), `LICENSE`,
+`man/*.1` and `completions/intentra.{bash,zsh,fish}`, and the checksum line reports
+`intentra-<version>-x86_64-unknown-linux-gnu.tar.gz: OK`. The locally built `--target` binaries
+report their versions too:
+`target/x86_64-unknown-linux-gnu/release/intentra --version` prints `intentra <version>` and
+`intentra-runner --version` prints `intentra-runner <version>`.
 
 ## Cut the release (human)
 
 The workflow is triggered only by a tag push and never creates the tag itself:
 
 ```bash
-git tag -a v0.2.0 -m "intentra-runner 0.2.0"
+git tag -a v0.2.0 -m "intentra 0.2.0"
 git push github v0.2.0
 ```
 
@@ -150,6 +167,12 @@ by a human before re-tagging.
 `pnpm -w typecheck`, `lint`, `test`, `build`, `pnpm -w test:release`, `cargo fmt --check`,
 `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`.
 
+`assets` (ubuntu-latest) builds the host `intentra`, runs
+`scripts/release/assets.sh target/release/intentra dist/release-assets <version>` and uploads the
+generated files as the `intentra-assets` artifact. It is the only job that executes the binary:
+cross-compiled targets cannot run theirs, so every `build` job downloads the same files into
+`dist/release-assets` and passes `RELEASE_ASSETS_DIR` to `scripts/release/package.sh`.
+
 `build` is a matrix of five targets, each with an explicit runner:
 
 | Target | Runner | Build |
@@ -160,8 +183,11 @@ by a human before re-tagging.
 | `aarch64-apple-darwin` | macos-latest | `cargo build` |
 | `x86_64-pc-windows-msvc` | windows-latest | `cargo build` |
 
-Each job runs `scripts/release/package.sh <target>` and uploads `dist/release/*` as a workflow
-artifact. `publish` downloads all archives, resolves the version from the tag, runs
+Each job downloads the shared man pages and completions, runs
+`scripts/release/package.sh <target>` and uploads `dist/release/*` as a workflow artifact. The
+Package step passes the repository variable `CENTER_URL`, which the compiler bakes into
+`intentra` as its default API origin (`INTENTRA_DEFAULT_SERVER` wins when it is also set).
+`publish` downloads all archives and the assets, resolves the version from the tag, runs
 `scripts/release/manifest.mjs` (manifest + signature), creates the GitHub Release with
 `gh release create --verify-tag`, and finally posts the manifest and signature to the centre when
 `CENTER_URL` and `CENTER_RELEASE_TOKEN` are set.
@@ -214,9 +240,13 @@ The binary itself prints its version; the `package.sh` run already checks this f
 target:
 
 ```bash
-tar -xzf intentra-runner-0.2.0-x86_64-unknown-linux-gnu.tar.gz
-./intentra-runner --version   # intentra-runner 0.2.0
+tar -xzf intentra-<version>-x86_64-unknown-linux-gnu.tar.gz
+./intentra --version          # intentra <version>
+./intentra-runner --version   # intentra-runner <version>
 ```
+
+The generated assets open the same way: `tar -tzf intentra-man-<version>.tar.gz` lists the pages
+and `tar -tzf intentra-completions-<version>.tar.gz` lists the three completion scripts.
 
 A runner with a runner token can confirm what the centre offers:
 
@@ -323,7 +353,8 @@ The first release is `v0.2.0`; use it as the rehearsal for everything below.
    or signature did not verify.
 6. After `publish` succeeds, confirm the centre accepted the release (workflow log line
    `centre accepted the release: 201`) and that a `0.1.0` runner sees it:
-   `intentra-runner update` prints the `latest` version and `available: true`.
+   `intentra daemon update` and `intentra-runner update` print the `latest` version and
+   `available: true`.
 
 ## Troubleshooting
 

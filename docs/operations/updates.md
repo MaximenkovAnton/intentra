@@ -1,7 +1,8 @@
-# Runner updates
+# Updates
 
-An installed `intentra-runner` can replace itself with a newer release. The control plane offers
-the release; the runner verifies an Ed25519 signature over the update manifest and the SHA-256 of
+An installed `intentra-runner` or `intentra` can replace itself with a newer release. Self-update
+replaces the binary that was invoked; `intentra-runner update` and `intentra daemon update` are
+equivalent. The control plane offers the release; the runner verifies an Ed25519 signature over the update manifest and the SHA-256 of
 the archive, backs up the running binary, restarts itself only when no job is active, and rolls
 back when the new binary does not come up. The runner never contacts GitHub: the centre streams the
 artifacts it cached from GitHub Releases (see [`docs/operations/releases.md`](releases.md) for the
@@ -46,10 +47,10 @@ The centre builds it from stored releases and the runner's policy row (`runners.
   channel candidate and to a pinned version alike — a pin selects a version, it does not override
   the switch.
 
-The flag is enforced twice. The centre withholds the offer (first layer); the daemon and
-`intentra-runner update --apply` check `autoUpdate` in the response again before downloading or
-installing anything (second layer), so an old or misconfigured centre cannot push an update to a
-runner that opted out.
+The flag is enforced twice. The centre withholds the offer (first layer); the daemon,
+`intentra-runner update --apply` and `intentra daemon update --apply` check `autoUpdate` in the
+response again before downloading or installing anything (second layer), so an old or
+misconfigured centre cannot push an update to a runner that opted out.
 
 A protocol bump makes old runners see nothing until they are updated by hand, which is deliberate:
 the centre never offers a release the runner cannot speak.
@@ -76,9 +77,10 @@ The runner validates the answer before downloading:
    download. The centre serves the bytes with a `Digest: sha-256=...` header after checking them
    against the manifest; unknown or yanked artifact names answer `404` and bytes that do not match
    answer `502` instead of being streamed.
-6. The archive is extracted in memory: entries with absolute paths or `..` are refused, exactly one
-   `intentra-runner` (`intentra-runner.exe` on Windows) entry is required, then the binary is
-   staged under the state directory.
+6. The archive is extracted in memory: entries with absolute paths or `..` are refused, then the
+   entry named like the invoked binary is staged under the state directory: `intentra-runner` or
+   `intentra` (`intentra-runner.exe` or `intentra.exe` on Windows). The man pages and completion
+   scripts in the same archive are ignored. A missing or duplicate entry fails the update.
 
 A failure at any of these steps is logged as a warning, reported to the centre as `failed` and
 retried on the next cycle. The running binary is untouched.
@@ -132,10 +134,12 @@ The report is `POST /api/runners/update/report` with `{fromVersion, toVersion, s
 the SSE event `runner.updated` and the Runners screen shows the version and the last update. Reports
 are best effort: an unreachable centre does not block the runner.
 
-`intentra-runner update --apply` applies immediately in the current process and does not restart;
-run `intentra-runner start` afterwards to load the new binary, and the next start confirms the
-update. It refuses with exit code 1 while the daemon is running, so stop the daemon first. It also
-applies nothing while `autoUpdate` is false: when the centre answered `available: false` it prints
+`intentra-runner update --apply` and `intentra daemon update --apply` apply immediately in the
+current process and do not restart; the archive entry that replaces the running file is the one
+named like the invoked binary, so `intentra-runner` stays `intentra-runner` and `intentra` stays
+`intentra`. Run `intentra-runner start` or `intentra daemon start` afterwards to load the new
+binary, and the next start confirms the update. It refuses with exit code 1 while the daemon is
+running, so stop the daemon first. It also applies nothing while `autoUpdate` is false: when the centre answered `available: false` it prints
 a JSON object with `current` and `available: false` and exits 0; when a centre still offers a
 release with `autoUpdate: false` it exits 1 with
 `update: auto-updates are disabled for this runner (autoUpdate=false); enable auto-update in the
@@ -164,10 +168,12 @@ where the same gate shows as `available: false` with reason `auto-update is disa
 
 ## Manual and offline operation
 
-Manual check, with the token already stored by `intentra-runner register`:
+Manual check, with the token already stored by `intentra-runner register` (or `intentra daemon
+register`):
 
 ```bash
 intentra-runner update --config ~/.intentra/config.toml
+intentra daemon update --config ~/.intentra/config.toml
 ```
 
 It prints one JSON object: `current`, `latest`, `channel`, `available`, `pinnedVersion`,
@@ -187,9 +193,10 @@ updates:
    `sha256sum -c` (or the release's verification snippet in
    [`docs/operations/releases.md`](releases.md#verify-a-release)).
 3. Stop the daemon (Ctrl-C or `SIGTERM`), unpack the archive, keep the old binary as
-   `intentra-runner.prev`, put the new binary in place and start the daemon.
-4. Confirm with `intentra-runner --version` and `intentra-runner status`. To revert, stop the
-   daemon, restore the `.prev` copy and start it again.
+   `<binary>.prev`, put the new binary in place and start the daemon.
+4. Confirm with `intentra-runner --version` (or `intentra --version`) and `intentra-runner status`
+   (or `intentra daemon status`). To revert, stop the daemon, restore the `.prev` copy and start
+   it again.
 
 The centre itself can serve artifacts when GitHub is unreachable from the runner host: the centre
 caches them in `RELEASE_CACHE_DIR`, so only the centre needs `GITHUB_RELEASE_TOKEN` and network
@@ -205,7 +212,7 @@ screen; `GET /api/runners` exposes `pinnedVersion`, `autoUpdate`, `latestVersion
 
 | Symptom | Check |
 | --- | --- |
-| `update` exits 4 | No token: run `intentra-runner register` first. |
+| `update` exits 4 | No token: run `intentra-runner register` (or `intentra daemon register`) first. |
 | `refusing to derive a plain http update endpoint` | Use `https`, or set `allow_insecure_http = true` only for a local test centre. |
 | `the update signature is not valid` | The centre stored a manifest the runner key cannot verify; check that the centre serves the bytes signed with `RELEASE_SIGNING_KEY` and that `release.pub` matches it. |
 | `the update channel ... does not match ...` | The manifest channel differs from `[update] channel`; release a version for the right channel. |
@@ -226,6 +233,6 @@ screen; `GET /api/runners` exposes `pinnedVersion`, `autoUpdate`, `latestVersion
 | artifact stream (hash, cache, 404, 502) | `apps/api/test/release-artifacts.test.ts` |
 | report and SSE | `apps/api/test/release-report-policy.test.ts` |
 | apply, defer and rollback, second `autoUpdate` layer | `crates/runner-core/src/update/{apply,daemon}.rs` unit tests — `defers_a_release_when_auto_update_is_disabled`; `crates/runner/tests/cli.rs` — `update_apply_refuses_when_auto_update_is_disabled` |
-| CLI status and `--apply` | `crates/runner/tests/cli.rs` |
+| CLI status and `--apply`, including the invoked binary | `crates/runner/tests/cli.rs` — `update_apply_replaces_the_binary`, `update_apply_replaces_the_invoked_intentra_binary` |
 | real centre, `0.1.0` → `0.2.0`, forged signature, deferral, rollback, `autoUpdate` gate | `scripts/release/e2e-update.sh` and its driver `scripts/release/e2e-update.ts`, five scenarios: `happy`, `bad-signature`, `defer`, `rollback`, `auto-update-off` (default `E2E_SCENARIOS`). `auto-update-off` proves the centre withholds 0.2.0 from a runner with `autoUpdate: false` (no manifest/signature, no artifact download, no applied report), then enables the flag and applies 0.2.0 |
 | release pipeline | `pnpm -w test:release` |

@@ -96,9 +96,42 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+  assets:
+    name: Man pages and completions
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-assets
+
+      - name: Build the host CLI
+        run: cargo build --release --locked --package intentra-runner --bin intentra
+
+      - name: Generate the man pages and completions
+        run: scripts/release/assets.sh target/release/intentra dist/release-assets "${GITHUB_REF_NAME#v}"
+
+      - name: Upload the man pages and completions
+        uses: actions/upload-artifact@v4
+        with:
+          name: intentra-assets
+          path: dist/release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: Build ${{ matrix.target }}
-    needs: gate
+    needs: [gate, assets]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     permissions:
@@ -149,16 +182,24 @@ jobs:
           tool: cargo-zigbuild
           fallback: none
 
+      - name: Download the man pages and completions
+        uses: actions/download-artifact@v4
+        with:
+          name: intentra-assets
+          path: ${{ github.workspace }}/dist/release-assets
+
       - name: Package
         shell: bash
         env:
           CARGO_COMMAND: ${{ matrix.cargo }}
+          RELEASE_ASSETS_DIR: ${{ github.workspace }}/dist/release-assets
+          CENTER_URL: ${{ vars.CENTER_URL }}
         run: scripts/release/package.sh "${{ matrix.target }}"
 
       - name: Upload the archive and its checksum
         uses: actions/upload-artifact@v4
         with:
-          name: intentra-runner-${{ matrix.target }}
+          name: intentra-${{ matrix.target }}
           path: dist/release/*
           if-no-files-found: error
           retention-days: 7
@@ -219,8 +260,8 @@ jobs:
             --verify-tag \
             --title "v$VERSION" \
             --notes-file dist/release/release-notes.md \
-            dist/release/intentra-runner-*.tar.gz* \
-            dist/release/intentra-runner-*.zip* \
+            dist/release/intentra-*.tar.gz* \
+            dist/release/intentra-*.zip* \
             dist/release/update-manifest.json \
             dist/release/update-manifest.json.sig
 
