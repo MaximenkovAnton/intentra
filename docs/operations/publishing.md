@@ -68,10 +68,12 @@ the check turns green without a new commit; the `recheck` comment retriggers it
 manually. The job needs the `actions: write` permission for that re-run — without
 it the signature is recorded but the job ends red.
 
-The check is a required status on `main`. It turns green for allowlisted
-accounts (`MaximenkovAnton`, bots) without a signature, and for everyone else
-once the signing comment is recorded and the failed pull request check is
-re-run. A red or missing `CLA Signed` therefore blocks the merge, so a change to
-the action, a lost `actions: write` permission or a deleted `cla-signatures`
-branch blocks every pull request until it is repaired — check that path first
-when merge is blocked and every other gate is green.
+The check is a required status on `main`. Only bot accounts (`*[bot]`) are
+allowlisted and turn green without a signature. A person signs once by
+commenting `I have read the CLA Document and I hereby sign the CLA`; the action
+records the signature and re-runs the failed pull request check, so later pull
+requests pass without a new comment. A red or missing `CLA Signed` therefore
+blocks the merge, so a change to the action, a lost `actions: write` permission
+or a deleted `cla-signatures` branch blocks every pull request until it is
+repaired — check that path first when merge is blocked and every other gate is
+green.
