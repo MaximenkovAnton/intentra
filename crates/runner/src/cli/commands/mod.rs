@@ -6,6 +6,7 @@ pub mod doctor;
 pub mod help;
 pub mod intents;
 pub mod platform;
+pub mod projects;
 pub mod shell;
 
 use crate::cli::Options;
@@ -25,6 +26,8 @@ pub async fn dispatch(
         Command::Doctor => doctor::run(&options, &renderer).await,
         Command::Use { project } => context::use_project(&options, &renderer, &project).await,
         Command::Context => context::context(&options, &renderer).await,
+        Command::Projects { command } => projects::run(&options, &renderer, command).await,
+        Command::Intents { command } => intents::run(&options, &renderer, command).await,
         Command::Daemon { command } => daemon::run(&options, &renderer, command, cli_mode).await,
         Command::Help { topic } => help::run(topic.as_deref(), &renderer, options.json),
         Command::Schema => help::schema(),
