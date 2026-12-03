@@ -307,10 +307,26 @@ fn doctor_passes_on_a_valid_config_and_status_reads_the_state_file() {
         .arg(&config)
         .output()
         .unwrap();
-    let stdout = String::from_utf8_lossy(&doctor.stdout);
-    assert!(doctor.status.success(), "doctor failed: {stdout}");
-    assert!(stdout.contains("ok   git"));
-    assert!(stdout.contains("ok   token"));
+    assert!(
+        doctor.status.success(),
+        "doctor failed: {}",
+        String::from_utf8_lossy(&doctor.stdout)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    assert_eq!(report["failures"], 0, "{report}");
+    assert_eq!(
+        check_names(&report),
+        [
+            "server_url",
+            "max_concurrent_jobs",
+            "token",
+            "git",
+            "allow_root",
+            "workspace p",
+            "daemon",
+        ]
+    );
+    assert_eq!(report["checks"][6]["detail"], "not running (no state file)");
 
     let missing = Command::new(binary())
         .args(["status", "--config"])
@@ -318,7 +334,9 @@ fn doctor_passes_on_a_valid_config_and_status_reads_the_state_file() {
         .output()
         .unwrap();
     assert_eq!(missing.status.code(), Some(5));
-    assert!(String::from_utf8_lossy(&missing.stdout).contains("\"running\":false"));
+    let status: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(status["running"], false);
+    assert!(status["stateDir"].is_string());
 
     let state = RunnerState::new("wss://intentra.example/api/runner", "127.0.0.1:4555");
     state.write(dir.path()).unwrap();
@@ -328,7 +346,134 @@ fn doctor_passes_on_a_valid_config_and_status_reads_the_state_file() {
         .output()
         .unwrap();
     assert_eq!(running.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&running.stdout).contains("\"running\":true"));
+    let status: serde_json::Value = serde_json::from_slice(&running.stdout).unwrap();
+    assert_eq!(status["running"], true);
+}
+
+#[test]
+fn doctor_reports_the_mcp_listener_of_a_running_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = dir.path().join("token");
+    write_token(&token);
+    let config = write_config(dir.path(), &token);
+    let state = RunnerState::new("wss://intentra.example/api/runner", "127.0.0.1:4555");
+    state.write(dir.path()).unwrap();
+    let doctor = Command::new(binary())
+        .args(["doctor", "--config"])
+        .arg(&config)
+        .output()
+        .unwrap();
+    assert_eq!(
+        doctor.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&doctor.stdout)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    let mcp = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == "mcp")
+        .expect("mcp check");
+    assert_eq!(mcp["ok"], true, "{report}");
+    assert_eq!(mcp["detail"], "127.0.0.1:4555", "{report}");
+}
+
+fn check_names(report: &serde_json::Value) -> Vec<&str> {
+    report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|check| check["name"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn daemon_json_payloads_are_stable() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = dir.path().join("token");
+    write_token(&token);
+    let config = write_config(dir.path(), &token);
+    let doctor = Command::new(binary())
+        .args(["doctor", "--config"])
+        .arg(&config)
+        .output()
+        .unwrap();
+    assert_eq!(doctor.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(
+        !stdout.contains("ok   "),
+        "doctor must not print text when piped: {stdout}"
+    );
+    let report: serde_json::Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    assert!(report.get("failures").is_some());
+    assert_eq!(
+        check_names(&report),
+        [
+            "server_url",
+            "max_concurrent_jobs",
+            "token",
+            "git",
+            "allow_root",
+            "workspace p",
+            "daemon",
+        ]
+    );
+    assert_eq!(report["checks"][0]["ok"], true, "{report}");
+    assert_eq!(
+        report["checks"][4]["detail"],
+        dir.path().display().to_string()
+    );
+
+    let state = RunnerState::new("wss://intentra.example/api/runner", "127.0.0.1:4555");
+    state.write(dir.path()).unwrap();
+    let status = Command::new(binary())
+        .args(["status", "--config"])
+        .arg(&config)
+        .output()
+        .unwrap();
+    assert_eq!(status.status.code(), Some(0));
+    let value: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "mcpAddr",
+            "pid",
+            "running",
+            "serverUrl",
+            "startedAt",
+            "token",
+            "version"
+        ]
+    );
+    assert_eq!(value["token"], "present");
+}
+
+#[test]
+fn daemon_status_plain_prints_the_state_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = dir.path().join("token");
+    write_token(&token);
+    let config = write_config(dir.path(), &token);
+    let status = Command::new(binary())
+        .args(["status", "--config"])
+        .arg(&config)
+        .args(["--output", "plain"])
+        .output()
+        .unwrap();
+    assert_eq!(status.status.code(), Some(5));
+    assert_eq!(
+        String::from_utf8_lossy(&status.stdout).trim(),
+        dir.path().display().to_string()
+    );
 }
 
 #[tokio::test]
@@ -520,7 +665,7 @@ fn update_apply_refuses_while_the_daemon_is_running() {
     let state = RunnerState::new("wss://intentra.example/api/runner", "127.0.0.1:4555");
     state.write(dir.path()).unwrap();
     let output = Command::new(binary())
-        .args(["update", "--apply", "--config"])
+        .args(["update", "--apply", "--yes", "--config"])
         .arg(&config)
         .output()
         .unwrap();
@@ -559,7 +704,7 @@ fn update_apply_refuses_when_auto_update_is_disabled() {
     )]);
     let config = write_update_config(dir.path(), &token, &format!("ws://{addr}"));
     let output = Command::new(&copied)
-        .args(["update", "--apply", "--config"])
+        .args(["update", "--apply", "--yes", "--config"])
         .arg(&config)
         .output()
         .unwrap();
@@ -601,7 +746,7 @@ fn update_apply_replaces_the_binary() {
     ]);
     let config = write_update_config(dir.path(), &token, &format!("ws://{addr}"));
     let output = Command::new(&copied)
-        .args(["update", "--apply", "--config"])
+        .args(["update", "--apply", "--yes", "--config"])
         .arg(&config)
         .env("INTENTRA_UPDATE_PUBKEY", TEST_PUBKEY.trim())
         .output()
