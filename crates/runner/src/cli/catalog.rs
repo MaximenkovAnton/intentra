@@ -443,9 +443,13 @@ The daemon config is `~/.intentra/config.toml`; `INTENTRA_CONFIG` or `--config` 
 path. The runner token lives in `~/.intentra/token` with mode 0600. Releases are found through
 `GET /api/runners/update`.
 
-`intentra runners list` prints the runners the user can see, `intentra runners
-registration-token` issues a token for a new machine, and `intentra runners delete <id>`
-removes a stale one."#,
+`intentra runners list` prints the runners of the active project, and `--all` prints
+every runner the user can see. `intentra runners show <id>` prints one runner with its current
+job and heartbeat. `intentra runners registration-token` issues a one-time token for a new
+machine, `intentra runners rotate-token <id>` replaces the token of a registered runner,
+`intentra runners update-policy <id>` sets the version pin and auto-update, and `intentra
+runners delete <id>` revokes a stale one. Token and destructive commands confirm on a TTY and
+need `--yes` without one."#,
     },
     Topic {
         id: "read-models",
@@ -455,10 +459,14 @@ removes a stale one."#,
 A read model is a projection the control plane serves over HTTP for the web UI, the CLI and
 agents. Every read is scoped to the projects the caller can access.
 
-`GET /api/me/context` returns the signed-in user with the project list, `GET /api/today`
-returns the work that needs attention, and `GET /api/search?q=<query>` searches intents and
-projects. `intentra today`, `intentra search <query>` and `intentra context` print those read
-models.
+`GET /api/today` returns the work that needs attention, and `GET /api/search?q=<query>`
+searches intents, projects, runners and memory. `intentra today` and `intentra search <query>`
+print those read models. `intentra context` prints the selected server and the active project.
+
+`GET /api/notifications` and its `unread-count`, `read` and `read-all` routes back `intentra
+notifications list|unread-count|read|read-all`. The memory reads `GET
+/api/projects/<key>/memory/search`, `/graph` and `GET /api/memory/health` back `intentra memory
+search|graph|health`.
 
 The CLI renders a read model as one JSON object, a table on a TTY, or one value per line with
 `--output plain`. A read model never writes state."#,
@@ -669,6 +677,7 @@ pub fn commands() -> impl Iterator<Item = &'static CommandDoc> {
         .iter()
         .chain(crate::cli::commands::projects::COMMANDS)
         .chain(crate::cli::commands::intents::COMMANDS)
+        .chain(crate::cli::commands::platform::COMMANDS)
 }
 
 pub fn command(path: &str) -> Option<&'static CommandDoc> {
