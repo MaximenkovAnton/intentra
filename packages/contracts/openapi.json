@@ -61,6 +61,10 @@
         "in": "cookie",
         "name": "intentra_session"
       },
+      "bearerSession": {
+        "type": "http",
+        "scheme": "bearer"
+      },
       "releasePublish": {
         "type": "http",
         "scheme": "bearer"
@@ -147,6 +151,232 @@
         },
         "required": [
           "redirectUrl"
+        ]
+      },
+      "DeviceStartResponse": {
+        "type": "object",
+        "properties": {
+          "flowId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "userCode": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verificationUri": {
+            "type": "string",
+            "format": "uri"
+          },
+          "verificationUriComplete": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "intervalSeconds": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "flowId",
+          "userCode",
+          "verificationUri",
+          "verificationUriComplete",
+          "expiresAt",
+          "intervalSeconds"
+        ]
+      },
+      "DevicePollInput": {
+        "type": "object",
+        "properties": {
+          "flowId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "flowId"
+        ]
+      },
+      "DevicePollExpired": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "expired"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "DevicePollResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending"
+                ]
+              },
+              "intervalSeconds": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "status",
+              "intervalSeconds"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "slow_down"
+                ]
+              },
+              "intervalSeconds": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "status",
+              "intervalSeconds"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "expired"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "denied"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "authorized"
+                ]
+              },
+              "token": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "user": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "avatarUrl": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "locale": {
+                    "type": "string",
+                    "enum": [
+                      "ru",
+                      "en"
+                    ]
+                  },
+                  "isAdmin": {
+                    "type": "boolean"
+                  },
+                  "theme": {
+                    "type": "string",
+                    "enum": [
+                      "light",
+                      "dark",
+                      "system"
+                    ]
+                  },
+                  "timezone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "activeProject": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "email",
+                  "name",
+                  "avatarUrl",
+                  "locale",
+                  "isAdmin",
+                  "theme",
+                  "timezone",
+                  "activeProject"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "token",
+              "expiresAt",
+              "user"
+            ]
+          }
         ]
       },
       "Project": {
@@ -10025,6 +10255,495 @@
         }
       }
     },
+    "/api/auth/device/start": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start an OIDC device authorization for a browserless client",
+        "responses": {
+          "200": {
+            "description": "Device flow started; the client polls with flowId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "flowId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "userCode": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "verificationUri": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "verificationUriComplete": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uri"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "intervalSeconds": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "flowId",
+                    "userCode",
+                    "verificationUri",
+                    "verificationUriComplete",
+                    "expiresAt",
+                    "intervalSeconds"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OIDC is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The OIDC provider failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/device/poll": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Poll a device flow; on approval it returns the bearer session token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "flowId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "flowId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Flow state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending"
+                          ]
+                        },
+                        "intervalSeconds": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "intervalSeconds"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "slow_down"
+                          ]
+                        },
+                        "intervalSeconds": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "intervalSeconds"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "expired"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "denied"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "authorized"
+                          ]
+                        },
+                        "token": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "user": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "email": {
+                              "type": "string",
+                              "format": "email"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "locale": {
+                              "type": "string",
+                              "enum": [
+                                "ru",
+                                "en"
+                              ]
+                            },
+                            "isAdmin": {
+                              "type": "boolean"
+                            },
+                            "theme": {
+                              "type": "string",
+                              "enum": [
+                                "light",
+                                "dark",
+                                "system"
+                              ]
+                            },
+                            "timezone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "activeProject": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "email",
+                            "name",
+                            "avatarUrl",
+                            "locale",
+                            "isAdmin",
+                            "theme",
+                            "timezone",
+                            "activeProject"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "token",
+                        "expiresAt",
+                        "user"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The OIDC email cannot be linked to an existing account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown flow or OIDC is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The flow was already consumed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "expired"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The OIDC provider failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/logout": {
       "post": {
         "tags": [
@@ -10034,6 +10753,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "responses": {
@@ -10106,6 +10828,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "responses": {
@@ -10226,6 +10951,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "requestBody": {
@@ -10461,6 +11189,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "responses": {
@@ -10682,6 +11413,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -11717,6 +12451,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -11870,6 +12607,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "requestBody": {
@@ -12100,6 +12840,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -12259,6 +13002,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -12489,6 +13235,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -12589,6 +13338,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -12744,6 +13496,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -12982,6 +13737,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -13091,6 +13849,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -13459,6 +14220,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Runners bound to one project with their visible active job",
@@ -13873,6 +14637,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Create a one-time runner registration token (TTL 15 minutes)",
@@ -14150,6 +14917,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -14265,6 +15035,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Runner detail with the caller-visible active job, artifacts and heartbeat",
@@ -14777,6 +15550,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Rename a runner; the owner only",
@@ -15129,6 +15905,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -16117,6 +16896,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Pin a runner version or disable auto-update",
@@ -16316,6 +17098,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -16517,6 +17302,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Create an intent in draft",
@@ -16743,6 +17531,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Intent summaries across the accessible projects",
@@ -17154,6 +17945,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Intent with its front-office card and open escalations",
@@ -17609,6 +18403,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Intent overview: stages, active job, last event and the next stage",
@@ -18019,6 +18816,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Stored message history of the front-office conversation, newest first",
@@ -18223,6 +19023,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Post a user message to the front-office conversation",
@@ -18481,6 +19284,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Answer an escalation; the answer becomes an accepted decision",
@@ -18957,6 +19763,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Accept a verified intent",
@@ -19158,6 +19967,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Send an intent back to build with a reason",
@@ -19422,6 +20234,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Cancel the intent",
@@ -19623,6 +20438,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Restart intake for a draft intent whose intake failed",
@@ -19824,6 +20642,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Resume a blocked stage with a fresh round budget",
@@ -20026,6 +20847,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Accept a spec the critic blocked and continue to the plan",
@@ -20228,6 +21052,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Latest spec with its acceptance criteria and definition of done",
@@ -20478,6 +21305,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Spec version metadata, newest first, without bodies",
@@ -20647,6 +21477,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -20879,6 +21712,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -21057,6 +21893,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "parameters": [
@@ -21297,6 +22136,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Decisions, findings and verdicts behind the intent",
@@ -22142,6 +22984,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Server-sent events for the user; optionally narrowed to one project",
@@ -22257,6 +23102,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Notification inbox, newest first or unread first for the bell",
@@ -22514,6 +23362,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Unread notification count of the current user",
@@ -22584,6 +23435,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Mark one notification read; idempotent",
@@ -22756,6 +23610,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Mark every unread notification read",
@@ -22831,6 +23688,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Hybrid memory search inside one project",
@@ -23054,6 +23914,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Project memory graph, served from Postgres when FalkorDB is degraded",
@@ -23271,6 +24134,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Project claims with the most recent decisions",
@@ -23685,6 +24551,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Claims and decisions attached to one intent",
@@ -24065,6 +24934,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Per-service degraded state of the memory backends",
@@ -24170,6 +25042,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Search accessible projects, intents, runners and memory claims",
@@ -24507,6 +25382,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Notification channel settings, preferences, quiet hours and push devices",
@@ -24787,6 +25665,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Update the preference matrix and quiet hours",
@@ -25169,6 +26050,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Register a Web Push subscription for the caller",
@@ -25371,6 +26255,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Delete one of the caller push subscriptions",
@@ -25523,6 +26410,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Issue a single-use Telegram link code",
@@ -25637,6 +26527,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Unlink the caller Telegram account",
@@ -26000,6 +26893,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "List the agent catalogue",
@@ -26274,6 +27170,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Create an agent",
@@ -26634,6 +27533,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Update an agent; the slug cannot change",
@@ -27024,6 +27926,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Delete an agent; the fallback agent is protected",
@@ -27197,6 +28102,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Detach a skill from an agent",
@@ -27343,6 +28251,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "List the skill catalogue",
@@ -27559,6 +28470,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Create a skill",
@@ -27807,6 +28721,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Update a skill; the slug cannot change",
@@ -28054,6 +28971,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "bearerSession": []
           }
         ],
         "summary": "Delete a skill and its agent bindings",

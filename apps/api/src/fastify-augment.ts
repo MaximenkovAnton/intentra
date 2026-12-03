@@ -11,6 +11,8 @@ declare module 'fastify' {
 
   interface FastifyRequest {
     user: AuthUser | null;
+    authToken: string | null;
+    authKind: 'cookie' | 'bearer' | null;
     project: ProjectRow | null;
     intent: IntentRow | null;
     runner: RunnerRow | null;

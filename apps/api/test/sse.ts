@@ -1,4 +1,5 @@
 export interface EventStream {
+  readonly contentType: string | null;
   readUntil(predicate: (buffer: string) => boolean): Promise<string>;
   waitForEnd(): Promise<string>;
   abort(): void;
@@ -28,6 +29,8 @@ export interface EventStreamOptions {
   readonly project?: string;
   /** Replay the buffered events after this event id. */
   readonly lastEventId?: string;
+  /** Bearer session token; when set the helper sends no cookie. */
+  readonly authorization?: string;
 }
 
 /**
@@ -48,7 +51,10 @@ export async function openEventStream(
   const search = query.size === 0 ? '' : `?${query.toString()}`;
   const controller = new AbortController();
   const response = await fetch(`${address}/api/events${search}`, {
-    headers: { cookie },
+    headers:
+      options.authorization === undefined
+        ? { cookie }
+        : { authorization: `Bearer ${options.authorization}` },
     signal: controller.signal,
   });
   if (response.status !== 200 || !response.body) throw new Error(`SSE handshake failed: ${response.status}`);
@@ -61,6 +67,7 @@ export async function openEventStream(
     return result;
   };
   return {
+    contentType: response.headers.get('content-type'),
     async readUntil(predicate) {
       while (!predicate(buffer)) {
         if ((await pump()).done) throw new Error(`SSE stream ended before the expected frame: ${buffer}`);

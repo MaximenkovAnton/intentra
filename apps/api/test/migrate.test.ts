@@ -169,28 +169,8 @@ function downStatements(sql: string): string[] {
     .map((statement) => `${statement};`);
 }
 
-interface JournalEntry {
-  readonly tag: string;
-}
-
-function journalEntries(): readonly JournalEntry[] {
-  return (
-    JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
-      entries: JournalEntry[];
-    }
-  ).entries;
-}
-
-/** AC-FO-23: the next free journal tag at generation time (0009 on this branch). */
-function lastJournalTag(): string {
-  const entries = journalEntries();
-  const [last] = entries.slice(-1);
-  if (last === undefined) throw new Error('the migration journal is empty');
-  return last.tag;
-}
-
 it('commits the front-office migration and its rollback', () => {
-  const tag = lastJournalTag();
+  const tag = '0010_front_office';
   expect(tag).toMatch(/^\d{4}_/);
   const number = Number.parseInt(tag.slice(0, 4), 10);
   expect(number).toBeGreaterThanOrEqual(9);
@@ -593,7 +573,7 @@ describe.skipIf(!hasDatabase)('migration client', () => {
       );
       expect(addedIndexes.rows).toEqual([]);
 
-      const tag = lastJournalTag();
+      const tag = '0010_front_office';
       const number = tag.slice(0, 4);
       const upSql = readFileSync(join(drizzleDir, `${tag}.sql`), 'utf8');
       const statements = upStatements(upSql);
@@ -677,6 +657,87 @@ describe.skipIf(!hasDatabase)('migration client', () => {
 
       for (const statement of statements) await pool.query(statement);
       expect(await readColumns()).toHaveLength(telemetryColumns.length);
+    } finally {
+      await pool.end();
+    }
+  });
+  it('commits the CLI login flow migration and its rollback', async () => {
+    const migrationFiles = readdirSync(drizzleDir)
+      .filter((name) => /^0011_.*\.sql$/.test(name))
+      .sort();
+    expect(migrationFiles).toHaveLength(1);
+    const [migrationFile] = migrationFiles;
+    if (migrationFile === undefined) throw new Error('no 0011_*.sql migration found');
+    const upSql = readFileSync(join(drizzleDir, migrationFile), 'utf8');
+    const statements = upStatements(upSql);
+    expect(statements[0]).toBe("SET lock_timeout = '10s';");
+    const columns = [
+      'id',
+      'flow_token_hash',
+      'device_code_ciphertext',
+      'user_code',
+      'verification_uri',
+      'verification_uri_complete',
+      'interval_seconds',
+      'last_polled_at',
+      'expires_at',
+      'status',
+      'created_at',
+      'updated_at',
+    ];
+    for (const column of columns) expect(upSql).toContain(`"${column}"`);
+    expect(upSql).toContain('CREATE UNIQUE INDEX "cli_login_flows_token_hash_uq"');
+    expect(upSql).toContain('CREATE INDEX "cli_login_flows_expires_at_idx"');
+    expect(upSql).toContain('CONSTRAINT "cli_login_flows_status_check"');
+
+    const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+      entries: { tag: string }[];
+    };
+    expect(journal.entries.some((entry) => entry.tag === '0011_moaning_maria_hill')).toBe(true);
+    expect(existsSync(join(drizzleDir, 'meta', '0011_snapshot.json'))).toBe(true);
+
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      expect(await tableExists(pool, 'cli_login_flows')).toBe(true);
+      const applied = await pool.query<CatalogueColumn>(
+        `select column_name, udt_name, is_nullable, column_default
+           from information_schema.columns
+          where table_schema = 'public' and table_name = 'cli_login_flows'
+          order by ordinal_position`,
+      );
+      expect(applied.rows.map((column) => `${column.column_name} ${column.udt_name}`)).toEqual([
+        'id uuid',
+        'flow_token_hash text',
+        'device_code_ciphertext text',
+        'user_code text',
+        'verification_uri text',
+        'verification_uri_complete text',
+        'interval_seconds int4',
+        'last_polled_at timestamptz',
+        'expires_at timestamptz',
+        'status text',
+        'created_at timestamptz',
+        'updated_at timestamptz',
+      ]);
+      const indexes = await indexDefs(pool, [
+        'cli_login_flows_token_hash_uq',
+        'cli_login_flows_expires_at_idx',
+      ]);
+      expect(indexes.size).toBe(2);
+      const checks = await pool.query<{ conname: string }>(
+        `select conname from pg_constraint
+          where conrelid = 'public.cli_login_flows'::regclass and contype = 'c'`,
+      );
+      expect(checks.rows.map((row) => row.conname)).toEqual(['cli_login_flows_status_check']);
+
+      const down = downStatements(
+        readFileSync(join(drizzleDir, 'rollback', '0011_cli_login_flows.down.sql'), 'utf8'),
+      );
+      expect(down[0]).toBe("SET lock_timeout = '10s';");
+      for (const statement of down) await pool.query(statement);
+      expect(await tableExists(pool, 'cli_login_flows')).toBe(false);
+      for (const statement of statements) await pool.query(statement);
+      expect(await tableExists(pool, 'cli_login_flows')).toBe(true);
     } finally {
       await pool.end();
     }
