@@ -33,8 +33,11 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 
 - `crates/runner-core` — protocol structs shared by centre and runner (hello/heartbeat now, job
   messages later).
-- `crates/runner` — the `intentra-runner` CLI binary:
-  `register`/`start`/`status`/`doctor`/`mcp`/`update`.
+- `crates/runner` — the `intentra` CLI: device-code login with a bearer session, projects, the
+  intent lifecycle, runners, today/search/notifications, read-only memory and layered help
+  (`help`, `schema`, `agent-guide`), a REPL, completions and man pages. The same binary hosts the
+  daemon under `intentra daemon register`/`start`/`status`/`doctor`/`mcp`/`update`; the
+  `intentra-runner` binary is a compatibility alias that routes to that group.
 - Outbound WSS transport with reconnect, job executor, worktrees and git operations, local
   tree-sitter index, MCP stdio server, claim verifier, gate runner, diff summary, and the DSH,
   generic-CLI and mock adapters — see `docs/development/adapters.md`.
@@ -56,7 +59,9 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    Pocket ID and returns to `/api/auth/callback`; api stores a server-side session and sets an
    httpOnly, Secure, SameSite=Lax cookie. Intentra has no passwords, registration or reset.
 3. Authenticated requests carry the session cookie; api resolves the user and the project role
-   from `project_members` (`owner`, `editor`, `viewer`). The instance-admin flag (`users.is_admin`)
+   from `project_members` (`owner`, `editor`, `viewer`). The CLI sends the same session as
+   `Authorization: Bearer <token>`: `requireUser` resolves it to the same user, and the web
+   cookie and CSRF behaviour are unchanged. The instance-admin flag (`users.is_admin`)
    is not a project role and grants no project access: an instance admin who is not a member is
    treated like any non-member (`403` on project surfaces). The flag only unlocks instance-wide
    administration — the agent and skill catalogue under `/api/admin/*` is guarded by

@@ -12,7 +12,11 @@ Repository guide for coding agents working on Intentra. Read
 - `packages/contracts` — Zod REST schemas, OpenAPI 3.1 generation, WS runner protocol and adapter
   types; consumed by api and web.
 - `crates/runner-core` — Rust runner protocol structs shared with the centre; `crates/runner` —
-  the `intentra-runner` CLI binary: `register`/`start`/`status`/`doctor`/`mcp`/`update`.
+  the `intentra` CLI: device-code login with a bearer session, projects, the intent lifecycle,
+  runners, today/search/notifications, read-only memory, help/schema/agent-guide, the REPL,
+  completions and man pages. The daemon commands live under
+  `intentra daemon register`/`start`/`status`/`doctor`/`mcp`/`update`; `intentra-runner` is a
+  compatibility alias that routes to that group.
 - `infra/compose` — Dockerfiles, nginx config, `docker-compose.yml`, `.env.example`.
 - `fixtures/runner` — JSON fixtures checked by the Rust contract tests; `fixtures/release` — the
   shared update-manifest fixture and the test signing key (test only, never a release key).
