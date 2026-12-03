@@ -4,9 +4,11 @@ Intent-driven delivery orchestrator: a control plane and a local runner that tur
 reviewed, verified code with pluggable coding-agent runtimes.
 
 Status: the v1 slice is implemented. The control plane (projects, intents, front office, specs
-with AC/DoD and a mechanical critic, plan/build/review/verify/accept, memory, SSE, RU/EN UI) and
-the Rust runner (WebSocket transport, worktree/git, code index, MCP stdio, DSH/generic-CLI/mock
-adapters, claims, gates, diff summary) are in the tree and green on the gates below. Pocket ID
+with AC/DoD and a mechanical critic, plan/build/review/verify/accept, memory, SSE, RU/EN UI), the
+Rust runner (WebSocket transport, worktree/git, code index, MCP stdio, DSH/generic-CLI/mock
+adapters, claims, gates, diff summary) and the `intentra` CLI (device-code login, projects, the
+intent lifecycle, runners, read models and memory reads without the web UI) are in the tree and
+green on the gates below. Pocket ID
 (OIDC) is the only authentication. The centre never stores or receives code, diffs, logs or model
 keys.
 
@@ -34,8 +36,22 @@ IDP_CA_CERT=./idp-ca.crt docker compose \
 ```
 
 The control plane is served on `${PUBLIC_URL}` (the dev default is `http://localhost:8090`);
-sign-in goes through Pocket ID. The runner is the `intentra-runner` binary built from
-`crates/runner`.
+sign-in goes through Pocket ID. The runner daemon and the CLI ship as the `intentra` and
+`intentra-runner` binaries built from `crates/runner`; both are in every release archive.
+
+### CLI
+
+Install `intentra` from the latest release archive and sign in without a browser on the client
+machine:
+
+```bash
+intentra auth login --server https://intentra.example   # prints a code and a verification URI
+intentra use demo
+intentra today
+```
+
+Install steps, the command reference, output modes, exit codes, the REPL and the named gaps are
+in [`docs/development/cli.md`](docs/development/cli.md).
 
 ## Architecture
 
@@ -44,7 +60,7 @@ sign-in goes through Pocket ID. The runner is the `intentra-runner` binary built
 | web | `apps/web` | React 19 SPA: projects, intents, spec/critic/plan/build/evidence, runners, memory; RU/EN, SSE, light/dark theme |
 | api | `apps/api` | Fastify 5 control plane: OIDC sessions + RBAC, projects/members, intents + front office, specs + AC/DoD + mechanical critic, planner, orchestrator (jobs/leases/verify/accept), memory (FalkorDB + Qdrant + Ollama), SSE, runner hub |
 | contracts | `packages/contracts` | Zod REST schemas, OpenAPI 3.1, WS runner protocol, adapter types |
-| runner | `crates/runner` | `intentra-runner` CLI: register/start/status/doctor/mcp/update, WSS transport, worktree/git, tree-sitter index, verify/claims/diff, DSH + generic CLI + mock adapters |
+| runner | `crates/runner` | `intentra` CLI: device-code login, projects, intents, runners, today/search/notifications, memory reads, help/schema/agent-guide, REPL, completions and man pages; `intentra daemon register/start/status/doctor/mcp/update` and the `intentra-runner` alias carry the WSS transport, worktree/git, tree-sitter index, verify/claims/diff and the DSH + generic CLI + mock adapters |
 | runner-core | `crates/runner-core` | Shared protocol, config, job/adapter types, git and index primitives |
 | infrastructure | `infra/` | portable compose stacks: control plane (api/web/ingress/migrate), memory (FalkorDB/Qdrant/Ollama), Pocket ID; nginx |
 | docs | `docs/` | architecture and ADRs, development commands and adapters, operations (memory, IdP, releases, updates, deploy), capabilities map, runbook |
@@ -59,6 +75,7 @@ findings, metadata and a content-free diff summary — see
 ## Development
 
 - [`docs/development/commands.md`](docs/development/commands.md) — every script and command.
+- [`docs/development/cli.md`](docs/development/cli.md) — install, login, command reference and gaps of the `intentra` CLI.
 - [`docs/development/adapters.md`](docs/development/adapters.md) — runner runtime adapters and config.
 - [`docs/development/web-ui.md`](docs/development/web-ui.md) — UI screens, i18n, theme, tests.
 - [`docs/operations/memory.md`](docs/operations/memory.md) — memory stack and degradation.
