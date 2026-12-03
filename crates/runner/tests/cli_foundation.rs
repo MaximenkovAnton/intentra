@@ -994,6 +994,21 @@ fn help_catalogue_is_complete() {
             "intents resume",
             "intents wait",
             "intents watch",
+            "runners list",
+            "runners show",
+            "runners registration-token",
+            "runners rotate-token",
+            "runners update-policy",
+            "runners delete",
+            "today",
+            "search",
+            "notifications list",
+            "notifications unread-count",
+            "notifications read",
+            "notifications read-all",
+            "memory search",
+            "memory graph",
+            "memory health",
         ]
     );
     for command in commands {

@@ -28,6 +28,15 @@ pub async fn dispatch(
         Command::Context => context::context(&options, &renderer).await,
         Command::Projects { command } => projects::run(&options, &renderer, command).await,
         Command::Intents { command } => intents::run(&options, &renderer, command).await,
+        Command::Runners { command } => platform::run_runners(&options, &renderer, command).await,
+        Command::Today => platform::run_today(&options, &renderer).await,
+        Command::Search { query, limit } => {
+            platform::run_search(&options, &renderer, query, limit).await
+        }
+        Command::Notifications { command } => {
+            platform::run_notifications(&options, &renderer, command).await
+        }
+        Command::Memory { command } => platform::run_memory(&options, &renderer, command).await,
         Command::Daemon { command } => daemon::run(&options, &renderer, command, cli_mode).await,
         Command::Help { topic } => help::run(topic.as_deref(), &renderer, options.json),
         Command::Schema => help::schema(),

@@ -7,6 +7,7 @@ use crate::cli::Options;
 use crate::cli::catalog;
 use crate::cli::commands::help;
 use crate::cli::commands::intents::IntentsCommand;
+use crate::cli::commands::platform::{MemoryCommand, NotificationsCommand, RunnersCommand};
 use crate::cli::commands::projects::ProjectsCommand;
 
 pub const ROOT_ABOUT: &str = "Intentra is a command-line client for the control plane";
@@ -100,6 +101,32 @@ pub enum Command {
     Intents {
         #[command(subcommand)]
         command: IntentsCommand,
+    },
+    /// List, show and manage runners.
+    Runners {
+        #[command(subcommand)]
+        command: RunnersCommand,
+    },
+    /// Print the work that needs attention.
+    Today,
+    /// Search intents, projects, runners and memory.
+    Search {
+        /// Query text.
+        #[arg(value_name = "QUERY")]
+        query: String,
+        /// Maximum hits: 1 to 50.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..=50))]
+        limit: Option<u16>,
+    },
+    /// Read notifications.
+    Notifications {
+        #[command(subcommand)]
+        command: NotificationsCommand,
+    },
+    /// Read the memory of the active project.
+    Memory {
+        #[command(subcommand)]
+        command: MemoryCommand,
     },
     /// Run the local runner daemon.
     Daemon {
