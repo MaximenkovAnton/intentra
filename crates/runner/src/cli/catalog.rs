@@ -247,9 +247,8 @@ job token exits 4."#,
         description: r#"Asks the center for a newer runner release through GET
 /api/runners/update and prints current, latest, channel, available, pinnedVersion,
 autoUpdate and reason. With `--apply` it installs the artifact, refuses while the daemon is
-running, and needs `--yes` without a TTY. `intentra` itself refuses `--apply` with exit 7
-until the archive carries it; `intentra-runner update --apply` still replaces the runner
-binary."#,
+running, and needs `--yes` without a TTY. `intentra-runner update` and `intentra daemon update`
+are equivalent: `--apply` replaces the binary that was invoked."#,
         options: &[
             "--apply",
             "--yes",
@@ -264,7 +263,7 @@ binary."#,
         ],
         output: "stdout: current, latest, channel, available, pinnedVersion, autoUpdate and reason",
         plain: "latest",
-        exit_codes: &[0, 1, 2, 3, 4, 7],
+        exit_codes: &[0, 1, 2, 3, 4],
         related_topics: &["daemon", "runners", "exit-codes"],
     },
     CommandDoc {
@@ -477,9 +476,8 @@ runner, not the CLI. The other daemon commands ignore the global `--server` beca
 config owns that URL.
 
 `daemon status` exits 5 when no state file exists. `daemon start` runs in the foreground and
-stops on SIGINT or SIGTERM. `daemon update --apply` needs `--yes` without a TTY and exits 7 for
-`intentra` until the release archive carries it; `intentra-runner update --apply` replaces the
-runner binary."#,
+stops on SIGINT or SIGTERM. `daemon update --apply` needs `--yes` without a TTY; the old
+`intentra-runner update --apply` is the same command, and both replace the invoked binary."#,
     },
     Topic {
         id: "output",
@@ -518,8 +516,7 @@ Colour appears only on a TTY, and `NO_COLOR` or `--no-color` removes it. A failu
 `1` covers a transport error, `429` and every `5xx`. `2` covers an unknown command, topic or
 option. `3` covers a missing, unreadable or invalid `cli.json` or daemon `config.toml`, and a
 token file with a mode wider than 0600. `4` covers `401`, `403` and a disabled device login.
-`6` covers `404`. `7` covers `409`, `410` and a refused self-update. `8` covers `400` and
-`422`.
+`6` covers `404`. `7` covers `409` and `410`. `8` covers `400` and `422`.
 
 A script retries `1`. Codes `2`, `3` and `4` need a fix from the caller or a new token. Codes
 `6` to `8` mean the request reached the server and was rejected."#,
