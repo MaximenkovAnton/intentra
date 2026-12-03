@@ -75,3 +75,18 @@ re-run. A red or missing `CLA Signed` therefore blocks the merge, so a change to
 the action, a lost `actions: write` permission or a deleted `cla-signatures`
 branch blocks every pull request until it is repaired — check that path first
 when merge is blocked and every other gate is green.
+
+## The pull_request_target policy
+
+Since 2 December 2026 GitHub blocks `pull_request_target` in public repositories
+by default. A workflow that uses it ends as `startup_failure` with no jobs, and
+the required `CLA Signed` check never appears. The repository carries an Actions
+policy named "Allow the CLA workflow on pull_request_target and issue_comment"
+that allows both events for `.github/workflows/cla.yml` only. Every other
+workflow keeps the default block.
+
+The policy is a repository setting, not a file. Manage it in Settings → Actions
+→ Policies, or with `GET`/`POST /repos/{owner}/{repo}/actions/policies`. When
+the CLA check is missing and its run shows `startup_failure`, check this policy
+first. The missing required status blocks the merge even when every other check
+is green.
