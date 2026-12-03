@@ -66,7 +66,7 @@ pub fn man(output: Option<&str>) -> i32 {
     }
     let root = args::command();
     let mut pages = vec![("intentra.1".to_string(), root.clone())];
-    for doc in catalog::COMMANDS {
+    for doc in catalog::commands() {
         let parts: Vec<&str> = doc.path.split(' ').collect();
         if let Some(command) = find(root.clone(), &parts) {
             pages.push((

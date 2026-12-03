@@ -664,8 +664,15 @@ as JSON.
 `intentra intents retry <id>` resumes a failed stage, and `intentra intents resume <id>`
 continues a paused intent."#;
 
+pub fn commands() -> impl Iterator<Item = &'static CommandDoc> {
+    COMMANDS
+        .iter()
+        .chain(crate::cli::commands::projects::COMMANDS)
+        .chain(crate::cli::commands::intents::COMMANDS)
+}
+
 pub fn command(path: &str) -> Option<&'static CommandDoc> {
-    COMMANDS.iter().find(|doc| doc.path == path)
+    commands().find(|doc| doc.path == path)
 }
 
 pub fn topic(id: &str) -> Option<&'static Topic> {
@@ -673,7 +680,7 @@ pub fn topic(id: &str) -> Option<&'static Topic> {
 }
 
 pub fn catalogue() -> Value {
-    let commands: Vec<Value> = COMMANDS.iter().map(command_value).collect();
+    let commands: Vec<Value> = commands().map(command_value).collect();
     let topics: Vec<Value> = TOPICS.iter().map(topic_value).collect();
     json!({
         "schemaVersion": SCHEMA_VERSION,

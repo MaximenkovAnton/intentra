@@ -6,6 +6,8 @@ use clap_complete::Shell as CompletionShell;
 use crate::cli::Options;
 use crate::cli::catalog;
 use crate::cli::commands::help;
+use crate::cli::commands::intents::IntentsCommand;
+use crate::cli::commands::projects::ProjectsCommand;
 
 pub const ROOT_ABOUT: &str = "Intentra is a command-line client for the control plane";
 
@@ -89,6 +91,16 @@ pub enum Command {
     },
     /// Print the active project.
     Context,
+    /// List, create, update and archive projects and their members.
+    Projects {
+        #[command(subcommand)]
+        command: ProjectsCommand,
+    },
+    /// Create and follow intents through their lifecycle.
+    Intents {
+        #[command(subcommand)]
+        command: IntentsCommand,
+    },
     /// Run the local runner daemon.
     Daemon {
         #[command(subcommand)]

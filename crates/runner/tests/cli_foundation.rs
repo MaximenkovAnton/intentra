@@ -965,6 +965,35 @@ fn help_catalogue_is_complete() {
             "completions",
             "man",
             "shell",
+            "projects list",
+            "projects show",
+            "projects create",
+            "projects update",
+            "projects archive",
+            "projects members list",
+            "projects members add",
+            "projects members remove",
+            "intents list",
+            "intents show",
+            "intents create",
+            "intents messages",
+            "intents message",
+            "intents answer",
+            "intents spec",
+            "intents spec-accept",
+            "intents spec-versions",
+            "intents findings",
+            "intents plan",
+            "intents jobs",
+            "intents evidence",
+            "intents overview",
+            "intents accept",
+            "intents rework",
+            "intents cancel",
+            "intents retry",
+            "intents resume",
+            "intents wait",
+            "intents watch",
         ]
     );
     for command in commands {
@@ -1155,7 +1184,11 @@ fn man_writes_one_page_per_command() {
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.path().extension().and_then(|value| value.to_str()) == Some("1"))
         .count();
-    assert_eq!(pages, 21, "one page per command path and the root page");
+    let expected = intentra_runner::cli::catalog::commands().count() + 1;
+    assert_eq!(
+        pages, expected,
+        "one page per command path and the root page"
+    );
 
     let other = intentra(&home)
         .args(["man", "--output", "other"])
@@ -1383,15 +1416,13 @@ fn cli_apply_refuses_until_the_archive_carries_intentra() {
 
 #[test]
 fn sibling_command_modules_are_wired() {
-    let intents_register: fn() -> Vec<clap::Command> =
-        intentra_runner::cli::commands::intents::register;
-    let platform_register: fn() -> Vec<clap::Command> =
-        intentra_runner::cli::commands::platform::register;
-    assert!(intents_register().is_empty(), "intents has no commands yet");
-    assert!(
-        platform_register().is_empty(),
-        "platform has no commands yet"
-    );
+    let root = intentra_runner::cli::args::command();
+    for group in ["projects", "intents"] {
+        assert!(
+            root.find_subcommand(group).is_some(),
+            "{group} is missing from the command tree"
+        );
+    }
     assert_eq!(
         intentra_runner::cli::commands::intents::HELP_TOPICS.to_vec(),
         ["projects", "intents"]

@@ -104,6 +104,24 @@ impl Client {
         self.request(reqwest::Method::GET, path, None).await
     }
 
+    pub async fn stream(&self, path: &str) -> Result<reqwest::Response, CliError> {
+        let http = reqwest::Client::builder()
+            .connect_timeout(REQUEST_TIMEOUT)
+            .user_agent(format!("intentra/{}", intentra_runner_core::version()))
+            .build()
+            .map_err(|error| CliError::Failure(format!("cannot build the HTTP client: {error}")))?;
+        let response = send(self.authed(http.get(self.url(path)))).await?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        let status = response.status().as_u16();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| CliError::Failure(format!("cannot read the response: {error}")))?;
+        Err(api_error(status, &bytes))
+    }
+
     pub async fn get_with_query(
         &self,
         path: &str,
@@ -219,22 +237,29 @@ async fn response_json(response: reqwest::Response) -> Result<Value, CliError> {
         .await
         .map_err(|error| CliError::Failure(format!("cannot read the response: {error}")))?;
     if status.is_success() {
+        if status.as_u16() == 204 || bytes.is_empty() {
+            return Ok(Value::Null);
+        }
         return serde_json::from_slice(&bytes).map_err(|_| CliError::Api {
             status: status.as_u16(),
             code: "INTERNAL".to_string(),
             message: "unexpected response from the server".to_string(),
         });
     }
-    match serde_json::from_slice::<ApiError>(&bytes) {
-        Ok(api) => Err(CliError::Api {
-            status: status.as_u16(),
+    Err(api_error(status.as_u16(), &bytes))
+}
+
+fn api_error(status: u16, bytes: &[u8]) -> CliError {
+    match serde_json::from_slice::<ApiError>(bytes) {
+        Ok(api) => CliError::Api {
+            status,
             code: api.code,
             message: api.message,
-        }),
-        Err(_) => Err(CliError::Api {
-            status: status.as_u16(),
-            code: code_for_status(status.as_u16()).to_string(),
+        },
+        Err(_) => CliError::Api {
+            status,
+            code: code_for_status(status).to_string(),
             message: "unexpected response from the server".to_string(),
-        }),
+        },
     }
 }

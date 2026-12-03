@@ -53,6 +53,7 @@ pub struct Response {
     status: u16,
     content_type: String,
     body: Vec<u8>,
+    split_at: Option<usize>,
 }
 
 impl Response {
@@ -61,6 +62,7 @@ impl Response {
             status,
             content_type: content_type.to_string(),
             body: body.into(),
+            split_at: None,
         }
     }
 
@@ -74,6 +76,14 @@ impl Response {
 
     pub fn event_stream(body: impl Into<String>) -> Response {
         Response::new(200, "text/event-stream", body.into().into_bytes())
+    }
+
+    pub fn event_stream_split(body: impl Into<String>, split_at: usize) -> Response {
+        let body = body.into().into_bytes();
+        assert!(split_at < body.len(), "split_at outside the body");
+        let mut response = Response::new(200, "text/event-stream", body);
+        response.split_at = Some(split_at);
+        response
     }
 }
 
@@ -287,7 +297,17 @@ fn write_response(stream: &mut TcpStream, response: &Response) {
         response.body.len()
     );
     let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(&response.body);
+    match response.split_at {
+        Some(split_at) => {
+            let _ = stream.write_all(&response.body[..split_at]);
+            let _ = stream.flush();
+            thread::sleep(Duration::from_millis(50));
+            let _ = stream.write_all(&response.body[split_at..]);
+        }
+        None => {
+            let _ = stream.write_all(&response.body);
+        }
+    }
     let _ = stream.flush();
 }
 
