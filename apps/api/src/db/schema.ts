@@ -81,12 +81,35 @@ export const sessions = pgTable(
     expiresAt: at('expires_at').notNull(),
     ip: text('ip'),
     userAgent: text('user_agent'),
-    authMethod: text('auth_method').$type<'oidc' | 'dev'>().notNull(),
+    authMethod: text('auth_method').$type<'oidc' | 'dev' | 'device'>().notNull(),
   },
   (table) => [
     uniqueIndex('sessions_token_hash_uq').on(table.tokenHash),
     index('sessions_expires_at_idx').on(table.expiresAt),
     index('sessions_user_idx').on(table.userId),
+  ],
+);
+
+export const cliLoginFlows = pgTable(
+  'cli_login_flows',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    flowTokenHash: text('flow_token_hash').notNull(),
+    deviceCodeCiphertext: text('device_code_ciphertext'),
+    userCode: text('user_code').notNull(),
+    verificationUri: text('verification_uri').notNull(),
+    verificationUriComplete: text('verification_uri_complete'),
+    intervalSeconds: integer('interval_seconds').notNull(),
+    lastPolledAt: at('last_polled_at').notNull(),
+    expiresAt: at('expires_at').notNull(),
+    status: text('status').$type<'pending' | 'consumed'>().notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('cli_login_flows_token_hash_uq').on(table.flowTokenHash),
+    index('cli_login_flows_expires_at_idx').on(table.expiresAt),
+    check('cli_login_flows_status_check', sql`${table.status} in ('pending', 'consumed')`),
   ],
 );
 
@@ -786,6 +809,7 @@ export type AgentSkillRow = typeof agentSkills.$inferSelect;
 
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
+export type CliLoginFlowRow = typeof cliLoginFlows.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
 export type ProjectMemberRow = typeof projectMembers.$inferSelect;
 export type RunnerRow = typeof runners.$inferSelect;

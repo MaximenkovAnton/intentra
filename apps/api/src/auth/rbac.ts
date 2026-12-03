@@ -53,6 +53,14 @@ export function isAtLeast(role: ProjectAccess, minimum: ProjectRole): boolean {
   return ROLE_RANK[role] >= ROLE_RANK[minimum];
 }
 
+function readBearerToken(request: FastifyRequest): string | null {
+  const header = request.headers.authorization;
+  if (typeof header !== 'string') return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  const token = match?.[1];
+  return token === undefined ? null : token;
+}
+
 export function canManageRunner(runner: RunnerRow, user: { id: string }): boolean {
   return runner.ownerUserId === user.id;
 }
@@ -87,6 +95,16 @@ function readProjectKey(request: FastifyRequest): string {
 export function createGuards(db: Database, config: AppConfig, now: () => Date): Guards {
   const requireUser = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     if (request.user) return;
+    const bearer = readBearerToken(request);
+    if (bearer !== null) {
+      const authenticated = await findSession(db, bearer, now());
+      if (!authenticated) throw new HttpError('AUTH_REQUIRED', 'Session expired');
+      await touchSession(db, authenticated.session, now());
+      request.user = toAuthUser(authenticated.user, authenticated.activeProjectKey);
+      request.authToken = bearer;
+      request.authKind = 'bearer';
+      return;
+    }
     const token = request.cookies[SESSION_COOKIE];
     if (!token) throw new HttpError('AUTH_REQUIRED', 'Authentication required');
     const authenticated = await findSession(db, token, now());
@@ -96,6 +114,8 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
       reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions(config, touched.expiresAt));
     }
     request.user = toAuthUser(authenticated.user, authenticated.activeProjectKey);
+    request.authToken = token;
+    request.authKind = 'cookie';
   };
 
   const requireAdmin = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {

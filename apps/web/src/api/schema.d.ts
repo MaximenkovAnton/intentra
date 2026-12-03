@@ -120,6 +120,225 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/device/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an OIDC device authorization for a browserless client */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Device flow started; the client polls with flowId */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            flowId: string;
+                            userCode: string;
+                            /** Format: uri */
+                            verificationUri: string;
+                            /** Format: uri */
+                            verificationUriComplete: string | null;
+                            /** Format: date-time */
+                            expiresAt: string;
+                            intervalSeconds: number;
+                        };
+                    };
+                };
+                /** @description OIDC is not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The OIDC provider failed */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/device/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll a device flow; on approval it returns the bearer session token */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        flowId: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Flow state */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            status: "pending";
+                            intervalSeconds: number;
+                        } | {
+                            /** @enum {string} */
+                            status: "slow_down";
+                            intervalSeconds: number;
+                        } | {
+                            /** @enum {string} */
+                            status: "expired";
+                        } | {
+                            /** @enum {string} */
+                            status: "denied";
+                        } | {
+                            /** @enum {string} */
+                            status: "authorized";
+                            token: string;
+                            /** Format: date-time */
+                            expiresAt: string;
+                            user: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: email */
+                                email: string;
+                                name: string;
+                                avatarUrl: string | null;
+                                /** @enum {string} */
+                                locale: "ru" | "en";
+                                isAdmin: boolean;
+                                /** @enum {string} */
+                                theme: "light" | "dark" | "system";
+                                timezone: string | null;
+                                activeProject: string | null;
+                            };
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The OIDC email cannot be linked to an existing account */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Unknown flow or OIDC is not configured */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The flow was already consumed */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            status: "expired";
+                        };
+                    };
+                };
+                /** @description The OIDC provider failed */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/logout": {
         parameters: {
             query?: never;
@@ -7515,6 +7734,60 @@ export interface components {
         };
         LogoutResponse: {
             redirectUrl: string | null;
+        };
+        DeviceStartResponse: {
+            flowId: string;
+            userCode: string;
+            /** Format: uri */
+            verificationUri: string;
+            /** Format: uri */
+            verificationUriComplete: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+            intervalSeconds: number;
+        };
+        DevicePollInput: {
+            flowId: string;
+        };
+        DevicePollExpired: {
+            /** @enum {string} */
+            status: "expired";
+        };
+        DevicePollResponse: {
+            /** @enum {string} */
+            status: "pending";
+            intervalSeconds: number;
+        } | {
+            /** @enum {string} */
+            status: "slow_down";
+            intervalSeconds: number;
+        } | {
+            /** @enum {string} */
+            status: "expired";
+        } | {
+            /** @enum {string} */
+            status: "denied";
+        } | {
+            /** @enum {string} */
+            status: "authorized";
+            token: string;
+            /** Format: date-time */
+            expiresAt: string;
+            user: {
+                /** Format: uuid */
+                id: string;
+                /** Format: email */
+                email: string;
+                name: string;
+                avatarUrl: string | null;
+                /** @enum {string} */
+                locale: "ru" | "en";
+                isAdmin: boolean;
+                /** @enum {string} */
+                theme: "light" | "dark" | "system";
+                timezone: string | null;
+                activeProject: string | null;
+            };
         };
         Project: {
             /** Format: uuid */

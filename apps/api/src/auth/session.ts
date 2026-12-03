@@ -59,7 +59,13 @@ export function generateToken(): string {
 
 export async function createSession(
   db: Database,
-  input: { userId: string; authMethod: 'oidc' | 'dev'; ip: string | null; userAgent: string | null; now: Date },
+  input: {
+    userId: string;
+    authMethod: 'oidc' | 'dev' | 'device';
+    ip: string | null;
+    userAgent: string | null;
+    now: Date;
+  },
 ): Promise<AuthSession> {
   const token = generateToken();
   const expiresAt = new Date(input.now.getTime() + SESSION_TTL_MS);
