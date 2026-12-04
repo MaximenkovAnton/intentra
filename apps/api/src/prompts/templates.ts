@@ -149,6 +149,46 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
   );
 }
 
+export interface DiscussionPromptInput {
+  readonly title: string;
+  readonly statement: string;
+  readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
+  readonly contextPack: ContextPack;
+  readonly resolvedQuestions?: readonly ResolvedQuestion[];
+  readonly previousCard?: IntentCard;
+}
+
+export function discussionPrompt(input: DiscussionPromptInput): string {
+  const messages = input.messages
+    .slice(-20)
+    .map((message) => `${message.role}: ${message.body}`)
+    .join('\n');
+  const resolved = input.resolvedQuestions ?? [];
+  return [
+    'You are product_front_office, the product front office of Intentra, in discussion mode.',
+    'Discussion mode is the conversation before the work starts. Answer the last user message.',
+    'Ask only questions that matter: a question is material when two different answers change the scope, a behaviour, the data, permissions, cost or what a test must prove. Ask at most the questions that matter for the next step, with concrete options and your recommendation first.',
+    'Read the context pack and the code before asking: a question memory, capabilities, decisions or code already answer is waste. You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.',
+    'Stay in the conversation: do not submit a card, a spec or a plan, and do not call any submission tool. The human starts the work explicitly when the intent is ready.',
+    'Reply with markdown under 6 KB.',
+    '',
+    `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
+    '',
+    `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
+    '',
+    `## Resolved questions\n${resolved.length === 0 ? '(none yet)' : resolved.map((item) => reply(item.question, item.answer, item.note)).join('\n')}`,
+    '',
+    `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
+    '',
+    ...(input.previousCard === undefined
+      ? []
+      : [
+          `## Previous card\n${cardLines(input.previousCard)}`,
+          '',
+        ]),
+  ].join('\n');
+}
+
 export interface SpecWriterPromptInput {
   readonly card: IntentCard;
   readonly acceptedDecisions: readonly AcceptedDecisionSummary[];
@@ -271,6 +311,21 @@ export async function assembleFrontOfficePrompt(
     stage: 'intake',
   });
   return frontOfficePrompt({ ...input, contextPack });
+}
+
+export async function assembleDiscussionPrompt(
+  memory: MemoryContext,
+  input: Omit<DiscussionPromptInput, 'contextPack'> & {
+    readonly projectId: string;
+    readonly intentId: string;
+  },
+): Promise<string> {
+  const contextPack = await memory.buildContextPack({
+    projectId: input.projectId,
+    intentId: input.intentId,
+    stage: 'discuss',
+  });
+  return discussionPrompt({ ...input, contextPack });
 }
 
 export async function assembleSpecWriterPrompt(

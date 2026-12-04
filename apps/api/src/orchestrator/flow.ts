@@ -1,9 +1,8 @@
-import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import {
   IntentCardSchema,
   PlanSchema,
   VerifyReportSchema,
-  type IntentCard,
   type IntentStatus,
   type JobPayload,
   type JobResultStatus,
@@ -17,7 +16,6 @@ import {
   artifacts,
   auditLog,
   decisions,
-  escalations,
   findings,
   intentMessages,
   intents,
@@ -32,10 +30,8 @@ import {
   type StageRow,
 } from '../db/schema.js';
 import { applyVerifyReport } from '../intents/acceptance.js';
-import { readArtifactMeta, writeArtifact } from '../intents/artifacts.js';
-import { readStoredCard } from '../intents/card.js';
+import { writeArtifact } from '../intents/artifacts.js';
 import {
-  INTENT_CARD_ARTIFACT,
   PLAN_CRITIC_ROLE,
   SPEC_CRITIC_ROLE,
   latestSpecRow,
@@ -54,7 +50,6 @@ import {
   assembleFrontOfficePrompt,
   assembleSpecCriticPrompt,
   assembleSpecWriterPrompt,
-  type ResolvedQuestion,
 } from '../prompts/templates.js';
 import { EMPTY_AGENT_CONTEXT, resolveJobAgent, withJobAgent } from './agent-context.js';
 import {
@@ -91,11 +86,12 @@ import {
   loadStage,
   publishJob,
   publishStage,
-  requeueJob,
+  retryOrBlock,
   startStageRow,
   updateJobPayload,
   type OrchestratorDeps,
 } from './jobs.js';
+import { escalationAnswers, loadCard, onDiscussResult } from './discussion.js';
 
 const ORCHESTRATOR: Actor = { kind: 'system', id: 'orchestrator' };
 // A card with open questions sends the intake job back to the user instead of the spec stage.
@@ -168,60 +164,9 @@ const acIdsOf = async (deps: OrchestratorDeps, intentId: string): Promise<readon
   return rows.map((row) => row.acId);
 };
 
-const loadCard = async (deps: OrchestratorDeps, intentId: string): Promise<IntentCard | null> => {
-  const meta = await readArtifactMeta(deps.db, intentId, INTENT_CARD_ARTIFACT);
-  return readStoredCard(meta);
-};
-
 const latestSpecMd = async (deps: OrchestratorDeps, intentId: string): Promise<string | null> => {
   const bundle = await loadSpecBundle(deps.db, intentId);
   return bundle?.spec.bodyMd ?? null;
-};
-
-// The grill reads the answers it already got. Escalations are the only record of the
-// question-and-answer loop: `intent_messages` carries the human's chat, not the cards.
-const escalationAnswers = async (
-  deps: OrchestratorDeps,
-  intentId: string,
-): Promise<readonly ResolvedQuestion[]> => {
-  const rows = await deps.db
-    .select({
-      question: escalations.question,
-      options: escalations.options,
-      answerOption: escalations.answerOption,
-      answerCustom: escalations.answerCustom,
-      answerNote: escalations.answerNote,
-      status: escalations.status,
-      decisionAnswer: decisions.answer,
-    })
-    .from(escalations)
-    .leftJoin(decisions, eq(decisions.id, escalations.decisionId))
-    .where(
-      and(
-        eq(escalations.intentId, intentId),
-        inArray(escalations.status, ['answered', 'expired']),
-      ),
-    )
-    .orderBy(escalations.createdAt);
-  return rows.map((row) => {
-    const option = row.options.find((item) => item.id === row.answerOption);
-    // A custom answer is stored as the `custom` sentinel; the prompt must carry the text, not the
-    // sentinel. After a down + re-apply `answer_custom` is NULL, so the decision's answer is the
-    // surviving copy of the text (AC-FO-33).
-    const answer =
-      row.answerOption === 'custom'
-        ? row.answerCustom ?? row.decisionAnswer ?? option?.label ?? '(no answer)'
-        : option?.label ?? row.answerOption ?? '(no answer)';
-    const note =
-      row.status === 'expired'
-        ? 'expired; the default was applied as an assumption'
-        : row.answerNote ?? undefined;
-    return {
-      question: row.question,
-      answer,
-      ...(note === undefined || note === '' ? {} : { note }),
-    };
-  });
 };
 
 interface IntakePromptOptions {
@@ -329,6 +274,63 @@ export async function retryIntake(
     target: intent.id,
     meta: {},
   });
+  return created.intent;
+}
+
+export async function startIntent(
+  deps: OrchestratorDeps,
+  actor: Actor,
+  intent: IntentRow,
+): Promise<IntentRow> {
+  const now = deps.now();
+  const agent = await resolveJobAgent(deps, { stage: 'intake' });
+  const payload = payloadOf(
+    'intake',
+    await intakePrompt(deps, intent, agent.agentSection),
+    agent.payload,
+  );
+  const created = await deps.db.transaction(async (tx) => {
+    const [current] = await tx.select().from(intents).where(eq(intents.id, intent.id)).for('update');
+    if (!current) throw new HttpError('NOT_FOUND', 'Intent not found');
+    if (current.status !== 'draft' && current.status !== 'clarifying') {
+      throw new HttpError('CONFLICT', `Intent cannot be started while ${current.status}`);
+    }
+    const [existingStage] = await tx
+      .select({ id: stages.id })
+      .from(stages)
+      .where(eq(stages.intentId, current.id))
+      .limit(1);
+    if (existingStage !== undefined) {
+      throw new HttpError('CONFLICT', 'Intent has already been started', {
+        stageId: existingStage.id,
+      });
+    }
+    const cancelledJobs = await tx
+      .update(jobs)
+      .set({ status: 'cancelled', finishedAt: now, leaseUntil: null })
+      .where(
+        and(
+          eq(jobs.intentId, current.id),
+          isNull(jobs.stageId),
+          sql`${jobs.payload}->>'kind' = 'discuss'`,
+          eq(jobs.status, 'queued'),
+        ),
+      )
+      .returning();
+    const stage = await insertStageRow(tx, current, 'intake', now);
+    const job = await insertJob(tx, current, stage, payload, now);
+    await recordAudit(tx, {
+      actorKind: 'user',
+      actorId: actor.id,
+      action: 'intent.start',
+      target: current.id,
+      meta: { stageId: stage.id },
+    });
+    return { intent: current, stage, job, cancelledJobs };
+  });
+  for (const cancelled of created.cancelledJobs) publishJob(deps, created.intent, cancelled);
+  publishStage(deps, created.intent, created.stage);
+  publishJob(deps, created.intent, created.job);
   return created.intent;
 }
 
@@ -1004,22 +1006,6 @@ export async function acceptBlockedSpec(
   return accepted;
 }
 
-// A requeued job is handed to the same agent again; without the reason it repeats the result the
-// centre just rejected. The note is appended to the prompt the agent will read next attempt. Read
-// the row back first: the caller may have just replaced the prompt with stage context.
-const retryOrBlock = async (deps: OrchestratorDeps, job: JobRow, reason: string): Promise<void> => {
-  const [current] = await deps.db.select().from(jobs).where(eq(jobs.id, job.id)).limit(1);
-  const payload = jobPayloadOf(current ?? job);
-  const note = [
-    '## Previous attempt',
-    reason,
-    '',
-    'The previous run did not complete this stage. Fix this cause before returning; do not repeat the same result.',
-  ].join('\n');
-  await updateJobPayload(deps, job.id, { ...payload, prompt: `${payload.prompt}\n\n${note}` });
-  await requeueJob(deps, job, deps.now(), reason);
-};
-
 const latestVerdictOfJob = async (deps: OrchestratorDeps, jobId: string) => {
   const [row] = await deps.db
     .select()
@@ -1408,13 +1394,17 @@ export async function onJobResult(
   const intent = await reload(deps, job.intentId);
   if (isTerminalStatus(intent.status)) return;
   if (job.status !== 'offered' && job.status !== 'running') return;
+  const payload = jobPayloadOf(job);
+  if (payload.kind === 'discuss' && job.stageId === null) {
+    await onDiscussResult(deps, job, intent, status, result, error);
+    return;
+  }
   const stage = await loadStage(deps.db, job.stageId);
   if (!stage || (stage.status !== 'pending' && stage.status !== 'running')) return;
   if (status !== 'succeeded') {
     await retryOrBlock(deps, job, error ?? `job ${status}`);
     return;
   }
-  const payload = jobPayloadOf(job);
   switch (payload.kind) {
     case 'intake':
       await onIntakeResult(deps, job, stage, intent, result);

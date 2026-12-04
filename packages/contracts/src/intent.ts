@@ -94,6 +94,11 @@ export const ReworkIntentInputSchema = z.object({
 });
 export type ReworkIntentInput = z.infer<typeof ReworkIntentInputSchema>;
 
+export const DropIntentInputSchema = z.object({
+  reason: z.string().min(1).max(2000),
+});
+export type DropIntentInput = z.infer<typeof DropIntentInputSchema>;
+
 export const IntentCardSchema = z.object({
   kind: z.enum(['feature', 'bugfix', 'quick-fix', 'research', 'project-setup']).default('feature'),
   purpose: z.string().min(1).max(4000),

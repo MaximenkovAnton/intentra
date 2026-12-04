@@ -78,14 +78,14 @@ describe.skipIf(!hasDatabase)('intent services', () => {
       statement: 'Turn intent conversations into reviewed specs',
     });
 
-  it('creates an intent in draft and moves it to clarifying on the first message', async () => {
+  it('creates an intent in draft and keeps it draft on the first message', async () => {
     const seen: string[] = [];
     const unsubscribe = harness.events.subscribe((event) => seen.push(event.type));
     const intent = await newIntent();
     expect(intent.status).toBe('draft');
 
     const { message, intent: updated } = await postMessage(deps(), actor, intent, { body: 'Hello' });
-    expect(updated.status).toBe('clarifying');
+    expect(updated.status).toBe('draft');
     expect(message.role).toBe('user');
     expect(message.body).toBe('Hello');
 
@@ -93,7 +93,7 @@ describe.skipIf(!hasDatabase)('intent services', () => {
     expect(stored.map((row) => row.body)).toEqual(['Hello']);
     expect(seen).toContain('intent.updated');
     const audits = await harness.db.select().from(auditLog).where(eq(auditLog.action, 'intent.transition'));
-    expect(audits).toHaveLength(1);
+    expect(audits).toHaveLength(0);
     unsubscribe();
   });
 

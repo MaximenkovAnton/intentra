@@ -6,6 +6,7 @@ import {
   AnswerIntentInputSchema,
   ApiErrorSchema,
   CreateIntentInputSchema,
+  DropIntentInputSchema,
   EvidenceSchema,
   FindingListSchema,
   IntentAnswerResultSchema,
@@ -176,7 +177,6 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
         title: request.body.title,
         statement: request.body.statement,
       });
-      await app.orchestrator.startIntake(created);
       reply.status(201);
       return toIntentDto(created);
     },
@@ -243,6 +243,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
         intent,
         request.body,
       );
+      await app.orchestrator.discuss(intent);
       reply.status(201);
       return toIntentMessageDto(message, toIntentAuthorDto(user));
     },
@@ -360,6 +361,52 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
       const intent = currentIntent(request);
       const user = currentUser(request);
       return toIntentDto(await app.orchestrator.retry({ kind: 'user', id: user.id }, intent));
+    },
+  );
+
+  typed.post(
+    '/api/intents/:id/start',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('editor')],
+      schema: {
+        params: IntentParams,
+        response: {
+          200: IntentSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      return toIntentDto(await app.orchestrator.startIntent({ kind: 'user', id: user.id }, intent));
+    },
+  );
+
+  typed.post(
+    '/api/intents/:id/drop',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('editor')],
+      schema: {
+        params: IntentParams,
+        body: DropIntentInputSchema,
+        response: {
+          200: IntentSchema,
+          400: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      return toIntentDto(
+        await app.orchestrator.dropIntent({ kind: 'user', id: user.id }, intent, request.body),
+      );
     },
   );
 

@@ -172,9 +172,7 @@ export async function postMessage(
     })
     .returning();
   if (!message) throw new Error('intent message insert returned no row');
-  const updated =
-    intent.status === 'draft' ? await transitionIntent(deps, actor, intent, 'clarifying') : intent;
-  if (updated === intent) publishIntent(deps, intent);
+  publishIntent(deps, intent);
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
@@ -182,7 +180,7 @@ export async function postMessage(
     target: intent.id,
     meta: { role: message.role },
   });
-  return { message, intent: updated };
+  return { message, intent };
 }
 
 export async function submitIntentCard(

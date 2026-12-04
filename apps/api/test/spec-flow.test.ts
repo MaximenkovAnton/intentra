@@ -76,7 +76,7 @@ describe.skipIf(!hasDatabase)('spec, plan and verdict services', () => {
       statement: 'Turn intent conversations into reviewed specs',
     });
     const { intent } = await postMessage(deps(), actor, created, { body: 'Hi' });
-    return intent;
+    return transitionIntent(deps(), actor, intent, 'clarifying');
   };
 
   const reloadIntent = async (id: string) => {
