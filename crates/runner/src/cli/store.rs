@@ -28,7 +28,7 @@ impl CliConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostEntry {
     pub token: String,
@@ -36,6 +36,17 @@ pub struct HostEntry {
     pub expires_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<StoredUser>,
+}
+
+impl std::fmt::Debug for HostEntry {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HostEntry")
+            .field("token", &"[redacted]")
+            .field("expires_at", &self.expires_at)
+            .field("user", &self.user)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,12 +59,15 @@ pub struct StoredUser {
     pub is_admin: bool,
 }
 
-pub fn config_path() -> PathBuf {
-    util::home_dir().join(".intentra").join("cli.json")
+pub fn config_path() -> Result<PathBuf, CliError> {
+    let home = util::home_dir_opt().ok_or_else(|| {
+        CliError::Config("cannot locate the home directory: set HOME or USERPROFILE".to_string())
+    })?;
+    Ok(home.join(".intentra").join("cli.json"))
 }
 
 pub fn load() -> Result<Option<CliConfig>, CliError> {
-    load_from(&config_path())
+    load_from(&config_path()?)
 }
 
 pub fn load_from(path: &Path) -> Result<Option<CliConfig>, CliError> {
@@ -85,7 +99,7 @@ pub fn load_from(path: &Path) -> Result<Option<CliConfig>, CliError> {
 }
 
 pub fn save(config: &CliConfig) -> Result<(), CliError> {
-    save_to(config, &config_path())
+    save_to(config, &config_path()?)
 }
 
 pub fn save_to(config: &CliConfig, path: &Path) -> Result<(), CliError> {
@@ -104,7 +118,7 @@ pub fn save_to(config: &CliConfig, path: &Path) -> Result<(), CliError> {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("cli.json");
-    let temp = path.with_file_name(format!("{file_name}.tmp"));
+    let temp = path.with_file_name(format!(".{file_name}.{}.tmp", util::random_token()));
     write_private(&temp, body.as_bytes()).map_err(|error| {
         CliError::Config(format!(
             "cannot write cli.json {}: {error}; fix or delete {}",
@@ -162,8 +176,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(path)?;
     file.write_all(bytes)
@@ -180,12 +193,30 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     super::store_windows::write_private(path, bytes)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn save_guard() -> std::sync::MutexGuard<'static, ()> {
+        SAVE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
     #[test]
     fn atomic_write_keeps_the_old_file() {
+        let _guard = save_guard();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cli.json");
         save_to(&CliConfig::empty(), &path).unwrap();
@@ -198,6 +229,38 @@ mod tests {
         assert_eq!(error.exit_code(), 3);
         assert!(error.message().contains("cli.json"));
         assert_eq!(std::fs::read(&path).unwrap(), old);
-        assert!(!dir.path().join("cli.json.tmp").exists());
+        assert_eq!(names(dir.path()), ["cli.json"]);
+    }
+
+    #[test]
+    fn debug_redacts_the_stored_token() {
+        let entry = HostEntry {
+            token: "secret-token".to_string(),
+            expires_at: None,
+            user: None,
+        };
+        let debug = format!("{entry:?}");
+        assert!(!debug.contains("secret-token"), "{debug}");
+        assert!(debug.contains("[redacted]"), "{debug}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_temp_file_never_follows_a_planted_symlink() {
+        use std::os::unix::fs::symlink;
+        let _guard = save_guard();
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"keep").unwrap();
+        symlink(&victim, dir.path().join("cli.json.tmp")).unwrap();
+        let path = dir.path().join("cli.json");
+        save_to(&CliConfig::empty(), &path).unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert!(path.exists());
+        assert_eq!(
+            names(dir.path()),
+            ["cli.json", "cli.json.tmp", "victim"],
+            "no temporary file is left behind"
+        );
     }
 }

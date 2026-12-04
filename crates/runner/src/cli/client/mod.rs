@@ -35,7 +35,7 @@ pub struct DeviceStart {
     pub interval_seconds: u32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum DevicePoll {
     #[serde(rename_all = "camelCase")]

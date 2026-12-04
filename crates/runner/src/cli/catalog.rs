@@ -502,7 +502,8 @@ columns for a list.
 
 Colour appears only on a TTY, and `NO_COLOR` or `--no-color` removes it. A failure writes one
 `{"error":{"code":"<CODE>","message":"<MESSAGE>"}}` line to stderr in JSON mode and
-`error: <message>` in text mode; stdout stays empty. `--verbose` raises the stderr log level."#,
+`error: <message>` in text mode; stdout stays empty. `--verbose` raises the daemon stderr log
+level."#,
     },
     Topic {
         id: "exit-codes",
