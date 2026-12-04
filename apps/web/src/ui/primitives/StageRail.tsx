@@ -1,22 +1,15 @@
 import type { CSSProperties, ReactNode } from "react"
+import type { StageKindValue } from "../../api/types"
 
 export const railNodes = ["intake", "spec", "spec_critic", "plan", "build", "review", "accept"] as const
 
 export type RailNode = (typeof railNodes)[number]
 
-export type StageKind =
-  | "intake"
-  | "spec"
-  | "spec_critic"
-  | "plan"
-  | "build"
-  | "review"
-  | "verify"
-  | "accept"
+export type StageKind = StageKindValue
 
 export type StageRailProps = {
   labels: Record<RailNode, string>
-  current: StageKind
+  current: StageKindValue
   valueText: string
   progressLabel: string
   variant?: "full" | "compact"
@@ -24,10 +17,10 @@ export type StageRailProps = {
   nodeLink?: (node: RailNode) => ReactNode
 }
 
-export const railPosition = (current: StageKind): number => {
+export const railPosition = (current: StageKindValue): number => {
   if (current === "verify") return 6
   if (current === "accept") return 7
-  return railNodes.indexOf(current) + 1
+  return railNodes.findIndex((node) => node === current) + 1
 }
 
 export const StageRail = ({

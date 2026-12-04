@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type { FindingInput, Plan, PlanTask } from '@intentra/contracts';
+import { WorkflowNotFoundError, workflowForTaskId } from '../workflows/catalog.js';
 
 export const PLAN_MAX_TASKS = 10;
 export const PLAN_TASK_SPEC_MAX_BYTES = 8 * 1024;
@@ -79,6 +80,18 @@ export function validatePlan(plan: Plan, acIds: ReadonlySet<string>): readonly F
           requiredChange: 'List the files or directories the task may touch',
         }),
       );
+    }
+    if (task.workflow !== undefined) {
+      try {
+        workflowForTaskId(task.workflow);
+      } catch (error) {
+        if (!(error instanceof WorkflowNotFoundError)) throw error;
+        findings.push(
+          finding('contradiction', `Plan task "${task.id}" names unknown workflow "${task.workflow}"`, {
+            requiredChange: 'Use a task workflow id from the catalog',
+          }),
+        );
+      }
     }
     for (const dependency of task.dependsOn) {
       if (dependency === task.id) {

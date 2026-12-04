@@ -12,6 +12,7 @@ import type {
   StageKind,
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
+import { isTerminalStatus } from '../intents/state.js';
 import { afterCreatedAt, createdAtText, encodeCursor, pageOf } from '../pagination.js';
 import { toIntentAuthorDto, toIntentDto, toIntentMessageDto } from '../dto.js';
 import {
@@ -446,7 +447,7 @@ export async function intentOverview(
   const nextKind =
     intent.status === 'awaiting_acceptance'
       ? 'accept'
-      : intent.status === 'accepted' || intent.status === 'rejected' || intent.status === 'cancelled'
+      : isTerminalStatus(intent.status)
         ? null
         : nextKindAfter(latestStage === null ? null : latestStage.kind);
   return {

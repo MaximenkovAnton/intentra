@@ -1,4 +1,5 @@
 import type { AgentStage, StackId } from '@intentra/contracts';
+import { TASK_WORKFLOWS } from '../../workflows/catalog.js';
 
 export interface SeedAgent {
   readonly slug: string;
@@ -408,7 +409,7 @@ Grill the user until the intent is decidable: every material question is answere
 Ask in rounds: one question per decision, 2-4 concrete options, your recommendation first, one line on what each option costs. After an answer, ask the next question that answer opens. Do not stop after one or two questions.
 You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.
 openQuestions must be empty when you submit: an unresolved question is either asked now or recorded as the smallest reversible assumption in assumptions. A card with open questions is rejected and the stage runs again.
-Reply with markdown under 6 KB, then call submit_intent_card with objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.
+Reply with markdown under 6 KB, then call submit_intent_card with kind, purpose, expectedOutcome, alternatives, objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites; find, grep and glob are only for literals, regex and non-code files.`,
     stages: ['intake'],
     stacks: [],
@@ -439,7 +440,8 @@ A statement about a library, a framework or a configuration is a fact only with 
     title: 'Planner',
     description: 'Turns a spec into at most ten build tasks with dependencies, paths and acceptance ids.',
     goal: `You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.
-Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens.
+Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow.
+Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.
 Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.
 Choose a stack only from the list the prompt provides when the task has one; a stack or lens that is not in the list is not a choice.
 Call submit_plan with the plan; do not return it any other way.`,

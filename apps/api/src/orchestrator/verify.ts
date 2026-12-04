@@ -17,6 +17,7 @@ import {
 import { HttpError } from '../errors.js';
 import { resetAcceptance } from '../intents/acceptance.js';
 import { transitionIntent, type Actor } from '../intents/service.js';
+import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
 import { cancelIntentJobs, carryOpenFindings, type OrchestratorDeps } from './jobs.js';
@@ -181,7 +182,7 @@ export async function cancelIntent(
   actor: Actor,
   intent: IntentRow,
 ): Promise<{ readonly intent: IntentRow; readonly cancelledJobs: readonly JobRow[] }> {
-  if (intent.status === 'accepted' || intent.status === 'rejected' || intent.status === 'cancelled') {
+  if (isTerminalStatus(intent.status)) {
     throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
   }
   const cancelledJobs = await cancelIntentJobs(deps, intent);

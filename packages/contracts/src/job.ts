@@ -21,6 +21,11 @@ export const StageKindSchema = z.enum([
   'review',
   'verify',
   'accept',
+  'discuss',
+  'research',
+  'reproduce',
+  'tests',
+  'docs',
 ]);
 export type StageKind = z.infer<typeof StageKindSchema>;
 

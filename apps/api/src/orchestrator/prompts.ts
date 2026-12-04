@@ -1,5 +1,6 @@
 import type { FindingClass, Plan, PlanTask } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
+import { TASK_WORKFLOWS } from '../workflows/catalog.js';
 
 export const BUILD_VERIFICATION_POLICY =
   'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: they run once at the verify stage. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.';
@@ -153,7 +154,8 @@ export function planPrompt(
 ): string {
   const lines = [
     'You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.',
-    'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens.',
+    'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow.',
+    `Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.`,
     'Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.',
     `Choose stack only from this list: ${choiceList(options.stacks ?? [], '(none — omit stack)')}.`,
     `Choose reviewLens only from this list: ${choiceList(options.lenses ?? [], '(none — use general-purpose)')}.`,
@@ -185,7 +187,7 @@ export function planPrompt(
     '',
     'Call submit_plan with the plan; do not return it any other way.',
     '',
-    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer"}]}}',
+    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer","workflow":"feature-delivery"}]}}',
   );
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }

@@ -42,7 +42,9 @@ import { resolveDecision } from '../src/intents/decisions.js';
 import { type DecisionRecord, type EpisodeRecord } from '../src/memory/episodes.js';
 import type { MemoryApi } from '../src/memory/index.js';
 import { notifyRunnerOffline } from '../src/notifications/service.js';
+import { onJobResult } from '../src/orchestrator/flow.js';
 import { jobPayloadOf } from '../src/orchestrator/jobs.js';
+import { createLogger } from '../src/logger.js';
 
 type WsMessage = Record<string, unknown>;
 
@@ -1512,6 +1514,124 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const intentStages = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
     expect(intentStages.map((row) => row.status)).toEqual(['cancelled']);
   }, 20_000);
+
+  it('ignores a job result for a dropped intent', async () => {
+    const { owner, project } = await setupProject();
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Dropped intent',
+        statement: 'The intent was dropped before the result arrived',
+        status: 'dropped',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    const [stage] = await harness.db
+      .insert(stages)
+      .values({ intentId: intent.id, kind: 'intake', status: 'pending' })
+      .returning();
+    if (stage === undefined) throw new Error('stage insert returned no row');
+    const [job] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        stageId: stage.id,
+        runtime: 'dsh',
+        status: 'offered',
+        payload: {
+          kind: 'intake',
+          prompt: '',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          dependsOn: [],
+          gateCriteria: [],
+        },
+      })
+      .returning();
+    if (job === undefined) throw new Error('job insert returned no row');
+
+    await onJobResult(
+      {
+        db: harness.db,
+        events: harness.events,
+        memory: harness.memory,
+        now: () => new Date(),
+        logger: createLogger('silent'),
+      },
+      job,
+      'succeeded',
+      { card: INTENT_CARD },
+    );
+
+    const [stored] = await harness.db.select().from(intents).where(eq(intents.id, intent.id));
+    expect(stored?.status).toBe('dropped');
+    expect((await currentJob(job.id)).status).toBe('offered');
+    const [storedStage] = await harness.db.select().from(stages).where(eq(stages.id, stage.id));
+    expect(storedStage?.status).toBe('pending');
+    const cardRows = await harness.db.select().from(artifacts).where(eq(artifacts.intentId, intent.id));
+    expect(cardRows).toEqual([]);
+  });
+
+  it('refuses to cancel a dropped intent before touching its jobs or offering a next step', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Dropped intent',
+        statement: 'A dropped intent cannot be cancelled again',
+        status: 'dropped',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    const [stage] = await harness.db
+      .insert(stages)
+      .values({ intentId: intent.id, kind: 'intake', status: 'pending' })
+      .returning();
+    if (stage === undefined) throw new Error('stage insert returned no row');
+    const [job] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        stageId: stage.id,
+        runtime: 'dsh',
+        status: 'offered',
+        payload: {
+          kind: 'intake',
+          prompt: '',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          dependsOn: [],
+          gateCriteria: [],
+        },
+      })
+      .returning();
+    if (job === undefined) throw new Error('job insert returned no row');
+
+    const cancelled = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/cancel`,
+      headers: cookie,
+    });
+    expect(cancelled.statusCode).toBe(409);
+    expect(cancelled.json<{ code: string }>().code).toBe('CONFLICT');
+
+    const [storedJob] = await harness.db.select().from(jobs).where(eq(jobs.id, job.id));
+    expect(storedJob?.status).toBe('offered');
+    const [storedStage] = await harness.db.select().from(stages).where(eq(stages.id, stage.id));
+    expect(storedStage?.status).toBe('pending');
+
+    const overview = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${intent.id}/overview`,
+      headers: cookie,
+    });
+    expect(overview.statusCode).toBe(200);
+    expect(overview.json<{ next: { kind: string } | null }>().next).toBeNull();
+  });
 
   it('renews the lease on job.heartbeat and refuses a job owned by another runner', async () => {
     const { cookie } = await setupProject();

@@ -47,6 +47,10 @@ Deliver a control plane that turns an intent into a mechanically reviewed spec.
 `;
 
 export const INTENT_CARD: IntentCard = {
+  kind: 'feature',
+  purpose: 'Ship a reviewed spec without a human spec writer.',
+  expectedOutcome: 'A spec with AC ids and a DoD row for every criterion.',
+  alternatives: ['write the spec by hand', 'skip the critic'],
   objective: 'Turn an intent conversation into a mechanically reviewed spec.',
   users: ['product owner'],
   jobs: ['describe an intent', 'answer escalations'],

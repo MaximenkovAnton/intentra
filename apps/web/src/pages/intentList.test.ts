@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { IntentStatus, IntentSummary } from "../api/types"
+import { STAGE_KINDS } from "../api/types"
+import type { IntentStatus, IntentSummary, StageKindValue } from "../api/types"
 import {
   INTENT_GROUPS,
   REVEAL_INITIAL,
@@ -49,7 +50,24 @@ const STATUS_GROUPS: ReadonlyArray<[IntentStatus, IntentGroup]> = [
   ["accepted", "done"],
   ["rejected", "done"],
   ["cancelled", "done"],
+  ["dropped", "done"],
 ]
+
+const STAGE_DOTS: Record<StageKindValue, { before: number; done: number }> = {
+  intake: { before: 0, done: 1 },
+  spec: { before: 1, done: 2 },
+  spec_critic: { before: 1, done: 2 },
+  plan: { before: 2, done: 3 },
+  build: { before: 3, done: 7 },
+  review: { before: 3, done: 7 },
+  verify: { before: 7, done: 8 },
+  accept: { before: 8, done: 9 },
+  discuss: { before: 0, done: 0 },
+  research: { before: 1, done: 2 },
+  reproduce: { before: 1, done: 2 },
+  tests: { before: 3, done: 7 },
+  docs: { before: 3, done: 7 },
+}
 
 const dots = (done: number, live: number | null): ProgressDotState[] =>
   Array.from({ length: 10 }, (_, index) => {
@@ -66,6 +84,12 @@ describe("intentList", () => {
       const populated = INTENT_GROUPS.filter((entry) => groups[entry].length === 1)
       expect(populated, status).toEqual([group])
     }
+  })
+
+  it("groups a dropped intent under done", () => {
+    expect(groupOf("dropped")).toBe("done")
+    const intent = summary({ status: "dropped" })
+    expect(groupIntents([intent]).done).toContain(intent)
   })
 
   it("orders the active group by activeSince descending and the queued group by createdAt ascending", () => {
@@ -142,6 +166,21 @@ describe("intentList", () => {
     const cancelledDone = states("cancelled", { kind: "accept", status: "succeeded" })
     expect(cancelledDone).toEqual(dots(9, null))
     expect(states("cancelled", null)).toEqual(dots(0, null))
+  })
+
+  it("assigns a dot phase to every stage kind", () => {
+    const states = (kind: StageKindValue, status: "running" | "succeeded") =>
+      dotsFor(summary({ status: "rejected", stage: { kind, status } }))
+
+    for (const kind of STAGE_KINDS) {
+      const doneStates = states(kind, "succeeded")
+      expect(doneStates, kind).toEqual(dots(STAGE_DOTS[kind].done, null))
+      expect(doneStates, kind).toHaveLength(10)
+
+      const startedStates = states(kind, "running")
+      expect(startedStates, kind).toEqual(dots(STAGE_DOTS[kind].before, null))
+      expect(startedStates, kind).toHaveLength(10)
+    }
   })
 
   it("matches the title case-insensitively and ignores surrounding whitespace", () => {

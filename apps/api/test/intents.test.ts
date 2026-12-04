@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { desc, eq } from 'drizzle-orm';
-import type { CreateEscalationInput } from '@intentra/contracts';
+import type { CreateEscalationInput, IntentCard } from '@intentra/contracts';
+import { IntentCardSchema } from '@intentra/contracts';
 import {
   createHarness,
   hasDatabase,
@@ -21,7 +22,7 @@ import {
   type IntentDeps,
 } from '../src/intents/service.js';
 import { resolveDecision } from '../src/intents/decisions.js';
-import { readArtifactMeta } from '../src/intents/artifacts.js';
+import { readArtifactMeta, writeArtifact } from '../src/intents/artifacts.js';
 import { startSpec } from '../src/orchestrator/flow.js';
 import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
 import { createLogger } from '../src/logger.js';
@@ -103,6 +104,63 @@ describe.skipIf(!hasDatabase)('intent services', () => {
 
     const meta = await readArtifactMeta(harness.db, intent.id, 'intent_card');
     expect(meta).toMatchObject({ objective: INTENT_CARD.objective, users: INTENT_CARD.users });
+  });
+
+  it('stores the intent workflow from the submitted card kind', async () => {
+    const bugfix = await newIntent();
+    const storedBugfix = await submitIntentCard(deps(), actor, bugfix, { ...INTENT_CARD, kind: 'bugfix' });
+    expect(storedBugfix.workflowId).toBe('bugfix');
+
+    const feature = await newIntent();
+    const storedFeature = await submitIntentCard(deps(), actor, feature, { ...INTENT_CARD, kind: 'feature' });
+    expect(storedFeature.workflowId).toBe('delivery');
+
+    const omitted = await newIntent();
+    const omittedKind = IntentCardSchema.parse({ ...INTENT_CARD, kind: undefined });
+    expect(omittedKind.kind).toBe('feature');
+    expect((await submitIntentCard(deps(), actor, omitted, omittedKind)).workflowId).toBe('delivery');
+
+    const created = await newIntent();
+    const clarified = (await postMessage(deps(), actor, created, { body: 'Hello' })).intent;
+    const partial = IntentCardSchema.parse({
+      ...INTENT_CARD,
+      kind: 'feature',
+      openQuestions: ['why?'],
+    });
+    const first = await submitIntentCard(deps(), actor, clarified, partial);
+    expect(first.status).toBe('clarifying');
+    expect(first.workflowId).toBe('delivery');
+
+    const [reloaded] = await harness.db.select().from(intents).where(eq(intents.id, created.id)).limit(1);
+    if (reloaded === undefined) throw new Error('intent reload returned no row');
+    const final: IntentCard = { ...INTENT_CARD, kind: 'bugfix' };
+    const updated = await submitIntentCard(deps(), actor, reloaded, final);
+    expect(updated.status).toBe('clarifying');
+    expect(updated.workflowId).toBe('bugfix');
+  });
+
+  it('starts the spec stage from a card stored before the required fields', async () => {
+    const intent = await newIntent();
+    const clarified = (await postMessage(deps(), actor, intent, { body: 'Hello' })).intent;
+    await writeArtifact(harness.db, {
+      intentId: clarified.id,
+      kind: 'intent_card',
+      meta: {
+        objective: 'Ship the fix',
+        users: ['operators'],
+        jobs: ['report a failure'],
+        inScope: ['the failing endpoint'],
+        outOfScope: ['the redesign'],
+        constraints: ['control plane only'],
+        successSignals: ['no 500'],
+        assumptions: ['Postgres is up'],
+        risks: ['the fix regresses'],
+        openQuestions: [],
+      },
+    });
+    await startSpec(orchestratorDeps(), clarified);
+    const rows = await harness.db.select().from(jobs).where(eq(jobs.intentId, clarified.id));
+    expect(rows.some((row) => row.payload['kind'] === 'spec')).toBe(true);
   });
 
   it('escalates a question, answers it and records an accepted decision', async () => {

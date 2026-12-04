@@ -7,6 +7,10 @@ export const FRONT_OFFICE_MAX_REPLY_BYTES = 6 * 1024;
 
 const INTENT_CARD_SCHEMA = JSON.stringify(
   {
+    kind: 'feature|bugfix|quick-fix|research|project-setup',
+    purpose: 'string',
+    expectedOutcome: 'string',
+    alternatives: ['string'],
     objective: 'string',
     users: ['string'],
     jobs: ['string'],
@@ -115,7 +119,7 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
       'Ask in rounds: one question per decision, 2-4 concrete options, your recommendation first, one line on what each option costs. After an answer, ask the next question that answer opens. Do not stop after one or two questions.',
       'Read the context pack and the code before asking: a question memory, capabilities, decisions or code already answer is waste. You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.',
       'openQuestions must be empty when you submit: an unresolved question is either asked now or recorded as the smallest reversible assumption in assumptions. A card with open questions is rejected and the stage runs again.',
-      'Reply with markdown under 6 KB, then call submit_intent_card with objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.',
+      'Reply with markdown under 6 KB, then call submit_intent_card with kind, purpose, expectedOutcome, alternatives, objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.',
       '',
       `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
       '',
@@ -162,6 +166,10 @@ const findingLine = (finding: FindingInput): string => {
 
 const cardLines = (card: IntentCard): string =>
   [
+    `Kind: ${card.kind}`,
+    `Purpose: ${card.purpose}`,
+    `Expected outcome: ${card.expectedOutcome}`,
+    `Alternatives: ${card.alternatives.join('; ')}`,
     `Objective: ${card.objective}`,
     `Users: ${card.users.join('; ')}`,
     `Jobs: ${card.jobs.join('; ')}`,

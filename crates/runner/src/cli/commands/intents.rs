@@ -29,6 +29,7 @@ const INTENT_STATUSES: &[&str] = &[
     "accepted",
     "rejected",
     "cancelled",
+    "dropped",
 ];
 const STAGE_KINDS: &[&str] = &[
     "intake",
@@ -39,6 +40,11 @@ const STAGE_KINDS: &[&str] = &[
     "review",
     "verify",
     "accept",
+    "discuss",
+    "research",
+    "reproduce",
+    "tests",
+    "docs",
 ];
 
 #[derive(Subcommand, Debug)]
@@ -164,7 +170,7 @@ pub enum IntentsCommand {
         status: Option<String>,
         #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(STAGE_KINDS))]
         stage: Option<String>,
-        /// Stop when the intent is accepted, rejected or cancelled.
+        /// Stop when the intent is accepted, rejected, cancelled or dropped.
         #[arg(long)]
         terminal: bool,
         /// Stop after this many seconds.
@@ -529,7 +535,9 @@ fn wait_matches(
         return true;
     }
     if terminal
-        && current.is_some_and(|status| matches!(status, "accepted" | "rejected" | "cancelled"))
+        && current.is_some_and(|status| {
+            matches!(status, "accepted" | "rejected" | "cancelled" | "dropped")
+        })
     {
         return true;
     }
@@ -893,7 +901,7 @@ Intent. A stage that is not paused exits 7."#,
         summary: "Poll until a status, stage or terminal state appears.",
         description: r#"Polls GET /api/intents/<id>/overview every 500 ms until one of the
 requested conditions appears: --status <status>, --stage <stage> or --terminal for accepted,
-rejected or cancelled. Without --timeout it polls until the condition appears; with --timeout
+rejected, cancelled or dropped. Without --timeout it polls until the condition appears; with --timeout
 <seconds> it exits 7 when the time runs out. Prints the final IntentOverview."#,
         options: &[
             "--status <STATUS>",

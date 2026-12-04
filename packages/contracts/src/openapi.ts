@@ -70,6 +70,11 @@ import { SpecBundleSchema, SpecVersionListSchema, SpecVersionSchema } from './sp
 import { FindingListSchema, FindingSchema } from './finding.js';
 import { PlanSchema, PlanTaskSchema } from './plan.js';
 import {
+  WorkflowListSchema,
+  WorkflowSchema,
+  WorkflowStageSchema,
+} from './workflow.js';
+import {
   AgentListSchema,
   AgentSchema,
   CatalogListQuerySchema,
@@ -224,6 +229,9 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('FindingList', FindingListSchema);
   registry.register('Plan', PlanSchema);
   registry.register('PlanTask', PlanTaskSchema);
+  registry.register('Workflow', WorkflowSchema);
+  registry.register('WorkflowStage', WorkflowStageSchema);
+  registry.register('WorkflowList', WorkflowListSchema);
   registry.register('Job', JobSchema);
   registry.register('JobList', JobListSchema);
   registry.register('Decision', DecisionSchema);
@@ -1457,6 +1465,20 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
+    path: '/api/workflows',
+    tags: ['workflows'],
+    summary: 'The two-level workflow catalog',
+    security: sessionAuth,
+    responses: {
+      200: {
+        description: 'Intent and task workflows',
+        content: { 'application/json': { schema: WorkflowListSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/healthz',
     tags: ['ops'],
     responses: { 200: { description: 'Process is alive' } },
@@ -1489,6 +1511,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'channels' },
       { name: 'memory' },
       { name: 'read-models' },
+      { name: 'workflows' },
       { name: 'search' },
       { name: 'agents' },
       { name: 'ops' },
