@@ -78,8 +78,11 @@ fn json_out(text: &str) -> Value {
 #[test]
 fn both_binaries_print_their_own_basename_and_version() {
     for (binary, expected) in [
-        (binary(), "intentra 0.4.0"),
-        (legacy_binary(), "intentra-runner 0.4.0"),
+        (binary(), concat!("intentra ", env!("CARGO_PKG_VERSION"))),
+        (
+            legacy_binary(),
+            concat!("intentra-runner ", env!("CARGO_PKG_VERSION")),
+        ),
     ] {
         assert!(Path::new(binary).exists(), "binary path exists: {binary}");
         let output = std::process::Command::new(binary)
@@ -829,7 +832,7 @@ fn client_sends_contract_headers_and_forwards_pagination() {
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_eq!(
         requests[0].header("user-agent"),
-        Some("intentra/0.4.0"),
+        Some(concat!("intentra/", env!("CARGO_PKG_VERSION"))),
         "{requests:?}"
     );
     assert_eq!(

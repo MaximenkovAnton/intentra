@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 
 - `intentra`, a command-line client for the control plane: OIDC device-code login with a
@@ -21,6 +23,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   replies, questions, status reports) and for English text on disk (commit messages, MR/PR
   descriptions, docs, ADRs). The built-in catalogue now holds 15 skills, and the seed test allows
   a skill body up to the contract's 8 KiB.
+
+### Changed
+
+- The workspace version is now `0.5.0`; `intentra --version`, `intentra-runner --version` and the
+  `hello` message report it.
 
 ## [0.4.0] - 2026-12-01
 
@@ -106,7 +113,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace version is now `0.2.0`; `intentra-runner --version` and the `hello` message report it.
 
-[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.1.0...v0.2.0
