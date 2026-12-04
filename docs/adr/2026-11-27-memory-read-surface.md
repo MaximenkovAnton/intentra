@@ -1,4 +1,4 @@
-# ADR-0004: Memory read surface
+# 2026-11-27: Memory read surface
 
 Status: accepted
 

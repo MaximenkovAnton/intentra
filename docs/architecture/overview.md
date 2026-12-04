@@ -46,7 +46,7 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
   manifest and streams the archives, and the runner verifies both signature and SHA-256, applies
   only when no job is active, and rolls back a binary that fails to start. See
   `docs/operations/releases.md` and `docs/operations/updates.md`; the decision is recorded in
-  `docs/architecture/adr/0001-runner-releases-and-updates.md`.
+  `docs/adr/2026-11-27-runner-releases-and-updates.md`.
 
 ## Data flow
 
@@ -139,4 +139,4 @@ repository, and only statuses, findings, metadata and a content-free diff summar
 See `docs/development/commands.md` for commands, `docs/capabilities/index.md` for the capability
 rows with their entry points and tests, and `AGENTS.md` for coding conventions. The administrator
 RBAC change and the agent team are recorded in
-[`docs/adr/0009-intentra-administrator-and-agent-team.md`](../adr/0009-intentra-administrator-and-agent-team.md).
+[`docs/adr/2026-11-29-intentra-administrator-and-agent-team.md`](../adr/2026-11-29-intentra-administrator-and-agent-team.md).

@@ -1,8 +1,8 @@
-# ADR-0010 — UX-refresh foundation: shared row, dots, shell and reserved routes
+# 2026-11-30: UX-refresh foundation: shared row, dots, shell and reserved routes
 
 - Status: accepted
 - Date: 2026-11-30
-- Extends the scope of ADR-0001 (design foundation) and ADR-0002 (routing); supersedes neither.
+- Extends the scope of 2026-11-27-pulse-design-foundation.md (design foundation) and 2026-11-27-public-authenticated-routing.md (routing); supersedes neither.
 
 ## Context
 

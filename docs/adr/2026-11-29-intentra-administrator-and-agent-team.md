@@ -1,8 +1,8 @@
-# ADR-0009 — Intentra administrator and the AI agent team
+# 2026-11-29: Intentra administrator and the AI agent team
 
 Status: accepted
 
-File: `docs/adr/0009-intentra-administrator-and-agent-team.md`
+File: `docs/adr/2026-11-29-intentra-administrator-and-agent-team.md`
 
 ## Context
 

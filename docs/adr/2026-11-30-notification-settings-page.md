@@ -1,14 +1,14 @@
-# ADR-0011 — Notification settings page: event multi-select and the time zone in General settings
+# 2026-11-30: Notification settings page: event multi-select and the time zone in General settings
 
 - Status: accepted
 - Date: 2026-11-30
-- Supersedes: ADR-0007 decision 8 (the settings-surface description) and nothing else; ADR-0007
+- Supersedes: 2026-11-28-notification-channels.md decision 8 (the settings-surface description) and nothing else; 2026-11-28-notification-channels.md
   decisions 1–7 (delivery queue, channel columns, quiet hours, payload privacy, email opt-out,
   service worker, Telegram link) remain in force.
 
 ## Context
 
-ADR-0007 decision 8 shipped `/settings/notifications` as «the 4×3 matrix with read-only in-app
+2026-11-28-notification-channels.md decision 8 shipped `/settings/notifications` as «the 4×3 matrix with read-only in-app
 cells, quiet hours (switch, start/end, IANA zone select that writes the profile)». The UX refresh
 and the approved mock (`docs/mockups/ux-refresh-v2.html`) present the same data as a settings page:
 four event groups, each with a channel multi-select, quiet hours with an explanation, and the IANA
@@ -51,8 +51,8 @@ zone select inside the quiet-hours card belongs to the profile, not to channel d
 ## Rejected alternatives
 
 - **A new top-level `/notifications/settings` route** contradicts the frozen Q9 decision in
-  ADR-0007 and adds churn without a user gain.
+  2026-11-28-notification-channels.md and adds churn without a user gain.
 - **Writing `in_app_enabled` from the API** would let a user hide the durable inbox, contradicting
-  ADR-0006, and needs a backend change the task excludes.
+  2026-11-28-in-app-notifications.md, and needs a backend change the task excludes.
 - **Keeping the zone select on the notifications page** duplicates the profile control and keeps a
   profile write in the channels feature.

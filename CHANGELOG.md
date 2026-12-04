@@ -15,7 +15,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `agent-guide`), a REPL and generated completions and man pages. The daemon commands move under
   `intentra daemon`; `intentra-runner` stays as a compatibility alias. Install, command
   reference and gaps: [docs/development/cli.md](docs/development/cli.md); decisions:
-  [ADR-0013](docs/adr/0013-cli-client.md).
+  [2026-12-03-cli-client.md](docs/adr/2026-12-03-cli-client.md).
 - Writing guides in the seeded catalogue: the skills `writing-ru` and `writing-en` are attached to
   every agent, so a job's skill catalogue carries the rules for Russian text a human reads (chat
   replies, questions, status reports) and for English text on disk (commit messages, MR/PR
@@ -89,7 +89,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   surfaces require a `project_members` row. Instance-wide administration, including the
   `/api/admin/agents*` and `/api/admin/skills*` catalogue, is guarded by `requireAdmin`; release
   publication stays behind the publish token. The decision, its consequences and the rollback are
-  in [ADR-0009](docs/adr/0009-intentra-administrator-and-agent-team.md).
+  in [2026-11-29-intentra-administrator-and-agent-team.md](docs/adr/2026-11-29-intentra-administrator-and-agent-team.md).
 
 ## [0.2.0] - 2026-11-27
 

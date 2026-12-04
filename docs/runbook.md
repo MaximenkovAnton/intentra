@@ -127,7 +127,7 @@ docker compose exec api node -e \
 Open `<public-url>`, click **Войти через Pocket ID**, sign in with the passkey. The administrator
 must land with the instance-admin role (member of `intentra-admins`); the flag unlocks
 instance-wide surfaces only, and project data still requires project membership
-([ADR-0009](adr/0009-intentra-administrator-and-agent-team.md)). Degraded path: stop the memory
+([2026-11-29-intentra-administrator-and-agent-team.md](adr/2026-11-29-intentra-administrator-and-agent-team.md)). Degraded path: stop the memory
 services on the memory host (`docker compose -p intentra-memory stop`) and confirm the UI reports
 memory as degraded while intents still work; start them again and the outbox catches up.
 

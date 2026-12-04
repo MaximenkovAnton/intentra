@@ -1,15 +1,15 @@
-# ADR-0011 — Intent index list model
+# 2026-11-30: Intent index list model
 
 Status: accepted
-Extends: ADR-0010 (UX-refresh foundation), ADR-0005 (Pulse screen data flow)
-Supersedes: ADR-0005 decision 5 (the "no client-side sort" rule), for `/intents` only
+Extends: 2026-11-30-ux-refresh-foundation.md (UX-refresh foundation), 2026-11-27-pulse-screen-data-flow.md (Pulse screen data flow)
+Supersedes: 2026-11-27-pulse-screen-data-flow.md decision 5 (the "no client-side sort" rule), for `/intents` only
 
 ## Context
 
 The approved UX-refresh mock (`docs/mockups/ux-refresh-v2.html`) turns `/intents` into one continuous
 list: three groups В работе → В очереди → Завершённые, a sticky panel with a title search and the
 only filters the data can prove (state, project, stage), rows of title + ten dots + time-in-state,
-and progressive loading that never reorders what is already visible. ADR-0005 decision 5 fixed a
+and progressive loading that never reorders what is already visible. 2026-11-27-pulse-screen-data-flow.md decision 5 fixed a
 flat, API-ordered table with `project`/`status`/`stage` in the URL and no client-side sort.
 
 The read model (`IntentSummary`, `GET /api/intents`) carries `status`, `stage{kind,status}`,

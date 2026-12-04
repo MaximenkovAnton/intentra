@@ -1,9 +1,9 @@
-# ADR-0002: Public and authenticated routing for the Pulse shell
+# 2026-11-27: Public and authenticated routing for the Pulse shell
 
 - Status: accepted
 - Date: 2026-11-27
 - Task: board task `pulse-entry-shell` of task `d8d951bf-e000-47b3-9b8f-df226e7e031e`
-- Supersedes: the note in ADR-0001 that no route-level splitting exists yet (its upgrade condition is met here)
+- Supersedes: the note in 2026-11-27-pulse-design-foundation.md that no route-level splitting exists yet (its upgrade condition is met here)
 - Source contract: [`DESIGN.md`](../../_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/DESIGN.md),
   [`EXPERIENCE.md`](../../_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/EXPERIENCE.md) and
   [`impl-spec.md`](../../_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/impl-spec.md)
@@ -16,7 +16,7 @@ the project list, and the catch-all 404 inside the authenticated group. The guar
 effect: no authenticated content could be protected by the route graph itself, the `401` redirect
 lost the original path, `/` and `/login` did not move a signed-in visitor, and there was no public
 landing. The Pulse foundation shipped tokens, primitives and an unmounted `AppShell` skeleton and
-deferred route-level splitting to the first task that mounts it (ADR-0001, upgrade condition).
+deferred route-level splitting to the first task that mounts it (2026-11-27-pulse-design-foundation.md, upgrade condition).
 
 This ADR records the routing split that lets the public entry and the authenticated product share
 one SPA, one design system and one bundle budget.
@@ -48,7 +48,7 @@ The landing, login, auth-error and 404 surfaces are imported by the router. The 
 layout, the shell and every authenticated page are `lazyRouteComponent` dynamic imports, and
 `AppShell` is itself a dynamic import inside `AuthenticatedShell`. The entry's recursive static
 `imports` therefore contain no shell or authenticated page; `dynamicImports` carry them. This is
-ADR-0001's route-splitting upgrade condition, met by construction rather than by budget estimate:
+The route-splitting upgrade condition of 2026-11-27-pulse-design-foundation.md, met by construction rather than by budget estimate:
 the built entry's static graph is measured by `scripts/check-budget.mjs` and the split is checked
 by `scripts/route-split.test.mjs` from `dist/.vite/manifest.json`.
 
@@ -114,7 +114,7 @@ stay alive during the redesign.
 ## References
 
 - Specification: `.agile/tasks/d8d951bf-e000-47b3-9b8f-df226e7e031e/board-tasks/pulse-entry-shell/spec.md`.
-- Design foundation: [`0001-pulse-design-foundation.md`](0001-pulse-design-foundation.md).
+- Design foundation: [`2026-11-27-pulse-design-foundation.md`](2026-11-27-pulse-design-foundation.md).
 - Routes and tests: [`docs/development/web-ui.md`](../development/web-ui.md).
 - Capability rows: [`web-auth-entry`](../capabilities/web-auth-entry.md),
   [`web-app-shell`](../capabilities/web-app-shell.md), [`web-settings`](../capabilities/web-settings.md).

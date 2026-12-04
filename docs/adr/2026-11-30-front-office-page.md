@@ -1,16 +1,16 @@
-# ADR-0012 — Front Office page: authors, derived participants and a free-text answer
+# 2026-11-30: Front Office page: authors, derived participants and a free-text answer
 
 - Status: accepted
 - Date: 2026-11-30
-- Extends ADR-0010 (UX-refresh foundation) and ADR-0011 (four tabs, standalone task route);
-  keeps ADR-0001 (design foundation), ADR-0002 (public and authenticated routing) and ADR-0005
+- Extends 2026-11-30-ux-refresh-foundation.md (UX-refresh foundation) and 2026-11-30-ux-refresh-workspace.md (four tabs, standalone task route);
+  keeps 2026-11-27-pulse-design-foundation.md (design foundation), 2026-11-27-public-authenticated-routing.md (public and authenticated routing) and 2026-11-27-pulse-screen-data-flow.md
   (screens consume read models) intact. Supersedes nothing.
 
 ## Context
 
 The approved mock `docs/mockups/ux-refresh-v2.html` draws a standalone front-office screen with its
 own breadcrumb, `h1`, «К обзору», an inline escalation block and a composer (office page
-`:2027-2042`). ADR-0010 decision 4 reserved `/intents/:id/office` for this task and left a
+`:2027-2042`). 2026-11-30-ux-refresh-foundation.md decision 4 reserved `/intents/:id/office` for this task and left a
 `?office=1` drawer as the interim surface. The mock's message bubbles carry role labels («Intentra»,
 «Вы»), which are not an author model, and the «Контекст» tab shows a placeholder instead of the
 intent's participants. The human decided the participant source, the free-answer contract, the

@@ -1,9 +1,9 @@
-# ADR-0011 — UX-refresh workspace: four tabs, the task route and one execution hierarchy
+# 2026-11-30: UX-refresh workspace: four tabs, the task route and one execution hierarchy
 
 - Status: accepted
 - Date: 2026-11-30
-- Extends ADR-0010 (UX-refresh foundation); keeps ADR-0001 (design foundation), ADR-0002 (public and
-  authenticated routing) and ADR-0005 (screen data flow) intact. Supersedes nothing.
+- Extends 2026-11-30-ux-refresh-foundation.md (UX-refresh foundation); keeps 2026-11-27-pulse-design-foundation.md (design foundation), 2026-11-27-public-authenticated-routing.md (public and
+  authenticated routing) and 2026-11-27-pulse-screen-data-flow.md (screen data flow) intact. Supersedes nothing.
 
 ## Context
 
@@ -13,7 +13,7 @@ header, four routed tabs, one data-driven execution tree and an acceptance surfa
 `:1979-2013`). The case file it replaces had seven deep-linked tabs — spec, critic, plan, build,
 memory, evidence — that mirrored one linear pipeline and made the truthful position hard to read,
 while the foundation reserved `/intents/:id/{context,execution,acceptance,office}` and left each
-owner to adopt them (ADR-0010 decision 4). This change adopts three of the reserved routes, adds a
+owner to adopt them (2026-11-30-ux-refresh-foundation.md decision 4). This change adopts three of the reserved routes, adds a
 task route and moves acceptance to the only surface that can accept. Two decisions were taken with
 the human and are not reopened: accept lives on «Приёмка» only, and findings stay visible on
 «Приёмка» and the task page as a secondary disclosure.
@@ -41,7 +41,7 @@ the human and are not reopened: accept lives on «Приёмка» only, and fin
 4. **One data-driven execution hierarchy, not a universal stage list.** «Исполнение» renders intent
    root → plan tasks → each task's workflow steps in one tree, every level through the shared
    `IntentRow`; steps come from the jobs whose payload carries the task id, build before review. A
-   failed task is a status subtitle, not a fifth dot (ADR-0010 fixes the four states). The row is
+   failed task is a status subtitle, not a fifth dot (2026-11-30-ux-refresh-foundation.md fixes the four states). The row is
    extended additively — optional `href`, a pre-rendered typed `link` node, `subtitle`, `children`,
    `hasChildren` and optional `states` — so it stays presentational and router-free while the
    execution tab injects typed links.

@@ -256,7 +256,7 @@ retries at `min(1000 * 2^attempts, 300000)` ms up to five attempts, a push endpo
 `410`, `404` or `403` is deleted and the delivery failed, and only pending rows whose notification
 is still unread and unresolved are sent. A run of non-escalation rows is condensed into one 08:00
 digest per enabled channel (count, `kind · project · title` lines, one `/notifications` link).
-Details are in [`docs/adr/0007-notification-channels.md`](../adr/0007-notification-channels.md).
+Details are in [`docs/adr/2026-11-28-notification-channels.md`](../adr/2026-11-28-notification-channels.md).
 
 Quiet hours are `22:00–08:00` in the profile IANA zone (`users.timezone`, `UTC` fallback),
 compared as a local `[start, end)` window that may cross midnight. An escalation passes through,
@@ -409,7 +409,7 @@ dirty inline form, and stores its focus/scroll restore point in
 The production proof runs on the built image: `pnpm -w e2e:pwa` builds the web Docker image, serves
 it on localhost with Playwright stubbing `/api`, and asserts `CDP Page.getInstallabilityErrors`,
 worker control, offline reload, header/CSP, the update toast and cross-tab sign-out; the actual
-install remains a manual Chrome checklist. See `docs/adr/0008-pwa-offline-shell.md`.
+install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-shell.md`.
 
 ## End-to-end and accessibility evidence
 
