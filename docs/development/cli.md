@@ -106,7 +106,7 @@ the stored choice for one command. A project the account cannot access exits 4.
 | `--output <auto\|json\|table\|plain\|ndjson>` | Output renderer. The default is `auto`. |
 | `--json` | Same as `--output json`. |
 | `--yes` | Answer yes to a destructive prompt. Required unless stdin and stdout are both terminals. |
-| `--verbose` | Log requests and configuration to stderr. |
+| `--verbose` | Enable debug logs for the daemon commands. |
 | `--no-color` | Never colourise. `NO_COLOR` has the same effect. |
 | `--help` | Print help for the command and exit 0. |
 | `--version` | Print `intentra <version>` and exit 0. It is a top-level option. |
@@ -128,7 +128,7 @@ session token from the device flow; the CLI does not mint tokens from the enviro
 
 `intentra help <command>` prints one command's summary, long description, examples, exit codes
 and related topics. `<command> --help` adds the usage line, the positional arguments and the
-options. A command path is one argument, so quote a path with two words:
+options. A command path is one argument, so quote every path with more than one word:
 `intentra help "intents answer"`. `intentra schema` is the machine form and also carries each
 command's output note and plain field.
 
@@ -247,7 +247,7 @@ replaces the binary that was invoked.
 | Command | What it does |
 | --- | --- |
 | `help` | Print the overview: usage, command groups, global options and first steps. |
-| `help COMMAND` | Print one command's summary, description, examples, exit codes and related topics. Quote a path with two words: `help "intents answer"`. |
+| `help COMMAND` | Print one command's summary, description, examples, exit codes and related topics. Quote every path with more than one word: `help "intents answer"`. |
 | `help TOPIC` | Print one topic: `auth`, `projects`, `intents`, `runners`, `read-models`, `daemon`, `output`, `exit-codes`, `scripting`, `agent` or `repl`. |
 | `help --json` | Print the whole catalogue as JSON. |
 | `schema` | Print the machine catalogue as one JSON object. The bytes equal `help --json`. |

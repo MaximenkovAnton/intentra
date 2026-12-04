@@ -53,10 +53,13 @@ pub fn expand_tilde(path: &str) -> PathBuf {
 }
 
 pub fn home_dir() -> PathBuf {
+    home_dir_opt().unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn home_dir_opt() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 pub fn random_token() -> String {

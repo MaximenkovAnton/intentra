@@ -46,7 +46,11 @@ pub struct Cli {
     pub json: bool,
     #[arg(long, global = true, help = "Answer yes to destructive prompts")]
     pub yes: bool,
-    #[arg(long, global = true, help = "Log requests and configuration to stderr")]
+    #[arg(
+        long,
+        global = true,
+        help = "Enable debug logs for the daemon commands"
+    )]
     pub verbose: bool,
     #[arg(long, global = true, help = "Never colorize output")]
     pub no_color: bool,

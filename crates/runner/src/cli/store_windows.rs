@@ -60,7 +60,13 @@ fn current_user_sid() -> io::Result<Vec<u8>> {
 }
 
 pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    std::fs::write(path, bytes)?;
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(bytes)?;
+    drop(file);
     let mut sid = current_user_sid()?;
     let access = EXPLICIT_ACCESS_W {
         grfAccessPermissions: 0x1F01FF,

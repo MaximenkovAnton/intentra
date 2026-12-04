@@ -127,6 +127,25 @@ fn help_lists_the_command_groups_and_first_steps() {
 }
 
 #[test]
+fn verbose_help_names_the_daemon_logs_only() {
+    let home = TempHome::new();
+    for args in [vec!["--help"], vec!["whoami", "--help"]] {
+        let output = run(&home, &args);
+        assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
+        let text = stdout_text(&output);
+        assert!(
+            text.contains("Enable debug logs for the daemon commands"),
+            "{}",
+            text
+        );
+        assert!(
+            !text.contains("Log requests and configuration"),
+            "the help does not promise request or configuration logging: {text}"
+        );
+    }
+}
+
+#[test]
 fn legacy_binary_routes_to_the_daemon_group() {
     let home = TempHome::new();
     let dir = tempfile::tempdir().expect("temp daemon dir");
@@ -376,6 +395,71 @@ fn token_never_appears_in_output() {
     assert!(!stderr.contains("secret-token"), "{stderr}");
     let requests = stub.finish();
     assert_eq!(requests.len(), 1, "{requests:?}");
+}
+
+#[test]
+fn server_control_characters_are_escaped_in_text_output() {
+    let home = TempHome::new();
+    let stub = StubApi::scripted(Vec::new());
+    let base = stub.base_url();
+    let escape = "\u{1b}[31m";
+    stub.push(Response::json(
+        200,
+        me_body(EMAIL, &format!("Ada{escape}"), None),
+    ));
+    stub.push(Response::json(
+        200,
+        me_body(&format!("ada{escape}@example.com"), "Ada", None),
+    ));
+    stub.push(Response::json(
+        404,
+        json!({"code": "NOT_FOUND", "message": format!("no such{escape}\nproject")}).to_string(),
+    ));
+    home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
+
+    let table = run(&home, &["whoami", "--output", "table"]);
+    assert_eq!(exit_code(&table), Some(0), "{}", stderr_text(&table));
+    let table_out = stdout_text(&table);
+    assert!(!table_out.contains('\u{1b}'), "raw escape: {table_out:?}");
+    assert!(table_out.contains("\\u{1b}[31m"), "{table_out:?}");
+
+    let plain = run(&home, &["whoami", "--output", "plain"]);
+    assert_eq!(exit_code(&plain), Some(0), "{}", stderr_text(&plain));
+    let plain_out = stdout_text(&plain);
+    assert!(!plain_out.contains('\u{1b}'), "raw escape: {plain_out:?}");
+    assert!(plain_out.contains("\\u{1b}[31m"), "{plain_out:?}");
+
+    let error = run(&home, &["whoami", "--output", "plain"]);
+    assert_eq!(exit_code(&error), Some(6), "{}", stderr_text(&error));
+    let stderr = stderr_text(&error);
+    assert!(!stderr.contains('\u{1b}'), "raw escape: {stderr:?}");
+    assert_eq!(stderr.trim().lines().count(), 1, "{stderr:?}");
+    assert!(stderr.contains("\\u{1b}[31m"), "{stderr:?}");
+    assert!(stderr.contains("\\nproject"), "{stderr:?}");
+    assert_eq!(stub.finish().len(), 3);
+}
+
+#[test]
+fn a_missing_home_directory_refuses_the_token_store() {
+    let home = TempHome::new();
+    let stub = StubApi::scripted(Vec::new());
+    let base = stub.base_url();
+    let output = intentra(&home)
+        .args(["auth", "login", "--server", &base])
+        .env_remove("HOME")
+        .env_remove("USERPROFILE")
+        .current_dir(home.path())
+        .output()
+        .expect("run auth login without HOME");
+    assert_eq!(exit_code(&output), Some(3), "{}", stderr_text(&output));
+    let stderr = stderr_text(&output);
+    assert!(stderr.contains("home directory"), "{stderr}");
+    assert!(stderr.contains("HOME or USERPROFILE"), "{stderr}");
+    assert!(
+        !home.path().join(".intentra").exists(),
+        "no relative token file is created"
+    );
+    assert_eq!(stub.finish().len(), 0);
 }
 
 #[test]

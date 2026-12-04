@@ -56,7 +56,7 @@ impl Renderer {
             OutputMode::Table | OutputMode::Auto => match value {
                 Value::Object(map) => {
                     for (key, value) in map {
-                        println!("{key}  {}", self.cell(value));
+                        println!("{}  {}", escape_controls(key), self.cell(value));
                     }
                 }
                 other => println!("{}", compact(other)),
@@ -88,7 +88,7 @@ impl Renderer {
             });
             eprintln!("{}", compact(&value));
         } else {
-            eprintln!("error: {}", error.message());
+            eprintln!("error: {}", escape_controls(error.message()));
         }
         error.exit_code()
     }
@@ -180,9 +180,21 @@ fn compact(value: &Value) -> String {
 fn scalar(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
-        Some(Value::String(text)) => text.clone(),
+        Some(Value::String(text)) => escape_controls(text),
         Some(Value::Bool(flag)) => flag.to_string(),
         Some(Value::Number(number)) => number.to_string(),
         Some(other) => compact(other),
     }
+}
+
+fn escape_controls(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    for character in text.chars() {
+        if character.is_control() {
+            safe.extend(character.escape_default());
+        } else {
+            safe.push(character);
+        }
+    }
+    safe
 }
