@@ -11,18 +11,33 @@ export interface MockIdentity {
   emailVerified?: boolean;
 }
 
+export type MockDeviceState =
+  | 'pending'
+  | 'approved'
+  | 'slow_down'
+  | 'denied'
+  | 'expired'
+  | 'server_error'
+  | 'invalid_audience';
+
 export interface MockOidc {
   readonly issuer: string;
   readonly clientId: string;
   readonly clientSecret: string;
   readonly redirectUri: string;
+  readonly lastDeviceCode: string;
+  readonly tokenRequestCount: number;
   setIdentity(identity: MockIdentity): void;
+  setDeviceState(state: MockDeviceState): void;
   close(): Promise<void>;
 }
 
 const CLIENT_ID = 'intentra-test';
 const CLIENT_SECRET = 'test-client-secret';
 export const MOCK_REDIRECT_URI = 'http://localhost:8080/api/auth/callback';
+
+const DEVICE_CODE = 'device-code-secret';
+const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
 
 interface AuthorizationCode {
   readonly nonce: string;
@@ -45,10 +60,38 @@ const base64url = (value: Buffer): string => value.toString('base64url');
 
 export async function startMockOidc(initialIdentity: MockIdentity): Promise<MockOidc> {
   let identity = initialIdentity;
+  let deviceState: MockDeviceState = 'pending';
+  let tokenRequestCount = 0;
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const publicJwk = await exportJWK(publicKey);
   const kid = 'intentra-test-key';
   const codes = new Map<string, AuthorizationCode>();
+
+  const signIdentityToken = async (audience: string, nonce?: string): Promise<string> =>
+    new SignJWT({
+      sub: identity.sub,
+      email: identity.email,
+      email_verified: identity.emailVerified ?? true,
+      name: identity.name,
+      ...(identity.picture ? { picture: identity.picture } : {}),
+      groups: identity.groups,
+      ...(nonce === undefined ? {} : { nonce }),
+    })
+      .setProtectedHeader({ alg: 'RS256', kid })
+      .setIssuer(issuerUrl)
+      .setAudience(audience)
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey);
+
+  const sendDeviceToken = async (response: ServerResponse, audience: string): Promise<void> => {
+    sendJson(response, 200, {
+      access_token: 'mock-access-token',
+      token_type: 'Bearer',
+      expires_in: 300,
+      id_token: await signIdentityToken(audience),
+    });
+  };
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -56,6 +99,7 @@ export async function startMockOidc(initialIdentity: MockIdentity): Promise<Mock
       sendJson(response, 200, {
         issuer: issuerUrl,
         authorization_endpoint: `${issuerUrl}/authorize`,
+        device_authorization_endpoint: `${issuerUrl}/device`,
         token_endpoint: `${issuerUrl}/token`,
         jwks_uri: `${issuerUrl}/jwks`,
         end_session_endpoint: `${issuerUrl}/logout`,
@@ -70,6 +114,17 @@ export async function startMockOidc(initialIdentity: MockIdentity): Promise<Mock
     }
     if (url.pathname === '/jwks') {
       sendJson(response, 200, { keys: [{ ...publicJwk, kid, alg: 'RS256', use: 'sig' }] });
+      return;
+    }
+    if (url.pathname === '/device') {
+      sendJson(response, 200, {
+        device_code: DEVICE_CODE,
+        user_code: 'ABCD-EFGH',
+        verification_uri: `${issuerUrl}/verify`,
+        verification_uri_complete: `${issuerUrl}/verify?user_code=ABCD-EFGH`,
+        expires_in: 900,
+        interval: 5,
+      });
       return;
     }
     if (url.pathname === '/authorize') {
@@ -87,10 +142,40 @@ export async function startMockOidc(initialIdentity: MockIdentity): Promise<Mock
       return;
     }
     if (url.pathname === '/token') {
+      tokenRequestCount += 1;
       const body = new URLSearchParams(await readBody(request));
       if (body.get('client_id') !== CLIENT_ID || body.get('client_secret') !== CLIENT_SECRET) {
         sendJson(response, 401, { error: 'invalid_client' });
         return;
+      }
+      if (body.get('grant_type') === DEVICE_GRANT_TYPE) {
+        if (body.get('device_code') !== DEVICE_CODE) {
+          sendJson(response, 400, { error: 'invalid_grant' });
+          return;
+        }
+        switch (deviceState) {
+          case 'pending':
+            sendJson(response, 400, { error: 'authorization_pending' });
+            return;
+          case 'slow_down':
+            sendJson(response, 400, { error: 'slow_down' });
+            return;
+          case 'denied':
+            sendJson(response, 400, { error: 'access_denied' });
+            return;
+          case 'expired':
+            sendJson(response, 400, { error: 'expired_token' });
+            return;
+          case 'server_error':
+            sendJson(response, 500, { error: 'server_error' });
+            return;
+          case 'invalid_audience':
+            await sendDeviceToken(response, 'another-client');
+            return;
+          case 'approved':
+            await sendDeviceToken(response, CLIENT_ID);
+            return;
+        }
       }
       const code = body.get('code') ?? '';
       const pending = codes.get(code);
@@ -105,26 +190,11 @@ export async function startMockOidc(initialIdentity: MockIdentity): Promise<Mock
         sendJson(response, 400, { error: 'invalid_grant', error_description: 'PKCE verification failed' });
         return;
       }
-      const idToken = await new SignJWT({
-        sub: identity.sub,
-        email: identity.email,
-        email_verified: identity.emailVerified ?? true,
-        name: identity.name,
-        ...(identity.picture ? { picture: identity.picture } : {}),
-        groups: identity.groups,
-        nonce: pending.nonce,
-      })
-        .setProtectedHeader({ alg: 'RS256', kid })
-        .setIssuer(issuerUrl)
-        .setAudience(CLIENT_ID)
-        .setIssuedAt()
-        .setExpirationTime('5m')
-        .sign(privateKey);
       sendJson(response, 200, {
         access_token: 'mock-access-token',
         token_type: 'Bearer',
         expires_in: 300,
-        id_token: idToken,
+        id_token: await signIdentityToken(CLIENT_ID, pending.nonce),
       });
       return;
     }
@@ -144,8 +214,17 @@ export async function startMockOidc(initialIdentity: MockIdentity): Promise<Mock
     clientId: CLIENT_ID,
     clientSecret: CLIENT_SECRET,
     redirectUri: MOCK_REDIRECT_URI,
+    get lastDeviceCode() {
+      return DEVICE_CODE;
+    },
+    get tokenRequestCount() {
+      return tokenRequestCount;
+    },
     setIdentity(next: MockIdentity) {
       identity = next;
+    },
+    setDeviceState(next: MockDeviceState) {
+      deviceState = next;
     },
     close() {
       return new Promise<void>((resolve, reject) => {

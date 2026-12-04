@@ -3,6 +3,11 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import {
   ApiErrorSchema,
+  DevicePollExpiredSchema,
+  DevicePollInputSchema,
+  DevicePollResponseSchema,
+  DeviceStartResponseSchema,
+  type DevicePollResponse,
   LogoutResponseSchema,
   MeSchema,
   UpdateMeInputSchema,
@@ -20,6 +25,7 @@ import {
   sessionCookieOptions,
   toAuthUser,
 } from '../auth/session.js';
+import { pollDeviceLogin, startDeviceLogin, type DevicePollOutcome } from '../auth/device-login.js';
 import { openOidcState, safeRedirectPath, sealOidcState } from '../auth/state.js';
 import { provisionUser } from '../auth/provisioning.js';
 import { provisionDevUser } from '../auth/dev.js';
@@ -51,6 +57,26 @@ const membershipProjectKey = async (
     )
     .limit(1);
   return row?.key ?? null;
+};
+
+const devicePollBody = (outcome: DevicePollOutcome): DevicePollResponse => {
+  switch (outcome.kind) {
+    case 'pending':
+    case 'slow_down':
+      return { status: outcome.kind, intervalSeconds: outcome.intervalSeconds };
+    case 'expired':
+    case 'denied':
+      return { status: outcome.kind };
+    case 'consumed':
+      return { status: 'expired' };
+    case 'authorized':
+      return {
+        status: 'authorized',
+        token: outcome.token,
+        expiresAt: outcome.expiresAt.toISOString(),
+        user: outcome.user,
+      };
+  }
 };
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
@@ -138,6 +164,71 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
   );
 
   typed.post(
+    '/api/auth/device/start',
+    {
+      schema: {
+        response: {
+          200: DeviceStartResponseSchema,
+          404: ApiErrorSchema,
+          502: ApiErrorSchema,
+        },
+      },
+    },
+    async () => {
+      if (!deps.oidc) throw new HttpError('NOT_FOUND', 'OIDC is not enabled');
+      return startDeviceLogin({
+        db: deps.db,
+        oidc: deps.oidc,
+        sessionSecret: deps.config.sessionSecret,
+        now: deps.now,
+      });
+    },
+  );
+
+  typed.post(
+    '/api/auth/device/poll',
+    {
+      schema: {
+        body: DevicePollInputSchema,
+        response: {
+          200: DevicePollResponseSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          404: ApiErrorSchema,
+          410: DevicePollExpiredSchema,
+          502: ApiErrorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const oidcConfig = deps.config.oidc;
+      if (!deps.oidc || !oidcConfig) throw new HttpError('NOT_FOUND', 'OIDC is not enabled');
+      const outcome = await pollDeviceLogin(
+        {
+          db: deps.db,
+          oidc: deps.oidc,
+          sessionSecret: deps.config.sessionSecret,
+          adminGroup: oidcConfig.adminGroup,
+          now: deps.now,
+        },
+        request.body.flowId,
+        requestMeta(request),
+      );
+      if (outcome.kind === 'authorized') {
+        await recordAudit(deps.db, {
+          actorKind: 'user',
+          actorId: outcome.user.id,
+          action: 'auth.login',
+          meta: { method: 'device', subject: outcome.subject },
+        });
+      }
+      const body = devicePollBody(outcome);
+      if (outcome.kind === 'consumed') reply.status(410);
+      return body;
+    },
+  );
+
+  typed.post(
     '/api/auth/logout',
     {
       preHandler: [guards.requireUser],
@@ -150,9 +241,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
     },
     async (request, reply) => {
       const user = currentUser(request);
-      const token = request.cookies[SESSION_COOKIE];
-      if (token) await deleteSession(deps.db, token);
-      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      if (request.authToken) await deleteSession(deps.db, request.authToken);
+      if (request.authKind === 'cookie') reply.clearCookie(SESSION_COOKIE, { path: '/' });
       await recordAudit(deps.db, { actorKind: 'user', actorId: user.id, action: 'auth.logout' });
       return { redirectUrl: deps.oidc?.endSessionUrl()?.toString() ?? null };
     },

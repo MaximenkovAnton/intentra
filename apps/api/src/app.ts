@@ -55,6 +55,8 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorateRequest('user', null);
+  app.decorateRequest('authToken', null);
+  app.decorateRequest('authKind', null);
   app.decorateRequest('project', null);
   app.decorateRequest('runner', null);
   registerErrorHandler(app);

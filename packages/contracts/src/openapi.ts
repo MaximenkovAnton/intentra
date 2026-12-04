@@ -2,7 +2,16 @@ import './zod-openapi.js';
 import { OpenApiGeneratorV31, OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 import { ApiErrorSchema } from './errors.js';
-import { LogoutResponseSchema, MeSchema, ThemeSchema, UpdateMeInputSchema } from './auth.js';
+import {
+  DevicePollExpiredSchema,
+  DevicePollInputSchema,
+  DevicePollResponseSchema,
+  DeviceStartResponseSchema,
+  LogoutResponseSchema,
+  MeSchema,
+  ThemeSchema,
+  UpdateMeInputSchema,
+} from './auth.js';
 import {
   CreateProjectInputSchema,
   ProjectListSchema,
@@ -142,6 +151,8 @@ const errorResponse = (description: string) => ({
   content: { 'application/json': { schema: ApiErrorSchema } },
 });
 
+const sessionAuth: Record<string, string[]>[] = [{ session: [] }, { bearerSession: [] }];
+
 export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generateDocument']> {
   const registry = new OpenAPIRegistry();
 
@@ -150,11 +161,16 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     in: 'cookie',
     name: 'intentra_session',
   });
+  registry.registerComponent('securitySchemes', 'bearerSession', { type: 'http', scheme: 'bearer' });
   registry.registerComponent('securitySchemes', 'releasePublish', { type: 'http', scheme: 'bearer' });
   registry.registerComponent('securitySchemes', 'runnerToken', { type: 'http', scheme: 'bearer' });
 
   registry.register('Me', MeSchema);
   registry.register('LogoutResponse', LogoutResponseSchema);
+  registry.register('DeviceStartResponse', DeviceStartResponseSchema);
+  registry.register('DevicePollInput', DevicePollInputSchema);
+  registry.register('DevicePollExpired', DevicePollExpiredSchema);
+  registry.register('DevicePollResponse', DevicePollResponseSchema);
   registry.register('Project', ProjectSchema);
   registry.register('ProjectList', ProjectListSchema);
   registry.register('CreateProjectInput', CreateProjectInputSchema);
@@ -287,10 +303,45 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'post',
+    path: '/api/auth/device/start',
+    tags: ['auth'],
+    summary: 'Start an OIDC device authorization for a browserless client',
+    responses: {
+      200: {
+        description: 'Device flow started; the client polls with flowId',
+        content: { 'application/json': { schema: DeviceStartResponseSchema } },
+      },
+      404: errorResponse('OIDC is not configured'),
+      502: errorResponse('The OIDC provider failed'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/auth/device/poll',
+    tags: ['auth'],
+    summary: 'Poll a device flow; on approval it returns the bearer session token',
+    request: { body: { content: { 'application/json': { schema: DevicePollInputSchema } } } },
+    responses: {
+      200: {
+        description: 'Flow state',
+        content: { 'application/json': { schema: DevicePollResponseSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('The OIDC email cannot be linked to an existing account'),
+      404: errorResponse('Unknown flow or OIDC is not configured'),
+      410: {
+        description: 'The flow was already consumed',
+        content: { 'application/json': { schema: DevicePollExpiredSchema } },
+      },
+      502: errorResponse('The OIDC provider failed'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
     path: '/api/auth/logout',
     tags: ['auth'],
     summary: 'Delete the local session and clear the cookie',
-    security: [{ session: [] }],
+    security: sessionAuth,
     responses: {
       200: {
         description: 'Session deleted; redirectUrl is the RP-initiated logout URL when the IdP supports it',
@@ -304,7 +355,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/auth/me',
     tags: ['auth'],
     summary: 'Current user',
-    security: [{ session: [] }],
+    security: sessionAuth,
     responses: {
       200: { description: 'Current user', content: { 'application/json': { schema: MeSchema } } },
       401: errorResponse('Authentication required'),
@@ -315,7 +366,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/auth/me',
     tags: ['auth'],
     summary: 'Update the profile preferences of the current user',
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { body: { content: { 'application/json': { schema: UpdateMeInputSchema } } } },
     responses: {
       200: { description: 'Updated current user', content: { 'application/json': { schema: MeSchema } } },
@@ -330,7 +381,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/me/context',
     tags: ['read-models'],
     summary: 'Current user with the accessible projects, roles and per-project counts',
-    security: [{ session: [] }],
+    security: sessionAuth,
     responses: {
       200: { description: 'User and project context', content: { 'application/json': { schema: MeContextSchema } } },
       401: errorResponse('Authentication required'),
@@ -341,7 +392,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/today',
     tags: ['read-models'],
     summary: 'Today: what requires the user, work in motion, runners and the accepted-intent week',
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { query: z.object({ project: ProjectKeySchema.optional() }) },
     responses: {
       200: { description: 'Today payload', content: { 'application/json': { schema: TodaySchema } } },
@@ -355,7 +406,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/projects',
     tags: ['projects'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { query: CursorQuery },
     responses: {
       200: { description: 'Projects visible to the user', content: { 'application/json': { schema: ProjectListSchema } } },
@@ -366,7 +417,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/projects',
     tags: ['projects'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { body: { content: { 'application/json': { schema: CreateProjectInputSchema } } } },
     responses: {
       201: { description: 'Created project', content: { 'application/json': { schema: ProjectSchema } } },
@@ -379,7 +430,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/projects/{key}',
     tags: ['projects'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: ProjectParams },
     responses: {
       200: { description: 'Project', content: { 'application/json': { schema: ProjectSchema } } },
@@ -391,7 +442,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'patch',
     path: '/api/projects/{key}',
     tags: ['projects'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: {
       params: ProjectParams,
       body: { content: { 'application/json': { schema: UpdateProjectInputSchema } } },
@@ -407,7 +458,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'delete',
     path: '/api/projects/{key}',
     tags: ['projects'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: ProjectParams },
     responses: {
       204: { description: 'Project archived' },
@@ -420,7 +471,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/projects/{key}/members',
     tags: ['members'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: ProjectParams },
     responses: {
       200: { description: 'Project members', content: { 'application/json': { schema: MemberListSchema } } },
@@ -432,7 +483,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/projects/{key}/members',
     tags: ['members'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: {
       params: ProjectParams,
       body: { content: { 'application/json': { schema: AddMemberInputSchema } } },
@@ -449,7 +500,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'delete',
     path: '/api/projects/{key}/members/{userId}',
     tags: ['members'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: MemberParams },
     responses: {
       204: { description: 'Member removed' },
@@ -462,7 +513,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/runners',
     tags: ['runners'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { query: CursorQuery },
     responses: {
       200: { description: 'Runners visible to the user', content: { 'application/json': { schema: RunnerSummaryListSchema } } },
@@ -473,7 +524,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/projects/{key}/runners',
     tags: ['runners'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Runners bound to one project with their visible active job',
     request: { params: ProjectParams, query: CursorQuery },
     responses: {
@@ -489,7 +540,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/projects/{key}/runners/registration-token',
     tags: ['runners'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Create a one-time runner registration token (TTL 15 minutes)',
     request: { params: ProjectParams },
     responses: {
@@ -514,7 +565,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/runners/{id}/rotate-token',
     tags: ['runners'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: RunnerParams },
     responses: {
       200: { description: 'New runner token, shown once', content: { 'application/json': { schema: RotateRunnerTokenResponseSchema } } },
@@ -526,7 +577,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/runners/{id}',
     tags: ['runners'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Runner detail with the caller-visible active job, artifacts and heartbeat',
     request: { params: RunnerParams },
     responses: {
@@ -539,7 +590,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'patch',
     path: '/api/runners/{id}',
     tags: ['runners'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Rename a runner; the owner only',
     request: {
       params: RunnerParams,
@@ -556,7 +607,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'delete',
     path: '/api/runners/{id}',
     tags: ['runners'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: RunnerParams },
     responses: {
       204: { description: 'Runner revoked' },
@@ -647,7 +698,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'put',
     path: '/api/runners/{id}/update-policy',
     tags: ['runners'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Pin a runner version or disable auto-update',
     request: {
       params: RunnerParams,
@@ -666,7 +717,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/projects/{key}/intents',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: ProjectParams, query: CursorQuery },
     responses: {
       200: { description: 'Intents of the project', content: { 'application/json': { schema: IntentListSchema } } },
@@ -678,7 +729,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/projects/{key}/intents',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Create an intent in draft',
     request: {
       params: ProjectParams,
@@ -695,7 +746,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Intent summaries across the accessible projects',
     request: { query: IntentSummaryQuery },
     responses: {
@@ -712,7 +763,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Intent with its front-office card and open escalations',
     request: { params: IntentParams },
     responses: {
@@ -725,7 +776,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/overview',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Intent overview: stages, active job, last event and the next stage',
     request: { params: IntentParams },
     responses: {
@@ -738,7 +789,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/messages',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Stored message history of the front-office conversation, newest first',
     request: { params: IntentParams, query: CursorQuery },
     responses: {
@@ -751,7 +802,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/intents/{id}/messages',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Post a user message to the front-office conversation',
     request: {
       params: IntentParams,
@@ -769,7 +820,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/intents/{id}/answer',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Answer an escalation; the answer becomes an accepted decision',
     request: {
       params: IntentParams,
@@ -788,7 +839,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/intents/{id}/accept',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Accept a verified intent',
     request: { params: IntentParams },
     responses: {
@@ -802,7 +853,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/intents/{id}/rework',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Send an intent back to build with a reason',
     request: {
       params: IntentParams,
@@ -820,7 +871,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/intents/{id}/cancel',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Cancel the intent',
     request: { params: IntentParams },
     responses: {
@@ -834,7 +885,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/intents/{id}/retry',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Restart intake for a draft intent whose intake failed',
     request: { params: IntentParams },
     responses: {
@@ -848,7 +899,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/intents/{id}/stages/resume',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Resume a blocked stage with a fresh round budget',
     description: 'A blocked spec_critic or review stage has no automated exit; a human decides to run it again.',
     request: { params: IntentParams },
@@ -863,7 +914,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/intents/{id}/spec/accept',
     tags: ['spec'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Accept a spec the critic blocked and continue to the plan',
     description: 'The human is the final arbiter of the spec; open spec findings are kept as waived.',
     request: { params: IntentParams },
@@ -878,7 +929,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/spec',
     tags: ['spec'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Latest spec with its acceptance criteria and definition of done',
     request: { params: IntentParams },
     responses: {
@@ -891,7 +942,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/spec/versions',
     tags: ['spec'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Spec version metadata, newest first, without bodies',
     request: { params: IntentParams },
     responses: {
@@ -904,7 +955,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/findings',
     tags: ['spec'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: IntentParams, query: CursorQuery },
     responses: {
       200: { description: 'Findings, newest first', content: { 'application/json': { schema: FindingListSchema } } },
@@ -916,7 +967,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/plan',
     tags: ['spec'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: IntentParams },
     responses: {
       200: { description: 'Build plan', content: { 'application/json': { schema: PlanSchema } } },
@@ -928,7 +979,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/jobs',
     tags: ['intents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     request: { params: IntentParams, query: CursorQuery },
     responses: {
       200: { description: 'Agent jobs, newest first', content: { 'application/json': { schema: JobListSchema } } },
@@ -940,7 +991,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/evidence',
     tags: ['spec'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Decisions, findings and verdicts behind the intent',
     request: { params: IntentParams },
     responses: {
@@ -975,7 +1026,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/events',
     tags: ['events'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Server-sent events for the user; optionally narrowed to one project',
     request: { query: SseQuerySchema },
     responses: {
@@ -989,7 +1040,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/notifications',
     tags: ['notifications'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Notification inbox, newest first or unread first for the bell',
     request: { query: NotificationsQuerySchema },
     responses: {
@@ -1002,7 +1053,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/notifications/unread-count',
     tags: ['notifications'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Unread notification count of the current user',
     responses: {
       200: {
@@ -1016,7 +1067,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'patch',
     path: '/api/notifications/{id}/read',
     tags: ['notifications'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Mark one notification read; idempotent',
     request: { params: NotificationParams },
     responses: {
@@ -1033,7 +1084,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/notifications/read-all',
     tags: ['notifications'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Mark every unread notification read',
     responses: {
       200: {
@@ -1048,7 +1099,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/projects/{key}/memory/search',
     tags: ['memory'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Hybrid memory search inside one project',
     request: { params: ProjectParams, query: MemorySearchQuerySchema },
     responses: {
@@ -1065,7 +1116,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/projects/{key}/memory/graph',
     tags: ['memory'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Project memory graph, served from Postgres when FalkorDB is degraded',
     request: { params: ProjectParams },
     responses: {
@@ -1080,7 +1131,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/projects/{key}/memory/bundle',
     tags: ['memory'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Project claims with the most recent decisions',
     request: { params: ProjectParams, query: MemoryBundleQuerySchema },
     responses: {
@@ -1094,7 +1145,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/intents/{id}/memory',
     tags: ['memory'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Claims and decisions attached to one intent',
     request: { params: IntentParams },
     responses: {
@@ -1108,7 +1159,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/memory/health',
     tags: ['memory'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Per-service degraded state of the memory backends',
     responses: {
       200: { description: 'Memory service health', content: { 'application/json': { schema: MemoryHealthSchema } } },
@@ -1120,7 +1171,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/search',
     tags: ['search'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Search accessible projects, intents, runners and memory claims',
     request: { query: SearchQuerySchema },
     responses: {
@@ -1134,7 +1185,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/channels',
     tags: ['channels'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Notification channel settings, preferences, quiet hours and push devices',
     responses: {
       200: {
@@ -1148,7 +1199,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'patch',
     path: '/api/channels',
     tags: ['channels'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Update the preference matrix and quiet hours',
     request: { body: { content: { 'application/json': { schema: UpdateChannelSettingsInputSchema } } } },
     responses: {
@@ -1164,7 +1215,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/channels/push/subscriptions',
     tags: ['channels'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Register a Web Push subscription for the caller',
     request: { body: { content: { 'application/json': { schema: PushSubscriptionInputSchema } } } },
     responses: {
@@ -1181,7 +1232,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'delete',
     path: '/api/channels/push/subscriptions/{id}',
     tags: ['channels'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Delete one of the caller push subscriptions',
     request: { params: z.object({ id: IdSchema }) },
     responses: {
@@ -1198,7 +1249,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/channels/telegram/link',
     tags: ['channels'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Issue a single-use Telegram link code',
     responses: {
       200: {
@@ -1213,7 +1264,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'delete',
     path: '/api/channels/telegram/link',
     tags: ['channels'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Unlink the caller Telegram account',
     responses: {
       200: {
@@ -1270,7 +1321,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/admin/agents',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'List the agent catalogue',
     request: { query: CatalogListQuerySchema },
     responses: {
@@ -1284,7 +1335,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/admin/agents',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Create an agent',
     request: { body: { content: { 'application/json': { schema: CreateAgentInputSchema } } } },
     responses: {
@@ -1299,7 +1350,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'patch',
     path: '/api/admin/agents/{id}',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Update an agent; the slug cannot change',
     request: {
       params: AgentParams,
@@ -1318,7 +1369,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'delete',
     path: '/api/admin/agents/{id}',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Delete an agent; the fallback agent is protected',
     request: { params: AgentParams },
     responses: {
@@ -1333,7 +1384,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'delete',
     path: '/api/admin/agents/{id}/skills/{slug}',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Detach a skill from an agent',
     request: { params: AgentSkillParams },
     responses: {
@@ -1347,7 +1398,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/admin/skills',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'List the skill catalogue',
     request: { query: CatalogListQuerySchema },
     responses: {
@@ -1361,7 +1412,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'post',
     path: '/api/admin/skills',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Create a skill',
     request: { body: { content: { 'application/json': { schema: CreateSkillInputSchema } } } },
     responses: {
@@ -1376,7 +1427,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'patch',
     path: '/api/admin/skills/{id}',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Update a skill; the slug cannot change',
     request: {
       params: SkillParams,
@@ -1394,7 +1445,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'delete',
     path: '/api/admin/skills/{id}',
     tags: ['agents'],
-    security: [{ session: [] }],
+    security: sessionAuth,
     summary: 'Delete a skill and its agent bindings',
     request: { params: SkillParams },
     responses: {

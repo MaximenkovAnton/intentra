@@ -7,7 +7,7 @@ import { and, eq } from 'drizzle-orm';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
 import { currentProject, currentUser } from '../auth/rbac.js';
-import { findSession, SESSION_COOKIE, toAuthUser } from '../auth/session.js';
+import { findSession, toAuthUser } from '../auth/session.js';
 import { HttpError } from '../errors.js';
 import { projectMembers } from '../db/schema.js';
 
@@ -35,7 +35,7 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
     async (request, reply) => {
       if (request.query.project !== undefined) await guards.projectAccess('viewer')(request);
       const user = currentUser(request);
-      const token = request.cookies[SESSION_COOKIE];
+      const token = request.authToken;
       if (!token) throw new HttpError('AUTH_REQUIRED', 'Authentication required');
       const lastEventId =
         request.query.lastEventId ??

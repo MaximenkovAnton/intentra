@@ -13,6 +13,10 @@ use crate::util::now_iso;
 pub const RUNNER_BINARY: &str = "intentra-runner";
 #[cfg(windows)]
 pub const RUNNER_BINARY: &str = "intentra-runner.exe";
+#[cfg(unix)]
+pub const CLI_BINARY: &str = "intentra";
+#[cfg(windows)]
+pub const CLI_BINARY: &str = "intentra.exe";
 
 pub const ARCHIVE_STAGING: &str = "update-archive.tmp";
 pub const BINARY_STAGING: &str = "update-binary.tmp";
@@ -332,7 +336,7 @@ fn install_from_archive(
     archive: &[u8],
     staged: &Path,
 ) -> ApplyOutcome {
-    if let Err(error) = extract_runner(archive, staged) {
+    if let Err(error) = extract_invoked_binary(archive, staged) {
         return failed(request.current_version, version, error.to_string());
     }
     if let Err(error) = request.installer.backup() {
@@ -408,12 +412,27 @@ fn cleanup_staging(state_dir: &Path) {
     let _ = std::fs::remove_file(state_dir.join(BINARY_STAGING));
 }
 
-pub fn extract_runner(archive: &[u8], staged: &Path) -> Result<(), ApplyError> {
+pub fn extract_invoked_binary(archive: &[u8], staged: &Path) -> Result<(), ApplyError> {
+    extract_binary(archive, staged, invoked_binary())
+}
+
+fn invoked_binary() -> &'static str {
+    let invoked = std::env::current_exe().ok().and_then(|exe| {
+        exe.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    });
+    match invoked.as_deref() {
+        Some(CLI_BINARY) => CLI_BINARY,
+        _ => RUNNER_BINARY,
+    }
+}
+
+fn extract_binary(archive: &[u8], staged: &Path, binary: &str) -> Result<(), ApplyError> {
     #[cfg(unix)]
-    let binary = extract_tar_gz(archive)?;
+    let bytes = extract_tar_gz(archive, binary)?;
     #[cfg(windows)]
-    let binary = extract_zip(archive)?;
-    write_staged(staged, &binary)
+    let bytes = extract_zip(archive, binary)?;
+    write_staged(staged, &bytes)
 }
 
 fn check_entry_path(path: &Path) -> Result<(), ApplyError> {
@@ -434,14 +453,14 @@ fn check_entry_path(path: &Path) -> Result<(), ApplyError> {
     Ok(())
 }
 
-fn is_runner_binary(path: &Path) -> bool {
+fn is_binary(path: &Path, binary: &str) -> bool {
     path.file_name()
-        .map(|name| name == std::ffi::OsStr::new(RUNNER_BINARY))
+        .map(|name| name == std::ffi::OsStr::new(binary))
         .unwrap_or(false)
 }
 
 #[cfg(unix)]
-fn extract_tar_gz(archive: &[u8]) -> Result<Vec<u8>, ApplyError> {
+fn extract_tar_gz(archive: &[u8], binary: &str) -> Result<Vec<u8>, ApplyError> {
     use std::io::Read;
 
     let decoder = flate2::read::GzDecoder::new(archive);
@@ -457,11 +476,11 @@ fn extract_tar_gz(archive: &[u8]) -> Result<Vec<u8>, ApplyError> {
             .map_err(|error| ApplyError::Archive(error.to_string()))?
             .into_owned();
         check_entry_path(&path)?;
-        if is_runner_binary(&path) {
+        if is_binary(&path, binary) {
             if found.is_some() {
-                return Err(ApplyError::Archive(
-                    "the archive contains the runner binary twice".to_string(),
-                ));
+                return Err(ApplyError::Archive(format!(
+                    "the archive contains the {binary} entry twice"
+                )));
             }
             let mut bytes = Vec::new();
             entry
@@ -470,11 +489,11 @@ fn extract_tar_gz(archive: &[u8]) -> Result<Vec<u8>, ApplyError> {
             found = Some(bytes);
         }
     }
-    found.ok_or_else(|| ApplyError::Archive(format!("the archive has no {RUNNER_BINARY} entry")))
+    found.ok_or_else(|| ApplyError::Archive(format!("the archive has no {binary} entry")))
 }
 
 #[cfg(windows)]
-fn extract_zip(archive: &[u8]) -> Result<Vec<u8>, ApplyError> {
+fn extract_zip(archive: &[u8], binary: &str) -> Result<Vec<u8>, ApplyError> {
     use std::io::Read;
 
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
@@ -487,13 +506,13 @@ fn extract_zip(archive: &[u8]) -> Result<Vec<u8>, ApplyError> {
         let name = entry.name().to_string();
         let path = Path::new(&name);
         check_entry_path(path)?;
-        if entry.is_dir() || !is_runner_binary(path) {
+        if entry.is_dir() || !is_binary(path, binary) {
             continue;
         }
         if found.is_some() {
-            return Err(ApplyError::Archive(
-                "the archive contains the runner binary twice".to_string(),
-            ));
+            return Err(ApplyError::Archive(format!(
+                "the archive contains the {binary} entry twice"
+            )));
         }
         let mut bytes = Vec::new();
         entry
@@ -501,7 +520,7 @@ fn extract_zip(archive: &[u8]) -> Result<Vec<u8>, ApplyError> {
             .map_err(|error| ApplyError::Archive(error.to_string()))?;
         found = Some(bytes);
     }
-    found.ok_or_else(|| ApplyError::Archive(format!("the archive has no {RUNNER_BINARY} entry")))
+    found.ok_or_else(|| ApplyError::Archive(format!("the archive has no {binary} entry")))
 }
 
 fn write_staged(staged: &Path, bytes: &[u8]) -> Result<(), ApplyError> {
@@ -897,7 +916,7 @@ mod tests {
             (ARCHIVE_BINARY, BINARY_BYTES),
             ("notes/README.md", b"docs\n"),
         ]);
-        extract_runner(&bytes, &staged).unwrap();
+        extract_invoked_binary(&bytes, &staged).unwrap();
         assert_eq!(std::fs::read(&staged).unwrap(), BINARY_BYTES);
         #[cfg(unix)]
         {
@@ -906,6 +925,24 @@ mod tests {
                 std::fs::metadata(&staged).unwrap().permissions().mode() & 0o777,
                 0o755
             );
+        }
+    }
+
+    #[test]
+    fn extracts_the_invoked_binary_when_the_archive_carries_both() {
+        let bytes = super::test_support::archive(&[
+            ("intentra", b"cli\n"),
+            ("intentra-runner", b"runner\n"),
+            ("man/intentra.1", b".TH INTENTRA 1\n"),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        for (name, expected) in [
+            ("intentra", b"cli\n".as_slice()),
+            ("intentra-runner", b"runner\n".as_slice()),
+        ] {
+            let staged = dir.path().join(format!("staged-{name}"));
+            extract_binary(&bytes, &staged, name).unwrap();
+            assert_eq!(std::fs::read(&staged).unwrap(), expected, "{name}");
         }
     }
 

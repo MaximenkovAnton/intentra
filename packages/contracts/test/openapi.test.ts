@@ -259,7 +259,7 @@ describe('OpenAPI 3.1 document', () => {
       for (const method of methods) {
         const operation = agentOperation(path, method);
         expect(operation?.tags).toEqual(['agents']);
-        expect(operation?.security).toEqual([{ session: [] }]);
+        expect(operation?.security).toEqual([{ session: [] }, { bearerSession: [] }]);
         for (const [status, response] of Object.entries(operation?.responses ?? {})) {
           if (response === undefined || Number(status) < 400) continue;
           const schema = 'content' in response ? response.content?.['application/json']?.schema : undefined;
@@ -379,6 +379,35 @@ describe('OpenAPI 3.1 document', () => {
   });
 
   it('keeps the committed openapi.json in sync with the generator', () => {
+    const committed = readFileSync(fileURLToPath(new URL('../openapi.json', import.meta.url)), 'utf8');
+    expect(committed).toBe(`${JSON.stringify(document, null, 2)}\n`);
+  });
+
+  it('keeps the generated artifacts in sync with the device endpoints', () => {
+    expect(document.paths?.['/api/auth/device/start']).toBeDefined();
+    expect(document.paths?.['/api/auth/device/poll']).toBeDefined();
+    expect(document.components?.securitySchemes?.bearerSession).toEqual({
+      type: 'http',
+      scheme: 'bearer',
+    });
+    const methods = ['get', 'put', 'post', 'delete', 'patch', 'options', 'head', 'trace'] as const;
+    const operations = Object.values(document.paths ?? {}).flatMap((path) =>
+      methods.flatMap((method) => {
+        const operation = path[method];
+        return operation === undefined ? [] : [operation];
+      }),
+    );
+    const sessionOperations = operations.filter(
+      (operation) =>
+        Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
+    );
+    expect(sessionOperations).toHaveLength(67);
+    for (const operation of sessionOperations) {
+      expect(operation.security).toContainEqual({ bearerSession: [] });
+    }
+    expect(document.paths?.['/api/auth/me']?.get?.security).toEqual([{ session: [] }, { bearerSession: [] }]);
+    const webTypes = read('apps/web/src/api/schema.d.ts');
+    expect(webTypes).toContain('"/api/auth/device/start"');
     const committed = readFileSync(fileURLToPath(new URL('../openapi.json', import.meta.url)), 'utf8');
     expect(committed).toBe(`${JSON.stringify(document, null, 2)}\n`);
   });

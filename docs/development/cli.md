@@ -1,0 +1,386 @@
+# Intentra CLI
+
+`intentra` is the command-line client for the Intentra control plane. It signs in through
+Pocket ID without a browser on the client machine, covers the user contour (auth, projects, the
+intent lifecycle, runners, today/search/notifications and memory reads), and keeps the existing
+runner daemon commands under `intentra daemon`. `intentra-runner` stays as an alias for that
+group.
+
+The binary is the reference. `intentra help <command>` prints one command,
+`intentra help <topic>` prints a topic, `intentra schema` prints the machine catalogue as JSON,
+and `intentra agent-guide` prints a walkthrough for an agent. This page covers one-time setup,
+the first session, the command groups, output, exit codes and the named gaps.
+
+## Install
+
+Releases are built from a `vX.Y.Z` tag and published on GitHub Releases. One archive per target
+holds both binaries, the licence, the man pages and the shell completions:
+
+```text
+intentra-<version>-x86_64-unknown-linux-gnu.tar.gz
+intentra-<version>-aarch64-unknown-linux-gnu.tar.gz
+intentra-<version>-x86_64-apple-darwin.tar.gz
+intentra-<version>-aarch64-apple-darwin.tar.gz
+intentra-<version>-x86_64-pc-windows-msvc.zip
+```
+
+1. Download the archive for the host and verify its `.sha256` file. The release procedure and
+   the checksum command are in [`docs/operations/releases.md`](../operations/releases.md).
+2. Extract the archive and put `intentra` on `PATH`. Keep `intentra-runner` if an existing
+   script calls the daemon under the old name.
+3. Run `intentra --version` and `intentra help`. The first prints `intentra <version>`, the
+   second prints the command groups and the first steps.
+
+To build from source instead:
+
+```bash
+cargo build --release --locked --package intentra-runner
+target/release/intentra --version
+```
+
+The release build bakes the control-plane origin from the repository variable `CENTER_URL` into
+`intentra` as its default server. `INTENTRA_DEFAULT_SERVER` replaces that value at build time.
+When no origin is baked in, pass `--server` or set `INTENTRA_SERVER`.
+
+`intentra` updates itself the same way the daemon does. `intentra daemon update --apply`
+replaces the binary that was invoked, so `intentra-runner update` keeps the legacy binary and
+`intentra daemon update` keeps the CLI. Configuration, channels, pinning and rollback are in
+[`docs/operations/updates.md`](../operations/updates.md).
+
+## First login
+
+The CLI uses the OIDC device authorization grant. The machine that runs it needs no browser; the
+approval happens on a phone or another computer.
+
+1. Run `intentra auth login --server https://intentra.example`. Without `--server` the CLI uses
+   `INTENTRA_SERVER`, the current host in `~/.intentra/cli.json`, the daemon config
+   `server_url`, or the baked default, in that order. With no server at all the command exits 3.
+2. Open the verification URI that the command prints to stderr, enter the user code, and approve
+   the request in Pocket ID.
+3. Wait for the command to finish. It polls the API at the interval the server returns and
+   stores the session in `~/.intentra/cli.json` when the request is approved: mode `0600` on
+   Unix and a protected ACL on Windows. A denied or expired request exits 4 and stores nothing.
+
+Signing in to a second server adds its host entry and makes it current. The first host keeps its
+token, and `--server` selects one host for a single command. The token is never printed, and
+there is no `--token` flag because it would appear in the process list.
+
+A session lasts 14 days and is renewed on use while less than 13 days remain. When stdin and
+stdout are both terminals and the token came from `cli.json`, the CLI runs the device login once
+when the stored token gets a `401` and retries the command. Otherwise, or with `INTENTRA_TOKEN`, a
+`401` exits 4 and the script must sign in again.
+
+```bash
+intentra auth status
+intentra whoami
+intentra auth logout
+```
+
+`auth status` prints the server, email, name and stored expiry. `whoami` prints the `Me` object
+from `GET /api/auth/me`. `auth logout` revokes the current host's session, removes that host
+from `cli.json`, and keeps the other hosts. With `INTENTRA_TOKEN` set, logout revokes the
+environment token and leaves the file unchanged.
+
+## Choose a project
+
+Project-scoped commands default to the active project. The choice is stored on the server, so the
+web UI and every machine read the same project.
+
+```bash
+intentra use demo
+intentra context
+intentra projects list --output plain
+```
+
+`intentra use <project-key>` sends `PATCH /api/auth/me` with
+`{"activeProject":"<project-key>"}`. `intentra context` reads it back from
+`GET /api/auth/me`; it prints `null` when no project is selected. `--project <key>` overrides
+the stored choice for one command. A project the account cannot access exits 4.
+
+## Global options
+
+| Option | Effect |
+| --- | --- |
+| `--server <URL>` | API server for this command. It overrides `INTENTRA_SERVER` and the stored host. |
+| `--project <KEY>` | Project for this command. It overrides the active project. |
+| `--output <auto\|json\|table\|plain\|ndjson>` | Output renderer. The default is `auto`. |
+| `--json` | Same as `--output json`. |
+| `--yes` | Answer yes to a destructive prompt. Required unless stdin and stdout are both terminals. |
+| `--verbose` | Enable debug logs for the daemon commands. |
+| `--no-color` | Never colourise. `NO_COLOR` has the same effect. |
+| `--help` | Print help for the command and exit 0. |
+| `--version` | Print `intentra <version>` and exit 0. It is a top-level option. |
+
+Environment variables:
+
+| Variable | Effect |
+| --- | --- |
+| `INTENTRA_SERVER` | API server, used when `--server` is absent. |
+| `INTENTRA_TOKEN` | Bearer session for this process. It replaces the stored token and is never written to disk. |
+| `INTENTRA_CONFIG` | Daemon config path, used by the `daemon` group. |
+| `INTENTRA_DEFAULT_SERVER` | Compile-time default server. It wins over `CENTER_URL` when both are set. |
+| `NO_COLOR` | Remove colour, same as `--no-color`. |
+
+`INTENTRA_TOKEN` is the supported way to run the CLI from CI or an agent process. It must be a
+session token from the device flow; the CLI does not mint tokens from the environment.
+
+## Command reference
+
+`intentra help <command>` prints one command's summary, long description, examples, exit codes
+and related topics. `<command> --help` adds the usage line, the positional arguments and the
+options. A command path is one argument, so quote every path with more than one word:
+`intentra help "intents answer"`. `intentra schema` is the machine form and also carries each
+command's output note and plain field.
+
+### Auth, identity and configuration
+
+| Command | What it does |
+| --- | --- |
+| `auth login [--server URL] [--project KEY]` | Run the device flow. `--project` also sets the active project after approval. |
+| `auth logout` | Revoke the selected host's session and remove its stored token. |
+| `auth status` | Read `GET /api/auth/me` and print server, email, name and stored expiry. |
+| `whoami` | Print the `Me` object. |
+| `config show` | Print the resolved server and its source (`flag`, `env`, `current`, `daemon` or `baked`). It reads no network. |
+| `doctor` | Check the server, the token source and one `GET /api/auth/me`. Prints `{ok, checks}`. Exit 1 on a failed check, 4 on auth failure. |
+| `use <project-key>` | Set the active project on the server. |
+| `context` | Print the server and the active project key, or `null`. |
+
+`intentra doctor` checks the CLI configuration and the session. `intentra daemon doctor` checks
+the runner daemon config, token permissions, git and workspaces.
+
+### Projects
+
+| Command | What it does |
+| --- | --- |
+| `projects list` | List the projects the account can access. The table shows key, name, id and createdAt; `--output plain` prints one key per line. |
+| `projects show [--project KEY]` | Print the selected project. |
+| `projects create --key KEY --name NAME [--description TEXT] [--repo-url URL] [--default-branch BRANCH]` | Create a project. The creator becomes its owner. |
+| `projects update [--project KEY] [--name NAME] [--description TEXT] [--repo-url URL] [--default-branch BRANCH]` | Change the fields whose flags are given. With no field it exits 2. |
+| `projects archive [--project KEY] [--yes]` | Set `archivedAt`. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. |
+| `projects members list [--project KEY]` | List members with email, name, role and userId. |
+| `projects members add [--project KEY] --email EMAIL [--role viewer\|editor\|owner]` | Add a member. The role defaults to viewer. |
+| `projects members remove [--project KEY] USER_ID [--yes]` | Remove a member. Removing the last owner exits 7. |
+
+### Intents
+
+| Command | What it does |
+| --- | --- |
+| `intents list [--project KEY]` | List the intents of the active project with id, status, stage, title and last activity. |
+| `intents show INTENT_ID` | Print the intent, its card, participants and open escalations with their option ids. |
+| `intents create --title TITLE (--statement TEXT \| --file PATH)` | Create an intent. Pass exactly one statement source; `--file -` reads stdin. |
+| `intents messages INTENT_ID` | Print the conversation with role, body and createdAt. |
+| `intents message INTENT_ID --body TEXT` | Post one message to the intent. |
+| `intents answer INTENT_ID --escalation ID (--option OPTION_ID \| --text ANSWER)` | Answer one open escalation. Pass exactly one of `--option` and `--text`. |
+| `intents spec INTENT_ID` | Print the agreed specification with its requirements and DoD rows. |
+| `intents spec-accept INTENT_ID` | Accept the specification. The caller must be an owner. |
+| `intents spec-versions INTENT_ID` | Print the specification history with status, sha256, requirement count and DoD row count. |
+| `intents findings INTENT_ID` | Print the review findings with id, severity, class, status and acceptance criterion. |
+| `intents plan INTENT_ID` | Print the plan tasks with their dependencies, paths and acceptance criteria. |
+| `intents jobs INTENT_ID` | Print the jobs with id, status, attempt and timestamps. `--json` includes payload and result. |
+| `intents evidence INTENT_ID` | Print decisions, findings, verdicts, stages, jobs, gates, metrics and the acceptance summary. |
+| `intents overview INTENT_ID` | Print the intent, its stages, the active job, the last event and the next stage. |
+| `intents accept INTENT_ID [--yes]` | Accept the intent. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. A blocking finding exits 7. |
+| `intents rework INTENT_ID --reason TEXT [--target build\|plan]` | Send the intent back. The target defaults to build. |
+| `intents cancel INTENT_ID [--yes]` | Cancel the intent. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. |
+| `intents retry INTENT_ID` | Retry the failed stage. |
+| `intents resume INTENT_ID` | Resume the paused stage. |
+| `intents wait INTENT_ID [--status STATUS] [--stage STAGE] [--terminal] [--timeout SECONDS]` | Poll every 500 ms until one requested condition appears. On timeout it exits 7. |
+| `intents watch [--project KEY]` | Stream `GET /api/events` for the project as one JSON event per line until interrupted. |
+
+`wait` accepts the intent statuses `draft`, `clarifying`, `specified`, `critiqued`, `planned`,
+`building`, `verifying`, `awaiting_acceptance`, `accepted`, `rejected` and `cancelled`, and the
+stage kinds `intake`, `spec`, `spec_critic`, `plan`, `build`, `review`, `verify` and `accept`.
+`--terminal` stops on accepted, rejected or cancelled. A `409` or `410` exits 7, which means the
+intent changed between the read and the write; read it again before answering.
+
+### Runners
+
+| Command | What it does |
+| --- | --- |
+| `runners list [--project KEY] [--all] [--cursor CURSOR] [--limit N]` | List the project's runners, or every runner the account can see with `--all`. |
+| `runners show RUNNER_ID` | Print the runner, its owner, projects, jobs, heartbeat, branch, commit, pull request URL and diff summary. |
+| `runners registration-token [--project KEY] [--yes]` | Issue a one-time token for a new machine. It expires after 15 minutes. |
+| `runners rotate-token RUNNER_ID [--yes]` | Replace the runner token and print the new one. The old token stops working immediately. |
+| `runners update-policy RUNNER_ID [--pinned-version VERSION] [--auto-update]` | Set the version pin and the auto-update flag. Without `--pinned-version` the pin is cleared. |
+| `runners delete RUNNER_ID [--yes]` | Revoke the runner. Its project bindings stay and it remains listed with status `revoked`. |
+
+### Today, search, notifications and memory
+
+| Command | What it does |
+| --- | --- |
+| `today [--project KEY]` | Print the open escalations, intents awaiting acceptance, intents in motion, runners and the acceptance week. |
+| `search QUERY [--limit N]` | Search intents, projects, runners and memory. The query must be 2 to 200 characters; the limit is 1 to 50. |
+| `notifications list [--unread] [--sort newest\|unread_first] [--cursor CURSOR] [--limit N]` | List the account's notifications. |
+| `notifications unread-count` | Print the unread count. |
+| `notifications read NOTIFICATION_ID` | Mark one notification read. |
+| `notifications read-all` | Mark every notification read. |
+| `memory search QUERY [--project KEY] [--kind KIND] [--limit N]` | Search the project memory. The limit is 1 to 50. |
+| `memory graph [--project KEY]` | Print the memory graph nodes, edges, updatedAt and degraded state. |
+| `memory health` | Print whether the memory layer is degraded and the state of FalkorDB, Qdrant and Ollama. |
+
+The memory commands are read-only. They do not create claims or change the graph.
+
+### Daemon
+
+| Command | What it does |
+| --- | --- |
+| `daemon register --server URL --token TOKEN --name NAME` | Register this machine, store the runner token at `~/.intentra/token` and print runnerId and tokenPath. `--server` accepts the runner WebSocket URL (`wss://<host>/api/runners/ws`) or the control-plane origin. |
+| `daemon start [--config PATH]` | Connect to the control plane, serve the MCP listener on loopback and accept jobs. It runs in the foreground and stops on SIGINT or SIGTERM. |
+| `daemon status [--config PATH]` | Read the state file and print running, version, pid, startedAt, serverUrl and mcpAddr. Without a state file it exits 5. |
+| `daemon doctor [--config PATH]` | Check server_url, concurrency, the runner token and its permissions, git, every allow_root, every workspace and the state file. |
+| `daemon mcp --job JOB_ID --socket ADDR` | Serve the MCP tools for one job over stdio. `INTENTRA_JOB_TOKEN` is required. |
+| `daemon update [--apply] [--yes]` | Ask the centre for a newer release. `--apply` installs it, refuses while the daemon runs, and needs `--yes` unless stdin and stdout are both terminals. |
+
+`intentra daemon register` takes its own required `--server` because it registers the runner, not
+the CLI. It accepts `wss://`, `ws://`, `https://` or `http://` and maps the URL to the
+control-plane origin. The other daemon commands read `server_url` from
+`~/.intentra/config.toml` and ignore the global `--server`. `INTENTRA_CONFIG` or `--config`
+replaces the config path.
+
+`intentra-runner` routes its arguments to the daemon group, so `intentra-runner start` and
+`intentra daemon start` are the same command; its `--version` and `--help` describe that group.
+`intentra-runner update --apply` and `intentra daemon update --apply` are equivalent, and each
+replaces the binary that was invoked.
+
+### Help, agent use and the shell
+
+| Command | What it does |
+| --- | --- |
+| `help` | Print the overview: usage, command groups, global options and first steps. |
+| `help COMMAND` | Print one command's summary, description, examples, exit codes and related topics. Quote every path with more than one word: `help "intents answer"`. |
+| `help TOPIC` | Print one topic: `auth`, `projects`, `intents`, `runners`, `read-models`, `daemon`, `output`, `exit-codes`, `scripting`, `agent` or `repl`. |
+| `help --json` | Print the whole catalogue as JSON. |
+| `schema` | Print the machine catalogue as one JSON object. The bytes equal `help --json`. |
+| `agent-guide` | Print the markdown walkthrough from a fresh machine to an accepted intent. |
+| `completions SHELL` | Write a completion script for `bash`, `zsh`, `fish`, `powershell` or `elvish`. |
+| `man [--output DIR]` | Write one roff man page per command plus `intentra.1`. The default directory is `./man`. |
+| `shell` | Start the interactive shell. |
+
+`<command> --help` prints the same description, examples, exit codes and related topics as
+`intentra help <command>`, plus the usage line, the positional arguments and the options.
+
+## Output modes
+
+`--output auto` prints a table on a terminal and JSON when stdout is piped, so a script that
+pipes the CLI needs no flag to get JSON. `--json` is the same as `--output json`.
+
+| Mode | Behaviour |
+| --- | --- |
+| `auto` | Table on a TTY, JSON otherwise. |
+| `json` | One JSON value for a single result, one JSON array for a list. Stable for scripts. |
+| `table` | `key  value` lines for one object, an upper-case header with two spaces between columns for a list. |
+| `plain` | One value per line from the command's plain field. A null value prints an empty line. |
+| `ndjson` | One JSON object per line for lists and for `intents watch`. |
+
+A failure writes one `{"error":{"code":"<CODE>","message":"<MESSAGE>"}}` line to stderr in JSON
+mode and `error: <message>` in text mode. stdout stays empty. Colour appears only on a terminal,
+and `NO_COLOR` or `--no-color` removes it.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | success |
+| 1 | failure |
+| 2 | usage |
+| 3 | config |
+| 4 | auth or permission |
+| 5 | daemon not running |
+| 6 | not found |
+| 7 | conflict or wrong state |
+| 8 | validation or server error |
+
+`1` covers a transport error, `429` and every `5xx`. `2` covers an unknown command, topic or
+option, and a destructive command without `--yes` when stdin or stdout is not a terminal. `3`
+covers a missing or invalid `cli.json` or daemon `config.toml`, an unreadable token file, and a
+token file that is not private: a mode other than `0600` on Unix, or a DACL that is not protected
+on Windows. `4` covers `401`, `403` and a disabled device login. `6` covers `404`. `7` covers `409`
+and `410`. `8` covers `400` and `422`.
+
+## Scripts and agents
+
+Piped stdout is JSON, so a script parses it without a flag:
+
+```bash
+intentra whoami --output json | jq -r .email
+intentra intents list --output json | jq -r '.[].id'
+intentra projects list --output plain
+```
+
+Set `INTENTRA_TOKEN` and `INTENTRA_SERVER` to skip the config file. Check the exit code instead of
+parsing stderr. Destructive commands confirm only when stdin and stdout are both terminals;
+otherwise they need `--yes`. Scripts should not use the REPL.
+
+An agent reads the catalogue instead of this page:
+
+```bash
+intentra schema > catalogue.json
+intentra help "intents answer"
+intentra agent-guide
+```
+
+The walkthrough uses `intentra auth login` and `intentra whoami` to prove the session,
+`intentra use` to select a project, then the `intentra intents` commands to create an intent,
+answer escalations, follow the stage over `GET /api/events`, read evidence and accept or rework.
+Parse JSON with `--output json` and branch on the exit code.
+
+## REPL
+
+`intentra shell` starts an interactive session over the same command tree.
+
+On a terminal the prompt is `intentra> `. History is saved in `~/.intentra/repl_history`, and Tab
+completes command names from the command tree. `help` prints the overview, `clear` clears the
+screen, and `exit` or `quit` ends the session.
+
+When stdin or stdout is not a terminal, the same lines run without a line editor. `help` or `?`
+prints the overview, `clear` does nothing, a failed command prints its error and the shell keeps
+going, and the process exits 0 at end of input:
+
+```bash
+printf 'whoami\nintents list --output plain\n' | intentra shell
+```
+
+The REPL splits a line on whitespace and does not parse quotes. Run a command that needs an
+argument with spaces outside the REPL, or use a form without spaces.
+
+## Completions and man pages
+
+Generate the completion script for the shell you use:
+
+```bash
+intentra completions bash > /etc/bash_completion.d/intentra
+intentra completions zsh > ~/.zfunc/_intentra
+intentra completions fish > ~/.config/fish/completions/intentra.fish
+```
+
+The release archive already contains `completions/intentra.bash`, `intentra.zsh` and
+`intentra.fish`, plus one man page per command under `man/`. The binary also generates completion
+scripts for PowerShell and elvish.
+
+`intentra man` writes into `./man`; `intentra man --output DIR` writes into `DIR`. In this one
+command `--output` is a directory, not the render mode. A directory that cannot be created exits
+1, and an unknown option exits 2.
+
+## Not in the CLI
+
+These surfaces stay in the web UI or behind the administrator token. The CLI does not promise
+them:
+
+- The agent and skill catalogue administered at `/api/admin/agents*` and `/api/admin/skills*`.
+- Release publishing and yank. The release token is an administrator action.
+- Notification channel settings and web push subscriptions (`/api/channels*`). The CLI reads
+  notifications but does not configure delivery.
+- Memory claim writes. `memory search`, `graph` and `health` are read-only.
+- A full-screen or TUI client, and a browser loopback login. If the Pocket ID client does not
+  allow the device grant, `auth login` fails with an auth error and the loopback flow remains a
+  follow-up.
+- Paging through every project page: `projects list` prints the page the server returns.
+- A per-intent event filter: `intents watch` streams the project's events.
+
+## Related documentation
+
+- [`docs/architecture/overview.md`](../architecture/overview.md) for the component map.
+- [`docs/operations/releases.md`](../operations/releases.md) for release archives and checksums.
+- [`docs/operations/updates.md`](../operations/updates.md) for self-update, channels and rollback.
+- [`docs/development/commands.md`](commands.md) for repository scripts and the Rust gates.
+- [`docs/adr/0013-cli-client.md`](../adr/0013-cli-client.md) for the CLI decisions.

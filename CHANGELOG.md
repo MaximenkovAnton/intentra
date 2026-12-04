@@ -9,6 +9,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `intentra`, a command-line client for the control plane: OIDC device-code login with a
+  long-lived bearer session, projects, the full intent lifecycle, runners,
+  today/search/notifications, read-only memory, and layered help (`help`, `schema`,
+  `agent-guide`), a REPL and generated completions and man pages. The daemon commands move under
+  `intentra daemon`; `intentra-runner` stays as a compatibility alias. Install, command
+  reference and gaps: [docs/development/cli.md](docs/development/cli.md); decisions:
+  [ADR-0013](docs/adr/0013-cli-client.md).
 - Writing guides in the seeded catalogue: the skills `writing-ru` and `writing-en` are attached to
   every agent, so a job's skill catalogue carries the rules for Russian text a human reads (chat
   replies, questions, status reports) and for English text on disk (commit messages, MR/PR

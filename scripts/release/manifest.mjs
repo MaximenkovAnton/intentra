@@ -87,7 +87,7 @@ const assetsDir = resolve(values.assets);
 const outDir = resolve(values.out ?? assetsDir);
 
 const assets = TARGETS.map((target) => {
-  const fileName = `intentra-runner-${version}-${target}${target === 'x86_64-pc-windows-msvc' ? '.zip' : '.tar.gz'}`;
+  const fileName = `intentra-${version}-${target}${target === 'x86_64-pc-windows-msvc' ? '.zip' : '.tar.gz'}`;
   const path = join(assetsDir, fileName);
   if (!existsSync(path)) fail(`missing asset ${path}; run scripts/release/package.sh ${target}`);
   return {
