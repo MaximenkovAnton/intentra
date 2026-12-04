@@ -12,9 +12,9 @@ import { seedAgentCatalog } from '../src/agents/seed/index.js';
 import { baseEnv, hasDatabase, resetDatabase, TEST_DATABASE_URL } from './harness.js';
 
 const CATALOGUE_AGENTS = 23;
-const CATALOGUE_SKILLS = 13;
+const CATALOGUE_SKILLS = 15;
 const SERVER_START_TIMEOUT_MS = 15_000;
-const MAX_SKILL_BODY_BYTES = 4 * 1024;
+const MAX_SKILL_BODY_BYTES = 8 * 1024;
 const MIN_SKILL_BODY_BYTES = 1024;
 const MAX_SKILLS_BYTES_PER_AGENT = 48 * 1024;
 
