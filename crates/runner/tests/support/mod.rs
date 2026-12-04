@@ -399,6 +399,22 @@ pub fn write_private(path: &Path, bytes: &[u8]) {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
             .expect("set mode 0600");
     }
+    #[cfg(windows)]
+    restrict_to_owner(path);
+}
+
+/// The CLI refuses a token file whose DACL inherits from the parent directory.
+/// Give the fixture the same protected, owner-only DACL the CLI writes itself.
+#[cfg(windows)]
+fn restrict_to_owner(path: &Path) {
+    let user = std::env::var("USERNAME").expect("USERNAME is set on Windows");
+    let status = std::process::Command::new("icacls")
+        .arg(path)
+        .args(["/inheritance:r", "/grant:r"])
+        .arg(format!("{user}:F"))
+        .status()
+        .expect("run icacls to protect the token file");
+    assert!(status.success(), "icacls must protect {}", path.display());
 }
 
 pub fn write_runner_token(path: &Path) {
