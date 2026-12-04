@@ -22,6 +22,7 @@ import { dodRows, intents, jobs, requirements, specs } from '../src/db/schema.js
 import { startVerify } from '../src/orchestrator/flow.js';
 import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
 import { createLogger } from '../src/logger.js';
+import { TASK_WORKFLOWS } from '../src/workflows/catalog.js';
 
 const TASK: PlanTask = {
   id: 'api',
@@ -34,6 +35,10 @@ const TASK: PlanTask = {
 };
 
 const CARD: IntentCard = {
+  kind: 'feature',
+  purpose: 'Ship a reviewed spec from a conversation.',
+  expectedOutcome: 'A spec with AC ids and a DoD row for every criterion.',
+  alternatives: ['write the spec by hand', 'skip the critic'],
   objective: 'Give a product owner a reviewed spec from a conversation.',
   users: ['product owner', 'engineer'],
   jobs: ['turn an intent into a spec', 'review the spec without a human'],
@@ -85,6 +90,32 @@ describe('prompt templates', () => {
     expect(prompt).toContain('### Decisions');
     expect(prompt).not.toContain('## Capabilities\n(none)');
     expect(prompt).toMatchSnapshot();
+  });
+
+  it('renders the four new card fields in the front-office prompt', () => {
+    const prompt = frontOfficePrompt({
+      title: 'Fix the endpoint',
+      statement: 'The endpoint returns 500',
+      messages: [],
+      contextPack: PACK,
+      previousCard: {
+        ...CARD,
+        kind: 'bugfix',
+        purpose: 'Ship the fix',
+        expectedOutcome: 'No 500',
+        alternatives: ['patch', 'rewrite'],
+      },
+    });
+    for (const token of ['"kind"', '"purpose"', '"expectedOutcome"', '"alternatives"']) {
+      expect(prompt).toContain(token);
+    }
+    for (const kind of ['feature', 'bugfix', 'quick-fix', 'research', 'project-setup']) {
+      expect(prompt).toContain(kind);
+    }
+    expect(prompt).toContain('Kind: bugfix');
+    expect(prompt).toContain('Purpose: Ship the fix');
+    expect(prompt).toContain('Expected outcome: No 500');
+    expect(prompt).toContain('Alternatives: patch; rewrite');
   });
 
   it('renders the spec writer prompt from an intent card and revises the previous spec', () => {
@@ -221,6 +252,15 @@ describe('prompt templates', () => {
     expect(prompt).toContain('commit abc1234');
     expect(prompt).toContain('## Human rework request');
     expect(prompt).toContain('The phone header still overlaps the content');
+  });
+
+  it('asks the planner for a task workflow from the catalog', () => {
+    const prompt = planPrompt('# Spec', ['AC-1']);
+    expect(prompt).toContain(
+      'Choose workflow only from this list: feature-delivery, quick-fix, bugfix, test-authoring, research, docs.',
+    );
+    expect(prompt).toContain('"workflow":"feature-delivery"');
+    expect(prompt).toContain(TASK_WORKFLOWS.map((item) => item.id).join(', '));
   });
 
   it('plan revises the previous plan with its findings', () => {

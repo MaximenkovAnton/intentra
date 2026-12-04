@@ -136,6 +136,7 @@ describe('front office contracts', () => {
     title: 'Хранить интенты',
     statement: 'Нужно хранить интенты.',
     status: 'clarifying' as const,
+    workflowId: null,
     createdBy: id,
     createdAt: '2026-01-01T00:00:00.000Z',
     acceptedAt: null,

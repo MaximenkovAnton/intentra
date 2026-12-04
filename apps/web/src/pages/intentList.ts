@@ -25,6 +25,7 @@ const GROUP_BY_STATUS: Record<IntentStatus, IntentGroup> = {
   accepted: "done",
   rejected: "done",
   cancelled: "done",
+  dropped: "done",
 }
 
 export const groupOf = (status: IntentStatus): IntentGroup => GROUP_BY_STATUS[status]
@@ -81,6 +82,11 @@ const PHASE_BEFORE: Record<StageKindValue, number> = {
   review: 3,
   verify: 7,
   accept: 8,
+  discuss: 0,
+  research: 1,
+  reproduce: 1,
+  tests: 3,
+  docs: 3,
 }
 
 const PHASE_DONE: Record<StageKindValue, number> = {
@@ -92,6 +98,11 @@ const PHASE_DONE: Record<StageKindValue, number> = {
   review: 7,
   verify: 8,
   accept: 9,
+  discuss: 0,
+  research: 2,
+  reproduce: 2,
+  tests: 7,
+  docs: 7,
 }
 
 const dots = (done: number, live: number | null): ProgressDotState[] =>

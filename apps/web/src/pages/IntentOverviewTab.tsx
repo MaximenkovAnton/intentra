@@ -12,7 +12,7 @@ import { Sheet } from "../ui/primitives/Sheet"
 import { Skeleton } from "../ui/primitives/Skeleton"
 import { intentTimeInState, nextRailKind, projectRole, taskState } from "./intentWorkspace"
 
-const stageLabelKey = (kind: StageKindValue): string =>
+export const stageLabelKey = (kind: StageKindValue): string =>
   `intent.rail.nodes.${kind === "verify" ? "review" : kind}`
 
 export const IntentOverviewTab = ({ intentId }: { intentId: string }) => {

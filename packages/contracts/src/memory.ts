@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { IdSchema, IsoDateSchema } from './common.js';
 import { DecisionSchema } from './decision.js';
+import { StageKindSchema } from './job.js';
 
 export const MemoryNodeKindSchema = z.enum([
   'intent',
@@ -162,16 +163,7 @@ export const MemoryHealthSchema = z.object({
 });
 export type MemoryHealth = z.infer<typeof MemoryHealthSchema>;
 
-export const MemoryStageSchema = z.enum([
-  'intake',
-  'spec',
-  'spec_critic',
-  'plan',
-  'build',
-  'review',
-  'verify',
-  'accept',
-]);
+export const MemoryStageSchema = StageKindSchema;
 export type MemoryStage = z.infer<typeof MemoryStageSchema>;
 
 export const ContextPackQuerySchema = z.object({

@@ -25,6 +25,7 @@ import { registerChannelRoutes } from './routes/channels.js';
 import { registerTelegramWebhookRoutes } from './routes/telegram-webhook.js';
 import { registerEmailUnsubscribeRoutes } from './routes/email-unsubscribe.js';
 import { registerReadModelRoutes } from './routes/read-models.js';
+import { registerWorkflowRoutes } from './routes/workflows.js';
 import { createOrchestrator } from './orchestrator/service.js';
 
 export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstance> {
@@ -93,6 +94,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   registerOpenApiRoute(app);
   registerAuthRoutes(app, deps, guards);
   registerReadModelRoutes(app, deps, guards);
+  registerWorkflowRoutes(app, guards);
   registerNotificationRoutes(app, deps, guards);
   registerChannelRoutes(app, deps, guards);
   registerTelegramWebhookRoutes(app, deps);

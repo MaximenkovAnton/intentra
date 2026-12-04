@@ -165,6 +165,7 @@ const intent = {
   title: 'Alpha rollout',
   statement: 'Roll out alpha',
   status: 'awaiting_acceptance',
+  workflowId: null,
   createdBy: USER_ID,
   createdAt: '2026-11-22T22:30:00.000Z',
   acceptedAt: null,

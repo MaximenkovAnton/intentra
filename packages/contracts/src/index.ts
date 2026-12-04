@@ -14,6 +14,7 @@ export * from './escalation.js';
 export * from './decision.js';
 export * from './finding.js';
 export * from './plan.js';
+export * from './workflow.js';
 export * from './evidence.js';
 export * from './job.js';
 export * from './agent.js';

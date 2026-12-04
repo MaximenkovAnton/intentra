@@ -33,6 +33,7 @@ import {
 } from '../db/schema.js';
 import { applyVerifyReport } from '../intents/acceptance.js';
 import { readArtifactMeta, writeArtifact } from '../intents/artifacts.js';
+import { readStoredCard } from '../intents/card.js';
 import {
   INTENT_CARD_ARTIFACT,
   PLAN_CRITIC_ROLE,
@@ -169,9 +170,7 @@ const acIdsOf = async (deps: OrchestratorDeps, intentId: string): Promise<readon
 
 const loadCard = async (deps: OrchestratorDeps, intentId: string): Promise<IntentCard | null> => {
   const meta = await readArtifactMeta(deps.db, intentId, INTENT_CARD_ARTIFACT);
-  if (meta === null) return null;
-  const parsed = IntentCardSchema.safeParse(meta);
-  return parsed.success ? parsed.data : null;
+  return readStoredCard(meta);
 };
 
 const latestSpecMd = async (deps: OrchestratorDeps, intentId: string): Promise<string | null> => {
@@ -1119,9 +1118,6 @@ const stageVerdictDecisions = async (
   return byJob;
 };
 
-const intentTerminal = (status: IntentStatus): boolean =>
-  status === 'accepted' || status === 'rejected' || status === 'cancelled';
-
 async function onIntakeResult(
   deps: OrchestratorDeps,
   job: JobRow,
@@ -1410,7 +1406,7 @@ export async function onJobResult(
   error?: string,
 ): Promise<void> {
   const intent = await reload(deps, job.intentId);
-  if (intentTerminal(intent.status)) return;
+  if (isTerminalStatus(intent.status)) return;
   if (job.status !== 'offered' && job.status !== 'running') return;
   const stage = await loadStage(deps.db, job.stageId);
   if (!stage || (stage.status !== 'pending' && stage.status !== 'running')) return;

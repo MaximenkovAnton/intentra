@@ -38,6 +38,7 @@ import type {
   Theme,
   UpdateStatus,
   VerdictDecision,
+  WorkflowId,
 } from '@intentra/contracts';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
@@ -269,6 +270,7 @@ export const intents = pgTable(
     title: text('title').notNull(),
     statement: text('statement').notNull(),
     status: text('status').$type<IntentStatus>().notNull().default('draft'),
+    workflowId: text('workflow_id').$type<WorkflowId>(),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
@@ -453,6 +455,34 @@ export const jobs = pgTable(
     index('jobs_lease_until_idx').on(table.leaseUntil),
     index('jobs_stage_idx').on(table.stageId),
     index('jobs_runner_idx').on(table.runnerId),
+  ],
+);
+
+export const taskRuns = pgTable(
+  'task_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    intentId: uuid('intent_id')
+      .notNull()
+      .references(() => intents.id, { onDelete: 'cascade' }),
+    taskId: text('task_id').notNull(),
+    workflowId: text('workflow_id').$type<WorkflowId>().notNull(),
+    stageKind: text('stage_kind').$type<StageKind>().notNull(),
+    ordinal: integer('ordinal').notNull(),
+    attempt: integer('attempt').notNull().default(0),
+    status: text('status').$type<StageStatus>().notNull().default('pending'),
+    jobId: uuid('job_id').references(() => jobs.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    finishedAt: at('finished_at'),
+  },
+  (table) => [
+    uniqueIndex('task_runs_intent_task_stage_attempt_uq').on(
+      table.intentId,
+      table.taskId,
+      table.stageKind,
+      table.attempt,
+    ),
+    index('task_runs_job_id_idx').on(table.jobId),
   ],
 );
 
@@ -823,6 +853,7 @@ export type DodRowRow = typeof dodRows.$inferSelect;
 export type DecisionRow = typeof decisions.$inferSelect;
 export type EscalationRow = typeof escalations.$inferSelect;
 export type StageRow = typeof stages.$inferSelect;
+export type TaskRunRow = typeof taskRuns.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type FindingRow = typeof findings.$inferSelect;
 export type VerdictRow = typeof verdicts.$inferSelect;

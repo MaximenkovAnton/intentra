@@ -49,6 +49,7 @@ describe('OpenAPI 3.1 document', () => {
     '/api/runners/update/artifact/{fileName}',
     '/api/runners/update/report',
     '/api/runners/{id}/update-policy',
+    '/api/workflows',
   ])('documents %s', (path) => {
     expect(document.paths?.[path]).toBeDefined();
   });
@@ -195,6 +196,22 @@ describe('OpenAPI 3.1 document', () => {
     expect(document.paths?.['/api/runners/update/artifact/{fileName}']?.get).toBeDefined();
     expect(document.paths?.['/api/runners/update/report']?.post).toBeDefined();
     expect(document.paths?.['/api/runners/{id}/update-policy']?.put).toBeDefined();
+  });
+
+  it('documents the workflows endpoint and schemas', () => {
+    expect(document.paths?.['/api/workflows']?.get?.security).toEqual([
+      { session: [] },
+      { bearerSession: [] },
+    ]);
+    expect(document.paths?.['/api/workflows']?.get?.responses?.['200']).toMatchObject({
+      content: {
+        'application/json': { schema: document.components?.schemas?.WorkflowList },
+      },
+    });
+    expect(document.paths?.['/api/workflows']?.get?.responses?.['401']).toBeDefined();
+    expect(document.components?.schemas?.Workflow).toBeDefined();
+    expect(document.components?.schemas?.WorkflowStage).toBeDefined();
+    expect(document.components?.schemas?.WorkflowList).toBeDefined();
   });
 
   it('registers the release schemas as OpenAPI components', () => {
@@ -401,7 +418,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(67);
+    expect(sessionOperations).toHaveLength(68);
     for (const operation of sessionOperations) {
       expect(operation.security).toContainEqual({ bearerSession: [] });
     }

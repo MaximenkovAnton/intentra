@@ -7,6 +7,7 @@ import type {
   IntentAnswerResult,
   IntentCard,
   IntentStatus,
+  WorkflowId,
   Plan,
   FindingInput,
   PostIntentMessageInput,
@@ -42,6 +43,7 @@ import {
   type VerdictRow,
 } from '../db/schema.js';
 import { HttpError } from '../errors.js';
+import { workflowForIntentKind } from '../workflows/catalog.js';
 import {
   ESCALATION_TTL_MS,
   escalationCardProblems,
@@ -101,11 +103,16 @@ export async function transitionIntent(
   intent: IntentRow,
   to: IntentStatus,
   executor: QueryExecutor = deps.db,
+  patch: { readonly workflowId?: WorkflowId } = {},
 ): Promise<IntentRow> {
   assertCanTransition(intent.status, to);
   const [updated] = await executor
     .update(intents)
-    .set({ status: to, ...(to === 'accepted' ? { acceptedAt: deps.now() } : {}) })
+    .set({
+      status: to,
+      ...(to === 'accepted' ? { acceptedAt: deps.now() } : {}),
+      ...(patch.workflowId === undefined ? {} : { workflowId: patch.workflowId }),
+    })
     .where(eq(intents.id, intent.id))
     .returning();
   if (!updated) throw new HttpError('NOT_FOUND', 'Intent not found');
@@ -185,20 +192,37 @@ export async function submitIntentCard(
   card: IntentCard,
 ): Promise<IntentRow> {
   if (isTerminalStatus(intent.status)) throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
+  const workflow = workflowForIntentKind(card.kind);
   await writeArtifact(deps.db, {
     intentId: intent.id,
     kind: INTENT_CARD_ARTIFACT,
     meta: { ...card },
   });
   const updated =
-    intent.status === 'draft' ? await transitionIntent(deps, actor, intent, 'clarifying') : intent;
-  if (updated === intent) publishIntent(deps, intent);
+    intent.status === 'draft'
+      ? await transitionIntent(deps, actor, intent, 'clarifying', deps.db, { workflowId: workflow.id })
+      : await writeIntentWorkflow(deps, intent, workflow.id);
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
     action: 'intent.card.submit',
     target: intent.id,
   });
+  return updated;
+}
+
+async function writeIntentWorkflow(
+  deps: IntentDeps,
+  intent: IntentRow,
+  workflowId: WorkflowId,
+): Promise<IntentRow> {
+  const [updated] = await deps.db
+    .update(intents)
+    .set({ workflowId })
+    .where(eq(intents.id, intent.id))
+    .returning();
+  if (!updated) throw new HttpError('NOT_FOUND', 'Intent not found');
+  publishIntent(deps, updated);
   return updated;
 }
 

@@ -10,13 +10,13 @@ import type {
   PlanTask,
   SpecBundle,
   Stage,
+  StageKindValue,
   Verdict,
 } from "../api/types"
 import { readDiffSummary, readJobKind, readJobTaskId } from "../api/results"
 import type { DiffSummary } from "../api/results"
 import type { ProjectAccess } from "../auth/permissions"
 import { formatElapsedClock, formatRelativeTime } from "../i18n/time"
-import type { StageKind } from "../ui/primitives/StageRail"
 import type { ProgressDotState } from "../ui/primitives/ProgressDots"
 import type { AcceptanceStatus } from "../ui/status"
 
@@ -61,7 +61,7 @@ const lastStartedStage = (stages: readonly Stage[]): Stage | undefined => {
   return started[started.length - 1]
 }
 
-export const nextRailKind = (overview: IntentOverview): StageKind | null =>
+export const nextRailKind = (overview: IntentOverview): StageKindValue | null =>
   overview.next?.kind ?? null
 
 const requirementStatus = (
@@ -322,7 +322,7 @@ const isDone = (status: Stage["status"] | null): boolean => status === "succeede
 const isLive = (status: Stage["status"] | null): boolean =>
   status === "running" || status === "pending"
 
-const SLOT_BY_STAGE: Record<Stage["kind"], number> = {
+const SLOT_BY_STAGE: Record<StageKindValue, number> = {
   intake: 0,
   spec: 1,
   spec_critic: 1,
@@ -331,6 +331,11 @@ const SLOT_BY_STAGE: Record<Stage["kind"], number> = {
   review: 6,
   verify: 7,
   accept: 9,
+  discuss: 0,
+  research: 1,
+  reproduce: 1,
+  tests: 7,
+  docs: 7,
 }
 
 export const intentDots = (input: IntentDotsInput): readonly ProgressDotState[] => {

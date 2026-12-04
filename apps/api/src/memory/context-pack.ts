@@ -32,6 +32,11 @@ const SPEC_STATUSES_BY_STAGE = {
   review: ['approved'],
   verify: ['approved'],
   accept: ['approved'],
+  discuss: [],
+  research: [],
+  reproduce: [],
+  tests: ['approved'],
+  docs: ['approved'],
 } as const satisfies Record<MemoryStage, readonly SpecStatus[]>;
 
 const CURRENT_SPEC_STATUSES: readonly SpecStatus[] = ['draft', 'in_review', 'approved'];

@@ -962,6 +962,63 @@ fn wait_returns_the_matching_overview() {
 }
 
 #[test]
+fn wait_accepts_dropped_and_the_new_stage_kinds() {
+    let home = TempHome::new();
+    let stub = StubApi::handler(|_| {
+        Response::json(
+            200,
+            overview(
+                "dropped",
+                json!([{"kind": "research", "status": "succeeded"}]),
+            ),
+        )
+    });
+    let base = stub.base_url();
+    home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
+
+    for args in [
+        vec![
+            "intents",
+            "wait",
+            INTENT,
+            "--status",
+            "dropped",
+            "--timeout",
+            "5",
+            "--json",
+        ],
+        vec![
+            "intents",
+            "wait",
+            INTENT,
+            "--stage",
+            "research",
+            "--timeout",
+            "5",
+            "--json",
+        ],
+        vec![
+            "intents",
+            "wait",
+            INTENT,
+            "--terminal",
+            "--timeout",
+            "5",
+            "--json",
+        ],
+    ] {
+        let output = run(&home, &args);
+        assert_eq!(
+            exit_code(&output),
+            Some(0),
+            "{args:?}: {}",
+            stderr_text(&output)
+        );
+    }
+    assert_eq!(stub.count(), 3);
+}
+
+#[test]
 fn wait_times_out_with_exit_7() {
     let home = TempHome::new();
     let stub = StubApi::handler(|_| Response::json(200, overview("clarifying", json!([]))));

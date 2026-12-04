@@ -252,3 +252,13 @@ it('dev goals carry the verification policy', () => {
     expect(agent.goal).toContain(policy);
   }
 });
+
+it('seeds the card fields and the task workflows in the agent goals', () => {
+  const frontOffice = SEED_AGENTS.find((agent) => agent.slug === 'product-front-office');
+  const planner = SEED_AGENTS.find((agent) => agent.slug === 'planner');
+  if (frontOffice === undefined || planner === undefined) throw new Error('missing seed agent');
+  for (const field of ['kind', 'purpose', 'expectedOutcome', 'alternatives']) {
+    expect(frontOffice.goal).toContain(field);
+  }
+  expect(planner.goal).toContain('feature-delivery, quick-fix, bugfix, test-authoring, research, docs');
+});

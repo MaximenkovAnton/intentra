@@ -103,19 +103,7 @@ export type IntentStatus =
   | "accepted"
   | "rejected"
   | "cancelled"
-export const INTENT_STATUSES: readonly IntentStatus[] = [
-  "draft",
-  "clarifying",
-  "specified",
-  "critiqued",
-  "planned",
-  "building",
-  "verifying",
-  "awaiting_acceptance",
-  "accepted",
-  "rejected",
-  "cancelled",
-]
+  | "dropped"
 export type StageKindValue =
   | "intake"
   | "spec"
@@ -125,6 +113,11 @@ export type StageKindValue =
   | "review"
   | "verify"
   | "accept"
+  | "discuss"
+  | "research"
+  | "reproduce"
+  | "tests"
+  | "docs"
 export const STAGE_KINDS: readonly StageKindValue[] = [
   "intake",
   "spec",
@@ -134,6 +127,11 @@ export const STAGE_KINDS: readonly StageKindValue[] = [
   "review",
   "verify",
   "accept",
+  "discuss",
+  "research",
+  "reproduce",
+  "tests",
+  "docs",
 ]
 export type ActiveJobRef = components["schemas"]["ActiveJobRef"]
 export type IntentOverview = components["schemas"]["IntentOverview"]

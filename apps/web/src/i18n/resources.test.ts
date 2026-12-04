@@ -1,4 +1,7 @@
+import { StageKindSchema } from "@intentra/contracts"
 import { describe, expect, it } from "vitest"
+import { stageLabelKey } from "../pages/IntentOverviewTab"
+import { railNodes } from "../ui/primitives/StageRail"
 import { en } from "./en"
 import { ru } from "./ru"
 
@@ -7,6 +10,20 @@ const leaves = (value: unknown, prefix = ""): { path: string; value: unknown }[]
   return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
     leaves(child, prefix === "" ? key : `${prefix}.${key}`),
   )
+}
+
+const readLeaf = (value: unknown, path: string): unknown =>
+  path.split(".").reduce<unknown>(
+    (current, key) =>
+      typeof current === "object" && current !== null
+        ? (current as Record<string, unknown>)[key]
+        : undefined,
+    value,
+  )
+
+const textAt = (value: unknown, path: string): string => {
+  const leaf = readLeaf(value, path)
+  return typeof leaf === "string" ? leaf.trim() : ""
 }
 
 describe("i18n resources", () => {
@@ -162,5 +179,33 @@ describe("i18n resources", () => {
     expect(JSON.stringify(en)).not.toContain(
       "the API of this increment does not list messages",
     )
+  })
+
+  it("labels every stage kind in both locales", () => {
+    for (const kind of StageKindSchema.options) {
+      for (const resources of [ru, en]) {
+        expect(textAt(resources, `agents.stages.${kind}`), `agents.stages.${kind}`).not.toBe("")
+        expect(
+          textAt(resources, `intent.build.stageKinds.${kind}`),
+          `intent.build.stageKinds.${kind}`,
+        ).not.toBe("")
+      }
+    }
+
+    for (const kind of ["discuss", "research", "reproduce", "tests", "docs"] as const) {
+      const key = stageLabelKey(kind)
+      expect(key).toBe(`intent.rail.nodes.${kind}`)
+      expect(textAt(ru, key), `ru ${key}`).not.toBe("")
+      expect(textAt(en, key), `en ${key}`).not.toBe("")
+    }
+    expect(stageLabelKey("verify")).toBe("intent.rail.nodes.review")
+
+    for (const node of railNodes) {
+      expect(textAt(ru, `intent.rail.nodes.${node}`), `ru intent.rail.nodes.${node}`).not.toBe("")
+      expect(textAt(en, `intent.rail.nodes.${node}`), `en intent.rail.nodes.${node}`).not.toBe("")
+    }
+
+    expect(textAt(ru, "intents.statuses.dropped")).not.toBe("")
+    expect(textAt(en, "intents.statuses.dropped")).not.toBe("")
   })
 })

@@ -13,7 +13,7 @@ import {
   type Harness,
 } from './harness.js';
 import { INTENT_CARD, VALID_SPEC } from './fixtures.js';
-import { escalations, decisions, intentMessages, intents, jobs, projectMembers } from '../src/db/schema.js';
+import { escalations, decisions, artifacts, intentMessages, intents, jobs, projectMembers } from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
 import {
   SPEC_CRITIC_ROLE,
@@ -203,6 +203,56 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       card: INTENT_CARD,
       openEscalations: [],
     });
+  });
+
+  it('exposes the workflow id on the intent detail', async () => {
+    const { editor, viewer, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Workflow id',
+      statement: 'Expose the stored workflow id',
+    });
+    await harness.db.update(intents).set({ workflowId: 'delivery' }).where(eq(intents.id, created.id));
+    const detail = await call(viewer.headers, 'GET', `/api/intents/${created.id}`);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json<{ intent: { workflowId: string | null } }>().intent.workflowId).toBe('delivery');
+
+    const draft = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Draft workflow',
+      statement: 'A draft intent has no workflow yet',
+    });
+    const draftDetail = await call(viewer.headers, 'GET', `/api/intents/${draft.id}`);
+    expect(draftDetail.json<{ intent: { workflowId: string | null } }>().intent.workflowId).toBeNull();
+  });
+
+  it('returns a null card for a stored card that predates the required fields', async () => {
+    const { editor, viewer, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Legacy card',
+      statement: 'A stored card predates the new fields',
+    });
+    await harness.db.insert(artifacts).values({
+      intentId: created.id,
+      kind: 'intent_card',
+      uri: `intent://${created.id}/intent_card`,
+      meta: {
+        objective: 'Ship the fix',
+        users: ['operators'],
+        jobs: ['report a failure'],
+        inScope: ['the failing endpoint'],
+        outOfScope: ['the redesign'],
+        constraints: ['control plane only'],
+        successSignals: ['no 500'],
+        assumptions: ['Postgres is up'],
+        risks: ['the fix regresses'],
+        openQuestions: [],
+      },
+    });
+    const detail = await call(viewer.headers, 'GET', `/api/intents/${created.id}`);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json<{ card: unknown }>().card).toBeNull();
   });
 
   it('answers an escalation and returns the accepted decision', async () => {
