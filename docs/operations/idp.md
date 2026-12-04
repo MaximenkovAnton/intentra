@@ -56,7 +56,7 @@ an account exists. This is the human sign-in proof for the slice.
 Add the account to the admin group with the admin API; members of
 `intentra-admins` become instance administrators in Intentra (instance-wide surfaces such as the
 agent team catalogue; project data still requires project membership — see
-[`docs/adr/0009-intentra-administrator-and-agent-team.md`](../adr/0009-intentra-administrator-and-agent-team.md)):
+[`docs/adr/2026-11-29-intentra-administrator-and-agent-team.md`](../adr/2026-11-29-intentra-administrator-and-agent-team.md)):
 
 ```bash
 KEY=$(ssh user@<idp-host> 'grep ^STATIC_API_KEY= /opt/intentra-idp/.env | cut -d= -f2-')

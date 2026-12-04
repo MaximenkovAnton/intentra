@@ -113,6 +113,12 @@ Releases are cut by `.github/workflows/release.yml` from a `vX.Y.Z` tag and prov
   `infra/proxmox/`) or in the operator's private infrastructure repository. Never commit or
   document internal topology here.
 
+## Conventions — documentation
+
+- ADR files are `docs/adr/YYYY-MM-DD-topic.md` with the heading `# YYYY-MM-DD: Topic`. The date
+  is the decision date. There are no sequential ADR numbers: two decisions made on one day get
+  distinct topic slugs, and a reference uses the file name.
+
 ## Git and publication
 
 - `origin` is a local bare mirror for self-dogfood; the canonical remote is GitHub (`github`).

@@ -13,7 +13,7 @@ describe("repository documentation", () => {
     const runners = readDoc("docs/capabilities/web-runners.md")
     const projectWorkspace = readDoc("docs/capabilities/web-project-workspace.md")
     const webUi = readDoc("docs/development/web-ui.md")
-    const adr = readDoc("docs/adr/0011-runner-ownership-and-telemetry.md")
+    const adr = readDoc("docs/adr/2026-11-30-runner-ownership-and-telemetry.md")
 
     for (const literal of [
       "ownerName",
@@ -35,7 +35,7 @@ describe("repository documentation", () => {
 
   it("documents the foundation contract and decisions", () => {
     const agents = readDoc("AGENTS.md")
-    const adr = readDoc("docs/adr/0001-pulse-design-foundation.md")
+    const adr = readDoc("docs/adr/2026-11-27-pulse-design-foundation.md")
 
     for (const literal of ["mobile web", "PWA", "full parity"]) {
       expect(agents).toContain(literal)
@@ -62,9 +62,9 @@ describe("repository documentation", () => {
     expect(adr).toContain("docs/capabilities/index.md")
   })
 
-  it("documents the public entry, the redirects and ADR-0002", () => {
+  it("documents the public entry, the redirects and the routing ADR", () => {
     const webUi = readDoc("docs/development/web-ui.md")
-    const adrPath = "docs/adr/0002-public-authenticated-routing.md"
+    const adrPath = "docs/adr/2026-11-27-public-authenticated-routing.md"
     const adr = readDoc(adrPath)
 
     for (const route of [
@@ -171,7 +171,7 @@ describe("repository documentation", () => {
 
   it("documents the read-model contracts", () => {
     const webUi = readDoc("docs/development/web-ui.md")
-    const adr = readDoc("docs/adr/0003-read-model-contracts.md")
+    const adr = readDoc("docs/adr/2026-11-27-read-model-contracts.md")
 
     for (const literal of [
       "/api/intents/:id/spec/versions",
@@ -199,9 +199,9 @@ describe("repository documentation", () => {
     }
   })
 
-  it('documents the memory surface and ADR-0004', () => {
+  it('documents the memory surface and the memory ADR', () => {
     const webUi = readDoc("docs/development/web-ui.md")
-    const adr = readDoc("docs/adr/0004-memory-read-surface.md")
+    const adr = readDoc("docs/adr/2026-11-27-memory-read-surface.md")
     const index = readDoc("docs/capabilities/index.md")
 
     for (const literal of [
@@ -215,7 +215,7 @@ describe("repository documentation", () => {
 
     expect(adr).toContain("Status: accepted")
     for (const literal of ["MemoryBundle", "DegradedRegistry", "memory.updated", "rollback"]) {
-      expect(adr, `ADR-0004 must contain ${literal}`).toContain(literal)
+      expect(adr, `the memory ADR must contain ${literal}`).toContain(literal)
     }
   })
 
@@ -266,9 +266,9 @@ describe("repository documentation", () => {
     expect(shell).not.toContain("stub.message")
   })
 
-  it("documents the Pulse screen data flow and ADR-0005", () => {
+  it("documents the Pulse screen data flow and the screen data flow ADR", () => {
     const webUi = readDoc("docs/development/web-ui.md")
-    const adrPath = "docs/adr/0005-pulse-screen-data-flow.md"
+    const adrPath = "docs/adr/2026-11-27-pulse-screen-data-flow.md"
     const adr = readDoc(adrPath)
 
     expect(webUi).toContain("/api/today")
@@ -285,13 +285,13 @@ describe("repository documentation", () => {
       "rollback",
       adrPath,
     ]) {
-      expect(adr, `ADR-0005 must contain ${literal}`).toContain(literal)
+      expect(adr, `the screen data flow ADR must contain ${literal}`).toContain(literal)
     }
   })
 
-  it("documents the in-app notifications and ADR-0006", () => {
+  it("documents the in-app notifications and the in-app notifications ADR", () => {
     const webUi = readDoc("docs/development/web-ui.md")
-    const adrPath = "docs/adr/0006-in-app-notifications.md"
+    const adrPath = "docs/adr/2026-11-28-in-app-notifications.md"
     const adr = readDoc(adrPath)
 
     const routesAt = webUi.indexOf("## Screens and routes")
@@ -324,13 +324,13 @@ describe("repository documentation", () => {
       "projectId: null",
       "rollback",
     ]) {
-      expect(adr, `ADR-0006 must contain ${literal}`).toContain(literal)
+      expect(adr, `the in-app notifications ADR must contain ${literal}`).toContain(literal)
     }
   })
 
-  it("documents the PWA capability and ADR-0008", () => {
+  it("documents the PWA capability and the PWA ADR", () => {
     const webUi = readDoc("docs/development/web-ui.md")
-    const adrPath = "docs/adr/0008-pwa-offline-shell.md"
+    const adrPath = "docs/adr/2026-11-28-pwa-offline-shell.md"
     const adr = readDoc(adrPath)
     const capability = readDoc("docs/capabilities/web-pwa.md")
     const index = readDoc("docs/capabilities/index.md")
@@ -380,7 +380,7 @@ describe("repository documentation", () => {
       "intentra.session",
       "ownerId",
     ]) {
-      expect(adr, `ADR-0008 must contain ${literal}`).toContain(literal)
+      expect(adr, `the PWA ADR must contain ${literal}`).toContain(literal)
     }
   })
 
@@ -424,9 +424,9 @@ describe("repository documentation", () => {
     }
   })
 
-  it("documents the notification channels and ADR-0007", () => {
+  it("documents the notification channels and the notification channels ADR", () => {
     const webUi = readDoc("docs/development/web-ui.md")
-    const adrPath = "docs/adr/0007-notification-channels.md"
+    const adrPath = "docs/adr/2026-11-28-notification-channels.md"
     const adr = readDoc(adrPath)
 
     const routesAt = webUi.indexOf("## Screens and routes")
@@ -486,17 +486,17 @@ describe("repository documentation", () => {
       "410",
       "rollback",
     ]) {
-      expect(adr, `ADR-0007 must contain ${literal}`).toContain(literal)
+      expect(adr, `the notification channels ADR must contain ${literal}`).toContain(literal)
     }
   })
 
-  it("documents the notification settings page and ADR-0011", () => {
-    const adr = readDoc("docs/adr/0011-notification-settings-page.md")
+  it("documents the notification settings page and the notification settings ADR", () => {
+    const adr = readDoc("docs/adr/2026-11-30-notification-settings-page.md")
     expect(adr).toContain("Status: accepted")
-    expect(adr).toContain("Supersedes: ADR-0007 decision 8")
+    expect(adr).toContain("Supersedes: 2026-11-28-notification-channels.md decision 8")
 
-    const channelsAdr = readDoc("docs/adr/0007-notification-channels.md")
-    expect(channelsAdr).toContain("Amended by: ADR-0011")
+    const channelsAdr = readDoc("docs/adr/2026-11-28-notification-channels.md")
+    expect(channelsAdr).toContain("Amended by: 2026-11-30-notification-settings-page.md")
 
     const webUi = readDoc("docs/development/web-ui.md")
     expect(webUi).toContain("Настройки уведомлений")
@@ -504,15 +504,15 @@ describe("repository documentation", () => {
     expect(readDoc("docs/capabilities/web-settings.md")).toContain("PATCH /api/auth/me")
   })
 
-  it("documents the instance administrator and the AI agent team (ADR-0009)", () => {
-    const adr = readDoc("docs/adr/0009-intentra-administrator-and-agent-team.md")
+  it("documents the instance administrator and the AI agent team (the agent-team ADR)", () => {
+    const adr = readDoc("docs/adr/2026-11-29-intentra-administrator-and-agent-team.md")
     const overview = readDoc("docs/architecture/overview.md")
     const index = readDoc("docs/capabilities/index.md")
     const changelog = readDoc("CHANGELOG.md")
 
     expect(adr).toContain("Status: accepted")
     for (const decision of ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"]) {
-      expect(adr, `ADR-0009 must record ${decision}`).toContain(decision)
+      expect(adr, `the agent-team ADR must record ${decision}`).toContain(decision)
     }
     for (const literal of [
       "Scoped verification policy",
@@ -525,7 +525,7 @@ describe("repository documentation", () => {
       "reads and writes",
       "stays wired and in use",
     ]) {
-      expect(adr, `ADR-0009 must contain ${literal}`).toContain(literal)
+      expect(adr, `the agent-team ADR must contain ${literal}`).toContain(literal)
     }
 
     for (const literal of [
@@ -544,7 +544,7 @@ describe("repository documentation", () => {
     expect(index).toContain("exec vitest run agents-admin agents-orchestration agents-seed prompt")
     expect(index).toContain("../adr/0009-intentra-administrator-and-agent-team.md")
     expect(changelog).toContain("AI agent team")
-    expect(changelog).toContain("docs/adr/0009-intentra-administrator-and-agent-team.md")
+    expect(changelog).toContain("docs/adr/2026-11-29-intentra-administrator-and-agent-team.md")
   })
 
   it("names only existing paths in the AI agent team capability row", () => {
@@ -562,7 +562,7 @@ describe("repository documentation", () => {
 
   it("keeps the relative links of the agent-team documents intact", () => {
     const docs = [
-      "docs/adr/0009-intentra-administrator-and-agent-team.md",
+      "docs/adr/2026-11-29-intentra-administrator-and-agent-team.md",
       "docs/architecture/overview.md",
       "docs/capabilities/index.md",
       "CHANGELOG.md",
@@ -582,9 +582,9 @@ describe("repository documentation", () => {
     expect(missing).toEqual([])
   })
 
-  it("records the intents index in the capability map and ADR-0011", () => {
+  it("records the intents index in the capability map and the intents index ADR", () => {
     const capability = readDoc("docs/capabilities/web-intent-workspace.md")
-    const adr = readDoc("docs/adr/0011-intent-index-list-model.md")
+    const adr = readDoc("docs/adr/2026-11-30-intent-index-list-model.md")
 
     expect(capability).toContain("## Intents index")
     for (const path of [
@@ -597,6 +597,6 @@ describe("repository documentation", () => {
       expect(capability, `web-intent-workspace.md must name ${path}`).toContain(path)
     }
     expect(adr).toContain("Status: accepted")
-    expect(adr).toContain("Supersedes: ADR-0005 decision 5")
+    expect(adr).toContain("Supersedes: 2026-11-27-pulse-screen-data-flow.md decision 5")
   })
 })

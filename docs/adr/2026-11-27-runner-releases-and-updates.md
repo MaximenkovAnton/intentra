@@ -1,8 +1,8 @@
-# ADR 0001 — Runner releases and self-updates
+# 2026-11-27: Runner releases and self-updates
 
 Status: accepted (2026-11-27). Task: runner release and automatic updates. Related documents:
-[`docs/operations/releases.md`](../../operations/releases.md),
-[`docs/operations/updates.md`](../../operations/updates.md).
+[`docs/operations/releases.md`](../operations/releases.md),
+[`docs/operations/updates.md`](../operations/updates.md).
 
 ## Context
 

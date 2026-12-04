@@ -1,4 +1,4 @@
-# ADR-0013 — CLI client: one binary, device login, bearer sessions and layered help
+# 2026-12-03: CLI client: one binary, device login, bearer sessions and layered help
 
 Status: accepted
 Date: 2026-12-03

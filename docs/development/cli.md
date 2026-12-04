@@ -383,4 +383,4 @@ them:
 - [`docs/operations/releases.md`](../operations/releases.md) for release archives and checksums.
 - [`docs/operations/updates.md`](../operations/updates.md) for self-update, channels and rollback.
 - [`docs/development/commands.md`](commands.md) for repository scripts and the Rust gates.
-- [`docs/adr/0013-cli-client.md`](../adr/0013-cli-client.md) for the CLI decisions.
+- [`docs/adr/2026-12-03-cli-client.md`](../adr/2026-12-03-cli-client.md) for the CLI decisions.

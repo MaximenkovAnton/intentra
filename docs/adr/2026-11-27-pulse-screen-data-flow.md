@@ -1,8 +1,8 @@
-# ADR-0005 — Pulse screen data flow
+# 2026-11-27: Pulse screen data flow
 
 Status: accepted
 
-File: `docs/adr/0005-pulse-screen-data-flow.md`
+File: `docs/adr/2026-11-27-pulse-screen-data-flow.md`
 
 ## Rollback
 
@@ -12,7 +12,7 @@ revert.
 
 ## Context
 
-ADR-0003 froze the read-model API contract: `GET /api/me/context`, `GET /api/today`,
+2026-11-27-read-model-contracts.md froze the read-model API contract: `GET /api/me/context`, `GET /api/today`,
 `GET /api/intents`, `GET /api/runners`, `GET /api/runners/:id`,
 `GET /api/projects/:key/runners` and `GET /api/search`, plus a user-scoped SSE stream on
 `GET /api/events` without `?project=`. The web screens still rendered the legacy project-scoped
@@ -43,7 +43,7 @@ persisted and the command palette had no server search.
 5. **URL-addressable list state.** `/intents` keeps `project`, `status` and `stage` in validated
    search params, so a reload restores the filter and a link is shareable. The API order is
    newest-first with a cursor; there is no client-side sort. The no-client-side-sort half is
-   superseded for the `/intents` index by ADR-0011 (one client-side list model over the accumulated
+   superseded for the `/intents` index by 2026-11-30-intent-index-list-model.md (one client-side list model over the accumulated
    cursor pages); the URL-state half still stands.
 
 ## Consequences

@@ -1,4 +1,4 @@
-# ADR-0008 — PWA: offline shell, persisted reads and updates
+# 2026-11-28: PWA: offline shell, persisted reads and updates
 
 Status: accepted
 
