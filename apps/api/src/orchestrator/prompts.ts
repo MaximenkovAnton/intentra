@@ -1,5 +1,6 @@
-import type { FindingClass, Plan, PlanTask } from '@intentra/contracts';
+import type { FindingClass, IntentCard, Plan, PlanTask } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
+import { cardLines } from '../prompts/templates.js';
 import { TASK_WORKFLOWS } from '../workflows/catalog.js';
 
 export const BUILD_VERIFICATION_POLICY =
@@ -94,6 +95,29 @@ export interface VerifyPromptOptions {
   readonly verdicts?: readonly ReviewVerdictView[];
   readonly findings?: readonly FindingView[];
   readonly previous?: VerifyContextView | null;
+}
+
+export interface ResearchReportView {
+  readonly reportPath: string;
+  readonly summary: string;
+}
+
+export interface ResearchPromptOptions {
+  readonly followUp: 'spec' | 'review';
+  readonly findings?: readonly FindingView[];
+  readonly reworkReason?: string;
+  readonly agentSection?: string;
+}
+
+export interface ReproducePromptOptions {
+  readonly findings?: readonly FindingView[];
+  readonly reworkReason?: string;
+  readonly agentSection?: string;
+}
+
+export interface DocumentReviewPromptOptions {
+  readonly findings?: readonly FindingView[];
+  readonly agentSection?: string;
 }
 
 const choiceList = (values: readonly string[], fallback: string): string =>
@@ -341,6 +365,92 @@ export function verifyPrompt(
     '',
     'Return one entry per DoD row keyed by dodRowId; status is pass, fail or skipped.',
     'A skipped row leaves the stored status unchanged; do not echo testRef, output or file contents.',
+  );
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function researchPrompt(card: IntentCard, options: ResearchPromptOptions): string {
+  const lines = [
+    'You are the research agent for Intentra. Answer the question of this intent from the code and the repository, then write the report.',
+    'Write and commit exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today\'s date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.',
+    'End the result with a summary under 2 KB; that summary is stored with the intent.',
+    'Change no other file.',
+    '',
+    `## Intent card\n${cardLines(card)}`,
+  ];
+  lines.push(
+    '',
+    options.followUp === 'review'
+      ? 'The review stage reads the report.'
+      : 'The spec stage follows this audit.',
+  );
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Review findings\n${findingLines(options.findings ?? [])}`,
+      '',
+      'The previous review rejected the report for these findings. Fix every blocking one in the report.',
+    );
+  }
+  if (options.reworkReason !== undefined && options.reworkReason !== '') {
+    lines.push('', `## Human rework request\n${options.reworkReason}`);
+  }
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function reproducePrompt(card: IntentCard, options: ReproducePromptOptions = {}): string {
+  const lines = [
+    'You are the reproduce agent for Intentra. Reproduce the reported behaviour before anyone writes a fix.',
+    'Commit at least one file: a repro note or a failing test.',
+    'Do not implement the fix.',
+    'Return a summary of what you reproduced and where through job.result.',
+    '',
+    `## Intent card\n${cardLines(card)}`,
+  ];
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Review findings\n${findingLines(options.findings ?? [])}`,
+      '',
+      'The previous review rejected the reproduction for these findings. Fix every blocking one.',
+    );
+  }
+  if (options.reworkReason !== undefined && options.reworkReason !== '') {
+    lines.push('', `## Human rework request\n${options.reworkReason}`);
+  }
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function documentReviewPrompt(
+  card: IntentCard,
+  research: ResearchReportView,
+  changedFiles: readonly ChangedFileView[],
+  options: DocumentReviewPromptOptions = {},
+): string {
+  const lines = [
+    'You are the document reviewer for Intentra. Review the committed research report against the intent card.',
+    'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
+    'A changed verdict sends the intent back to the research stage. Approve only when the report answers the intent and every previous blocking finding.',
+    '',
+    `## Report\nPath: ${research.reportPath}\nSummary: ${research.summary}`,
+    '',
+    `## Changed files (path and line counts)\n${changedFileLines(changedFiles)}`,
+    '',
+    'The worktree holds the report; the list above is metadata.',
+  ];
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Previous review findings\n${findingLines(options.findings ?? [])}`,
+      '',
+      'Re-check each previous finding against the report. Do not report a finding that is fixed; report the ones that remain and any new blocking defect in the report.',
+    );
+  }
+  lines.push(
+    '',
+    `## Intent card\n${cardLines(card)}`,
+    '',
+    'The verdict is bound to the research report artifact.',
   );
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }

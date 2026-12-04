@@ -5331,6 +5331,55 @@
               "met",
               "total"
             ]
+          },
+          "research": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "reportPath": {
+                "type": "string",
+                "pattern": "^docs\\/research\\/\\d{4}-\\d{2}-\\d{2}-[a-z0-9-]+\\.md$"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "commit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "summary",
+              "reportPath",
+              "files",
+              "branch",
+              "commit",
+              "prUrl"
+            ]
           }
         },
         "required": [
@@ -5341,7 +5390,8 @@
           "jobs",
           "gates",
           "metrics",
-          "acceptance"
+          "acceptance",
+          "research"
         ]
       },
       "Escalation": {
@@ -23916,6 +23966,55 @@
                         "met",
                         "total"
                       ]
+                    },
+                    "research": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "summary": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096
+                        },
+                        "reportPath": {
+                          "type": "string",
+                          "pattern": "^docs\\/research\\/\\d{4}-\\d{2}-\\d{2}-[a-z0-9-]+\\.md$"
+                        },
+                        "files": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "branch": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "commit": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "prUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "summary",
+                        "reportPath",
+                        "files",
+                        "branch",
+                        "commit",
+                        "prUrl"
+                      ]
                     }
                   },
                   "required": [
@@ -23926,7 +24025,8 @@
                     "jobs",
                     "gates",
                     "metrics",
-                    "acceptance"
+                    "acceptance",
+                    "research"
                   ]
                 }
               }

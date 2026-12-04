@@ -1,5 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import {
+  ResearchAcceptanceSchema,
   VerifyReportSchema,
   type Evidence,
   type FindingClass,
@@ -8,6 +9,7 @@ import {
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
 import {
+  artifacts,
   decisions,
   escalations,
   findings,
@@ -40,22 +42,31 @@ const gatesOf = (result: Record<string, unknown> | null): readonly GateStatus[] 
 };
 
 export async function buildEvidence(db: Database, intent: IntentRow, now: Date): Promise<Evidence> {
-  const [decisionRows, findingRows, verdictRows, stageRows, jobRows, wait, acceptance] = await Promise.all([
-    db
-      .select()
-      .from(decisions)
-      .where(and(eq(decisions.projectId, intent.projectId), eq(decisions.intentId, intent.id))),
-    db.select().from(findings).where(eq(findings.intentId, intent.id)),
-    db
-      .select({ verdict: verdicts })
-      .from(verdicts)
-      .innerJoin(jobs, eq(verdicts.jobId, jobs.id))
-      .where(eq(jobs.intentId, intent.id)),
-    db.select().from(stages).where(eq(stages.intentId, intent.id)).orderBy(asc(stages.startedAt)),
-    db.select().from(jobs).where(eq(jobs.intentId, intent.id)),
-    humanWaitMs(db, intent.id),
-    acceptanceOf(db, intent.id),
-  ]);
+  const [decisionRows, findingRows, verdictRows, stageRows, jobRows, wait, acceptance, researchRow] =
+    await Promise.all([
+      db
+        .select()
+        .from(decisions)
+        .where(and(eq(decisions.projectId, intent.projectId), eq(decisions.intentId, intent.id))),
+      db.select().from(findings).where(eq(findings.intentId, intent.id)),
+      db
+        .select({ verdict: verdicts })
+        .from(verdicts)
+        .innerJoin(jobs, eq(verdicts.jobId, jobs.id))
+        .where(eq(jobs.intentId, intent.id)),
+      db.select().from(stages).where(eq(stages.intentId, intent.id)).orderBy(asc(stages.startedAt)),
+      db.select().from(jobs).where(eq(jobs.intentId, intent.id)),
+      humanWaitMs(db, intent.id),
+      acceptanceOf(db, intent.id),
+      db
+        .select({ meta: artifacts.meta })
+        .from(artifacts)
+        .where(and(eq(artifacts.intentId, intent.id), eq(artifacts.kind, 'research')))
+        .limit(1),
+    ]);
+
+  const parsedResearch =
+    researchRow[0] === undefined ? null : ResearchAcceptanceSchema.safeParse(researchRow[0].meta);
 
   const gates = jobRows.flatMap((job) => gatesOf(job.result));
   const findingsByClass = Object.fromEntries(
@@ -90,6 +101,7 @@ export async function buildEvidence(db: Database, intent: IntentRow, now: Date):
     gates,
     metrics,
     acceptance,
+    research: parsedResearch !== null && parsedResearch.success ? parsedResearch.data : null,
   };
 }
 

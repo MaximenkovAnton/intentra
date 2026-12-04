@@ -5185,6 +5185,14 @@ export interface paths {
                                 met: number;
                                 total: number;
                             } | null;
+                            research: {
+                                summary: string;
+                                reportPath: string;
+                                files: string[];
+                                branch: string | null;
+                                commit: string | null;
+                                prUrl: string | null;
+                            } | null;
                         };
                     };
                 };
@@ -9238,6 +9246,14 @@ export interface components {
                 }[];
                 met: number;
                 total: number;
+            } | null;
+            research: {
+                summary: string;
+                reportPath: string;
+                files: string[];
+                branch: string | null;
+                commit: string | null;
+                prUrl: string | null;
             } | null;
         };
         Escalation: {

@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import {
   IntentCardSchema,
   PlanSchema,
+  ResearchReportPathSchema,
   VerifyReportSchema,
   type IntentStatus,
   type JobPayload,
@@ -30,7 +31,7 @@ import {
   type StageRow,
 } from '../db/schema.js';
 import { applyVerifyReport } from '../intents/acceptance.js';
-import { writeArtifact } from '../intents/artifacts.js';
+import { readArtifactMeta, writeArtifact } from '../intents/artifacts.js';
 import {
   PLAN_CRITIC_ROLE,
   SPEC_CRITIC_ROLE,
@@ -54,17 +55,27 @@ import {
 import { EMPTY_AGENT_CONTEXT, resolveJobAgent, withJobAgent } from './agent-context.js';
 import {
   buildPrompt,
+  documentReviewPrompt,
   planPrompt,
+  reproducePrompt,
+  researchPrompt,
   reviewPrompt,
   verifyPrompt,
   type BuildLinkView,
   type BuildWorkView,
   type ChangedFileView,
   type FindingView,
+  type ResearchReportView,
   type ReviewVerdictView,
   type VerifyContextView,
 } from './prompts.js';
 import { latestVerifyJob } from './verify.js';
+import {
+  hasStage,
+  intentWorkflowFor,
+  nextStageOf,
+  stageBefore,
+} from '../workflows/navigation.js';
 import {
   DEFAULT_GATE_CRITERIA,
   REVIEW_ROLE,
@@ -84,6 +95,7 @@ import {
   jobPayloadOf,
   loadIntent,
   loadStage,
+  MAX_JOB_ATTEMPTS,
   publishJob,
   publishStage,
   retryOrBlock,
@@ -167,6 +179,16 @@ const acIdsOf = async (deps: OrchestratorDeps, intentId: string): Promise<readon
 const latestSpecMd = async (deps: OrchestratorDeps, intentId: string): Promise<string | null> => {
   const bundle = await loadSpecBundle(deps.db, intentId);
   return bundle?.spec.bodyMd ?? null;
+};
+
+const latestInvestigation = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+): Promise<string | null> => {
+  const reproduce = await readArtifactMeta(deps.db, intentId, 'reproduce');
+  const meta = reproduce ?? (await readArtifactMeta(deps.db, intentId, 'research'));
+  const summary = meta?.summary;
+  return typeof summary === 'string' && summary.trim() !== '' ? summary.trim() : null;
 };
 
 interface IntakePromptOptions {
@@ -353,6 +375,7 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
   const agent = await resolveJobAgent(deps, { stage: 'spec' });
   const stage = await startStageRow(deps, intent, 'spec');
   const previousSpec = await latestSpecRow(deps.db, intent.id);
+  const investigation = await latestInvestigation(deps, intent.id);
   const prompt = await assembleSpecWriterPrompt(deps.memory, {
     projectId: intent.projectId,
     intentId: intent.id,
@@ -360,6 +383,7 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
     acceptedDecisions: await acceptedDecisions(deps, intent.projectId, intent.id),
     agentSection: agent.agentSection,
     previousSpec: previousSpec?.bodyMd ?? '',
+    ...(investigation === null ? {} : { previousResearch: investigation }),
     findings: previous.map((row) => ({
       ...(row.acId === null ? {} : { acId: row.acId }),
       class: row.class,
@@ -370,6 +394,129 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
     })),
   });
   await enqueueJob(deps, intent, stage, payloadOf('spec', prompt, agent.payload));
+}
+
+export async function startResearch(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  options: StageKickoffOptions = {},
+): Promise<void> {
+  const card = await loadCard(deps, intent.id);
+  if (card === null) throw new HttpError('CONFLICT', 'Intent card is required before the research stage');
+  const followUp = nextStageOf(intentWorkflowFor(intent), 'research')?.kind === 'spec' ? 'spec' : 'review';
+  const [findings, agent] = await Promise.all([
+    openFindings(deps, intent.id, REVIEW_ROLE),
+    resolveJobAgent(deps, { stage: 'research' }),
+  ]);
+  const stage = await startStageRow(deps, intent, 'research');
+  await enqueueJob(
+    deps,
+    intent,
+    stage,
+    payloadOf(
+      'research',
+      researchPrompt(card, {
+        followUp,
+        findings,
+        ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
+        agentSection: agent.agentSection,
+      }),
+      agent.payload,
+    ),
+  );
+}
+
+export async function startReproduce(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  options: StageKickoffOptions = {},
+): Promise<void> {
+  const card = await loadCard(deps, intent.id);
+  if (card === null) throw new HttpError('CONFLICT', 'Intent card is required before the reproduce stage');
+  const [findings, agent] = await Promise.all([
+    openFindings(deps, intent.id, REVIEW_ROLE),
+    resolveJobAgent(deps, { stage: 'reproduce' }),
+  ]);
+  const stage = await startStageRow(deps, intent, 'reproduce');
+  await enqueueJob(
+    deps,
+    intent,
+    stage,
+    payloadOf(
+      'reproduce',
+      reproducePrompt(card, {
+        findings,
+        ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
+        agentSection: agent.agentSection,
+      }),
+      agent.payload,
+    ),
+  );
+}
+
+export async function startStage(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  kind: StageKind,
+  options: BuildKickoffOptions = {},
+): Promise<void> {
+  switch (kind) {
+    case 'intake':
+      await startIntake(deps, intent);
+      return;
+    case 'spec':
+      await startSpec(deps, intent);
+      return;
+    case 'spec_critic':
+      await startSpecCritic(deps, intent);
+      return;
+    case 'plan':
+      await startPlan(deps, intent, options);
+      return;
+    case 'build':
+      await startBuild(deps, intent, options);
+      return;
+    case 'review':
+      await startReview(deps, intent);
+      return;
+    case 'verify':
+      await startVerify(deps, intent);
+      return;
+    case 'research':
+      await startResearch(deps, intent, options);
+      return;
+    case 'reproduce':
+      await startReproduce(deps, intent, options);
+      return;
+    case 'accept':
+    case 'discuss':
+    case 'tests':
+    case 'docs':
+      throw new HttpError('CONFLICT', `Stage ${kind} cannot be started as an intent stage`);
+  }
+}
+
+export async function startNext(
+  deps: OrchestratorDeps,
+  intentId: string,
+  after: StageKind,
+  jobId?: string,
+): Promise<void> {
+  const intent = await reload(deps, intentId);
+  const next = nextStageOf(intentWorkflowFor(intent), after);
+  if (next === null) return;
+  if (next.kind === 'accept') {
+    const awaiting = await advance(deps, intent, 'awaiting_acceptance');
+    await notifyVerifyOutcome(deps, {
+      intentId: awaiting.id,
+      projectId: awaiting.projectId,
+      title: awaiting.title,
+      outcome: 'awaiting_acceptance',
+      ...(jobId === undefined ? {} : { jobId }),
+    });
+    return;
+  }
+  await startStage(deps, intent, next.kind);
 }
 
 const specCriticPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise<JobPayload> => {
@@ -721,15 +868,38 @@ export async function startBuild(
 }
 
 const reviewPayloads = async (deps: OrchestratorDeps, intent: IntentRow): Promise<readonly JobPayload[]> => {
-  const plan = await readPlan(deps.db, intent.id);
-  if (!plan) throw new HttpError('CONFLICT', 'A plan is required before review');
-  const specMd = (await latestSpecMd(deps, intent.id)) ?? '';
+  const workflow = intentWorkflowFor(intent);
   const [files, previousFindings, verify, links] = await Promise.all([
     changedFiles(deps, intent.id),
     openFindings(deps, intent.id, REVIEW_ROLE),
     previousVerify(deps, intent.id),
     buildLinks(deps, intent.id),
   ]);
+  if (!hasStage(workflow, 'build')) {
+    const card = await loadCard(deps, intent.id);
+    if (card === null) throw new HttpError('CONFLICT', 'The intent card is required before the document review');
+    const meta = await readArtifactMeta(deps.db, intent.id, 'research');
+    const summary = meta?.summary;
+    const reportPath = meta?.reportPath;
+    if (typeof summary !== 'string' || summary === '' || typeof reportPath !== 'string') {
+      throw new HttpError('CONFLICT', 'A research report is required before the document review');
+    }
+    const research: ResearchReportView = { reportPath, summary };
+    const agent = await resolveJobAgent(deps, { stage: 'review' });
+    return [
+      payloadOf(
+        'review',
+        documentReviewPrompt(card, research, files, {
+          agentSection: agent.agentSection,
+          findings: previousFindings,
+        }),
+        agent.payload,
+      ),
+    ];
+  }
+  const plan = await readPlan(deps.db, intent.id);
+  if (!plan) throw new HttpError('CONFLICT', 'A plan is required before review');
+  const specMd = (await latestSpecMd(deps, intent.id)) ?? '';
   return Promise.all(
     plan.tasks.map(async (task) => {
       const agent = await resolveJobAgent(deps, { stage: 'review', lens: task.reviewLens });
@@ -839,27 +1009,58 @@ export async function resumeBlockedStage(
   if (stage === null || stage.status !== 'blocked') {
     throw new HttpError('CONFLICT', 'The latest stage is not blocked');
   }
-  if (stage.kind !== 'intake' && stage.kind !== 'spec_critic' && stage.kind !== 'review') {
+  if (
+    stage.kind !== 'intake' &&
+    stage.kind !== 'spec_critic' &&
+    stage.kind !== 'review' &&
+    stage.kind !== 'research' &&
+    stage.kind !== 'reproduce'
+  ) {
     throw new HttpError('CONFLICT', `Stage ${stage.kind} cannot be resumed`);
   }
   await assertNoActiveJob(deps, current.id);
+  if (stage.kind === 'research' || stage.kind === 'reproduce') {
+    const now = deps.now();
+    const [closed] = await deps.db
+      .update(stages)
+      .set({
+        status: 'failed',
+        finishedAt: now,
+        error: `resumed: restarting the ${stage.kind} stage`,
+      })
+      .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
+      .returning();
+    if (!closed) throw new HttpError('CONFLICT', 'The stage was resumed concurrently');
+    publishStage(deps, current, closed);
+    await recordAudit(deps.db, {
+      actorKind: 'user',
+      actorId: actor.id,
+      action: 'intent.stage.resume',
+      target: current.id,
+      meta: { stageId: stage.id, kind: stage.kind, reopened: stage.kind },
+    });
+    const resumed = await reload(deps, current.id);
+    await startStage(deps, resumed, stage.kind);
+    return resumed;
+  }
   if (stage.kind === 'review') {
     const findings = await openFindings(deps, current.id, REVIEW_ROLE);
     const blocking = findings.filter((finding) => finding.severity === 'blocking');
     if (blocking.length > 0) {
-      // A review stage cannot clear a code finding by re-reading the same bytes: its next real
-      // input is a build round that carries the findings. Close the blocked stage before the
-      // resume audit, so the fresh review budget counts only the work that follows.
+      // A review stage cannot clear a finding by re-reading the same bytes: its next real input
+      // is a fresh work stage that carries the findings. For a workflow without a build stage that
+      // is the stage before review (research), so the document review reopens the report.
+      const target = stageBefore(intentWorkflowFor(current), 'review');
+      if (target === null) throw new HttpError('CONFLICT', 'The review stage has no stage to rework');
       const plan = await readPlan(deps.db, current.id);
-      if (plan === null) throw new HttpError('CONFLICT', 'A plan is required before the build');
-      const taskIds = reworkTaskIds(plan, blocking);
+      const taskIds = plan === null ? undefined : reworkTaskIds(plan, blocking);
       const now = deps.now();
       const [closed] = await deps.db
         .update(stages)
         .set({
           status: 'failed',
           finishedAt: now,
-          error: 'resumed: reworking build with the review findings',
+          error: `resumed: reworking ${target.kind} with the review findings`,
         })
         .where(and(eq(stages.id, stage.id), eq(stages.status, 'blocked')))
         .returning();
@@ -871,10 +1072,10 @@ export async function resumeBlockedStage(
         actorId: actor.id,
         action: 'intent.stage.resume',
         target: current.id,
-        meta: { stageId: stage.id, kind: stage.kind, reopened: 'build' },
+        meta: { stageId: stage.id, kind: stage.kind, reopened: target.kind },
       });
       const resumed = await reload(deps, current.id);
-      await startBuild(deps, resumed, { taskIds });
+      await startStage(deps, resumed, target.kind, taskIds === undefined ? {} : { taskIds });
       return resumed;
     }
     // No blocking finding is left: the earlier round failed on nits or an empty changes verdict,
@@ -1141,7 +1342,7 @@ async function onIntakeResult(
   if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
   await submitIntentCard(deps, ORCHESTRATOR, intent, card.data);
   if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-  await startSpec(deps, await reload(deps, intent.id));
+  await startNext(deps, intent.id, 'intake', job.id);
 }
 
 async function onSpecResult(
@@ -1158,7 +1359,7 @@ async function onSpecResult(
   if (submitted !== null && submitted.status !== 'draft') {
     if ((await finishJob(deps, job, 'succeeded')) === null) return;
     if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-    await startSpecCritic(deps, await reload(deps, intent.id));
+    await startNext(deps, intent.id, 'spec', job.id);
     return;
   }
   if (submitted === null) {
@@ -1175,6 +1376,7 @@ async function onSpecResult(
         and(eq(findings.intentId, intent.id), eq(findings.role, SPEC_CRITIC_ROLE), eq(findings.status, 'open')),
       );
     const agent = await resolveJobAgent(deps, { stage: 'spec' });
+    const investigation = await latestInvestigation(deps, intent.id);
     const prompt = await assembleSpecWriterPrompt(deps.memory, {
       projectId: intent.projectId,
       intentId: intent.id,
@@ -1182,6 +1384,7 @@ async function onSpecResult(
       acceptedDecisions: await acceptedDecisions(deps, intent.projectId, intent.id),
       agentSection: agent.agentSection,
       previousSpec: latest?.bodyMd ?? '',
+      ...(investigation === null ? {} : { previousResearch: investigation }),
       findings: open.map((row) => ({
         ...(row.acId === null ? {} : { acId: row.acId }),
         class: row.class,
@@ -1222,7 +1425,7 @@ async function onSpecCriticResult(
   }
   if ((await finishJob(deps, job, 'succeeded')) === null) return;
   if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-  await startPlan(deps, await reload(deps, intent.id));
+  await startNext(deps, intent.id, 'spec_critic', job.id);
 }
 
 async function onPlanResult(
@@ -1261,7 +1464,7 @@ async function onPlanResult(
   }
   if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
   if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-  await startBuild(deps, await reload(deps, intent.id));
+  await startNext(deps, intent.id, 'plan', job.id);
 }
 
 async function onBuildResult(
@@ -1280,7 +1483,7 @@ async function onBuildResult(
   if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
   if (!(await stageTasksDone(deps, job))) return;
   if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-  await startReview(deps, intent);
+  await startNext(deps, intent.id, 'build', job.id);
 }
 
 async function onReviewResult(
@@ -1313,7 +1516,7 @@ async function onReviewResult(
     if (!open.some((finding) => finding.severity === 'blocking' && finding.status === 'open')) {
       await closeFindings(deps, intent.id, REVIEW_ROLE, ['open', 'carried']);
       if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-      await startVerify(deps, await reload(deps, intent.id));
+      await startNext(deps, intent.id, 'review', job.id);
       return;
     }
   }
@@ -1332,13 +1535,23 @@ async function onReviewResult(
     await cancelStageJobs(deps, intent, stage.id);
     return;
   }
+  const target = stageBefore(intentWorkflowFor(intent), 'review');
+  if (target === null) throw new HttpError('CONFLICT', 'The review stage has no stage to rework');
   const plan = await readPlan(deps.db, intent.id);
   const taskIds = plan === null ? undefined : reworkTaskIds(plan, findings);
   await carryOpenFindings(deps, intent.id, REVIEW_ROLE);
-  if ((await finishStageRow(deps, intent, stage, 'failed', 'review requested changes; reworking build')) === null) {
+  if (
+    (await finishStageRow(
+      deps,
+      intent,
+      stage,
+      'failed',
+      `review requested changes; reworking ${target.kind}`,
+    )) === null
+  ) {
     return;
   }
-  await startBuild(deps, await reload(deps, intent.id), { taskIds });
+  await startStage(deps, await reload(deps, intent.id), target.kind, taskIds === undefined ? {} : { taskIds });
 }
 
 async function onVerifyResult(
@@ -1361,14 +1574,7 @@ async function onVerifyResult(
   if (problems.length === 0) {
     await closeCarriedFindings(deps, intent.id, VERIFY_ROLE);
     if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-    const awaiting = await advance(deps, await reload(deps, intent.id), 'awaiting_acceptance');
-    await notifyVerifyOutcome(deps, {
-      intentId: awaiting.id,
-      projectId: awaiting.projectId,
-      title: awaiting.title,
-      outcome: 'awaiting_acceptance',
-      jobId: job.id,
-    });
+    await startNext(deps, intent.id, 'verify', job.id);
     return;
   }
   if ((await finishStageRow(deps, intent, stage, 'failed', problems.join('; '))) === null) return;
@@ -1381,7 +1587,120 @@ async function onVerifyResult(
     outcome: 'building',
     jobId: job.id,
   });
-  await startBuild(deps, reworking);
+  await startStage(deps, reworking, 'build');
+}
+
+const stringOrNull = (value: unknown): string | null =>
+  typeof value === 'string' && value !== '' ? value : null;
+
+const diffSummaryOf = async (deps: OrchestratorDeps, job: JobRow): Promise<ChangedFileView[]> => {
+  const meta = await readArtifactMeta(deps.db, job.intentId, `diff_summary:${job.id}`);
+  return parseChangedFiles(meta);
+};
+
+const retryOrBlockStage = async (
+  deps: OrchestratorDeps,
+  job: JobRow,
+  stage: StageRow,
+  intent: IntentRow,
+  reason: string,
+): Promise<void> => {
+  if (job.attempt < MAX_JOB_ATTEMPTS) {
+    await retryOrBlock(deps, job, reason);
+    return;
+  }
+  await finishJob(deps, job, 'failed');
+  await finishStageRow(deps, intent, stage, 'blocked', reason);
+};
+
+async function onResearchResult(
+  deps: OrchestratorDeps,
+  job: JobRow,
+  stage: StageRow,
+  intent: IntentRow,
+  result: Record<string, unknown> | undefined,
+): Promise<void> {
+  const summary = result?.summary;
+  const files = await diffSummaryOf(deps, job);
+  const reportPath =
+    files
+      .flatMap((file) => {
+        const parsed = ResearchReportPathSchema.safeParse(file.path);
+        return parsed.success ? [parsed.data] : [];
+      })
+      .at(0) ?? null;
+  if (typeof summary !== 'string' || summary.trim() === '' || summary.length > 4096) {
+    await retryOrBlockStage(
+      deps,
+      job,
+      stage,
+      intent,
+      'the research result has no summary under 4096 characters',
+    );
+    return;
+  }
+  if (reportPath === null) {
+    await retryOrBlockStage(
+      deps,
+      job,
+      stage,
+      intent,
+      'the research result names no docs/research/YYYY-MM-DD-<slug>.md report',
+    );
+    return;
+  }
+  await writeArtifact(deps.db, {
+    intentId: intent.id,
+    kind: 'research',
+    jobId: job.id,
+    meta: {
+      summary: summary.trim(),
+      reportPath,
+      files: files.map((file) => file.path),
+      branch: stringOrNull(result?.branch),
+      commit: stringOrNull(result?.commit),
+      prUrl: stringOrNull(result?.link),
+    },
+  });
+  if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
+  if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
+  await startNext(deps, intent.id, 'research', job.id);
+}
+
+async function onReproduceResult(
+  deps: OrchestratorDeps,
+  job: JobRow,
+  stage: StageRow,
+  intent: IntentRow,
+  result: Record<string, unknown> | undefined,
+): Promise<void> {
+  const summary = result?.summary;
+  const files = await diffSummaryOf(deps, job);
+  if (typeof summary !== 'string' || summary.trim() === '' || files.length === 0) {
+    await retryOrBlockStage(
+      deps,
+      job,
+      stage,
+      intent,
+      'the reproduce result changed no file and has no summary',
+    );
+    return;
+  }
+  await writeArtifact(deps.db, {
+    intentId: intent.id,
+    kind: 'reproduce',
+    jobId: job.id,
+    meta: {
+      summary: summary.trim(),
+      files: files.map((file) => file.path),
+      branch: stringOrNull(result?.branch),
+      commit: stringOrNull(result?.commit),
+      prUrl: stringOrNull(result?.link),
+    },
+  });
+  if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
+  if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
+  await startNext(deps, intent.id, 'reproduce', job.id);
 }
 
 export async function onJobResult(
@@ -1427,8 +1746,18 @@ export async function onJobResult(
     case 'verify':
       await onVerifyResult(deps, job, stage, intent, result);
       return;
+    case 'research':
+      await onResearchResult(deps, job, stage, intent, result);
+      return;
+    case 'reproduce':
+      await onReproduceResult(deps, job, stage, intent, result);
+      return;
     case 'accept':
       await finishStageRow(deps, intent, stage, 'succeeded');
+      return;
+    case 'discuss':
+    case 'tests':
+    case 'docs':
       return;
   }
 }

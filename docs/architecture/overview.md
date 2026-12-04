@@ -68,7 +68,13 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `requireAdmin` — and labels the instance profile in the UI.
 4. Intent flow: the user creates an intent → api runs stages (`intake`, `spec`, `spec_critic`,
    `plan`, `build`, `review`, `verify`, `accept`) and offers jobs to a runner → the runner
-   executes locally with the configured agent runtime. The intake stage is a grill: the front
+   executes locally with the configured agent runtime. The intake card kind selects the intent
+   workflow from the catalog — `delivery`, `quick-fix`, `bugfix`, `project-setup` or `research` —
+   and the orchestrator takes each next stage from it: quick-fix omits `spec_critic`, bugfix runs
+   `reproduce` before `spec`, project-setup runs `research` before `spec`, and the research
+   workflow runs `intake`, `research`, `review` then human acceptance with the dated report
+   `docs/research/YYYY-MM-DD-<slug>.md` on the branch, whose summary, changed files and link are
+   the only research data the centre stores. The intake stage is a grill: the front
    office keeps asking the user until every material question is answered and submits a card with
    empty `openQuestions`; a card that still has open questions is rejected back into the same
    intake stage (up to three attempts, then a blocked stage a human resumes), so the spec never

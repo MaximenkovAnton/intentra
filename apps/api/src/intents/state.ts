@@ -3,13 +3,13 @@ import { HttpError } from '../errors.js';
 
 export const INTENT_TRANSITIONS = {
   draft: ['clarifying', 'cancelled', 'rejected', 'dropped'],
-  clarifying: ['specified', 'cancelled', 'rejected', 'dropped'],
-  specified: ['critiqued', 'cancelled', 'dropped'],
+  clarifying: ['specified', 'awaiting_acceptance', 'cancelled', 'rejected', 'dropped'],
+  specified: ['critiqued', 'planned', 'cancelled', 'dropped'],
   critiqued: ['planned', 'specified', 'cancelled', 'dropped'],
   planned: ['building', 'cancelled', 'dropped'],
   building: ['verifying', 'cancelled', 'dropped'],
   verifying: ['awaiting_acceptance', 'building', 'cancelled', 'dropped'],
-  awaiting_acceptance: ['accepted', 'building', 'planned', 'cancelled', 'dropped'],
+  awaiting_acceptance: ['accepted', 'building', 'planned', 'clarifying', 'cancelled', 'dropped'],
   accepted: [],
   rejected: [],
   cancelled: [],

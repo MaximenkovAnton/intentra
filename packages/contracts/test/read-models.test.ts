@@ -273,6 +273,7 @@ const evidence = {
     gates: { pass: 0, fail: 0, skipped: 0 },
   },
   acceptance: null,
+  research: null,
 };
 
 describe('read-model contracts', () => {

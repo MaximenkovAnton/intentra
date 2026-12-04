@@ -195,6 +195,7 @@ export interface SpecWriterPromptInput {
   readonly contextPack: ContextPack;
   readonly findings?: readonly FindingInput[];
   readonly previousSpec?: string;
+  readonly previousResearch?: string;
   readonly agentSection?: string;
 }
 
@@ -204,7 +205,7 @@ const findingLine = (finding: FindingInput): string => {
   return `- [${finding.class}] ${finding.requirement}${evidence}${fix}`;
 };
 
-const cardLines = (card: IntentCard): string =>
+export const cardLines = (card: IntentCard): string =>
   [
     `Kind: ${card.kind}`,
     `Purpose: ${card.purpose}`,
@@ -225,6 +226,7 @@ const cardLines = (card: IntentCard): string =>
 export function specWriterPrompt(input: SpecWriterPromptInput): string {
   const findings = input.findings ?? [];
   const previousSpec = input.previousSpec ?? '';
+  const previousResearch = input.previousResearch ?? '';
   return withAgentSection(
     [
       'You are spec_writer for Intentra. Turn the settled intent card into a requirements contract a mechanical critic can check and a build can implement.',
@@ -245,6 +247,9 @@ export function specWriterPrompt(input: SpecWriterPromptInput): string {
       '',
       `## Context pack\n${renderContextPack(input.contextPack) === '' ? '(empty)' : renderContextPack(input.contextPack)}`,
       '',
+      ...(previousResearch === ''
+        ? []
+        : [`## Previous investigation\n${previousResearch}`, '']),
       `## Previous findings\n${findings.length === 0 ? '(none)' : findings.map(findingLine).join('\n')}`,
       '',
       `## Previous spec\n${previousSpec === '' ? '(none: this is the first version)' : previousSpec}`,
