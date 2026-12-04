@@ -38,6 +38,8 @@ describe('OpenAPI 3.1 document', () => {
     '/api/intents/{id}/rework',
     '/api/intents/{id}/cancel',
     '/api/intents/{id}/retry',
+    '/api/intents/{id}/start',
+    '/api/intents/{id}/drop',
     '/api/intents/{id}/spec',
     '/api/intents/{id}/findings',
     '/api/intents/{id}/plan',
@@ -418,7 +420,18 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(68);
+    expect(sessionOperations).toHaveLength(70);
+    expect(document.paths?.['/api/intents/{id}/start']?.post?.security).toEqual([
+      { session: [] },
+      { bearerSession: [] },
+    ]);
+    const dropRequest = document.paths?.['/api/intents/{id}/drop']?.post?.requestBody;
+    const dropBody =
+      dropRequest !== undefined && 'content' in dropRequest
+        ? dropRequest.content?.['application/json']?.schema
+        : undefined;
+    expect(dropBody).toMatchObject({ required: ['reason'], properties: { reason: { maxLength: 2000 } } });
+    expect(document.components?.schemas?.DropIntentInput).toBeDefined();
     for (const operation of sessionOperations) {
       expect(operation.security).toContainEqual({ bearerSession: [] });
     }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { JobPayloadSchema, type Plan } from '@intentra/contracts';
 import {
@@ -21,6 +21,7 @@ import {
   decisions,
   escalations,
   findings,
+  intentMessages,
   intents,
   jobs,
   notifications,
@@ -291,7 +292,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return mock;
   };
 
-  const createIntentThroughApi = async (cookie: Record<string, string>): Promise<string> => {
+  const createDraftThroughApi = async (cookie: Record<string, string>): Promise<string> => {
     const response = await harness.app.inject({
       method: 'POST',
       url: '/api/projects/acme/intents',
@@ -300,6 +301,39 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     });
     expect(response.statusCode).toBe(201);
     return response.json<{ id: string }>().id;
+  };
+
+  const startIntentThroughApi = async (
+    cookie: Record<string, string>,
+    intentId: string,
+  ): Promise<void> => {
+    const started = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/start`,
+      headers: cookie,
+    });
+    expect(started.statusCode).toBe(200);
+  };
+
+  const createIntentThroughApi = async (cookie: Record<string, string>): Promise<string> => {
+    const intentId = await createDraftThroughApi(cookie);
+    await startIntentThroughApi(cookie, intentId);
+    return intentId;
+  };
+
+  const postUserMessage = async (
+    cookie: Record<string, string>,
+    intentId: string,
+    body: string,
+  ): Promise<string> => {
+    const posted = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/messages`,
+      headers: cookie,
+      payload: { body },
+    });
+    expect(posted.statusCode).toBe(201);
+    return posted.json<{ id: string }>().id;
   };
 
   const nextOffer = async (mock: MockRunner): Promise<{ jobId: string; stage: string }> => {
@@ -1513,6 +1547,29 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(intentJobs.map((job) => jobPayloadOf(job).kind)).toEqual(['intake']);
     const intentStages = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
     expect(intentStages.map((row) => row.status)).toEqual(['cancelled']);
+  }, 20_000);
+
+  it('cancels a running job on drop and sends job.cancel', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+    const intakeJob = await offerFor(mock, 'intake');
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/drop`,
+      headers: cookie,
+      payload: { reason: 'No budget this quarter' },
+    });
+    expect(response.statusCode).toBe(200);
+
+    const frame = await mock.next();
+    expect(text(frame, 'type')).toBe('job.cancel');
+    expect(text(frame, 'jobId')).toBe(intakeJob);
+    expect(text(frame, 'reason')).toBe('intent dropped');
+    expect((await currentJob(intakeJob)).status).toBe('cancelled');
+    const [stage] = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
+    expect(stage?.status).toBe('cancelled');
   }, 20_000);
 
   it('ignores a job result for a dropped intent', async () => {
@@ -2811,4 +2868,146 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       await cleanup.close();
     }
   }, 30_000);
+
+  it('enqueues one stage-less discuss job for one message', async () => {
+    const { cookie } = await setupProject();
+    const intentId = await createDraftThroughApi(cookie);
+    const messageId = await postUserMessage(cookie, intentId, 'Which queue do we use?');
+
+    const rows = await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId));
+    expect(rows).toHaveLength(1);
+    const job = rows[0];
+    if (job === undefined) throw new Error('discuss job is missing');
+    expect(job.stageId).toBeNull();
+    expect(job.status).toBe('queued');
+    const payload = jobPayloadOf(job);
+    expect(payload.kind).toBe('discuss');
+    expect(payload.replyToMessageId).toBe(messageId);
+
+    const [intentRow] = await harness.db.select().from(intents).where(eq(intents.id, intentId));
+    expect(intentRow?.status).toBe('draft');
+    const messages = await harness.db
+      .select()
+      .from(intentMessages)
+      .where(eq(intentMessages.intentId, intentId));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ role: 'user', body: 'Which queue do we use?' });
+  });
+
+  it('stores the discuss summary as an assistant message', async () => {
+    const { cookie } = await setupProject();
+    const seen: { type: string; data?: Record<string, unknown> }[] = [];
+    const unsubscribe = harness.events.subscribe((event) =>
+      seen.push({ type: event.type, data: event.data }),
+    );
+    const mock = await connectRunner(cookie);
+    const intentId = await createDraftThroughApi(cookie);
+    await postUserMessage(cookie, intentId, 'Which scope?');
+    const discussJob = await offerFor(mock, 'discuss');
+    const summary = 'The scope covers the queue and the runner.';
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: discussJob,
+      status: 'succeeded',
+      result: { summary },
+    });
+
+    const messagesOf = async () =>
+      harness.db
+        .select()
+        .from(intentMessages)
+        .where(eq(intentMessages.intentId, intentId))
+        .orderBy(intentMessages.createdAt);
+    await expect.poll(async () => (await messagesOf()).length).toBe(2);
+    const messages = await messagesOf();
+    expect(messages[0]).toMatchObject({ role: 'user' });
+    expect(messages[1]).toMatchObject({ role: 'assistant', body: summary, authorUserId: null });
+
+    const job = await currentJob(discussJob);
+    expect(job.status).toBe('succeeded');
+    expect(job.result).toMatchObject({ summary });
+    expect(
+      seen.some((event) => event.type === 'intent.updated' && event.data?.id === intentId),
+    ).toBe(true);
+    unsubscribe();
+  });
+
+  it('drains a burst of three messages with one follow-up', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createDraftThroughApi(cookie);
+    await postUserMessage(cookie, intentId, 'The first message.');
+    const firstJob = await offerFor(mock, 'discuss');
+    await postUserMessage(cookie, intentId, 'The second message.');
+    const message3 = await postUserMessage(cookie, intentId, 'The third message.');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: firstJob,
+      status: 'succeeded',
+      result: { summary: 'First reply.' },
+    });
+
+    const secondJob = await offerFor(mock, 'discuss');
+    expect(jobPayloadOf(await currentJob(secondJob)).replyToMessageId).toBe(message3);
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: secondJob,
+      status: 'succeeded',
+      result: { summary: 'The newest message is the price cap.' },
+    });
+
+    const assistantMessages = async () =>
+      harness.db
+        .select()
+        .from(intentMessages)
+        .where(and(eq(intentMessages.intentId, intentId), eq(intentMessages.role, 'assistant')))
+        .orderBy(intentMessages.createdAt);
+    await expect.poll(async () => (await assistantMessages()).length).toBe(2);
+    const replies = await assistantMessages();
+    expect(replies[1]?.body).toBe('The newest message is the price cap.');
+    const discussJobs = await harness.db
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.intentId, intentId), isNull(jobs.stageId)));
+    expect(discussJobs).toHaveLength(2);
+  });
+
+  it('keeps a running discuss reply when the intent starts', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createDraftThroughApi(cookie);
+    await postUserMessage(cookie, intentId, 'Which queue?');
+    const discussJob = await offerFor(mock, 'discuss');
+
+    await startIntentThroughApi(cookie, intentId);
+    expect((await currentJob(discussJob)).status).toBe('running');
+
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: discussJob,
+      status: 'succeeded',
+      result: { summary: 'Keep the queue.' },
+    });
+    const assistantMessages = async () =>
+      harness.db
+        .select()
+        .from(intentMessages)
+        .where(and(eq(intentMessages.intentId, intentId), eq(intentMessages.role, 'assistant')));
+    await expect.poll(async () => (await assistantMessages()).length).toBe(1);
+    expect((await assistantMessages())[0]?.body).toBe('Keep the queue.');
+
+    const stageRows = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
+    expect(stageRows).toHaveLength(1);
+    expect(stageRows[0]?.kind).toBe('intake');
+    const discussJobs = await harness.db
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.intentId, intentId), isNull(jobs.stageId)));
+    expect(discussJobs).toHaveLength(1);
+    expect(discussJobs[0]?.status).toBe('succeeded');
+  });
 });

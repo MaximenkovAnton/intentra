@@ -17,7 +17,7 @@ import {
 import { frontOfficePrompt } from '../src/prompts/templates.js';
 import { auditLog, intents, jobs, projectMembers, projects, stages } from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
-import { createIntent, postMessage, type Actor, type IntentDeps } from '../src/intents/service.js';
+import { createIntent, transitionIntent, type Actor, type IntentDeps } from '../src/intents/service.js';
 
 interface Session {
   readonly user: UserRow;
@@ -195,7 +195,7 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
     {
       name: 'a clarifying intent',
       arrange: async (intent, actor) => {
-        await postMessage(deps(), actor, intent, { body: 'Hi' });
+        await transitionIntent(deps(), actor, intent, 'clarifying');
       },
     },
     {

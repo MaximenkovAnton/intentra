@@ -55,6 +55,7 @@ import {
 import {
   AnswerIntentInputSchema,
   CreateIntentInputSchema,
+  DropIntentInputSchema,
   IntentAnswerResultSchema,
   IntentCardSchema,
   IntentDetailSchema,
@@ -224,6 +225,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('PostIntentMessageInput', PostIntentMessageInputSchema);
   registry.register('AnswerIntentInput', AnswerIntentInputSchema);
   registry.register('ReworkIntentInput', ReworkIntentInputSchema);
+  registry.register('DropIntentInput', DropIntentInputSchema);
   registry.register('SpecBundle', SpecBundleSchema);
   registry.register('Finding', FindingSchema);
   registry.register('FindingList', FindingListSchema);
@@ -901,6 +903,38 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
       409: errorResponse('The intent is not a draft or an intake stage or job is active'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/start',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Start the work: create the intake stage and cancel queued discussion jobs',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Intent whose intake stage started', content: { 'application/json': { schema: IntentSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The intent is terminal, accepted or already started'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/drop',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Drop an intent before acceptance and record the reason',
+    request: {
+      params: IntentParams,
+      body: { content: { 'application/json': { schema: DropIntentInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Dropped intent', content: { 'application/json': { schema: IntentSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The intent is terminal or accepted'),
     },
   });
   registry.registerPath({

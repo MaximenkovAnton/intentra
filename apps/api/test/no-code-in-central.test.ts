@@ -239,6 +239,12 @@ describe.skipIf(!hasDatabase)('no-code-in-central', () => {
       });
       expect(created.statusCode).toBe(201);
       intentId = created.json<{ id: string }>().id;
+      const started = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intentId}/start`,
+        headers: cookie,
+      });
+      expect(started.statusCode).toBe(200);
 
       const intakeJob = await offerFor('intake');
       sendJob(intakeJob, { type: 'job.result', status: 'succeeded', result: { card: INTENT_CARD } });

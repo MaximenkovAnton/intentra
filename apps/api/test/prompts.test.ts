@@ -4,6 +4,7 @@ import type { IntentCard, PlanTask } from '@intentra/contracts';
 import { buildPrompt, planPrompt, reviewPrompt, verifyPrompt } from '../src/orchestrator/prompts.js';
 import {
   assembleFrontOfficePrompt,
+  discussionPrompt,
   frontOfficePrompt,
   specCriticPrompt,
   specWriterPrompt,
@@ -90,6 +91,29 @@ describe('prompt templates', () => {
     expect(prompt).toContain('### Decisions');
     expect(prompt).not.toContain('## Capabilities\n(none)');
     expect(prompt).toMatchSnapshot();
+  });
+
+  it('renders a discussion prompt that answers the chat and submits no card', () => {
+    const prompt = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [
+        { role: 'assistant', body: 'What should the queue do?' },
+        { role: 'user', body: 'Which queue do we use?' },
+      ],
+      contextPack: PACK,
+    });
+    for (const token of [
+      'product_front_office',
+      'discussion mode',
+      'Answer the last user message.',
+      'under 6 KB',
+      'Which queue do we use?',
+    ]) {
+      expect(prompt).toContain(token);
+    }
+    expect(prompt).not.toContain('submit_intent_card');
+    expect(prompt).toContain('### Decisions');
   });
 
   it('renders the four new card fields in the front-office prompt', () => {

@@ -36,6 +36,8 @@ export type AuditAction =
   | 'runner.rename'
   | 'user.profile.update'
   | 'intent.retry'
+  | 'intent.start'
+  | 'intent.drop'
   | 'intent.stage.resume'
   | 'intent.spec.accept'
   | 'agent.create'

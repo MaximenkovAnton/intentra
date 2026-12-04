@@ -138,7 +138,7 @@ export async function finishStageRow(
 export async function insertJob(
   executor: InsertExecutor,
   intent: IntentRow,
-  stage: StageRow,
+  stage: StageRow | null,
   payload: JobPayload,
   now: Date,
 ): Promise<JobRow> {
@@ -146,7 +146,7 @@ export async function insertJob(
     .insert(jobs)
     .values({
       intentId: intent.id,
-      stageId: stage.id,
+      stageId: stage?.id ?? null,
       runtime: 'auto',
       status: 'queued',
       payload: JobPayloadSchema.parse(payload),
@@ -402,35 +402,49 @@ export async function requeueRunnerJobs(
   return requeued;
 }
 
-export async function cancelIntentJobs(
-  deps: OrchestratorDeps,
-  intent: IntentRow,
-  reason = 'intent cancelled',
-): Promise<readonly JobRow[]> {
-  const now = deps.now();
-  const running = await deps.db
+export interface CancelledWork {
+  readonly jobs: readonly JobRow[];
+  readonly stages: readonly StageRow[];
+}
+
+export async function cancelActiveWork(
+  executor: QueryExecutor,
+  intentId: string,
+  now: Date,
+): Promise<CancelledWork> {
+  const running = await executor
     .select()
     .from(jobs)
-    .where(and(eq(jobs.intentId, intent.id), inArray(jobs.status, ['queued', 'offered', 'running'])));
+    .where(and(eq(jobs.intentId, intentId), inArray(jobs.status, ['queued', 'offered', 'running'])));
   const cancelled: JobRow[] = [];
   for (const job of running) {
-    const [updated] = await deps.db
+    const [updated] = await executor
       .update(jobs)
       .set({ status: 'cancelled', finishedAt: now, leaseUntil: null })
       .where(and(eq(jobs.id, job.id), inArray(jobs.status, ['queued', 'offered', 'running'])))
       .returning();
     if (!updated) continue;
     cancelled.push(updated);
-    publishJob(deps, intent, updated);
-    releaseClaim(deps, updated, reason);
   }
-  const stageRows = await deps.db
+  const cancelledStages = await executor
     .update(stages)
     .set({ status: 'cancelled', finishedAt: now })
-    .where(and(eq(stages.intentId, intent.id), inArray(stages.status, ['pending', 'running'])))
+    .where(and(eq(stages.intentId, intentId), inArray(stages.status, ['pending', 'running'])))
     .returning();
-  for (const stage of stageRows) publishStage(deps, intent, stage);
-  return cancelled;
+  return { jobs: cancelled, stages: cancelledStages };
+}
+
+export function publishCancelledWork(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  work: CancelledWork,
+  reason: string,
+): void {
+  for (const job of work.jobs) {
+    publishJob(deps, intent, job);
+    releaseClaim(deps, job, reason);
+  }
+  for (const stage of work.stages) publishStage(deps, intent, stage);
 }
 
 export async function cancelStageJobs(
@@ -461,6 +475,26 @@ export async function updateJobPayload(
     .set({ payload: JobPayloadSchema.parse(payload) })
     .where(eq(jobs.id, jobId));
 }
+
+// A requeued job is handed to the same agent again; without the reason it repeats the result the
+// centre just rejected. The note is appended to the prompt the agent will read next attempt. Read
+// the row back first: the caller may have just replaced the prompt with stage context.
+export const retryOrBlock = async (
+  deps: OrchestratorDeps,
+  job: JobRow,
+  reason: string,
+): Promise<void> => {
+  const [current] = await deps.db.select().from(jobs).where(eq(jobs.id, job.id)).limit(1);
+  const payload = jobPayloadOf(current ?? job);
+  const note = [
+    '## Previous attempt',
+    reason,
+    '',
+    'The previous run did not complete this stage. Fix this cause before returning; do not repeat the same result.',
+  ].join('\n');
+  await updateJobPayload(deps, job.id, { ...payload, prompt: `${payload.prompt}\n\n${note}` });
+  await requeueJob(deps, job, deps.now(), reason);
+};
 
 export const isRunnerSeqNew = (job: JobRow, seq: number): boolean =>
   job.runnerSeq === null || job.runnerSeq < seq;

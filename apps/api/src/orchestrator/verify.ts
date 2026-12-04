@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
   VerifyReportSchema,
+  type DropIntentInput,
   type ReworkIntentInput,
   type VerifyReport,
 } from '@intentra/contracts';
@@ -9,18 +10,25 @@ import {
   decisions,
   escalations,
   findings,
+  intents,
   jobs,
   stages,
   type IntentRow,
   type JobRow,
 } from '../db/schema.js';
 import { HttpError } from '../errors.js';
+import { resolveDecision } from '../intents/decisions.js';
 import { resetAcceptance } from '../intents/acceptance.js';
 import { transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
-import { cancelIntentJobs, carryOpenFindings, type OrchestratorDeps } from './jobs.js';
+import {
+  cancelActiveWork,
+  carryOpenFindings,
+  publishCancelledWork,
+  type OrchestratorDeps,
+} from './jobs.js';
 
 export interface VerifyJob {
   readonly job: JobRow;
@@ -185,7 +193,51 @@ export async function cancelIntent(
   if (isTerminalStatus(intent.status)) {
     throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
   }
-  const cancelledJobs = await cancelIntentJobs(deps, intent);
+  const cancelled = await cancelActiveWork(deps.db, intent.id, deps.now());
+  publishCancelledWork(deps, intent, cancelled, 'intent cancelled');
   const updated = await transitionIntent(deps, actor, intent, 'cancelled');
-  return { intent: updated, cancelledJobs };
+  return { intent: updated, cancelledJobs: cancelled.jobs };
+}
+
+export async function dropIntent(
+  deps: OrchestratorDeps,
+  actor: Actor,
+  intent: IntentRow,
+  input: DropIntentInput,
+): Promise<IntentRow> {
+  if (isTerminalStatus(intent.status)) {
+    throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
+  }
+  const now = deps.now();
+  const dropped = await deps.db.transaction(async (tx) => {
+    const [current] = await tx.select().from(intents).where(eq(intents.id, intent.id)).for('update');
+    if (!current) throw new HttpError('NOT_FOUND', 'Intent not found');
+    if (isTerminalStatus(current.status)) {
+      throw new HttpError('CONFLICT', `Intent is ${current.status}`);
+    }
+    const cancelled = await cancelActiveWork(tx, current.id, now);
+    await resolveDecision(
+      { db: tx, now: deps.now },
+      {
+        projectId: current.projectId,
+        intentId: current.id,
+        question: `Why was intent "${current.title}" dropped?`,
+        answer: input.reason,
+        status: 'accepted',
+        authorKind: 'user',
+        authorId: actor.id,
+      },
+    );
+    await recordAudit(tx, {
+      actorKind: 'user',
+      actorId: actor.id,
+      action: 'intent.drop',
+      target: current.id,
+      meta: { reason: input.reason },
+    });
+    const updated = await transitionIntent(deps, actor, current, 'dropped', tx);
+    return { intent: updated, cancelled };
+  });
+  publishCancelledWork(deps, dropped.intent, dropped.cancelled, 'intent dropped');
+  return dropped.intent;
 }
