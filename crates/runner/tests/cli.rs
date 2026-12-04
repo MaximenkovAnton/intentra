@@ -429,10 +429,9 @@ fn daemon_json_payloads_are_stable() {
         ]
     );
     assert_eq!(report["checks"][0]["ok"], true, "{report}");
-    assert_eq!(
-        report["checks"][4]["detail"],
-        dir.path().display().to_string()
-    );
+    // The detail echoes the configured path; the config stores forward slashes
+    // (valid on Windows and required inside a TOML basic string).
+    assert_eq!(report["checks"][4]["detail"], toml_path(dir.path()));
 
     let state = RunnerState::new("wss://intentra.example/api/runner", "127.0.0.1:4555");
     state.write(dir.path()).unwrap();
@@ -478,9 +477,11 @@ fn daemon_status_plain_prints_the_state_directory() {
         .output()
         .unwrap();
     assert_eq!(status.status.code(), Some(5));
+    // The state directory is the configured token path's parent, so it keeps the
+    // forward slashes the config uses on Windows.
     assert_eq!(
         String::from_utf8_lossy(&status.stdout).trim(),
-        dir.path().display().to_string()
+        toml_path(dir.path())
     );
 }
 
