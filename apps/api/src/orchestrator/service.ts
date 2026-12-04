@@ -29,7 +29,9 @@ import {
   startBuild,
   startIntent,
   startPlan,
+  startStage,
 } from './flow.js';
+import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import { cleanupNotifications } from '../notifications/service.js';
 import { acceptIntent, cancelIntent, dropIntent, reworkIntent, type AcceptResult } from './verify.js';
 import { enqueueDiscussion } from './discussion.js';
@@ -188,8 +190,9 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
   ): Promise<void> => {
     try {
       const options = reworkReason === undefined ? {} : { reworkReason };
-      if (target === 'plan') await startPlan(orchestratorDeps, intent, options);
-      else await startBuild(orchestratorDeps, intent, options);
+      const next = reworkTarget(intentWorkflowFor(intent), target);
+      if (next === null) throw new HttpError('CONFLICT', `The ${intent.workflowId ?? 'delivery'} workflow has no ${target} stage`);
+      await startStage(orchestratorDeps, intent, next.kind, options);
     } catch (error: unknown) {
       if (!(error instanceof HttpError) || error.code !== 'CONFLICT') throw error;
     }

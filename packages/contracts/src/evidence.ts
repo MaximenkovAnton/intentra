@@ -43,6 +43,21 @@ export const AcceptanceSchema = z.object({
 });
 export type Acceptance = z.infer<typeof AcceptanceSchema>;
 
+export const ResearchReportPathSchema = z
+  .string()
+  .regex(/^docs\/research\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/);
+export type ResearchReportPath = z.infer<typeof ResearchReportPathSchema>;
+
+export const ResearchAcceptanceSchema = z.object({
+  summary: z.string().min(1).max(4096),
+  reportPath: ResearchReportPathSchema,
+  files: z.array(z.string()),
+  branch: z.string().nullable(),
+  commit: z.string().nullable(),
+  prUrl: z.string().nullable(),
+});
+export type ResearchAcceptance = z.infer<typeof ResearchAcceptanceSchema>;
+
 export const EvidenceSchema = z.object({
   decisions: z.array(DecisionSchema),
   findings: z.array(FindingSchema),
@@ -52,5 +67,6 @@ export const EvidenceSchema = z.object({
   gates: z.array(GateStatusSchema),
   metrics: IntentMetricsSchema,
   acceptance: AcceptanceSchema.nullable(),
+  research: ResearchAcceptanceSchema.nullable(),
 });
 export type Evidence = z.infer<typeof EvidenceSchema>;

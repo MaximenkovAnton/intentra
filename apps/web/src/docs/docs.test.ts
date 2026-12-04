@@ -582,6 +582,31 @@ describe("repository documentation", () => {
     expect(missing).toEqual([])
   })
 
+  it("records the intent workflows and the research report in the capability map", () => {
+    const index = readDoc("docs/capabilities/index.md")
+    const overview = readDoc("docs/architecture/overview.md")
+    expect(index).toContain("| Intent workflows:")
+    expect(index).toContain("../architecture/overview.md")
+    for (const literal of [
+      "quick-fix",
+      "bugfix",
+      "project-setup",
+      "research",
+      "docs/research/YYYY-MM-DD-<slug>.md",
+    ]) {
+      expect(overview, `overview must describe ${literal}`).toContain(literal)
+    }
+    const row = index.split(/\r?\n/).find((line) => line.startsWith("| Intent workflows:"))
+    expect(row).toBeDefined()
+    const paths = [...(row ?? "").matchAll(/`((?:apps|packages)\/[^`]+)`/g)].map(
+      (match) => match[1] ?? "",
+    )
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) {
+      expect(existsSync(join(repoRoot, path)), `${path} from the intent workflows row`).toBe(true)
+    }
+  })
+
   it("records the intents index in the capability map and the intents index ADR", () => {
     const capability = readDoc("docs/capabilities/web-intent-workspace.md")
     const adr = readDoc("docs/adr/2026-11-30-intent-index-list-model.md")

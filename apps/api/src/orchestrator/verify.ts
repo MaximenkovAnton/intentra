@@ -23,6 +23,7 @@ import { transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
+import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import {
   cancelActiveWork,
   carryOpenFindings,
@@ -169,10 +170,13 @@ export async function reworkIntent(
     throw new HttpError('CONFLICT', `Intent cannot be reworked while ${intent.status}`);
   }
   const carried = await carryOpenFindings(deps, intent.id);
-  const target = input.target === 'plan' ? 'planned' : 'building';
+  const target = reworkTarget(intentWorkflowFor(intent), input.target);
+  if (target === null) {
+    throw new HttpError('CONFLICT', `The ${intent.workflowId ?? 'delivery'} workflow has no ${input.target} stage`);
+  }
   const updated = await deps.db.transaction(async (tx) => {
     await resetAcceptance(tx, intent.id);
-    return transitionIntent(deps, actor, intent, target, tx);
+    return transitionIntent(deps, actor, intent, target.status, tx);
   });
   await notifyAcceptanceResolved(deps, updated.id);
   await recordAudit(deps.db, {

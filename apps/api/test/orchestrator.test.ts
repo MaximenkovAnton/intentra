@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
 import { WebSocket } from 'ws';
-import { JobPayloadSchema, type Plan } from '@intentra/contracts';
+import { JobPayloadSchema, type IntentCard, type Plan } from '@intentra/contracts';
 import {
   authCookie,
   createHarness,
@@ -94,6 +94,11 @@ const PLAN_TWO: Plan = {
     },
   ],
 };
+
+const RESEARCH_CARD: IntentCard = { ...INTENT_CARD, kind: 'research' };
+const QUICK_FIX_CARD: IntentCard = { ...INTENT_CARD, kind: 'quick-fix' };
+const BUGFIX_CARD: IntentCard = { ...INTENT_CARD, kind: 'bugfix' };
+const PROJECT_SETUP_CARD: IntentCard = { ...INTENT_CARD, kind: 'project-setup' };
 
 interface MockRunner {
   readonly runnerId: string;
@@ -533,6 +538,81 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       status: 'approved',
       sha256: sha256(VALID_SPEC),
     });
+  };
+
+  const stageKindsOf = async (intentId: string): Promise<string[]> => {
+    const rows = await harness.db
+      .select({ kind: stages.kind, startedAt: stages.startedAt })
+      .from(stages)
+      .where(eq(stages.intentId, intentId));
+    return rows
+      .sort((left, right) => (left.startedAt?.getTime() ?? 0) - (right.startedAt?.getTime() ?? 0))
+      .map((row) => row.kind);
+  };
+
+  const requeueImmediately = async (jobId: string): Promise<void> => {
+    await harness.db
+      .update(jobs)
+      .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+      .where(eq(jobs.id, jobId));
+    await harness.app.orchestrator.dispatch();
+  };
+
+  const writeResearchArtifact = async (
+    intentId: string,
+    summary = 'The catalog routes intents by card kind.',
+  ): Promise<void> => {
+    await writeArtifact(harness.db, {
+      intentId,
+      kind: 'research',
+      meta: {
+        summary,
+        reportPath: 'docs/research/2026-12-04-intent-pipelines.md',
+        files: ['docs/research/2026-12-04-intent-pipelines.md'],
+        branch: null,
+        commit: null,
+        prUrl: null,
+      },
+    });
+  };
+
+  const seedBlockedResearch = async (
+    project: ProjectRow,
+    createdBy: string,
+    withResearchStage: boolean,
+  ): Promise<string> => {
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Research review',
+        statement: 'A report the review rejected',
+        status: 'clarifying',
+        workflowId: 'research',
+        createdBy,
+      })
+      .returning();
+    if (!intent) throw new Error('intent insert returned no row');
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: RESEARCH_CARD });
+    await writeResearchArtifact(intent.id);
+    if (withResearchStage) {
+      await harness.db.insert(stages).values({
+        intentId: intent.id,
+        kind: 'research',
+        status: 'succeeded',
+        startedAt: new Date(Date.now() - 120_000),
+        finishedAt: new Date(Date.now() - 60_000),
+      });
+    }
+    await harness.db.insert(stages).values({
+      intentId: intent.id,
+      kind: 'review',
+      status: 'blocked',
+      startedAt: new Date(Date.now() - 30_000),
+      finishedAt: new Date(Date.now() - 10_000),
+      error: 'review round limit reached',
+    });
+    return intent.id;
   };
 
   const currentJob = async (jobId: string): Promise<JobRow> => {
@@ -3010,4 +3090,538 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(discussJobs).toHaveLength(1);
     expect(discussJobs[0]?.status).toBe('succeeded');
   });
+
+  it(
+    'runs intake, research and a document review for a research intent, then accepts it',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const intentId = await createIntentThroughApi(cookie);
+
+      const intakeJob = await offerFor(mock, 'intake');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: intakeJob,
+        status: 'succeeded',
+        result: { card: RESEARCH_CARD },
+      });
+
+      const researchJob = await offerFor(mock, 'research');
+      await expect
+        .poll(async () => {
+          const [row] = await harness.db
+            .select({ workflowId: intents.workflowId })
+            .from(intents)
+            .where(eq(intents.id, intentId));
+          return row?.workflowId;
+        })
+        .toBe('research');
+
+      mock.send({
+        type: 'job.diff_summary',
+        seq: 1,
+        jobId: researchJob,
+        files: [
+          {
+            path: 'docs/research/2026-12-04-intent-pipelines.md',
+            status: 'added',
+            additions: 40,
+            deletions: 0,
+          },
+        ],
+      });
+      mock.send({
+        type: 'job.result',
+        seq: 2,
+        jobId: researchJob,
+        status: 'succeeded',
+        result: {
+          summary: 'The catalog routes intents by card kind.',
+          branch: 'intentra/orchestrator-pipelines',
+          commit: 'abc1234',
+          link: 'https://github.com/ship/intentra/pull/7',
+        },
+      });
+
+      const reviewJob = await offerFor(mock, 'review');
+      expect(jobPayloadOf(await currentJob(reviewJob)).prompt).toContain(
+        'You are the document reviewer for Intentra.',
+      );
+      mock.send({ type: 'job.verdict', seq: 1, jobId: reviewJob, role: 'review', decision: 'approve' });
+      mock.send({ type: 'job.result', seq: 2, jobId: reviewJob, status: 'succeeded' });
+
+      await expect
+        .poll(async () => {
+          const detail = await harness.app.inject({
+            method: 'GET',
+            url: `/api/intents/${intentId}`,
+            headers: cookie,
+          });
+          return detail.json<{ intent: { status: string } }>().intent.status;
+        })
+        .toBe('awaiting_acceptance');
+
+      const evidence = await harness.app.inject({
+        method: 'GET',
+        url: `/api/intents/${intentId}/evidence`,
+        headers: cookie,
+      });
+      expect(evidence.statusCode).toBe(200);
+      const pack = evidence.json<{
+        stages: { kind: string }[];
+        research: Record<string, unknown> | null;
+      }>();
+      expect(pack.stages.map((stage) => stage.kind)).toEqual(['intake', 'research', 'review']);
+      expect(pack.research).toEqual({
+        summary: 'The catalog routes intents by card kind.',
+        reportPath: 'docs/research/2026-12-04-intent-pipelines.md',
+        files: ['docs/research/2026-12-04-intent-pipelines.md'],
+        branch: 'intentra/orchestrator-pipelines',
+        commit: 'abc1234',
+        prUrl: 'https://github.com/ship/intentra/pull/7',
+      });
+
+      const jobKinds = (await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId))).map(
+        (job) => jobPayloadOf(job).kind,
+      );
+      expect(jobKinds).not.toContain('verify');
+
+      const notificationRows = await harness.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.intentId, intentId));
+      expect(notificationRows.map((row) => ({ kind: row.kind, userId: row.userId }))).toEqual([
+        { kind: 'acceptance', userId: owner.id },
+      ]);
+
+      const [seededIntent] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title: 'Research next stage',
+          statement: 'A card already submitted',
+          status: 'clarifying',
+          workflowId: 'research',
+          createdBy: owner.id,
+        })
+        .returning();
+      if (seededIntent === undefined) throw new Error('intent insert returned no row');
+      await harness.db.insert(stages).values({
+        intentId: seededIntent.id,
+        kind: 'intake',
+        status: 'succeeded',
+        startedAt: new Date(),
+        finishedAt: new Date(),
+      });
+      const overview = await harness.app.inject({
+        method: 'GET',
+        url: `/api/intents/${seededIntent.id}/overview`,
+        headers: cookie,
+      });
+      expect(overview.json<{ next: { kind: string } | null }>().next?.kind).toBe('research');
+
+      const accepted = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intentId}/accept`,
+        headers: cookie,
+      });
+      expect(accepted.statusCode).toBe(200);
+      expect(accepted.json<{ status: string }>().status).toBe('accepted');
+    },
+    40_000,
+  );
+
+  it('skips the spec critic for a quick-fix intent and plans after the spec', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+    const seen: string[] = [];
+    const unsubscribe = harness.events.subscribe((event) => {
+      if (event.type !== 'intent.updated' || !isRecord(event.data)) return;
+      const { id, status } = event.data;
+      if (id === intentId && typeof status === 'string') seen.push(status);
+    });
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: QUICK_FIX_CARD },
+    });
+
+    const specJob = await offerFor(mock, 'spec');
+    mock.send({ type: 'job.spec', seq: 1, jobId: specJob, bodyMd: VALID_SPEC });
+    mock.send({ type: 'job.result', seq: 2, jobId: specJob, status: 'succeeded' });
+
+    const planJob = await offerFor(mock, 'plan');
+    expect(await stageKindsOf(intentId)).toEqual(['intake', 'spec', 'plan']);
+    const spec = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${intentId}/spec`,
+      headers: cookie,
+    });
+    expect(spec.statusCode).toBe(200);
+    expect(spec.json<{ spec: { status: string } }>().spec.status).toBe('approved');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: planJob,
+      status: 'succeeded',
+      result: { plan: PLAN },
+    });
+
+    await expect.poll(() => seen.includes('planned')).toBe(true);
+    unsubscribe();
+  }, 20_000);
+
+  it('reproduces before the spec for a bugfix intent', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: BUGFIX_CARD },
+    });
+
+    const reproduceJob = await offerFor(mock, 'reproduce');
+    mock.send({
+      type: 'job.diff_summary',
+      seq: 1,
+      jobId: reproduceJob,
+      files: [{ path: 'tests/repro.test.ts', status: 'added', additions: 5, deletions: 0 }],
+    });
+    mock.send({
+      type: 'job.result',
+      seq: 2,
+      jobId: reproduceJob,
+      status: 'succeeded',
+      result: { summary: 'Reproduced on main at tests/repro.test.ts:12' },
+    });
+
+    const specJob = await offerFor(mock, 'spec');
+    expect(await stageKindsOf(intentId)).toEqual(['intake', 'reproduce', 'spec']);
+    const prompt = jobPayloadOf(await currentJob(specJob)).prompt;
+    expect(prompt).toContain('## Previous investigation');
+    expect(prompt).toContain('Reproduced on main at tests/repro.test.ts:12');
+  }, 20_000);
+
+  it('audits before the spec for a project-setup intent', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: PROJECT_SETUP_CARD },
+    });
+
+    const researchJob = await offerFor(mock, 'research');
+    mock.send({
+      type: 'job.diff_summary',
+      seq: 1,
+      jobId: researchJob,
+      files: [
+        {
+          path: 'docs/research/2026-12-04-project-audit.md',
+          status: 'added',
+          additions: 30,
+          deletions: 0,
+        },
+      ],
+    });
+    mock.send({
+      type: 'job.result',
+      seq: 2,
+      jobId: researchJob,
+      status: 'succeeded',
+      result: { summary: 'The project has no lint gate' },
+    });
+
+    const specJob = await offerFor(mock, 'spec');
+    expect(await stageKindsOf(intentId)).toEqual(['intake', 'research', 'spec']);
+    const prompt = jobPayloadOf(await currentJob(specJob)).prompt;
+    expect(prompt).toContain('## Previous investigation');
+    expect(prompt).toContain('The project has no lint gate');
+  }, 20_000);
+
+  it('retries a research result without a dated report and blocks the stage at the attempt cap', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: RESEARCH_CARD },
+    });
+
+    let researchJob = await offerFor(mock, 'research');
+    const invalidResult = { summary: 'A summary without a dated report.' };
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: researchJob,
+      status: 'succeeded',
+      result: invalidResult,
+    });
+    await expect.poll(async () => (await currentJob(researchJob)).status).toBe('queued');
+    expect(jobPayloadOf(await currentJob(researchJob)).prompt).toContain(
+      'the research result names no docs/research/YYYY-MM-DD-<slug>.md report',
+    );
+
+    for (const attempt of [2, 3]) {
+      await requeueImmediately(researchJob);
+      researchJob = await offerFor(mock, 'research');
+      expect((await currentJob(researchJob)).attempt).toBe(attempt);
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: researchJob,
+        status: 'succeeded',
+        result: invalidResult,
+      });
+      if (attempt < 3) {
+        await expect.poll(async () => (await currentJob(researchJob)).status).toBe('queued');
+      }
+    }
+
+    await expect
+      .poll(async () => {
+        const [stage] = await harness.db
+          .select()
+          .from(stages)
+          .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'research')));
+        return stage?.status;
+      })
+      .toBe('blocked');
+    const [stage] = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'research')));
+    expect(stage?.error).toBe('the research result names no docs/research/YYYY-MM-DD-<slug>.md report');
+  }, 40_000);
+
+  it('retries a reproduce result that changed no file and blocks the stage at the attempt cap', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: BUGFIX_CARD },
+    });
+
+    let reproduceJob = await offerFor(mock, 'reproduce');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: reproduceJob,
+      status: 'succeeded',
+      result: {},
+    });
+    await expect.poll(async () => (await currentJob(reproduceJob)).status).toBe('queued');
+    expect(jobPayloadOf(await currentJob(reproduceJob)).prompt).toContain(
+      'the reproduce result changed no file and has no summary',
+    );
+
+    for (const attempt of [2, 3]) {
+      await requeueImmediately(reproduceJob);
+      reproduceJob = await offerFor(mock, 'reproduce');
+      expect((await currentJob(reproduceJob)).attempt).toBe(attempt);
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: reproduceJob,
+        status: 'succeeded',
+        result: {},
+      });
+      if (attempt < 3) {
+        await expect.poll(async () => (await currentJob(reproduceJob)).status).toBe('queued');
+      }
+    }
+
+    await expect
+      .poll(async () => {
+        const [stage] = await harness.db
+          .select()
+          .from(stages)
+          .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'reproduce')));
+        return stage?.status;
+      })
+      .toBe('blocked');
+    const [stage] = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'reproduce')));
+    expect(stage?.error).toBe('the reproduce result changed no file and has no summary');
+  }, 40_000);
+
+  it('resumes a blocked research stage', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Blocked research',
+        statement: 'The report never named a dated path',
+        status: 'clarifying',
+        workflowId: 'research',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: RESEARCH_CARD });
+    await harness.db.insert(stages).values({
+      intentId: intent.id,
+      kind: 'research',
+      status: 'blocked',
+      startedAt: new Date(Date.now() - 10_000),
+      finishedAt: new Date(),
+      error: 'the research result names no docs/research/YYYY-MM-DD-<slug>.md report',
+    });
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const researchJob = await offerFor(mock, 'research');
+    expect(jobPayloadOf(await currentJob(researchJob)).kind).toBe('research');
+    const running = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intent.id), eq(stages.status, 'running')));
+    expect(running.map((row) => row.kind)).toEqual(['research']);
+    const audit = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'intent.stage.resume'), eq(auditLog.target, intent.id)));
+    expect(audit).toHaveLength(1);
+  }, 20_000);
+
+  it('reopens research when a blocked research review is resumed', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await seedBlockedResearch(project, owner.id, false);
+    await harness.db.insert(findings).values({
+      intentId,
+      role: 'review',
+      class: 'missing-evidence',
+      severity: 'blocking',
+      requirement: 'Name the missing date in the report.',
+      evidence: 'the report has no dated path',
+      round: 1,
+      status: 'open',
+    });
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const researchJob = await offerFor(mock, 'research');
+    expect(jobPayloadOf(await currentJob(researchJob)).prompt).toContain(
+      'Name the missing date in the report.',
+    );
+    expect(await stageKindsOf(intentId)).toEqual(['review', 'research']);
+    const closed = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.status, 'failed')));
+    expect(closed[0]?.error).toBe('resumed: reworking research with the review findings');
+  }, 20_000);
+
+  it('re-runs the document review when a blocked research review has no blocking finding', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await seedBlockedResearch(project, owner.id, true);
+    await harness.db.insert(findings).values({
+      intentId,
+      role: 'review',
+      class: 'ambiguous',
+      severity: 'nit',
+      requirement: 'Tighten the summary.',
+      round: 1,
+      status: 'open',
+    });
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    await offerFor(mock, 'review');
+    const closed = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.status, 'failed')));
+    expect(closed[0]?.error).toBe('resumed: re-running the review');
+    expect((await stageKindsOf(intentId)).filter((kind) => kind === 'research')).toHaveLength(1);
+  }, 20_000);
+
+  it('reopens research when a research intent is reworked', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Research rework',
+        statement: 'The report misses the alternatives',
+        status: 'awaiting_acceptance',
+        workflowId: 'research',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: RESEARCH_CARD });
+
+    const planRework = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/rework`,
+      headers: cookie,
+      payload: { reason: 'the report misses the alternatives', target: 'plan' },
+    });
+    expect(planRework.statusCode).toBe(409);
+
+    const rework = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/rework`,
+      headers: cookie,
+      payload: { reason: 'the report misses the alternatives', target: 'build' },
+    });
+    expect(rework.statusCode).toBe(200);
+    expect(rework.json<{ status: string }>().status).toBe('clarifying');
+
+    const researchJob = await offerFor(mock, 'research');
+    const prompt = jobPayloadOf(await currentJob(researchJob)).prompt;
+    expect(prompt).toContain('Human rework request');
+    expect(prompt).toContain('the report misses the alternatives');
+  }, 20_000);
 });

@@ -15,6 +15,7 @@ import type { Database } from '../db/client.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { afterCreatedAt, createdAtText, encodeCursor, pageOf } from '../pagination.js';
 import { toIntentAuthorDto, toIntentDto, toIntentMessageDto } from '../dto.js';
+import { intentWorkflowFor, nextStageOf } from '../workflows/navigation.js';
 import {
   activeJobOrder,
   compareDatesDesc,
@@ -43,17 +44,6 @@ import {
   type ProjectRow,
   type StageRow,
 } from '../db/schema.js';
-
-const STAGE_KINDS: readonly StageKind[] = [
-  'intake',
-  'spec',
-  'spec_critic',
-  'plan',
-  'build',
-  'review',
-  'verify',
-  'accept',
-];
 
 const iso = (value: Date): string => value.toISOString();
 const isoOrNull = (value: Date | null): string | null => (value === null ? null : value.toISOString());
@@ -334,12 +324,6 @@ export async function listIntents(
   return { items: [...(await projectIntentSummaries(db, page, now))], nextCursor };
 }
 
-const nextKindAfter = (latest: StageKind | null): StageKind | null => {
-  if (latest === null) return 'intake';
-  const index = STAGE_KINDS.indexOf(latest);
-  return index < 0 || index + 1 >= STAGE_KINDS.length ? null : STAGE_KINDS[index + 1] ?? null;
-};
-
 const lastEventOf = (
   intentJobs: readonly (readonly [JobRow, StageKind | null])[],
   stageRows: readonly StageRow[],
@@ -444,12 +428,13 @@ export async function intentOverview(
           status: activeJob.status,
           startedAt: isoOrNull(activeJob.startedAt),
         };
-  const nextKind =
+  const nextKind: StageKind | null =
     intent.status === 'awaiting_acceptance'
       ? 'accept'
       : isTerminalStatus(intent.status)
         ? null
-        : nextKindAfter(latestStage === null ? null : latestStage.kind);
+        : nextStageOf(intentWorkflowFor(intent), latestStage === null ? null : latestStage.kind)?.kind ??
+          null;
   return {
     intent: toIntentDto(intent),
     project: { key: project.key, name: project.name },
