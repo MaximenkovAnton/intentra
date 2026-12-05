@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { MeSchema } from './auth.js';
 import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 import { EscalationSchema } from './escalation.js';
-import { IntentSchema, IntentStatusSchema } from './intent.js';
+import {
+  IntentAuthorSchema,
+  IntentPrioritySchema,
+  IntentSchema,
+  IntentStatusSchema,
+} from './intent.js';
 import { JobStatusSchema, StageKindSchema, StageSchema, StageStatusSchema } from './job.js';
 import { ProjectRoleSchema } from './member.js';
 import { RunnerSchema } from './runner.js';
@@ -78,6 +83,8 @@ export const IntentSummarySchema = z.object({
   project: ProjectRefSchema,
   title: z.string(),
   status: IntentStatusSchema,
+  priority: IntentPrioritySchema,
+  author: IntentAuthorSchema,
   stage: IntentStageSummarySchema.nullable(),
   runner: IntentRunnerRefSchema.nullable(),
   activeSince: IsoDateSchema,

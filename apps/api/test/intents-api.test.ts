@@ -107,7 +107,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
 
   const call = (
     headers: Session['headers'],
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PATCH',
     url: string,
     payload?: Record<string, unknown>,
   ): Promise<LightMyRequestResponse> =>
@@ -123,6 +123,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const response = await call(headers, 'POST', '/api/projects/acme/intents', {
       title,
       statement: 'Turn intent conversations into reviewed specs',
+      priority: 'normal',
     });
     expect(response.statusCode).toBe(201);
     return response.json<{ id: string; status: string }>();
@@ -133,6 +134,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       projectId,
       title: 'Intent-driven flow',
       statement: 'Turn intent conversations into reviewed specs',
+      priority: 'normal',
     });
     const { intent } = await postMessage(deps(), actor, created, { body: 'Hi' });
     return transitionIntent(deps(), actor, intent, 'clarifying');
@@ -203,6 +205,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       projectId: project.id,
       title: 'Intent card',
       statement: 'Expose the intent card through the detail read',
+      priority: 'normal',
     });
     await submitIntentCard(deps(), actorOf(editor.user), created, INTENT_CARD);
 
@@ -221,6 +224,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       projectId: project.id,
       title: 'Workflow id',
       statement: 'Expose the stored workflow id',
+      priority: 'normal',
     });
     await harness.db.update(intents).set({ workflowId: 'delivery' }).where(eq(intents.id, created.id));
     const detail = await call(viewer.headers, 'GET', `/api/intents/${created.id}`);
@@ -231,6 +235,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       projectId: project.id,
       title: 'Draft workflow',
       statement: 'A draft intent has no workflow yet',
+      priority: 'normal',
     });
     const draftDetail = await call(viewer.headers, 'GET', `/api/intents/${draft.id}`);
     expect(draftDetail.json<{ intent: { workflowId: string | null } }>().intent.workflowId).toBeNull();
@@ -242,6 +247,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       projectId: project.id,
       title: 'Legacy card',
       statement: 'A stored card predates the new fields',
+      priority: 'normal',
     });
     await harness.db.insert(artifacts).values({
       intentId: created.id,
@@ -624,7 +630,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const { owner, editor, project } = await setupProject();
     const actor = actorOf(owner.user);
     for (const title of ['alpha', 'bravo', 'charlie']) {
-      await createIntent(deps(), actor, { projectId: project.id, title, statement: title });
+      await createIntent(deps(), actor, { projectId: project.id, title, statement: title, priority: 'normal' });
     }
     const first = await call(editor.headers, 'GET', '/api/projects/acme/intents?limit=2');
     expect(first.statusCode).toBe(200);
@@ -649,6 +655,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       projectId: project.id,
       title: 'Hidden intent',
       statement: 'Only the project members may read this.',
+      priority: 'normal',
     });
     const admin = await seedUser(harness.db, { isAdmin: true, name: 'Admin' });
     const adminHeaders = authCookie(await seedSession(harness.db, admin.id));
@@ -678,6 +685,128 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect(intent.status).toBe('draft');
     expect(await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id))).toHaveLength(0);
     expect(await harness.db.select().from(stages).where(eq(stages.intentId, intent.id))).toHaveLength(0);
+  });
+
+  it('creates an intent with an explicit priority and an omitted one as normal', async () => {
+    const { editor } = await setupProject();
+    const explicit = await call(editor.headers, 'POST', '/api/projects/acme/intents', {
+      title: 'Priority intent',
+      statement: 'An urgent intent is served first',
+      priority: 'high',
+    });
+    expect(explicit.statusCode).toBe(201);
+    expect(explicit.json()).toMatchObject({ priority: 'high' });
+    expect((await reload(explicit.json<{ id: string }>().id)).priority).toBe('high');
+
+    const omitted = await call(editor.headers, 'POST', '/api/projects/acme/intents', {
+      title: 'Default priority',
+      statement: 'An omitted priority is normal',
+    });
+    expect(omitted.statusCode).toBe(201);
+    expect(omitted.json()).toMatchObject({ priority: 'normal' });
+    expect((await reload(omitted.json<{ id: string }>().id)).priority).toBe('normal');
+  });
+
+  it('changes the priority of an intent and records the audit and the event', async () => {
+    const { editor, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Raise the priority',
+      statement: 'The queue serves this intent before normal ones',
+      priority: 'normal',
+    });
+    const seen: { type: string; data?: Record<string, unknown> }[] = [];
+    const unsubscribe = harness.events.subscribe((event) => seen.push(event));
+
+    const response = await call(editor.headers, 'PATCH', `/api/intents/${created.id}`, {
+      priority: 'urgent',
+    });
+    unsubscribe();
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ id: created.id, priority: 'urgent' });
+    expect((await reload(created.id)).priority).toBe('urgent');
+
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'intent.priority'));
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actorId: editor.user.id,
+      target: created.id,
+      meta: { previous: 'normal', priority: 'urgent' },
+    });
+    expect(
+      seen.filter((event) => event.type === 'intent.updated' && event.data?.['id'] === created.id),
+    ).toHaveLength(1);
+  });
+
+  it('changes the priority of a terminal intent', async () => {
+    const { editor, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Accepted priority',
+      statement: 'A terminal intent still accepts a priority change',
+      priority: 'normal',
+    });
+    await harness.db.update(intents).set({ status: 'accepted' }).where(eq(intents.id, created.id));
+
+    const response = await call(editor.headers, 'PATCH', `/api/intents/${created.id}`, {
+      priority: 'low',
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: 'accepted', priority: 'low' });
+    expect((await reload(created.id)).priority).toBe('low');
+  });
+
+  it('refuses a priority change from a viewer, a demoted author and a non-member', async () => {
+    const { editor, viewer, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Guarded priority',
+      statement: 'Only a project editor changes the priority',
+      priority: 'normal',
+    });
+    const demoted = await createIntent(deps(), actorOf(viewer.user), {
+      projectId: project.id,
+      title: 'Demoted author',
+      statement: 'The author is now a viewer',
+      priority: 'normal',
+    });
+    expect(demoted.createdBy).toBe(viewer.user.id);
+    const outsider = await session();
+
+    for (const headers of [viewer.headers, outsider.headers]) {
+      const response = await call(headers, 'PATCH', `/api/intents/${created.id}`, {
+        priority: 'urgent',
+      });
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({ code: 'FORBIDDEN' });
+    }
+    const demotedResponse = await call(viewer.headers, 'PATCH', `/api/intents/${demoted.id}`, {
+      priority: 'urgent',
+    });
+    expect(demotedResponse.statusCode).toBe(403);
+    expect(demotedResponse.json()).toMatchObject({ code: 'FORBIDDEN' });
+    expect((await reload(created.id)).priority).toBe('normal');
+    expect((await reload(demoted.id)).priority).toBe('normal');
+  });
+
+  it('rejects a priority change without a valid priority', async () => {
+    const { editor, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Invalid priority',
+      statement: 'The body must carry one of the four levels',
+      priority: 'normal',
+    });
+
+    for (const payload of [{}, { priority: 'critical' }]) {
+      const response = await call(editor.headers, 'PATCH', `/api/intents/${created.id}`, payload);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ code: 'VALIDATION' });
+    }
+    expect((await reload(created.id)).priority).toBe('normal');
   });
 
   it('starts the intake stage and cancels the queued discuss job', async () => {

@@ -3,11 +3,15 @@ import {
   AddMemberInputSchema,
   AnswerEscalationInputSchema,
   AnswerIntentInputSchema,
+  CreateIntentInputSchema,
   CreateProjectInputSchema,
   ErrorCodeSchema,
   EscalationSchema,
+  INTENT_PRIORITY_RANK,
   IntentDetailSchema,
   IntentMessageSchema,
+  IntentPrioritySchema,
+  IntentSchema,
   IntentStatusSchema,
   JobPayloadSchema,
   RegisterRunnerInputSchema,
@@ -121,6 +125,45 @@ describe('job payload contract', () => {
   });
 });
 
+describe('intent priority contract', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const intent = {
+    id,
+    projectId: id,
+    title: 'Хранить интенты',
+    statement: 'Нужно хранить интенты.',
+    status: 'clarifying',
+    priority: 'high',
+    workflowId: null,
+    createdBy: id,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    acceptedAt: null,
+  };
+
+  it('accepts the four priority levels and rejects an unknown priority', () => {
+    for (const level of ['low', 'normal', 'high', 'urgent'] as const) {
+      expect(IntentPrioritySchema.parse(level)).toBe(level);
+    }
+    expect(IntentPrioritySchema.safeParse('critical').success).toBe(false);
+  });
+
+  it('maps every level to its documented rank', () => {
+    expect(INTENT_PRIORITY_RANK).toEqual({ low: 0, normal: 1, high: 2, urgent: 3 });
+  });
+
+  it('defaults create input priority to normal and keeps an explicit level', () => {
+    const base = { title: 'Хранить интенты', statement: 'Нужно хранить интенты.' };
+    expect(CreateIntentInputSchema.parse(base).priority).toBe('normal');
+    expect(CreateIntentInputSchema.parse({ ...base, priority: 'urgent' }).priority).toBe('urgent');
+  });
+
+  it('requires a priority on every intent', () => {
+    expect(IntentSchema.parse(intent).priority).toBe('high');
+    expect(IntentSchema.safeParse({ ...intent, priority: undefined }).success).toBe(false);
+    expect(IntentSchema.safeParse({ ...intent, priority: 'critical' }).success).toBe(false);
+  });
+});
+
 describe('intent status contract', () => {
   it('keeps the documented states and rejects unknown ones', () => {
     expect(IntentStatusSchema.options).toContain('awaiting_acceptance');
@@ -137,6 +180,7 @@ describe('front office contracts', () => {
     title: 'Хранить интенты',
     statement: 'Нужно хранить интенты.',
     status: 'clarifying' as const,
+    priority: 'high' as const,
     workflowId: null,
     createdBy: id,
     createdAt: '2026-01-01T00:00:00.000Z',

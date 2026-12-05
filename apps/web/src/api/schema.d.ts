@@ -704,6 +704,14 @@ export interface paths {
                                     title: string;
                                     /** @enum {string} */
                                     status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                    /** @enum {string} */
+                                    priority: "low" | "normal" | "high" | "urgent";
+                                    author: {
+                                        /** Format: uuid */
+                                        userId: string;
+                                        name: string;
+                                        avatarUrl: string | null;
+                                    };
                                     stage: {
                                         /** @enum {string} */
                                         kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
@@ -746,6 +754,14 @@ export interface paths {
                                 title: string;
                                 /** @enum {string} */
                                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                /** @enum {string} */
+                                priority: "low" | "normal" | "high" | "urgent";
+                                author: {
+                                    /** Format: uuid */
+                                    userId: string;
+                                    name: string;
+                                    avatarUrl: string | null;
+                                };
                                 stage: {
                                     /** @enum {string} */
                                     kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
@@ -2834,6 +2850,8 @@ export interface paths {
                                 statement: string;
                                 /** @enum {string} */
                                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                /** @enum {string} */
+                                priority: "low" | "normal" | "high" | "urgent";
                                 workflowId: string | null;
                                 /** Format: uuid */
                                 createdBy: string;
@@ -2892,6 +2910,11 @@ export interface paths {
                     "application/json": {
                         title: string;
                         statement: string;
+                        /**
+                         * @default normal
+                         * @enum {string}
+                         */
+                        priority?: "low" | "normal" | "high" | "urgent";
                     };
                 };
             };
@@ -2911,6 +2934,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -3011,6 +3036,14 @@ export interface paths {
                                 title: string;
                                 /** @enum {string} */
                                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                /** @enum {string} */
+                                priority: "low" | "normal" | "high" | "urgent";
+                                author: {
+                                    /** Format: uuid */
+                                    userId: string;
+                                    name: string;
+                                    avatarUrl: string | null;
+                                };
                                 stage: {
                                     /** @enum {string} */
                                     kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
@@ -3133,6 +3166,8 @@ export interface paths {
                                 statement: string;
                                 /** @enum {string} */
                                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                /** @enum {string} */
+                                priority: "low" | "normal" | "high" | "urgent";
                                 workflowId: string | null;
                                 /** Format: uuid */
                                 createdBy: string;
@@ -3239,7 +3274,96 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Change the priority of an intent */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        priority: "low" | "normal" | "high" | "urgent";
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated intent */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            title: string;
+                            statement: string;
+                            /** @enum {string} */
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
+                            workflowId: string | null;
+                            /** Format: uuid */
+                            createdBy: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            acceptedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/api/intents/{id}/overview": {
@@ -3277,6 +3401,8 @@ export interface paths {
                                 statement: string;
                                 /** @enum {string} */
                                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                /** @enum {string} */
+                                priority: "low" | "normal" | "high" | "urgent";
                                 workflowId: string | null;
                                 /** Format: uuid */
                                 createdBy: string;
@@ -3770,6 +3896,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -3877,6 +4005,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -3987,6 +4117,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -4083,6 +4215,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -4179,6 +4313,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -4281,6 +4417,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -4394,6 +4532,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -4493,6 +4633,8 @@ export interface paths {
                             statement: string;
                             /** @enum {string} */
                             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
                             workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
@@ -8643,6 +8785,8 @@ export interface components {
             statement: string;
             /** @enum {string} */
             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+            /** @enum {string} */
+            priority: "low" | "normal" | "high" | "urgent";
             workflowId: string | null;
             /** Format: uuid */
             createdBy: string;
@@ -8661,6 +8805,8 @@ export interface components {
                 statement: string;
                 /** @enum {string} */
                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                /** @enum {string} */
+                priority: "low" | "normal" | "high" | "urgent";
                 workflowId: string | null;
                 /** Format: uuid */
                 createdBy: string;
@@ -8681,6 +8827,8 @@ export interface components {
                 statement: string;
                 /** @enum {string} */
                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                /** @enum {string} */
+                priority: "low" | "normal" | "high" | "urgent";
                 workflowId: string | null;
                 /** Format: uuid */
                 createdBy: string;
@@ -8845,7 +8993,18 @@ export interface components {
         CreateIntentInput: {
             title: string;
             statement: string;
+            /**
+             * @default normal
+             * @enum {string}
+             */
+            priority: "low" | "normal" | "high" | "urgent";
         };
+        UpdateIntentInput: {
+            /** @enum {string} */
+            priority: "low" | "normal" | "high" | "urgent";
+        };
+        /** @enum {string} */
+        IntentPriority: "low" | "normal" | "high" | "urgent";
         PostIntentMessageInput: {
             body: string;
         };
@@ -9525,6 +9684,14 @@ export interface components {
             title: string;
             /** @enum {string} */
             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+            /** @enum {string} */
+            priority: "low" | "normal" | "high" | "urgent";
+            author: {
+                /** Format: uuid */
+                userId: string;
+                name: string;
+                avatarUrl: string | null;
+            };
             stage: {
                 /** @enum {string} */
                 kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
@@ -9567,6 +9734,14 @@ export interface components {
                 title: string;
                 /** @enum {string} */
                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                /** @enum {string} */
+                priority: "low" | "normal" | "high" | "urgent";
+                author: {
+                    /** Format: uuid */
+                    userId: string;
+                    name: string;
+                    avatarUrl: string | null;
+                };
                 stage: {
                     /** @enum {string} */
                     kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
@@ -9884,6 +10059,14 @@ export interface components {
                     title: string;
                     /** @enum {string} */
                     status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                    /** @enum {string} */
+                    priority: "low" | "normal" | "high" | "urgent";
+                    author: {
+                        /** Format: uuid */
+                        userId: string;
+                        name: string;
+                        avatarUrl: string | null;
+                    };
                     stage: {
                         /** @enum {string} */
                         kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
@@ -9926,6 +10109,14 @@ export interface components {
                 title: string;
                 /** @enum {string} */
                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                /** @enum {string} */
+                priority: "low" | "normal" | "high" | "urgent";
+                author: {
+                    /** Format: uuid */
+                    userId: string;
+                    name: string;
+                    avatarUrl: string | null;
+                };
                 stage: {
                     /** @enum {string} */
                     kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
@@ -10041,6 +10232,8 @@ export interface components {
                 statement: string;
                 /** @enum {string} */
                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                /** @enum {string} */
+                priority: "low" | "normal" | "high" | "urgent";
                 workflowId: string | null;
                 /** Format: uuid */
                 createdBy: string;

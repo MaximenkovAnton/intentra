@@ -26,6 +26,7 @@ import {
   PostIntentMessageInputSchema,
   ReworkIntentInputSchema,
   SpecBundleSchema,
+  UpdateIntentInputSchema,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
@@ -64,6 +65,7 @@ import {
   loadSpecBundle,
   postMessage,
   readPlan,
+  setIntentPriority,
   type Actor,
   type IntentDeps,
 } from '../intents/service.js';
@@ -176,6 +178,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
         projectId: project.id,
         title: request.body.title,
         statement: request.body.statement,
+        priority: request.body.priority,
       });
       reply.status(201);
       return toIntentDto(created);
@@ -215,6 +218,35 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
         participants: [...participants],
         openEscalations: open.map(toEscalationDto),
       };
+    },
+  );
+
+  typed.patch(
+    '/api/intents/:id',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('editor')],
+      schema: {
+        params: IntentParams,
+        body: UpdateIntentInputSchema,
+        response: {
+          200: IntentSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      return toIntentDto(
+        await setIntentPriority(
+          intentDeps,
+          { kind: 'user', id: user.id },
+          intent,
+          request.body.priority,
+        ),
+      );
     },
   );
 

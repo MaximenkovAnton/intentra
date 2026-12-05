@@ -2669,6 +2669,15 @@
               "dropped"
             ]
           },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
           "workflowId": {
             "type": [
               "string",
@@ -2698,6 +2707,7 @@
           "title",
           "statement",
           "status",
+          "priority",
           "workflowId",
           "createdBy",
           "createdAt",
@@ -2743,6 +2753,15 @@
                     "dropped"
                   ]
                 },
+                "priority": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "normal",
+                    "high",
+                    "urgent"
+                  ]
+                },
                 "workflowId": {
                   "type": [
                     "string",
@@ -2772,6 +2791,7 @@
                 "title",
                 "statement",
                 "status",
+                "priority",
                 "workflowId",
                 "createdBy",
                 "createdAt",
@@ -2828,6 +2848,15 @@
                   "dropped"
                 ]
               },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "normal",
+                  "high",
+                  "urgent"
+                ]
+              },
               "workflowId": {
                 "type": [
                   "string",
@@ -2857,6 +2886,7 @@
               "title",
               "statement",
               "status",
+              "priority",
               "workflowId",
               "createdBy",
               "createdAt",
@@ -3621,11 +3651,47 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 20000
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ],
+            "default": "normal"
           }
         },
         "required": [
           "title",
           "statement"
+        ]
+      },
+      "UpdateIntentInput": {
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          }
+        },
+        "required": [
+          "priority"
+        ]
+      },
+      "IntentPriority": {
+        "type": "string",
+        "enum": [
+          "low",
+          "normal",
+          "high",
+          "urgent"
         ]
       },
       "PostIntentMessageInput": {
@@ -6542,6 +6608,39 @@
               "dropped"
             ]
           },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "author": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "userId",
+              "name",
+              "avatarUrl"
+            ]
+          },
           "stage": {
             "type": [
               "object",
@@ -6684,6 +6783,8 @@
           "project",
           "title",
           "status",
+          "priority",
+          "author",
           "stage",
           "runner",
           "activeSince",
@@ -6743,6 +6844,39 @@
                     "rejected",
                     "cancelled",
                     "dropped"
+                  ]
+                },
+                "priority": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "normal",
+                    "high",
+                    "urgent"
+                  ]
+                },
+                "author": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "avatarUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "name",
+                    "avatarUrl"
                   ]
                 },
                 "stage": {
@@ -6887,6 +7021,8 @@
                 "project",
                 "title",
                 "status",
+                "priority",
+                "author",
                 "stage",
                 "runner",
                 "activeSince",
@@ -8286,6 +8422,39 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
+                    "author": {
+                      "type": "object",
+                      "properties": {
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "avatarUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "userId",
+                        "name",
+                        "avatarUrl"
+                      ]
+                    },
                     "stage": {
                       "type": [
                         "object",
@@ -8428,6 +8597,8 @@
                     "project",
                     "title",
                     "status",
+                    "priority",
+                    "author",
                     "stage",
                     "runner",
                     "activeSince",
@@ -8492,6 +8663,39 @@
                     "rejected",
                     "cancelled",
                     "dropped"
+                  ]
+                },
+                "priority": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "normal",
+                    "high",
+                    "urgent"
+                  ]
+                },
+                "author": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "avatarUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "name",
+                    "avatarUrl"
                   ]
                 },
                 "stage": {
@@ -8636,6 +8840,8 @@
                 "project",
                 "title",
                 "status",
+                "priority",
+                "author",
                 "stage",
                 "runner",
                 "activeSince",
@@ -9066,6 +9272,15 @@
                   "dropped"
                 ]
               },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "normal",
+                  "high",
+                  "urgent"
+                ]
+              },
               "workflowId": {
                 "type": [
                   "string",
@@ -9095,6 +9310,7 @@
               "title",
               "statement",
               "status",
+              "priority",
               "workflowId",
               "createdBy",
               "createdAt",
@@ -12133,6 +12349,39 @@
                                   "dropped"
                                 ]
                               },
+                              "priority": {
+                                "type": "string",
+                                "enum": [
+                                  "low",
+                                  "normal",
+                                  "high",
+                                  "urgent"
+                                ]
+                              },
+                              "author": {
+                                "type": "object",
+                                "properties": {
+                                  "userId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "avatarUrl": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "userId",
+                                  "name",
+                                  "avatarUrl"
+                                ]
+                              },
                               "stage": {
                                 "type": [
                                   "object",
@@ -12275,6 +12524,8 @@
                               "project",
                               "title",
                               "status",
+                              "priority",
+                              "author",
                               "stage",
                               "runner",
                               "activeSince",
@@ -12339,6 +12590,39 @@
                               "rejected",
                               "cancelled",
                               "dropped"
+                            ]
+                          },
+                          "priority": {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "normal",
+                              "high",
+                              "urgent"
+                            ]
+                          },
+                          "author": {
+                            "type": "object",
+                            "properties": {
+                              "userId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "avatarUrl": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "name",
+                              "avatarUrl"
                             ]
                           },
                           "stage": {
@@ -12483,6 +12767,8 @@
                           "project",
                           "title",
                           "status",
+                          "priority",
+                          "author",
                           "stage",
                           "runner",
                           "activeSince",
@@ -17689,6 +17975,15 @@
                               "dropped"
                             ]
                           },
+                          "priority": {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "normal",
+                              "high",
+                              "urgent"
+                            ]
+                          },
                           "workflowId": {
                             "type": [
                               "string",
@@ -17718,6 +18013,7 @@
                           "title",
                           "statement",
                           "status",
+                          "priority",
                           "workflowId",
                           "createdBy",
                           "createdAt",
@@ -17853,6 +18149,16 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20000
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "normal",
+                      "high",
+                      "urgent"
+                    ],
+                    "default": "normal"
                   }
                 },
                 "required": [
@@ -17902,6 +18208,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -17931,6 +18246,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",
@@ -18195,6 +18511,39 @@
                               "dropped"
                             ]
                           },
+                          "priority": {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "normal",
+                              "high",
+                              "urgent"
+                            ]
+                          },
+                          "author": {
+                            "type": "object",
+                            "properties": {
+                              "userId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "avatarUrl": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "name",
+                              "avatarUrl"
+                            ]
+                          },
                           "stage": {
                             "type": [
                               "object",
@@ -18337,6 +18686,8 @@
                           "project",
                           "title",
                           "status",
+                          "priority",
+                          "author",
                           "stage",
                           "runner",
                           "activeSince",
@@ -18544,6 +18895,15 @@
                             "dropped"
                           ]
                         },
+                        "priority": {
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "normal",
+                            "high",
+                            "urgent"
+                          ]
+                        },
                         "workflowId": {
                           "type": [
                             "string",
@@ -18573,6 +18933,7 @@
                         "title",
                         "statement",
                         "status",
+                        "priority",
                         "workflowId",
                         "createdBy",
                         "createdAt",
@@ -18975,6 +19336,250 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Change the priority of an intent",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "normal",
+                      "high",
+                      "urgent"
+                    ]
+                  }
+                },
+                "required": [
+                  "priority"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated intent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "statement": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "clarifying",
+                        "specified",
+                        "critiqued",
+                        "planned",
+                        "building",
+                        "verifying",
+                        "awaiting_acceptance",
+                        "accepted",
+                        "rejected",
+                        "cancelled",
+                        "dropped"
+                      ]
+                    },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "createdBy": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "acceptedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "projectId",
+                    "title",
+                    "statement",
+                    "status",
+                    "priority",
+                    "workflowId",
+                    "createdBy",
+                    "createdAt",
+                    "acceptedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/intents/{id}/overview": {
@@ -19044,6 +19649,15 @@
                             "dropped"
                           ]
                         },
+                        "priority": {
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "normal",
+                            "high",
+                            "urgent"
+                          ]
+                        },
                         "workflowId": {
                           "type": [
                             "string",
@@ -19073,6 +19687,7 @@
                         "title",
                         "statement",
                         "status",
+                        "priority",
                         "workflowId",
                         "createdBy",
                         "createdAt",
@@ -20430,6 +21045,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -20459,6 +21083,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",
@@ -20670,6 +21295,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -20699,6 +21333,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",
@@ -20919,6 +21554,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -20948,6 +21592,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",
@@ -21132,6 +21777,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -21161,6 +21815,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",
@@ -21345,6 +22000,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -21374,6 +22038,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",
@@ -21577,6 +22242,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -21606,6 +22280,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",
@@ -21827,6 +22502,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -21856,6 +22540,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",
@@ -22041,6 +22726,15 @@
                         "dropped"
                       ]
                     },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
                     "workflowId": {
                       "type": [
                         "string",
@@ -22070,6 +22764,7 @@
                     "title",
                     "statement",
                     "status",
+                    "priority",
                     "workflowId",
                     "createdBy",
                     "createdAt",

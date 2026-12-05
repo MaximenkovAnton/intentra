@@ -23,6 +23,12 @@ const base: IntentSummary = {
   project: { key: "alpha", name: "Alpha" },
   title: "Намерение",
   status: "draft",
+  priority: "normal",
+  author: {
+    userId: "00000000-0000-4000-8000-000000000002",
+    name: "Автор",
+    avatarUrl: null,
+  },
   stage: null,
   runner: null,
   activeSince: "2026-01-01T00:00:00.000Z",

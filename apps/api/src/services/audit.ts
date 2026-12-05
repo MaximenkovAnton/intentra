@@ -19,6 +19,7 @@ export type AuditAction =
   | 'release.publish'
   | 'release.yank'
   | 'intent.create'
+  | 'intent.priority'
   | 'intent.message.create'
   | 'intent.card.submit'
   | 'intent.spec.submit'

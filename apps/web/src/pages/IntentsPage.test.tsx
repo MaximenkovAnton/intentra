@@ -586,7 +586,11 @@ describe("IntentsPage", () => {
       expect(screen.queryByRole("dialog")).toBeNull()
     })
     expect(bodies).toEqual([
-      { title: "Хранить интенты", statement: "Нужно хранить интенты и их историю." },
+      {
+        title: "Хранить интенты",
+        statement: "Нужно хранить интенты и их историю.",
+        priority: "normal",
+      },
     ])
   })
 
