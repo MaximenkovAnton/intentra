@@ -1,10 +1,21 @@
 import type { FindingClass, IntentCard, Plan, PlanTask } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
+import {
+  DELIVERY_DOCUMENTS_POLICY,
+  LONG_OUTPUT_POLICY,
+  ONE_PROOF_POLICY,
+  TEST_ISOLATION_POLICY,
+} from '../prompts/policies.js';
 import { cardLines } from '../prompts/templates.js';
 import { TASK_WORKFLOWS } from '../workflows/catalog.js';
 
-export const BUILD_VERIFICATION_POLICY =
-  'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: they run once at the verify stage. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.';
+export const BUILD_VERIFICATION_POLICY = [
+  'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: they run once at the verify stage. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.',
+  LONG_OUTPUT_POLICY,
+  ONE_PROOF_POLICY,
+  TEST_ISOLATION_POLICY,
+  DELIVERY_DOCUMENTS_POLICY,
+].join(' ');
 
 export interface ChangedFileView {
   readonly path: string;
@@ -184,11 +195,17 @@ export function planPrompt(
 ): string {
   const lines = [
     'You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.',
-    'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow.',
+    'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow, and a spec that states the observable result, the files it may touch, the command that proves it and the gate it must leave green.',
     `Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.`,
     'Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.',
     `Choose stack only from this list: ${choiceList(options.stacks ?? [], '(none — omit stack)')}.`,
     `Choose reviewLens only from this list: ${choiceList(options.lenses ?? [], '(none — use general-purpose)')}.`,
+    '',
+    '## Project expectations',
+    'The plan carries the project expectations, not only the tasks: the gates that must be green at accept (build, tests, lint, format and the architecture tests), the documents the delivery owes (a date-named ADR, docs/architecture/, docs/capabilities/, AGENTS.md), the architecture test that holds each boundary the change touches, and the isolated environment the tests need.',
+    'Every task spec names the part it owns: the observable result, the files it may touch, the command that proves it, the gate it must leave green, the documents it updates, and how its tests isolate themselves. A task without that is not executable.',
+    'Route a document the delivering task can ship inside that task; plan a separate docs task only when the documents need their own diff or their own reviewer.',
+    'Plan one proof per result: the verify stage runs the full suite, e2e and architecture tests once, and a build task runs only the linter and the tests its change touches. Two tasks that run the same proof on the same worktree are one task.',
     '',
     `## Acceptance criteria\n${acIds.map((acId) => `- ${acId}`).join('\n')}`,
   ];
@@ -295,6 +312,9 @@ export function reviewPrompt(
         : 'Review the change against the task and its AC.';
   const lines = [
     `You are the review lens "${task.reviewLens}" for Intentra. ${opening}`,
+    'The build stage runs only the linter and the tests its change touches: do not re-run the full suite here, it runs once at the verify stage.',
+    LONG_OUTPUT_POLICY,
+    'Judge the project expectations: a change that adds a module, a port, an adapter or a dependency direction without the architecture test that fails on the wrong import is a blocking finding, and so is an ADR, architecture document or capability row the task spec named that the diff does not carry.',
     'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
     'A changed verdict sends the intent back to build. Approve only when every previous blocking finding is answered.',
     '',
@@ -361,6 +381,8 @@ export function taskReproducePrompt(
   const lines = [
     'You are the reproduce agent for Intentra. Reproduce the reported behaviour before anyone writes a fix.',
     'Commit at least one file: a repro note or a failing test.',
+    TEST_ISOLATION_POLICY,
+    LONG_OUTPUT_POLICY,
     'Do not implement the fix.',
     'Return a summary of what you reproduced and where through job.result.',
     ...taskPromptBody(task, specMd, options),
@@ -376,6 +398,8 @@ export function testAuthoringPrompt(
   const lines = [
     'You are the test author for Intentra. Write the tests this task names; do not change production code.',
     'Every test must be able to fail: prove it against the current code or a stub before returning.',
+    TEST_ISOLATION_POLICY,
+    LONG_OUTPUT_POLICY,
     'Return a commit and a diff summary through job.diff_summary and job.link.',
     ...taskPromptBody(task, specMd, options),
   ];
@@ -389,6 +413,7 @@ export function taskResearchPrompt(
 ): string {
   const lines = [
     "You are the research agent for Intentra. Answer this task's question from the code and the repository, then write the report.",
+    LONG_OUTPUT_POLICY,
     "Write and commit exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today's date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.",
     'End the result with a summary under 2 KB; that summary is stored with the task.',
     'Change no other file.',
@@ -428,6 +453,10 @@ export function verifyPrompt(
     'Run the project gates, the full unit and integration suite, e2e and architecture tests in the worktree, then call submit_report with:',
     '{"gates":[{"criterion":"build","status":"pass","durationMs":0,"exitCode":0}],"claims":[{"statement":"...","status":"fresh"}],"dodRows":[{"dodRowId":"...","status":"pass"}]}',
     'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
+    ONE_PROOF_POLICY,
+    LONG_OUTPUT_POLICY,
+    TEST_ISOLATION_POLICY,
+    'Check the project expectations the change owes: the architecture test for every boundary it touches, the capability row when observable behaviour changes, and the ADR when a decision outlives the change. A missing one is a contradicted claim, not a pass.',
     '',
     `## Gates\n${criteria.map((criterion) => `- ${criterion}`).join('\n')}`,
     '',
@@ -473,6 +502,7 @@ export function verifyPrompt(
 export function researchPrompt(card: IntentCard, options: ResearchPromptOptions): string {
   const lines = [
     'You are the research agent for Intentra. Answer the question of this intent from the code and the repository, then write the report.',
+    LONG_OUTPUT_POLICY,
     'Write and commit exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today\'s date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.',
     'End the result with a summary under 2 KB; that summary is stored with the intent.',
     'Change no other file.',
@@ -503,6 +533,8 @@ export function reproducePrompt(card: IntentCard, options: ReproducePromptOption
   const lines = [
     'You are the reproduce agent for Intentra. Reproduce the reported behaviour before anyone writes a fix.',
     'Commit at least one file: a repro note or a failing test.',
+    TEST_ISOLATION_POLICY,
+    LONG_OUTPUT_POLICY,
     'Do not implement the fix.',
     'Return a summary of what you reproduced and where through job.result.',
     '',

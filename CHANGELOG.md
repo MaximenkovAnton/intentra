@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Plan and stage prompts carry the project expectations: the planner names the gates green at
+  accept, the documents the delivery owes, the architecture test for each boundary and the
+  isolated test environment; build, review and verify keep one proof per worktree, send a long
+  log to a subagent and check the architecture test and the documents. The architect, planner,
+  verifier and test-writer goals state the same rules.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

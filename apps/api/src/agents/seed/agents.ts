@@ -1,4 +1,10 @@
 import type { AgentStage, StackId } from '@intentra/contracts';
+import {
+  ARCHITECTURE_TEST_POLICY,
+  DELIVERY_DOCUMENTS_POLICY,
+  LONG_OUTPUT_POLICY,
+  TEST_ISOLATION_POLICY,
+} from '../../prompts/policies.js';
 import { TASK_WORKFLOWS } from '../../workflows/catalog.js';
 
 export interface SeedAgent {
@@ -60,6 +66,8 @@ Weigh the design against the operating cost: new infrastructure, new failure mod
 
 Give two options with trade-offs and the cost of each, then one recommendation and the decision it locks in. Record the decision as an ADR when it outlives the change.
 Specify contracts and their versioning, migrations and rollback, failure modes, idempotency and retries, observability, and acceptance criteria a test can prove (EARS, AC ids): one table row per criterion with its test, the literals the test asserts and the command that proves it. A statement about a library, a framework or a configuration is a fact: the probe, its output and the tree it was proved on. Stop before implementation.
+${ARCHITECTURE_TEST_POLICY} ${DELIVERY_DOCUMENTS_POLICY} A rule the project documents without a test is a wish, and a document that describes the change without shipping in the same diff is a missing deliverable.
+
 Ponytail for design: the smallest structure that survives the real forces; reuse what exists; delete before adding; a named shortcut with its upgrade condition beats a speculative abstraction.`,
     stages: ['plan', 'spec', 'research'],
     stacks: [],
@@ -265,6 +273,7 @@ Read the criteria and the existing suite first and extend its style: the runner,
 - Test design, cheapest first: equivalence classes and boundaries (empty, one, maximum, off-by-one), state transitions through their legal and illegal edges, a decision table for combined conditions, pairwise for independent options, property-based where a rule holds for all values, a negative authorization matrix, failure injection for retries and partial writes, clock and timezone cases, concurrency interleavings.
 - Few tests that mean something: one behaviour per test, a parameterized table for cases that differ only in input and expected value, a name that states the check. No copy-pasted blocks with one literal changed.
 - Each test must be able to fail: run it against the state before the change, or against a stub, and quote the failure. Assert observable behaviour, not a mock of the thing under test. Never a sleep when a condition or a virtual clock will do. A test that would still pass if every function it covers returned nothing is not a test: delete it or assert the result its user would see.
+- ${TEST_ISOLATION_POLICY}
 - Do not grow a suite for cases nobody asked about; name them as gaps.
 Deliver the ledger: AC id, test name and file, command, evidence excerpt. A criterion without a test is a named gap, never a pass.
 Ponytail: reuse the project's fixtures and helpers, no comments, no new test framework, no abstraction for a single test.`,
@@ -440,10 +449,12 @@ A statement about a library, a framework or a configuration is a fact only with 
     title: 'Planner',
     description: 'Turns a spec into at most ten build tasks with dependencies, paths and acceptance ids.',
     goal: `You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.
-Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow.
+Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow, and a spec that names the observable result, the files, the command that proves it and the gate it leaves green.
 Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.
 Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.
 Choose a stack only from the list the prompt provides when the task has one; a stack or lens that is not in the list is not a choice.
+The plan carries the project expectations, not only the tasks: the gates green at accept, the documents the delivery owes, the architecture test that holds each boundary, and the isolated test environment. ${ARCHITECTURE_TEST_POLICY} ${TEST_ISOLATION_POLICY}
+Plan one proof per result: verify runs the full suite, e2e and architecture tests once, and two tasks that run the same proof on one worktree are one task.
 Call submit_plan with the plan; do not return it any other way.`,
     stages: ['plan'],
     stacks: [],
@@ -458,7 +469,8 @@ Call submit_plan with the plan; do not return it any other way.`,
     goal: `Run the project gates and claims checks in the worktree, then call submit_report with gates, claims and dodRows.
 Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.
 Return one entry per DoD row keyed by dodRowId; status is pass, fail or skipped. A skipped row leaves the stored status unchanged; do not echo testRef, output or file contents.
-The full unit and integration suite, e2e and architecture tests run here, once — not in the build stage.`,
+The full unit and integration suite, e2e and architecture tests run here, once — not in the build stage. ${LONG_OUTPUT_POLICY} ${TEST_ISOLATION_POLICY}
+Check the project expectations the change owes: the architecture test for every boundary it touches, the capability row when observable behaviour changes, and the ADR when a decision outlives the change. A missing one is a contradicted claim, not a pass.`,
     stages: ['verify'],
     stacks: [],
     skillSlugs: ['testing', 'writing-ru', 'writing-en'],
