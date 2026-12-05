@@ -703,10 +703,10 @@ export interface paths {
                                     };
                                     title: string;
                                     /** @enum {string} */
-                                    status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                                    status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
                                     stage: {
                                         /** @enum {string} */
-                                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                                         /** @enum {string} */
                                         status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                                     } | null;
@@ -745,10 +745,10 @@ export interface paths {
                                 };
                                 title: string;
                                 /** @enum {string} */
-                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
                                 stage: {
                                     /** @enum {string} */
-                                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                                     /** @enum {string} */
                                     status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                                 } | null;
@@ -825,7 +825,7 @@ export interface paths {
                                     intentId: string;
                                     intentTitle: string;
                                     /** @enum {string|null} */
-                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                                     /** @enum {string} */
                                     status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                                     /** Format: date-time */
@@ -1573,7 +1573,7 @@ export interface paths {
                                     intentId: string;
                                     intentTitle: string;
                                     /** @enum {string|null} */
-                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                                     /** @enum {string} */
                                     status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                                     /** Format: date-time */
@@ -1685,7 +1685,7 @@ export interface paths {
                                     intentId: string;
                                     intentTitle: string;
                                     /** @enum {string|null} */
-                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                                     /** @enum {string} */
                                     status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                                     /** Format: date-time */
@@ -2026,7 +2026,7 @@ export interface paths {
                                 intentId: string;
                                 intentTitle: string;
                                 /** @enum {string|null} */
-                                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                                 /** @enum {string} */
                                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                                 /** Format: date-time */
@@ -2039,7 +2039,7 @@ export interface paths {
                                 intentId: string;
                                 intentTitle: string;
                                 /** @enum {string|null} */
-                                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                                 /** @enum {string} */
                                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                                 /** Format: date-time */
@@ -2833,7 +2833,8 @@ export interface paths {
                                 title: string;
                                 statement: string;
                                 /** @enum {string} */
-                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                workflowId: string | null;
                                 /** Format: uuid */
                                 createdBy: string;
                                 /** Format: date-time */
@@ -2909,7 +2910,8 @@ export interface paths {
                             title: string;
                             statement: string;
                             /** @enum {string} */
-                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -2981,8 +2983,8 @@ export interface paths {
             parameters: {
                 query?: {
                     project?: string;
-                    status?: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
-                    stage?: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                    status?: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                    stage?: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                     cursor?: string;
                     limit?: number;
                 };
@@ -3008,10 +3010,10 @@ export interface paths {
                                 };
                                 title: string;
                                 /** @enum {string} */
-                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
                                 stage: {
                                     /** @enum {string} */
-                                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                                     /** @enum {string} */
                                     status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                                 } | null;
@@ -3130,7 +3132,8 @@ export interface paths {
                                 title: string;
                                 statement: string;
                                 /** @enum {string} */
-                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                workflowId: string | null;
                                 /** Format: uuid */
                                 createdBy: string;
                                 /** Format: date-time */
@@ -3139,6 +3142,14 @@ export interface paths {
                                 acceptedAt: string | null;
                             };
                             card: {
+                                /**
+                                 * @default feature
+                                 * @enum {string}
+                                 */
+                                kind: "feature" | "bugfix" | "quick-fix" | "research" | "project-setup";
+                                purpose: string;
+                                expectedOutcome: string;
+                                alternatives: string[];
                                 objective: string;
                                 users: string[];
                                 jobs: string[];
@@ -3265,7 +3276,8 @@ export interface paths {
                                 title: string;
                                 statement: string;
                                 /** @enum {string} */
-                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                workflowId: string | null;
                                 /** Format: uuid */
                                 createdBy: string;
                                 /** Format: date-time */
@@ -3283,7 +3295,7 @@ export interface paths {
                                 /** Format: uuid */
                                 intentId: string;
                                 /** @enum {string} */
-                                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                                 /** @enum {string} */
                                 status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                                 attempt: number;
@@ -3300,7 +3312,7 @@ export interface paths {
                                 intentId: string;
                                 intentTitle: string;
                                 /** @enum {string|null} */
-                                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                                 /** @enum {string} */
                                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                                 /** Format: date-time */
@@ -3314,12 +3326,12 @@ export interface paths {
                                 /** Format: uuid */
                                 id: string;
                                 /** @enum {string|null} */
-                                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                                 status: string | null;
                             } | null;
                             next: {
                                 /** @enum {string} */
-                                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                             } | null;
                         };
                     };
@@ -3757,7 +3769,8 @@ export interface paths {
                             title: string;
                             statement: string;
                             /** @enum {string} */
-                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -3863,7 +3876,8 @@ export interface paths {
                             title: string;
                             statement: string;
                             /** @enum {string} */
-                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -3972,7 +3986,8 @@ export interface paths {
                             title: string;
                             statement: string;
                             /** @enum {string} */
-                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -4067,7 +4082,8 @@ export interface paths {
                             title: string;
                             statement: string;
                             /** @enum {string} */
-                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -4127,6 +4143,218 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/intents/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the work: create the intake stage and cancel queued discussion jobs */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Intent whose intake stage started */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            title: string;
+                            statement: string;
+                            /** @enum {string} */
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
+                            /** Format: uuid */
+                            createdBy: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            acceptedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The intent is terminal, accepted or already started */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/intents/{id}/drop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Drop an intent before acceptance and record the reason */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Dropped intent */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            title: string;
+                            statement: string;
+                            /** @enum {string} */
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
+                            /** Format: uuid */
+                            createdBy: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            acceptedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The intent is terminal or accepted */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/intents/{id}/stages/resume": {
         parameters: {
             query?: never;
@@ -4165,7 +4393,8 @@ export interface paths {
                             title: string;
                             statement: string;
                             /** @enum {string} */
-                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -4263,7 +4492,8 @@ export interface paths {
                             title: string;
                             statement: string;
                             /** @enum {string} */
-                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            workflowId: string | null;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -4857,7 +5087,7 @@ export interface paths {
                                 /** Format: uuid */
                                 intentId: string;
                                 /** @enum {string} */
-                                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                                 /** @enum {string} */
                                 status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                                 attempt: number;
@@ -4954,6 +5184,14 @@ export interface paths {
                                 }[];
                                 met: number;
                                 total: number;
+                            } | null;
+                            research: {
+                                summary: string;
+                                reportPath: string;
+                                files: string[];
+                                branch: string | null;
+                                commit: string | null;
+                                prUrl: string | null;
                             } | null;
                         };
                     };
@@ -6787,7 +7025,7 @@ export interface paths {
                                 title: string;
                                 description: string;
                                 goal: string;
-                                stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+                                stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
                                 stacks: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
                                 skillSlugs: string[];
                                 enabled: boolean;
@@ -6865,7 +7103,7 @@ export interface paths {
                         description?: string;
                         goal: string;
                         /** @default [] */
-                        stages?: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+                        stages?: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
                         /** @default [] */
                         stacks?: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
                         /** @default [] */
@@ -6891,7 +7129,7 @@ export interface paths {
                             title: string;
                             description: string;
                             goal: string;
-                            stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+                            stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
                             stacks: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
                             skillSlugs: string[];
                             enabled: boolean;
@@ -7074,7 +7312,7 @@ export interface paths {
                         title?: string;
                         description?: string;
                         goal?: string;
-                        stages?: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+                        stages?: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
                         stacks?: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
                         skillSlugs?: string[];
                         enabled?: boolean;
@@ -7096,7 +7334,7 @@ export interface paths {
                             title: string;
                             description: string;
                             goal: string;
-                            stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+                            stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
                             stacks: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
                             skillSlugs: string[];
                             enabled: boolean;
@@ -7631,6 +7869,70 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The two-level workflow catalog */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Intent and task workflows */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                title: string;
+                                /** @enum {string} */
+                                scope: "intent" | "task";
+                                stages: {
+                                    id: string;
+                                    /** @enum {string} */
+                                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                                    title: string;
+                                    maxRounds?: number;
+                                }[];
+                            }[];
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/healthz": {
@@ -8340,7 +8642,8 @@ export interface components {
             title: string;
             statement: string;
             /** @enum {string} */
-            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+            workflowId: string | null;
             /** Format: uuid */
             createdBy: string;
             /** Format: date-time */
@@ -8357,7 +8660,8 @@ export interface components {
                 title: string;
                 statement: string;
                 /** @enum {string} */
-                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                workflowId: string | null;
                 /** Format: uuid */
                 createdBy: string;
                 /** Format: date-time */
@@ -8376,7 +8680,8 @@ export interface components {
                 title: string;
                 statement: string;
                 /** @enum {string} */
-                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                workflowId: string | null;
                 /** Format: uuid */
                 createdBy: string;
                 /** Format: date-time */
@@ -8385,6 +8690,14 @@ export interface components {
                 acceptedAt: string | null;
             };
             card: {
+                /**
+                 * @default feature
+                 * @enum {string}
+                 */
+                kind: "feature" | "bugfix" | "quick-fix" | "research" | "project-setup";
+                purpose: string;
+                expectedOutcome: string;
+                alternatives: string[];
                 objective: string;
                 users: string[];
                 jobs: string[];
@@ -8438,6 +8751,14 @@ export interface components {
             }[];
         };
         IntentCard: {
+            /**
+             * @default feature
+             * @enum {string}
+             */
+            kind: "feature" | "bugfix" | "quick-fix" | "research" | "project-setup";
+            purpose: string;
+            expectedOutcome: string;
+            alternatives: string[];
             objective: string;
             users: string[];
             jobs: string[];
@@ -8542,6 +8863,9 @@ export interface components {
              * @enum {string}
              */
             target: "build" | "plan";
+        };
+        DropIntentInput: {
+            reason: string;
         };
         SpecBundle: {
             spec: {
@@ -8650,6 +8974,41 @@ export interface components {
             reviewLens: string;
             stack?: string;
             workflow?: string;
+        };
+        Workflow: {
+            id: string;
+            title: string;
+            /** @enum {string} */
+            scope: "intent" | "task";
+            stages: {
+                id: string;
+                /** @enum {string} */
+                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                title: string;
+                maxRounds?: number;
+            }[];
+        };
+        WorkflowStage: {
+            id: string;
+            /** @enum {string} */
+            kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+            title: string;
+            maxRounds?: number;
+        };
+        WorkflowList: {
+            items: {
+                id: string;
+                title: string;
+                /** @enum {string} */
+                scope: "intent" | "task";
+                stages: {
+                    id: string;
+                    /** @enum {string} */
+                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                    title: string;
+                    maxRounds?: number;
+                }[];
+            }[];
         };
         Job: {
             /** Format: uuid */
@@ -8790,7 +9149,7 @@ export interface components {
                 /** Format: uuid */
                 intentId: string;
                 /** @enum {string} */
-                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                 /** @enum {string} */
                 status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                 attempt: number;
@@ -8888,6 +9247,14 @@ export interface components {
                 met: number;
                 total: number;
             } | null;
+            research: {
+                summary: string;
+                reportPath: string;
+                files: string[];
+                branch: string | null;
+                commit: string | null;
+                prUrl: string | null;
+            } | null;
         };
         Escalation: {
             /** Format: uuid */
@@ -8927,7 +9294,7 @@ export interface components {
             /** Format: uuid */
             intentId: string;
             /** @enum {string} */
-            kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+            kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
             /** @enum {string} */
             status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
             attempt: number;
@@ -9142,7 +9509,7 @@ export interface components {
             intentId: string;
             intentTitle: string;
             /** @enum {string|null} */
-            stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+            stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
             /** @enum {string} */
             status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
             /** Format: date-time */
@@ -9157,10 +9524,10 @@ export interface components {
             };
             title: string;
             /** @enum {string} */
-            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
             stage: {
                 /** @enum {string} */
-                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                 /** @enum {string} */
                 status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
             } | null;
@@ -9199,10 +9566,10 @@ export interface components {
                 };
                 title: string;
                 /** @enum {string} */
-                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
                 stage: {
                     /** @enum {string} */
-                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                     /** @enum {string} */
                     status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                 } | null;
@@ -9281,7 +9648,7 @@ export interface components {
                 intentId: string;
                 intentTitle: string;
                 /** @enum {string|null} */
-                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                 /** @enum {string} */
                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                 /** Format: date-time */
@@ -9337,7 +9704,7 @@ export interface components {
                     intentId: string;
                     intentTitle: string;
                     /** @enum {string|null} */
-                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                     /** @enum {string} */
                     status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                     /** Format: date-time */
@@ -9396,7 +9763,7 @@ export interface components {
                 intentId: string;
                 intentTitle: string;
                 /** @enum {string|null} */
-                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                 /** @enum {string} */
                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                 /** Format: date-time */
@@ -9409,7 +9776,7 @@ export interface components {
                 intentId: string;
                 intentTitle: string;
                 /** @enum {string|null} */
-                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                 /** @enum {string} */
                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                 /** Format: date-time */
@@ -9516,10 +9883,10 @@ export interface components {
                     };
                     title: string;
                     /** @enum {string} */
-                    status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                    status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
                     stage: {
                         /** @enum {string} */
-                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                         /** @enum {string} */
                         status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                     } | null;
@@ -9558,10 +9925,10 @@ export interface components {
                 };
                 title: string;
                 /** @enum {string} */
-                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
                 stage: {
                     /** @enum {string} */
-                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                     /** @enum {string} */
                     status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                 } | null;
@@ -9638,7 +10005,7 @@ export interface components {
                     intentId: string;
                     intentTitle: string;
                     /** @enum {string|null} */
-                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                     /** @enum {string} */
                     status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                     /** Format: date-time */
@@ -9661,7 +10028,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string|null} */
-            stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+            stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
             status: string | null;
         };
         IntentOverview: {
@@ -9673,7 +10040,8 @@ export interface components {
                 title: string;
                 statement: string;
                 /** @enum {string} */
-                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled";
+                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                workflowId: string | null;
                 /** Format: uuid */
                 createdBy: string;
                 /** Format: date-time */
@@ -9691,7 +10059,7 @@ export interface components {
                 /** Format: uuid */
                 intentId: string;
                 /** @enum {string} */
-                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
                 /** @enum {string} */
                 status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
                 attempt: number;
@@ -9708,7 +10076,7 @@ export interface components {
                 intentId: string;
                 intentTitle: string;
                 /** @enum {string|null} */
-                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                 /** @enum {string} */
                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                 /** Format: date-time */
@@ -9722,12 +10090,12 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string|null} */
-                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | null;
+                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
                 status: string | null;
             } | null;
             next: {
                 /** @enum {string} */
-                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept";
+                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
             } | null;
         };
         SearchHit: {
@@ -9875,7 +10243,7 @@ export interface components {
             title: string;
             description: string;
             goal: string;
-            stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+            stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
             stacks: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
             skillSlugs: string[];
             enabled: boolean;
@@ -9895,7 +10263,7 @@ export interface components {
                 title: string;
                 description: string;
                 goal: string;
-                stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+                stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
                 stacks: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
                 skillSlugs: string[];
                 enabled: boolean;
@@ -9916,7 +10284,7 @@ export interface components {
             description: string;
             goal: string;
             /** @default [] */
-            stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+            stages: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
             /** @default [] */
             stacks: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
             /** @default [] */
@@ -9930,7 +10298,7 @@ export interface components {
             title?: string;
             description?: string;
             goal?: string;
-            stages?: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept")[];
+            stages?: ("intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs")[];
             stacks?: ("typescript" | "react" | "node" | "rust" | "java" | "kotlin" | "infra" | "tests" | "docs" | "other")[];
             skillSlugs?: string[];
             enabled?: boolean;

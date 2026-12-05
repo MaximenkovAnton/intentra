@@ -4,21 +4,20 @@ import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { isNotFoundError } from "../api/errors"
 import { useEvidence, useIntent, usePlan } from "../api/queries"
-import { useIntentOverview } from "../api/readModels"
+import { useIntentOverview, useWorkflows } from "../api/readModels"
 import { IntentRow } from "../components/intent/IntentRow"
 import { StatusBadge } from "../components/StatusBadge"
 import { Button } from "../ui/primitives/Button"
 import { EmptyState } from "../ui/primitives/EmptyState"
 import { jobTone } from "../ui/status"
+import { orderedTaskSteps, taskWorkflowOf, workflowTitleKey } from "./intentWorkflow"
 import {
   intentDots,
   intentTimeInState,
   jobTimeInState,
   taskDots,
   taskState,
-  taskSteps,
   taskTimeInState,
-  workflowOf,
 } from "./intentWorkspace"
 
 export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
@@ -28,6 +27,7 @@ export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
   const plan = usePlan(intentId)
   const overview = useIntentOverview(intentId)
   const evidence = useEvidence(intentId)
+  const workflows = useWorkflows()
   const apiErrorMessage = useApiErrorMessage()
   const [now] = useState(() => Date.now())
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
@@ -100,6 +100,7 @@ export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
     plan: plan.data,
     jobs,
     verdicts,
+    taskWorkflow: (task) => taskWorkflowOf(task, workflows.data),
   })
   const rootDone = rootDots.filter((state) => state === "done").length
   const rootDotsLabel =
@@ -140,15 +141,20 @@ export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
           hasChildren={false}
         >
           {tasks.map((task) => {
-            const steps = taskSteps(task.id, jobs)
-            const dots = taskDots(task, jobs, verdicts)
+            const workflow = taskWorkflowOf(task, workflows.data)
+            const steps = orderedTaskSteps(task.id, jobs, workflow)
+            const dots = taskDots(task, jobs, verdicts, workflow)
             const done = dots.filter((state) => state === "done").length
             const dotsLabel =
               t("intent.dots.label", { done }) +
               (dots.includes("live") ? t("intent.dots.liveSuffix") : "")
             const time = taskTimeInState(task, jobs, now, locale)
             const isCollapsed = collapsed.has(task.id)
-            const workflow = workflowOf(task)
+            const workflowSlug = workflow?.id ?? task.workflow ?? "feature-delivery"
+            const workflowTitle =
+              workflow === null
+                ? workflowSlug
+                : t(workflowTitleKey(workflow.id), { defaultValue: workflow.title })
             return (
               <IntentRow
                 key={task.id}
@@ -174,9 +180,9 @@ export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
                 subtitle={
                   <span className="badge-row">
                     <span className="badge">
-                      {t("intent.execution.workflowBadge", { workflow })}
+                      {t("intent.execution.workflowBadge", { workflow: workflowTitle })}
                     </span>
-                    {taskState(task, jobs, verdicts) === "failed" ? (
+                    {taskState(task, jobs, verdicts, workflow) === "failed" ? (
                       <StatusBadge
                         label={t("intent.execution.stepStatuses.failed")}
                         tone={jobTone("failed")}

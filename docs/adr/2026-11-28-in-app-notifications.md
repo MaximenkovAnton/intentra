@@ -1,8 +1,8 @@
-# ADR-0006 — In-app notifications
+# 2026-11-28: In-app notifications
 
 Status: accepted
 
-File: `docs/adr/0006-in-app-notifications.md`
+File: `docs/adr/2026-11-28-in-app-notifications.md`
 
 ## Rollback
 
@@ -24,7 +24,7 @@ offline while it held jobs. Those surfaces are per-render read models: there is 
 record, no unread counter, no bell and no way to address an event to one user. The existing SSE
 stream (`GET /api/events`) is project-scoped and filters only by the caller's accessible projects;
 a user-scoped mode exists, but no event carries a recipient. The event bus is an in-process
-200-event ring buffer (ADR-0003), and the client opens one stream per surface. The inbox must
+200-event ring buffer (2026-11-27-read-model-contracts.md), and the client opens one stream per surface. The inbox must
 survive a restart, never leak another user's row or an inaccessible project's row, and stay inside
 the existing one-endpoint SSE contract.
 
@@ -121,7 +121,7 @@ the existing one-endpoint SSE contract.
 `pulse-channels` adds the out-of-band channels without changing this inbox: the rows, the recipient
 matrix, the resolve paths, the 90-day window and the two SSE types stay exactly as decided above,
 and the new delivery queue, the 4×3 matrix, Web Push/VAPID, Telegram, Email, quiet hours and the
-privacy boundary are recorded in [`docs/adr/0007-notification-channels.md`](0007-notification-channels.md).
+privacy boundary are recorded in [`docs/adr/2026-11-28-notification-channels.md`](2026-11-28-notification-channels.md).
 The two limits named in Consequences close here: `PATCH /api/channels` writes
 `push_enabled`/`telegram_enabled`/`email_enabled` while `in_app_enabled` stays read-only (so the
 "preferences only by SQL" caveat no longer applies), and sub-30 s freshness is covered by the push

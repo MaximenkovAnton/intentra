@@ -339,6 +339,41 @@ export const useCancelIntent = (intentId: string) => {
   })
 }
 
+const useIntentAction = (intentId: string) => {
+  const queryClient = useQueryClient()
+  const settle = (intent: IntentDetail["intent"]): void => {
+    queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), (current) =>
+      current === undefined ? current : { ...current, intent },
+    )
+    void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+    void queryClient.invalidateQueries({ queryKey: ["today"] })
+  }
+  return settle
+}
+
+export const useStartIntent = (intentId: string) => {
+  const settle = useIntentAction(intentId)
+  return useMutation({
+    mutationFn: () =>
+      unwrapResponse(api.POST("/api/intents/{id}/start", { params: { path: { id: intentId } } })),
+    onSuccess: settle,
+  })
+}
+
+export const useDropIntent = (intentId: string) => {
+  const settle = useIntentAction(intentId)
+  return useMutation({
+    mutationFn: (reason: string) =>
+      unwrapResponse(
+        api.POST("/api/intents/{id}/drop", {
+          params: { path: { id: intentId } },
+          body: { reason },
+        }),
+      ),
+    onSuccess: settle,
+  })
+}
+
 export const useRevokeRunner = () => {
   const queryClient = useQueryClient()
   return useMutation({

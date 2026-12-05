@@ -56,6 +56,9 @@ test("keeps the workspace surfaces inside a 390 px viewport", async ({ page }) =
     if (surface.tab) {
       await expect(page.getByRole("tabpanel")).toBeVisible()
     }
+    if (surface.path === `/intents/${intentId}`) {
+      await expect(page.getByRole("progressbar", { name: "Прогресс по стадиям" })).toBeVisible()
+    }
     await expectNoHorizontalOverflow(page)
     await expect(page.locator(".p-shell__bottom")).toBeVisible()
   }

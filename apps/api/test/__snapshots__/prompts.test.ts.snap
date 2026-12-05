@@ -6,7 +6,7 @@ Grill the user until the intent is decidable: every material question is answere
 Ask in rounds: one question per decision, 2-4 concrete options, your recommendation first, one line on what each option costs. After an answer, ask the next question that answer opens. Do not stop after one or two questions.
 Read the context pack and the code before asking: a question memory, capabilities, decisions or code already answer is waste. You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.
 openQuestions must be empty when you submit: an unresolved question is either asked now or recorded as the smallest reversible assumption in assumptions. A card with open questions is rejected and the stage runs again.
-Reply with markdown under 6 KB, then call submit_intent_card with objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.
+Reply with markdown under 6 KB, then call submit_intent_card with kind, purpose, expectedOutcome, alternatives, objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.
 
 ## Intent
 Title: Intent-driven flow
@@ -51,6 +51,12 @@ user: message 21
 
 ## submit_intent_card input schema
 {
+  "kind": "feature|bugfix|quick-fix|research|project-setup",
+  "purpose": "string",
+  "expectedOutcome": "string",
+  "alternatives": [
+    "string"
+  ],
   "objective": "string",
   "users": [
     "string"
@@ -150,6 +156,10 @@ When a previous spec is present, copy it and change only the clauses the finding
 If a finding asks for implementation detail (a file path, class, schema field, protocol tag, glob or algorithm), do not add it to an AC: restate the observable behaviour it protects and put the fact in Context or Decisions, or remove the over-specification. The plan chooses the implementation.
 
 ## Intent card
+Kind: feature
+Purpose: Ship a reviewed spec from a conversation.
+Expected outcome: A spec with AC ids and a DoD row for every criterion.
+Alternatives: write the spec by hand; skip the critic
 Objective: Give a product owner a reviewed spec from a conversation.
 Users: product owner; engineer
 Jobs: turn an intent into a spec; review the spec without a human

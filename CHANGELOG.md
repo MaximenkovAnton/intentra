@@ -17,12 +17,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `agent-guide`), a REPL and generated completions and man pages. The daemon commands move under
   `intentra daemon`; `intentra-runner` stays as a compatibility alias. Install, command
   reference and gaps: [docs/development/cli.md](docs/development/cli.md); decisions:
-  [ADR-0013](docs/adr/0013-cli-client.md).
+  [2026-12-03-cli-client.md](docs/adr/2026-12-03-cli-client.md).
 - Writing guides in the seeded catalogue: the skills `writing-ru` and `writing-en` are attached to
   every agent, so a job's skill catalogue carries the rules for Russian text a human reads (chat
   replies, questions, status reports) and for English text on disk (commit messages, MR/PR
   descriptions, docs, ADRs). The built-in catalogue now holds 15 skills, and the seed test allows
   a skill body up to the contract's 8 KiB.
+- Work-type pipelines: an intent runs a pipeline selected from its card kind (`delivery`,
+  `quick-fix`, `bugfix`, `project-setup`, `research`) and every plan task runs its own task
+  workflow (`feature-delivery`, `quick-fix`, `bugfix`, `test-authoring`, `research`, `docs`). The
+  catalog is data in `apps/api/src/workflows/catalog.ts` and `GET /api/workflows` serves it, so
+  the web builds the stage rail and the task steps from it. Decisions:
+  [2026-12-05-orchestrator-work-type-pipelines.md](docs/adr/2026-12-05-orchestrator-work-type-pipelines.md).
+- Discussion before start: a new intent stays a `draft` with stage-less discuss jobs, `POST
+  /api/intents/{id}/start` starts the intake grill, and `POST /api/intents/{id}/drop` closes the
+  intent as `dropped` with a reason. The grill records the card's `kind`, `purpose`,
+  `expectedOutcome` and `alternatives`, and rejects a card without a purpose or an outcome.
+- Research intents run intake, research, review and human acceptance; the dated report
+  `docs/research/YYYY-MM-DD-<slug>.md` stays on the branch and the centre stores its summary,
+  changed files and link.
+
+### Changed
+
+- ADR files and headings are date-based: `docs/adr/YYYY-MM-DD-topic.md` with the heading
+  `# YYYY-MM-DD: Topic`. Existing ADRs are renamed and their references updated, and the agile
+  plugin uses the same rule for new decisions. The Intentra prompts and agent seeds carry the same
+  rule.
 
 ### Changed
 
@@ -96,7 +116,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   surfaces require a `project_members` row. Instance-wide administration, including the
   `/api/admin/agents*` and `/api/admin/skills*` catalogue, is guarded by `requireAdmin`; release
   publication stays behind the publish token. The decision, its consequences and the rollback are
-  in [ADR-0009](docs/adr/0009-intentra-administrator-and-agent-team.md).
+  in [2026-11-29-intentra-administrator-and-agent-team.md](docs/adr/2026-11-29-intentra-administrator-and-agent-team.md).
 
 ## [0.2.0] - 2026-11-27
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import type { Plan } from '@intentra/contracts';
+import type { IntentCard, Plan, SpecStatus } from '@intentra/contracts';
 import {
   createHarness,
   hasDatabase,
@@ -9,7 +9,7 @@ import {
   seedUser,
   type Harness,
 } from './harness.js';
-import { VALID_SPEC } from './fixtures.js';
+import { INTENT_CARD, VALID_SPEC } from './fixtures.js';
 import { findings, intents, jobs, specs } from '../src/db/schema.js';
 import {
   SPEC_CRITIC_ROLE,
@@ -18,6 +18,7 @@ import {
   postMessage,
   readPlan,
   submitFindings,
+  submitIntentCard,
   submitPlan,
   submitSpec,
   submitVerdict,
@@ -76,7 +77,7 @@ describe.skipIf(!hasDatabase)('spec, plan and verdict services', () => {
       statement: 'Turn intent conversations into reviewed specs',
     });
     const { intent } = await postMessage(deps(), actor, created, { body: 'Hi' });
-    return intent;
+    return transitionIntent(deps(), actor, intent, 'clarifying');
   };
 
   const reloadIntent = async (id: string) => {
@@ -89,6 +90,15 @@ describe.skipIf(!hasDatabase)('spec, plan and verdict services', () => {
     const [job] = await harness.db.insert(jobs).values({ intentId, runtime: 'test' }).returning();
     if (!job) throw new Error('job insert returned no row');
     return job;
+  };
+
+  const intentWithCardKind = async (kind: IntentCard['kind']) => {
+    const created = await createIntent(deps(), actor, {
+      projectId,
+      title: 'Intent-driven flow',
+      statement: 'Turn intent conversations into reviewed specs',
+    });
+    return submitIntentCard(deps(), actor, created, { ...INTENT_CARD, kind });
   };
 
   const critiquedIntent = async () => {
@@ -120,6 +130,22 @@ describe.skipIf(!hasDatabase)('spec, plan and verdict services', () => {
       'apps/api/test/intents-api.test.ts::creates an intent',
     );
   });
+
+  it.each([
+    { kind: 'feature', specStatus: 'in_review' },
+    { kind: 'quick-fix', specStatus: 'approved' },
+    { kind: 'bugfix', specStatus: 'approved' },
+    { kind: 'project-setup', specStatus: 'approved' },
+  ] satisfies { kind: IntentCard['kind']; specStatus: SpecStatus }[])(
+    'stores a mechanically approved $kind spec as $specStatus',
+    async ({ kind, specStatus }) => {
+      const intent = await intentWithCardKind(kind);
+      const submission = await submitSpec(deps(), actor, intent, { bodyMd: VALID_SPEC });
+
+      expect(submission.verdict).toBe('approve');
+      expect(submission.spec.status).toBe(specStatus);
+    },
+  );
 
   it('rejects a spec without a definition of done and keeps the spec in draft', async () => {
     const seen: { type: string; data?: Record<string, unknown> }[] = [];

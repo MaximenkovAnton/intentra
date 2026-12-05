@@ -16,8 +16,10 @@ import {
   intentOverview,
   meContext,
   user,
+  workflowList,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
+import { stageLabelKey } from "./IntentOverviewTab"
 
 const routes = (overrides: Record<string, RouteHandler> = {}) => ({
   "GET /api/auth/me": () => jsonResponse(user),
@@ -28,35 +30,90 @@ const routes = (overrides: Record<string, RouteHandler> = {}) => ({
   [`GET /api/intents/${intentId}/plan`]: () => jsonResponse({ tasks: [] }),
   [`GET /api/intents/${intentId}/memory`]: () => jsonResponse(intentMemory),
   [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
+  "GET /api/workflows": () => jsonResponse(workflowList),
   ...overrides,
 })
 
 describe("IntentOverviewTab", () => {
-  it("shows the current position from the overview read model", async () => {
+  it("renders the delivery rail from the catalog", async () => {
     await i18n.changeLanguage("ru")
     installApiMock(routes())
     renderApp(`/intents/${intentId}`)
 
-    expect(await screen.findByText("Сборка завершена")).toBeInTheDocument()
-
+    const established = await screen.findByRole("region", { name: "Что уже установлено" })
+    const nodes = within(established).getAllByRole("listitem")
+    expect(nodes.map((node) => node.textContent)).toEqual([
+      "Приём",
+      "Спека",
+      "Критик спеки",
+      "План",
+      "Исполнение",
+      "Проверка",
+      "Проверка",
+      "Приёмка",
+    ])
     expect(
-      screen.getByRole("heading", { name: "Что уже установлено", level: 2 }),
-    ).toBeInTheDocument()
+      within(established).getByRole("progressbar", { name: "Прогресс по стадиям" }),
+    ).toHaveAttribute("aria-valuemax", "8")
+
     expect(
       screen.getByRole("heading", { name: "Что происходит сейчас", level: 2 }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole("heading", { name: "Какой шаг ожидается", level: 2 }),
     ).toBeInTheDocument()
+  })
 
-    const established = screen.getByRole("region", { name: "Что уже установлено" })
-    expect(within(established).getByText("Сборка завершена")).toBeInTheDocument()
+  it("renders each intent workflow's stage list", async () => {
+    await i18n.changeLanguage("ru")
+    const counts = {
+      "quick-fix": 7,
+      bugfix: 8,
+      "project-setup": 8,
+      research: 4,
+    }
+    for (const [workflowId, count] of Object.entries(counts)) {
+      installApiMock(
+        routes({
+          [`GET /api/intents/${intentId}`]: () =>
+            jsonResponse({
+              ...intentDetail,
+              intent: { ...intentDetail.intent, workflowId },
+            }),
+        }),
+      )
+      const view = renderApp(`/intents/${intentId}`)
+      const established = await screen.findByRole("region", { name: "Что уже установлено" })
+      const nodes = within(established).getAllByRole("listitem")
+      expect(nodes).toHaveLength(count)
+      if (workflowId === "research") {
+        expect(nodes.map((node) => node.textContent)).toEqual([
+          "Приём",
+          "Исследование",
+          "Проверка",
+          "Приёмка",
+        ])
+        expect(
+          within(established).getByRole("progressbar", { name: "Прогресс по стадиям" }),
+        ).toHaveAttribute("aria-valuemax", "4")
+      }
+      view.unmount()
+    }
+  })
 
-    const current = screen.getByRole("region", { name: "Что происходит сейчас" })
-    expect(within(current).getByText("Исполнение")).toBeInTheDocument()
+  it("labels the next stage by its own kind", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}/overview`]: () =>
+          jsonResponse({ ...intentOverview, next: { kind: "verify" } }),
+      }),
+    )
+    renderApp(`/intents/${intentId}`)
 
-    const next = screen.getByRole("region", { name: "Какой шаг ожидается" })
+    const next = await screen.findByRole("region", { name: "Какой шаг ожидается" })
     expect(within(next).getByText("Проверка")).toBeInTheDocument()
+    expect(stageLabelKey("verify")).toBe("intent.rail.nodes.verify")
   })
 
   it("answers an open escalation from the overview", async () => {

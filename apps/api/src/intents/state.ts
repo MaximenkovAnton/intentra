@@ -2,17 +2,18 @@ import type { IntentStatus } from '@intentra/contracts';
 import { HttpError } from '../errors.js';
 
 export const INTENT_TRANSITIONS = {
-  draft: ['clarifying', 'cancelled', 'rejected'],
-  clarifying: ['specified', 'cancelled', 'rejected'],
-  specified: ['critiqued', 'cancelled'],
-  critiqued: ['planned', 'specified', 'cancelled'],
-  planned: ['building', 'cancelled'],
-  building: ['verifying', 'cancelled'],
-  verifying: ['awaiting_acceptance', 'building', 'cancelled'],
-  awaiting_acceptance: ['accepted', 'building', 'planned', 'cancelled'],
+  draft: ['clarifying', 'cancelled', 'rejected', 'dropped'],
+  clarifying: ['specified', 'awaiting_acceptance', 'cancelled', 'rejected', 'dropped'],
+  specified: ['critiqued', 'planned', 'cancelled', 'dropped'],
+  critiqued: ['planned', 'specified', 'cancelled', 'dropped'],
+  planned: ['building', 'cancelled', 'dropped'],
+  building: ['verifying', 'cancelled', 'dropped'],
+  verifying: ['awaiting_acceptance', 'building', 'cancelled', 'dropped'],
+  awaiting_acceptance: ['accepted', 'building', 'planned', 'clarifying', 'cancelled', 'dropped'],
   accepted: [],
   rejected: [],
   cancelled: [],
+  dropped: [],
 } as const satisfies Record<IntentStatus, readonly IntentStatus[]>;
 
 export const isTerminalStatus = (status: IntentStatus): boolean => INTENT_TRANSITIONS[status].length === 0;

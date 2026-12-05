@@ -2,18 +2,24 @@ import { Link } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useEvidence, useIntent, usePlan } from "../api/queries"
-import { useIntentOverview, useMeContext } from "../api/readModels"
-import type { Escalation, StageKindValue } from "../api/types"
+import { useIntentOverview, useMeContext, useWorkflows } from "../api/readModels"
+import type { Escalation } from "../api/types"
 import { canEdit } from "../auth/permissions"
 import { EscalationAnswerForm } from "../components/intent/EscalationAnswerForm"
 import { EscalationCard } from "../components/intent/EscalationCard"
 import { Button } from "../ui/primitives/Button"
 import { Sheet } from "../ui/primitives/Sheet"
 import { Skeleton } from "../ui/primitives/Skeleton"
+import { StageRail } from "../ui/primitives/StageRail"
+import {
+  intentWorkflowOf,
+  stageLabelKey,
+  taskWorkflowOf,
+  workflowRail,
+} from "./intentWorkflow"
 import { intentTimeInState, nextRailKind, projectRole, taskState } from "./intentWorkspace"
 
-const stageLabelKey = (kind: StageKindValue): string =>
-  `intent.rail.nodes.${kind === "verify" ? "review" : kind}`
+export { stageLabelKey }
 
 export const IntentOverviewTab = ({ intentId }: { intentId: string }) => {
   const { t, i18n } = useTranslation()
@@ -22,6 +28,7 @@ export const IntentOverviewTab = ({ intentId }: { intentId: string }) => {
   const overview = useIntentOverview(intentId)
   const evidence = useEvidence(intentId)
   const plan = usePlan(intentId)
+  const workflows = useWorkflows()
   const context = useMeContext()
   const [answeredIds, setAnsweredIds] = useState<readonly string[]>([])
   const [answerTarget, setAnswerTarget] = useState<Escalation | null>(null)
@@ -46,27 +53,24 @@ export const IntentOverviewTab = ({ intentId }: { intentId: string }) => {
   const awaitingAcceptance = data?.intent.status === "awaiting_acceptance"
 
   const stages = overview.data?.stages ?? []
-  const succeededKinds = new Set(
-    stages.filter((stage) => stage.status === "succeeded").map((stage) => stage.kind),
-  )
-  const established: string[] = []
-  if (succeededKinds.has("intake")) established.push(t("intent.overview.establishedIntake"))
-  if (succeededKinds.has("spec") && succeededKinds.has("spec_critic")) {
-    established.push(t("intent.overview.establishedSpec"))
-  }
-  if (succeededKinds.has("plan")) established.push(t("intent.overview.establishedPlan"))
-  if (succeededKinds.has("build")) established.push(t("intent.overview.establishedBuild"))
-  if (succeededKinds.has("verify")) established.push(t("intent.overview.establishedVerify"))
+  const workflow = intentWorkflowOf(detail.data, workflows.data)
+  const rail = workflow === null ? null : workflowRail(workflow, stages)
+  const railItems =
+    rail === null
+      ? []
+      : rail.steps.map((step) => ({
+          kind: step.kind,
+          label: t(stageLabelKey(step.kind), { defaultValue: step.title }),
+          state: step.state,
+        }))
+  const railLabel = rail === null ? "" : (railItems[rail.position - 1]?.label ?? "")
 
   const tasks = plan.data?.tasks ?? []
   const taskJobs = evidence.data?.jobs ?? []
   const verdicts = evidence.data?.verdicts ?? []
-  const doneTasks = tasks.filter((task) => taskState(task, taskJobs, verdicts) === "done").length
-  if (doneTasks > 0) {
-    established.push(
-      t("intent.overview.tasksDone", { done: doneTasks, total: tasks.length }),
-    )
-  }
+  const doneTasks = tasks.filter(
+    (task) => taskState(task, taskJobs, verdicts, taskWorkflowOf(task, workflows.data)) === "done",
+  ).length
 
   const activeJob = overview.data?.activeJob ?? null
   const nextKind = overview.data === undefined ? null : nextRailKind(overview.data)
@@ -119,14 +123,37 @@ export const IntentOverviewTab = ({ intentId }: { intentId: string }) => {
             <h2 id="intent-established-title" className="p-intent-block__title">
               {t("intent.overview.positionEstablished")}
             </h2>
-            {established.length === 0 ? (
-              <p className="muted">{t("common.notAvailable")}</p>
+            {workflows.isPending ? (
+              <Skeleton lines={2} />
+            ) : workflows.isError ? (
+              <>
+                <p className="field__error" role="alert">
+                  {t("intent.overview.blockError")}
+                </p>
+                <Button variant="ghost" size="sm" onClick={() => void workflows.refetch()}>
+                  {t("intent.overview.retry")}
+                </Button>
+              </>
+            ) : rail === null ? (
+              <p className="muted">{t("intent.overview.workflowPending")}</p>
             ) : (
-              <ul>
-                {established.map((milestone) => (
-                  <li key={milestone}>{milestone}</li>
-                ))}
-              </ul>
+              <>
+                <StageRail
+                  items={railItems}
+                  valueText={t("intent.rail.valueText", {
+                    position: rail.position,
+                    total: rail.total,
+                    label: railLabel,
+                  })}
+                  progressLabel={t("intent.stageProgress")}
+                  variant="compact"
+                />
+                {doneTasks === 0 ? null : (
+                  <p className="muted">
+                    {t("intent.overview.tasksDone", { done: doneTasks, total: tasks.length })}
+                  </p>
+                )}
+              </>
             )}
           </section>
           <section className="p-intent-block" aria-labelledby="intent-now-title">

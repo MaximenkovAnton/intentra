@@ -70,7 +70,7 @@ unavailable» line when the request fails. The shell owns the notification bell 
 (`NotificationToasts.tsx`) and the one user EventSource every route shares; the «Ещё» sheet also
 lists the inbox on the phone. Details are in
 [`docs/development/web-ui.md`](../development/web-ui.md#notifications) and
-[`docs/adr/0006-in-app-notifications.md`](../adr/0006-in-app-notifications.md).
+[`docs/adr/2026-11-28-in-app-notifications.md`](../adr/2026-11-28-in-app-notifications.md).
 
 ## Push worker and sign-out
 
@@ -81,4 +81,4 @@ subscription before the logout request through `revokeChannelPush()`: the `PushS
 unsubscribed once and the sign-out still completes when that call rejects (`AC-CH-30`). Both
 helpers live in `apps/web/src/channels/push.ts`; the worker itself, the VAPID pair and the delivery
 semantics are recorded in
-[`docs/adr/0007-notification-channels.md`](../adr/0007-notification-channels.md).
+[`docs/adr/2026-11-28-notification-channels.md`](../adr/2026-11-28-notification-channels.md).

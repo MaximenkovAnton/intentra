@@ -458,6 +458,37 @@ fn review_role(tools: &JobTools) -> Result<String, String> {
 
 fn validate_card(card: &Value) -> Result<(), String> {
     let object = card.as_object().ok_or("intent card must be an object")?;
+    let kind = object
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if !matches!(
+        kind,
+        "feature" | "bugfix" | "quick-fix" | "research" | "project-setup"
+    ) {
+        return Err("intent card kind is required".to_string());
+    }
+    let purpose = object
+        .get("purpose")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if purpose.is_empty() {
+        return Err("intent card purpose is required".to_string());
+    }
+    let expected_outcome = object
+        .get("expectedOutcome")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if expected_outcome.is_empty() {
+        return Err("intent card expectedOutcome is required".to_string());
+    }
+    if !object
+        .get("alternatives")
+        .and_then(Value::as_array)
+        .is_some_and(|list| !list.is_empty() && list.iter().all(|item| item.as_str().is_some()))
+    {
+        return Err("intent card alternatives must be a non-empty array".to_string());
+    }
     let objective = object
         .get("objective")
         .and_then(Value::as_str)
@@ -612,6 +643,13 @@ pub fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["feature", "bugfix", "quick-fix", "research", "project-setup"]
+                    },
+                    "purpose": {"type": "string"},
+                    "expectedOutcome": {"type": "string"},
+                    "alternatives": {"type": "array", "items": {"type": "string"}},
                     "objective": {"type": "string"},
                     "users": {"type": "array", "items": {"type": "string"}},
                     "jobs": {"type": "array", "items": {"type": "string"}},
@@ -624,6 +662,10 @@ pub fn tool_definitions() -> Value {
                     "openQuestions": {"type": "array", "items": {"type": "string"}}
                 },
                 "required": [
+                    "kind",
+                    "purpose",
+                    "expectedOutcome",
+                    "alternatives",
                     "objective",
                     "users",
                     "jobs",
@@ -780,6 +822,25 @@ mod tests {
             skills: Vec::new(),
         };
         (dir, tools)
+    }
+
+    fn full_intent_card() -> Value {
+        json!({
+            "kind": "feature",
+            "purpose": "Capture the settled intent before a spec is written",
+            "expectedOutcome": "A complete card a spec writer can turn into requirements",
+            "alternatives": ["free-text intake", "reuse the previous card"],
+            "objective": "Ship the structured intent card",
+            "users": ["operator"],
+            "jobs": ["review intake"],
+            "inScope": ["card validation"],
+            "outOfScope": ["spec writing"],
+            "constraints": ["no new dependencies"],
+            "successSignals": ["the card is accepted"],
+            "assumptions": ["the intake has settled"],
+            "risks": ["a stale card"],
+            "openQuestions": []
+        })
     }
 
     #[tokio::test]
@@ -946,6 +1007,132 @@ mod tests {
         assert_eq!(
             skill_load["inputSchema"]["properties"]["slug"]["type"],
             "string"
+        );
+    }
+
+    #[test]
+    fn intent_card_requires_kind_purpose_outcome_and_alternatives() {
+        let definitions = tool_definitions();
+        let schema = definitions
+            .as_array()
+            .expect("tool definitions is a list")
+            .iter()
+            .find(|definition| definition["name"] == "submit_intent_card")
+            .expect("submit_intent_card is declared")["inputSchema"]
+            .clone();
+        assert_eq!(
+            schema["properties"]["kind"]["enum"],
+            json!([
+                "feature",
+                "bugfix",
+                "quick-fix",
+                "research",
+                "project-setup"
+            ])
+        );
+        assert_eq!(schema["properties"]["kind"]["type"], "string");
+        assert_eq!(schema["properties"]["purpose"]["type"], "string");
+        assert_eq!(schema["properties"]["expectedOutcome"]["type"], "string");
+        assert_eq!(schema["properties"]["alternatives"]["type"], "array");
+        assert_eq!(
+            schema["properties"]["alternatives"]["items"]["type"],
+            "string"
+        );
+        let required: Vec<&str> = schema["required"]
+            .as_array()
+            .expect("required is a list")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            required,
+            [
+                "kind",
+                "purpose",
+                "expectedOutcome",
+                "alternatives",
+                "objective",
+                "users",
+                "jobs",
+                "inScope",
+                "outOfScope",
+                "constraints",
+                "successSignals",
+                "assumptions",
+                "risks",
+                "openQuestions",
+            ]
+        );
+        assert_eq!(validate_card(&full_intent_card()), Ok(()));
+
+        let mut without_kind = full_intent_card();
+        without_kind.as_object_mut().unwrap().remove("kind");
+        assert_eq!(
+            validate_card(&without_kind).unwrap_err(),
+            "intent card kind is required"
+        );
+        let mut unknown_kind = full_intent_card();
+        unknown_kind["kind"] = json!("idea");
+        assert_eq!(
+            validate_card(&unknown_kind).unwrap_err(),
+            "intent card kind is required"
+        );
+        let mut non_string_kind = full_intent_card();
+        non_string_kind["kind"] = json!(3);
+        assert_eq!(
+            validate_card(&non_string_kind).unwrap_err(),
+            "intent card kind is required"
+        );
+
+        let mut without_purpose = full_intent_card();
+        without_purpose.as_object_mut().unwrap().remove("purpose");
+        assert_eq!(
+            validate_card(&without_purpose).unwrap_err(),
+            "intent card purpose is required"
+        );
+        let mut empty_purpose = full_intent_card();
+        empty_purpose["purpose"] = json!("");
+        assert_eq!(
+            validate_card(&empty_purpose).unwrap_err(),
+            "intent card purpose is required"
+        );
+
+        let mut without_outcome = full_intent_card();
+        without_outcome
+            .as_object_mut()
+            .unwrap()
+            .remove("expectedOutcome");
+        assert_eq!(
+            validate_card(&without_outcome).unwrap_err(),
+            "intent card expectedOutcome is required"
+        );
+        let mut empty_outcome = full_intent_card();
+        empty_outcome["expectedOutcome"] = json!("");
+        assert_eq!(
+            validate_card(&empty_outcome).unwrap_err(),
+            "intent card expectedOutcome is required"
+        );
+
+        let mut without_alternatives = full_intent_card();
+        without_alternatives
+            .as_object_mut()
+            .unwrap()
+            .remove("alternatives");
+        assert_eq!(
+            validate_card(&without_alternatives).unwrap_err(),
+            "intent card alternatives must be a non-empty array"
+        );
+        let mut empty_alternatives = full_intent_card();
+        empty_alternatives["alternatives"] = json!([]);
+        assert_eq!(
+            validate_card(&empty_alternatives).unwrap_err(),
+            "intent card alternatives must be a non-empty array"
+        );
+        let mut non_string_alternatives = full_intent_card();
+        non_string_alternatives["alternatives"] = json!(["free-text intake", 3]);
+        assert_eq!(
+            validate_card(&non_string_alternatives).unwrap_err(),
+            "intent card alternatives must be a non-empty array"
         );
     }
 

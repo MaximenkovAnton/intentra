@@ -14,11 +14,21 @@ const sourceFiles = listSourceFiles(srcDir)
 const primitiveFiles = listSourceFiles(primitivesDir)
 const read = (file: string): string => readFileSync(file, "utf8")
 
-const importSpecifiers = (source: string): string[] => {
-  const pattern = /(?:from\s+|import\s*\(\s*)["']([^"']+)["']/g
-  const matches = source.matchAll(pattern)
-  return Array.from(matches, (match) => match[1] ?? "")
+const valueImportSpecifiers = (source: string): string[] => {
+  const pattern =
+    /(?:import|export)\s+(?!type\s)(?:[^"']*?\s+from\s+)?["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)/g
+  return Array.from(source.matchAll(pattern), (match) => match[1] ?? match[2] ?? "")
 }
+
+const typeImportSpecifiers = (source: string): string[] => {
+  const pattern = /(?:import|export)\s+type\s+(?:[^"']*?\s+from\s+)?["']([^"']+)["']/g
+  return Array.from(source.matchAll(pattern), (match) => match[1] ?? "")
+}
+
+const stageRailFile = resolve(primitivesDir, "StageRail.tsx")
+
+const allowedTypeImport = (file: string, specifier: string): boolean =>
+  file === stageRailFile && specifier === "../../api/types"
 
 const forbiddenSpecifier = (specifier: string): boolean => {
   if (specifier === "@tanstack/react-router" || specifier.startsWith("@tanstack/react-router/")) {
@@ -40,12 +50,36 @@ describe("keeps Radix inside primitives and data out of them", () => {
   })
 
   it("keeps data, pages, router and i18n out of primitive imports", () => {
-    const offenders = primitiveFiles.flatMap((file) =>
-      importSpecifiers(read(file))
+    const offenders = primitiveFiles.flatMap((file) => {
+      const source = read(file)
+      const valueOffenders = valueImportSpecifiers(source)
         .filter(forbiddenSpecifier)
-        .map((specifier) => `${file}: ${specifier}`),
-    )
+        .map((specifier) => `${file}: ${specifier}`)
+      const typeOffenders = typeImportSpecifiers(source)
+        .filter((specifier) => forbiddenSpecifier(specifier) && !allowedTypeImport(file, specifier))
+        .map((specifier) => `${file}: ${specifier}`)
+      return [...valueOffenders, ...typeOffenders]
+    })
     expect(offenders).toEqual([])
+  })
+
+  it("still forbids runtime imports of data modules from primitives", () => {
+    const runtime = `import { STAGE_KINDS } from "../../api/types"`
+    expect(valueImportSpecifiers(runtime).filter(forbiddenSpecifier)).toEqual(["../../api/types"])
+
+    const reExport = `export { STAGE_KINDS } from "../../api/types"`
+    expect(valueImportSpecifiers(reExport).filter(forbiddenSpecifier)).toEqual(["../../api/types"])
+
+    const starReExport = `export * from "../../api/types"`
+    expect(valueImportSpecifiers(starReExport).filter(forbiddenSpecifier)).toEqual(["../../api/types"])
+
+    const typeOnly = `import type { StageKindValue } from "../../api/types"`
+    expect(valueImportSpecifiers(typeOnly).filter(forbiddenSpecifier)).toEqual([])
+    expect(typeImportSpecifiers(typeOnly)).toEqual(["../../api/types"])
+
+    const typeOnlyReExport = `export type { StageKindValue } from "../../api/types"`
+    expect(valueImportSpecifiers(typeOnlyReExport).filter(forbiddenSpecifier)).toEqual([])
+    expect(typeImportSpecifiers(typeOnlyReExport)).toEqual(["../../api/types"])
   })
 
   it("keeps user-facing strings out of primitive source", () => {

@@ -1,12 +1,12 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import type { Database } from '../db/client.js';
+import type { QueryExecutor } from '../db/client.js';
 import { decisions, type DecisionRow } from '../db/schema.js';
 import { HttpError } from '../errors.js';
 import { sameQuestion } from '../escalation/policy.js';
 import { recordAudit } from '../services/audit.js';
 
 export interface DecisionDeps {
-  readonly db: Database;
+  readonly db: QueryExecutor;
   readonly now: () => Date;
 }
 

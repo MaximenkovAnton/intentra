@@ -7,6 +7,7 @@ import type {
   IntentAnswerResult,
   IntentCard,
   IntentStatus,
+  WorkflowId,
   Plan,
   FindingInput,
   PostIntentMessageInput,
@@ -42,6 +43,8 @@ import {
   type VerdictRow,
 } from '../db/schema.js';
 import { HttpError } from '../errors.js';
+import { workflowForIntentKind } from '../workflows/catalog.js';
+import { hasStage, intentWorkflowFor } from '../workflows/navigation.js';
 import {
   ESCALATION_TTL_MS,
   escalationCardProblems,
@@ -101,11 +104,16 @@ export async function transitionIntent(
   intent: IntentRow,
   to: IntentStatus,
   executor: QueryExecutor = deps.db,
+  patch: { readonly workflowId?: WorkflowId } = {},
 ): Promise<IntentRow> {
   assertCanTransition(intent.status, to);
   const [updated] = await executor
     .update(intents)
-    .set({ status: to, ...(to === 'accepted' ? { acceptedAt: deps.now() } : {}) })
+    .set({
+      status: to,
+      ...(to === 'accepted' ? { acceptedAt: deps.now() } : {}),
+      ...(patch.workflowId === undefined ? {} : { workflowId: patch.workflowId }),
+    })
     .where(eq(intents.id, intent.id))
     .returning();
   if (!updated) throw new HttpError('NOT_FOUND', 'Intent not found');
@@ -165,9 +173,7 @@ export async function postMessage(
     })
     .returning();
   if (!message) throw new Error('intent message insert returned no row');
-  const updated =
-    intent.status === 'draft' ? await transitionIntent(deps, actor, intent, 'clarifying') : intent;
-  if (updated === intent) publishIntent(deps, intent);
+  publishIntent(deps, intent);
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
@@ -175,7 +181,7 @@ export async function postMessage(
     target: intent.id,
     meta: { role: message.role },
   });
-  return { message, intent: updated };
+  return { message, intent };
 }
 
 export async function submitIntentCard(
@@ -185,20 +191,37 @@ export async function submitIntentCard(
   card: IntentCard,
 ): Promise<IntentRow> {
   if (isTerminalStatus(intent.status)) throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
+  const workflow = workflowForIntentKind(card.kind);
   await writeArtifact(deps.db, {
     intentId: intent.id,
     kind: INTENT_CARD_ARTIFACT,
     meta: { ...card },
   });
   const updated =
-    intent.status === 'draft' ? await transitionIntent(deps, actor, intent, 'clarifying') : intent;
-  if (updated === intent) publishIntent(deps, intent);
+    intent.status === 'draft'
+      ? await transitionIntent(deps, actor, intent, 'clarifying', deps.db, { workflowId: workflow.id })
+      : await writeIntentWorkflow(deps, intent, workflow.id);
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
     action: 'intent.card.submit',
     target: intent.id,
   });
+  return updated;
+}
+
+async function writeIntentWorkflow(
+  deps: IntentDeps,
+  intent: IntentRow,
+  workflowId: WorkflowId,
+): Promise<IntentRow> {
+  const [updated] = await deps.db
+    .update(intents)
+    .set({ workflowId })
+    .where(eq(intents.id, intent.id))
+    .returning();
+  if (!updated) throw new HttpError('NOT_FOUND', 'Intent not found');
+  publishIntent(deps, updated);
   return updated;
 }
 
@@ -340,6 +363,12 @@ export async function submitSpec(
   const drift = previous === null ? [] : revisionDrift(previous, critic.parsed.acRows, openFindings);
   const allFindings = [...critic.findings, ...drift];
   const verdict = drift.length > 0 ? 'changes' : critic.verdict;
+  const specStatus =
+    verdict !== 'approve'
+      ? 'draft'
+      : hasStage(intentWorkflowFor(intent), 'spec_critic')
+        ? 'in_review'
+        : 'approved';
   const sha256 = hash(input.bodyMd);
   const round = await nextRound(deps.db, intent.id, SPEC_CRITIC_ROLE);
 
@@ -358,7 +387,7 @@ export async function submitSpec(
         intentId: intent.id,
         version: Number(versionRow?.value ?? 0) + 1,
         bodyMd: input.bodyMd,
-        status: verdict === 'approve' ? 'in_review' : 'draft',
+        status: specStatus,
         sha256,
         jobId: jobId ?? null,
       })
@@ -462,7 +491,7 @@ export async function submitPlan(
   intent: IntentRow,
   plan: Plan,
 ): Promise<{ readonly plan: Plan; readonly findings: readonly FindingRow[] }> {
-  if (!['critiqued', 'planned'].includes(intent.status)) {
+  if (!['critiqued', 'specified', 'planned'].includes(intent.status)) {
     throw new HttpError('CONFLICT', `A plan cannot be submitted while the intent is ${intent.status}`);
   }
   const spec = await latestSpecRow(deps.db, intent.id);
@@ -510,7 +539,7 @@ export async function submitPlan(
       data: { id: finding.id, intentId: intent.id, class: finding.class, severity: finding.severity },
     });
   }
-  if (draft.length === 0 && intent.status === 'critiqued') {
+  if (draft.length === 0 && (intent.status === 'critiqued' || intent.status === 'specified')) {
     await transitionIntent(deps, actor, intent, 'planned');
   } else {
     publishIntent(deps, intent);
@@ -832,6 +861,15 @@ async function reviewedArtifactSha(
   return row?.sha256 ?? null;
 }
 
+async function researchArtifactSha(db: Database, intentId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ sha256: artifacts.sha256 })
+    .from(artifacts)
+    .where(and(eq(artifacts.intentId, intentId), eq(artifacts.kind, 'research')))
+    .limit(1);
+  return row?.sha256 ?? null;
+}
+
 export async function submitVerdict(
   deps: IntentDeps,
   actor: Actor,
@@ -840,13 +878,26 @@ export async function submitVerdict(
 ): Promise<VerdictRow> {
   const job = await requireJob(deps.db, input.jobId, intent.id);
   const spec = await latestSpecRow(deps.db, intent.id);
-  if (!spec) throw new HttpError('CONFLICT', 'A spec is required before a verdict');
-  const expected =
-    input.role === SPEC_CRITIC_ROLE ? spec.sha256 : await reviewedArtifactSha(deps.db, job, intent.id);
-  if (expected === null) {
-    throw new HttpError('CONFLICT', 'A review verdict needs the reviewed diff summary artifact', {
-      jobId: job.id,
-    });
+  let expected: string | null;
+  if (input.role === SPEC_CRITIC_ROLE) {
+    if (!spec) throw new HttpError('CONFLICT', 'A spec is required before a verdict');
+    expected = spec.sha256;
+  } else {
+    const payload = JobPayloadSchema.safeParse(job.payload);
+    const taskId = payload.success ? payload.data.taskId : undefined;
+    expected =
+      taskId === undefined
+        ? await researchArtifactSha(deps.db, intent.id)
+        : await reviewedArtifactSha(deps.db, job, intent.id);
+    if (expected === null) {
+      throw new HttpError(
+        'CONFLICT',
+        taskId === undefined
+          ? 'A review verdict needs the reviewed research report'
+          : 'A review verdict needs the reviewed diff summary artifact',
+        { jobId: job.id },
+      );
+    }
   }
   if (input.artifactSha256 !== undefined && input.artifactSha256 !== expected) {
     throw new HttpError('CONFLICT', 'Verdict is bound to a different artifact', { expected });
@@ -889,9 +940,13 @@ export async function submitVerdict(
     .returning();
   if (!verdict) throw new Error('verdict insert returned no row');
   if (input.decision === 'approve') {
-    await deps.db.update(specs).set({ status: 'approved' }).where(eq(specs.id, spec.id));
-    if (intent.status === 'specified') {
-      await transitionIntent(deps, actor, intent, 'critiqued');
+    if (spec !== null) {
+      await deps.db.update(specs).set({ status: 'approved' }).where(eq(specs.id, spec.id));
+      if (intent.status === 'specified') {
+        await transitionIntent(deps, actor, intent, 'critiqued');
+      } else {
+        publishIntent(deps, intent);
+      }
     } else {
       publishIntent(deps, intent);
     }

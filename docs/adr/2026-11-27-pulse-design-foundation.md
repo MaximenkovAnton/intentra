@@ -1,4 +1,4 @@
-# ADR-0001: Pulse design foundation
+# 2026-11-27: Pulse design foundation
 
 - Status: accepted
 - Date: 2026-11-27

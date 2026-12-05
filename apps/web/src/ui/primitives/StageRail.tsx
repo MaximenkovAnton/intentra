@@ -1,86 +1,80 @@
 import type { CSSProperties, ReactNode } from "react"
 
-export const railNodes = ["intake", "spec", "spec_critic", "plan", "build", "review", "accept"] as const
+export type RailState = "done" | "current" | "queued"
 
-export type RailNode = (typeof railNodes)[number]
-
-export type StageKind =
-  | "intake"
-  | "spec"
-  | "spec_critic"
-  | "plan"
-  | "build"
-  | "review"
-  | "verify"
-  | "accept"
+export type StageRailItem = {
+  kind: string
+  label: string
+  state: RailState
+}
 
 export type StageRailProps = {
-  labels: Record<RailNode, string>
-  current: StageKind
+  items: readonly StageRailItem[]
   valueText: string
   progressLabel: string
   variant?: "full" | "compact"
   className?: string
-  nodeLink?: (node: RailNode) => ReactNode
+  nodeLink?: (item: StageRailItem) => ReactNode
 }
 
-export const railPosition = (current: StageKind): number => {
-  if (current === "verify") return 6
-  if (current === "accept") return 7
-  return railNodes.indexOf(current) + 1
-}
+const nodeClass = (state: RailState): string =>
+  [
+    "p-stagerail__node",
+    state === "done" ? "p-stagerail__node--done" : undefined,
+    state === "current" ? "p-stagerail__node--current" : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ")
 
 export const StageRail = ({
-  labels,
-  current,
+  items,
   valueText,
   progressLabel,
   variant = "full",
   className,
   nodeLink,
 }: StageRailProps) => {
-  const position = railPosition(current)
+  const currentIndex = items.findIndex((item) => item.state === "current")
+  const lastDoneIndex = items.reduce(
+    (last, item, index) => (item.state === "done" ? index : last),
+    -1,
+  )
+  const activeIndex = currentIndex >= 0 ? currentIndex : lastDoneIndex
+  const position = Math.max(activeIndex, 0) + 1
   const listClasses = [
     "p-stagerail",
     variant === "compact" ? "p-stagerail--compact" : undefined,
   ]
     .filter(Boolean)
     .join(" ")
-  const progressStyle = { "--stagerail-progress": position } as CSSProperties
+  const shellStyle = {
+    "--stagerail-progress": position,
+    "--stagerail-count": items.length,
+  } as CSSProperties
 
   return (
     <div
       className={["p-stagerail-shell", className].filter(Boolean).join(" ")}
-      style={progressStyle}
+      style={shellStyle}
     >
       <ol className={listClasses}>
-        {railNodes.map((node, index) => {
-          const nodePosition = index + 1
-          const nodeClasses = [
-            "p-stagerail__node",
-            nodePosition < position ? "p-stagerail__node--done" : undefined,
-            nodePosition === position ? "p-stagerail__node--current" : undefined,
-          ]
-            .filter(Boolean)
-            .join(" ")
-          return (
-            <li
-              key={node}
-              className={nodeClasses}
-              aria-current={nodePosition === position ? "step" : undefined}
-            >
-              <span className="p-stagerail__label">
-                {nodeLink === undefined ? labels[node] : nodeLink(node)}
-              </span>
-            </li>
-          )
-        })}
+        {items.map((item, index) => (
+          <li
+            key={`${item.kind}-${index}`}
+            className={nodeClass(item.state)}
+            aria-current={item.state === "current" ? "step" : undefined}
+          >
+            <span className="p-stagerail__label">
+              {nodeLink === undefined ? item.label : nodeLink(item)}
+            </span>
+          </li>
+        ))}
       </ol>
       <div
         role="progressbar"
         aria-label={progressLabel}
         aria-valuemin={1}
-        aria-valuemax={7}
+        aria-valuemax={items.length}
         aria-valuenow={position}
         aria-valuetext={valueText}
         className="p-stagerail__progress"

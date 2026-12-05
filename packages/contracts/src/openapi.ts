@@ -55,6 +55,7 @@ import {
 import {
   AnswerIntentInputSchema,
   CreateIntentInputSchema,
+  DropIntentInputSchema,
   IntentAnswerResultSchema,
   IntentCardSchema,
   IntentDetailSchema,
@@ -69,6 +70,11 @@ import {
 import { SpecBundleSchema, SpecVersionListSchema, SpecVersionSchema } from './spec.js';
 import { FindingListSchema, FindingSchema } from './finding.js';
 import { PlanSchema, PlanTaskSchema } from './plan.js';
+import {
+  WorkflowListSchema,
+  WorkflowSchema,
+  WorkflowStageSchema,
+} from './workflow.js';
 import {
   AgentListSchema,
   AgentSchema,
@@ -219,11 +225,15 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('PostIntentMessageInput', PostIntentMessageInputSchema);
   registry.register('AnswerIntentInput', AnswerIntentInputSchema);
   registry.register('ReworkIntentInput', ReworkIntentInputSchema);
+  registry.register('DropIntentInput', DropIntentInputSchema);
   registry.register('SpecBundle', SpecBundleSchema);
   registry.register('Finding', FindingSchema);
   registry.register('FindingList', FindingListSchema);
   registry.register('Plan', PlanSchema);
   registry.register('PlanTask', PlanTaskSchema);
+  registry.register('Workflow', WorkflowSchema);
+  registry.register('WorkflowStage', WorkflowStageSchema);
+  registry.register('WorkflowList', WorkflowListSchema);
   registry.register('Job', JobSchema);
   registry.register('JobList', JobListSchema);
   registry.register('Decision', DecisionSchema);
@@ -897,6 +907,38 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'post',
+    path: '/api/intents/{id}/start',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Start the work: create the intake stage and cancel queued discussion jobs',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Intent whose intake stage started', content: { 'application/json': { schema: IntentSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The intent is terminal, accepted or already started'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/drop',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Drop an intent before acceptance and record the reason',
+    request: {
+      params: IntentParams,
+      body: { content: { 'application/json': { schema: DropIntentInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Dropped intent', content: { 'application/json': { schema: IntentSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The intent is terminal or accepted'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
     path: '/api/intents/{id}/stages/resume',
     tags: ['intents'],
     security: sessionAuth,
@@ -1457,6 +1499,20 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
+    path: '/api/workflows',
+    tags: ['workflows'],
+    summary: 'The two-level workflow catalog',
+    security: sessionAuth,
+    responses: {
+      200: {
+        description: 'Intent and task workflows',
+        content: { 'application/json': { schema: WorkflowListSchema } },
+      },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/healthz',
     tags: ['ops'],
     responses: { 200: { description: 'Process is alive' } },
@@ -1489,6 +1545,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'channels' },
       { name: 'memory' },
       { name: 'read-models' },
+      { name: 'workflows' },
       { name: 'search' },
       { name: 'agents' },
       { name: 'ops' },

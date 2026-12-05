@@ -35,6 +35,9 @@ export type Finding = components["schemas"]["Finding"]
 export type FindingList = components["schemas"]["FindingList"]
 export type Plan = components["schemas"]["Plan"]
 export type PlanTask = components["schemas"]["PlanTask"]
+export type Workflow = components["schemas"]["Workflow"]
+export type WorkflowList = components["schemas"]["WorkflowList"]
+export type WorkflowStage = Workflow["stages"][number]
 export type Job = components["schemas"]["Job"]
 export type JobList = components["schemas"]["JobList"]
 export type MemorySearchResult = components["schemas"]["MemorySearchResult"]
@@ -103,19 +106,7 @@ export type IntentStatus =
   | "accepted"
   | "rejected"
   | "cancelled"
-export const INTENT_STATUSES: readonly IntentStatus[] = [
-  "draft",
-  "clarifying",
-  "specified",
-  "critiqued",
-  "planned",
-  "building",
-  "verifying",
-  "awaiting_acceptance",
-  "accepted",
-  "rejected",
-  "cancelled",
-]
+  | "dropped"
 export type StageKindValue =
   | "intake"
   | "spec"
@@ -125,6 +116,11 @@ export type StageKindValue =
   | "review"
   | "verify"
   | "accept"
+  | "discuss"
+  | "research"
+  | "reproduce"
+  | "tests"
+  | "docs"
 export const STAGE_KINDS: readonly StageKindValue[] = [
   "intake",
   "spec",
@@ -134,6 +130,11 @@ export const STAGE_KINDS: readonly StageKindValue[] = [
   "review",
   "verify",
   "accept",
+  "discuss",
+  "research",
+  "reproduce",
+  "tests",
+  "docs",
 ]
 export type ActiveJobRef = components["schemas"]["ActiveJobRef"]
 export type IntentOverview = components["schemas"]["IntentOverview"]

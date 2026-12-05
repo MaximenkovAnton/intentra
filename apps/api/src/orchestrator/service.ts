@@ -1,7 +1,12 @@
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { AnswerIntentInput, IntentAnswerResult, ReworkIntentInput } from '@intentra/contracts';
+import type {
+  AnswerIntentInput,
+  DropIntentInput,
+  IntentAnswerResult,
+  ReworkIntentInput,
+} from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import { intents, jobs, projects, type IntentRow, type StageRow } from '../db/schema.js';
 import { answerEscalation, type Actor } from '../intents/service.js';
@@ -22,11 +27,14 @@ import {
   resumeBlockedStage,
   retryIntake,
   startBuild,
-  startIntake,
+  startIntent,
   startPlan,
+  startStage,
 } from './flow.js';
+import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import { cleanupNotifications } from '../notifications/service.js';
-import { acceptIntent, cancelIntent, reworkIntent, type AcceptResult } from './verify.js';
+import { acceptIntent, cancelIntent, dropIntent, reworkIntent, type AcceptResult } from './verify.js';
+import { enqueueDiscussion } from './discussion.js';
 import { buildEvidence, renderPrometheusMetrics } from './metrics.js';
 
 const TICK_MS = 5_000;
@@ -42,7 +50,9 @@ export interface Orchestrator {
   start(): void;
   close(): void;
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
-  startIntake(intent: IntentRow): Promise<void>;
+  startIntent(actor: Actor, intent: IntentRow): Promise<IntentRow>;
+  discuss(intent: IntentRow): Promise<void>;
+  dropIntent(actor: Actor, intent: IntentRow, input: DropIntentInput): Promise<IntentRow>;
   retry(actor: Actor, intent: IntentRow): Promise<IntentRow>;
   resumeStage(actor: Actor, intent: IntentRow): Promise<IntentRow>;
   acceptSpec(actor: Actor, intent: IntentRow): Promise<IntentRow>;
@@ -180,8 +190,9 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
   ): Promise<void> => {
     try {
       const options = reworkReason === undefined ? {} : { reworkReason };
-      if (target === 'plan') await startPlan(orchestratorDeps, intent, options);
-      else await startBuild(orchestratorDeps, intent, options);
+      const next = reworkTarget(intentWorkflowFor(intent), target);
+      if (next === null) throw new HttpError('CONFLICT', `The ${intent.workflowId ?? 'delivery'} workflow has no ${target} stage`);
+      await startStage(orchestratorDeps, intent, next.kind, options);
     } catch (error: unknown) {
       if (!(error instanceof HttpError) || error.code !== 'CONFLICT') throw error;
     }
@@ -230,10 +241,16 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
       ticker = null;
       hub.close();
     },
-    startIntake: async (intent) => {
-      await startIntake(orchestratorDeps, intent);
+    startIntent: async (actor, intent) => {
+      const started = await startIntent(orchestratorDeps, actor, intent);
+      await dispatch();
+      return started;
+    },
+    discuss: async (intent) => {
+      await enqueueDiscussion(orchestratorDeps, intent);
       await dispatch();
     },
+    dropIntent: (actor, intent, input) => dropIntent(orchestratorDeps, actor, intent, input),
     retry: async (actor, intent) => {
       const retried = await retryIntake(orchestratorDeps, actor, intent);
       await dispatch();

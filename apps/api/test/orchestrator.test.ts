@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { WebSocket } from 'ws';
-import { JobPayloadSchema, type Plan } from '@intentra/contracts';
+import { JobPayloadSchema, type IntentCard, type Plan } from '@intentra/contracts';
 import {
   authCookie,
   createHarness,
@@ -21,6 +21,7 @@ import {
   decisions,
   escalations,
   findings,
+  intentMessages,
   intents,
   jobs,
   notifications,
@@ -29,6 +30,7 @@ import {
   runners,
   specs,
   stages,
+  taskRuns,
   verdicts,
   type IntentRow,
   type JobRow,
@@ -42,7 +44,10 @@ import { resolveDecision } from '../src/intents/decisions.js';
 import { type DecisionRecord, type EpisodeRecord } from '../src/memory/episodes.js';
 import type { MemoryApi } from '../src/memory/index.js';
 import { notifyRunnerOffline } from '../src/notifications/service.js';
-import { jobPayloadOf } from '../src/orchestrator/jobs.js';
+import { onJobResult, startBuild } from '../src/orchestrator/flow.js';
+import { jobPayloadOf, type OrchestratorDeps } from '../src/orchestrator/jobs.js';
+import type { Database } from '../src/db/client.js';
+import { createLogger } from '../src/logger.js';
 
 type WsMessage = Record<string, unknown>;
 
@@ -91,6 +96,136 @@ const PLAN_TWO: Plan = {
     },
   ],
 };
+
+const MIXED_PLAN: Plan = {
+  tasks: [
+    {
+      id: 'mixed-feature',
+      title: 'Feature delivery',
+      spec: 'Implement the feature through the full build prompt.',
+      paths: ['apps/api/src/feature'],
+      acceptance: ['AC-1'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'feature-delivery',
+    },
+    {
+      id: 'mixed-quickfix',
+      title: 'Quick fix',
+      spec: 'Make the smallest change.',
+      paths: ['apps/api/src/quickfix'],
+      acceptance: ['AC-1'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'quick-fix',
+    },
+    {
+      id: 'mixed-bugfix',
+      title: 'Bugfix',
+      spec: 'Reproduce the bug, then fix it.',
+      paths: ['apps/api/src/bugfix'],
+      acceptance: ['AC-1'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'bugfix',
+    },
+    {
+      id: 'mixed-tests',
+      title: 'Test authoring',
+      spec: 'Write the missing tests.',
+      paths: ['apps/api/test'],
+      acceptance: ['AC-2'],
+      dependsOn: [],
+      reviewLens: 'test-reviewer',
+      workflow: 'test-authoring',
+    },
+    {
+      id: 'mixed-research',
+      title: 'Research',
+      spec: 'Answer the question and write the report.',
+      paths: ['docs/research'],
+      acceptance: ['AC-2'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'research',
+    },
+    {
+      id: 'mixed-docs',
+      title: 'Docs',
+      spec: 'Document the change.',
+      paths: ['docs'],
+      acceptance: ['AC-2'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'docs',
+    },
+  ],
+};
+
+const DEPENDENT_PLAN: Plan = {
+  tasks: [
+    {
+      id: 'dep-feature',
+      title: 'Dependency',
+      spec: 'Land the dependency first.',
+      paths: ['apps/api/src/dependency'],
+      acceptance: ['AC-1'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'feature-delivery',
+    },
+    {
+      id: 'dep-docs',
+      title: 'Dependent docs',
+      spec: 'Document the dependency.',
+      paths: ['docs'],
+      acceptance: ['AC-2'],
+      dependsOn: ['dep-feature'],
+      reviewLens: 'code-reviewer',
+      workflow: 'docs',
+    },
+  ],
+};
+
+const DEPENDENT_FIRST_PLAN: Plan = {
+  tasks: [
+    {
+      id: 'dep-docs',
+      title: 'Dependent docs',
+      spec: 'Document the dependency.',
+      paths: ['docs'],
+      acceptance: ['AC-2'],
+      dependsOn: ['dep-feature'],
+      reviewLens: 'code-reviewer',
+      workflow: 'docs',
+    },
+    {
+      id: 'dep-feature',
+      title: 'Dependency',
+      spec: 'Land the dependency first.',
+      paths: ['apps/api/src/dependency'],
+      acceptance: ['AC-1'],
+      dependsOn: [],
+      reviewLens: 'code-reviewer',
+      workflow: 'feature-delivery',
+    },
+  ],
+};
+
+const SINGLE_TASK_PLAN = (task: Plan['tasks'][number]): Plan => ({ tasks: [task] });
+
+const RESEARCH_CARD: IntentCard = { ...INTENT_CARD, kind: 'research' };
+const QUICK_FIX_CARD: IntentCard = { ...INTENT_CARD, kind: 'quick-fix' };
+const BUGFIX_CARD: IntentCard = { ...INTENT_CARD, kind: 'bugfix' };
+const PROJECT_SETUP_CARD: IntentCard = { ...INTENT_CARD, kind: 'project-setup' };
+
+const INTENT_ROUTES: { kind: IntentCard['kind']; workflow: string; nextStage: string }[] = [
+  { kind: 'feature', workflow: 'delivery', nextStage: 'spec' },
+  { kind: 'quick-fix', workflow: 'quick-fix', nextStage: 'spec' },
+  { kind: 'bugfix', workflow: 'bugfix', nextStage: 'reproduce' },
+  { kind: 'project-setup', workflow: 'project-setup', nextStage: 'research' },
+  { kind: 'research', workflow: 'research', nextStage: 'research' },
+];
 
 interface MockRunner {
   readonly runnerId: string;
@@ -289,7 +424,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return mock;
   };
 
-  const createIntentThroughApi = async (cookie: Record<string, string>): Promise<string> => {
+  const createDraftThroughApi = async (cookie: Record<string, string>): Promise<string> => {
     const response = await harness.app.inject({
       method: 'POST',
       url: '/api/projects/acme/intents',
@@ -298,6 +433,39 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     });
     expect(response.statusCode).toBe(201);
     return response.json<{ id: string }>().id;
+  };
+
+  const startIntentThroughApi = async (
+    cookie: Record<string, string>,
+    intentId: string,
+  ): Promise<void> => {
+    const started = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/start`,
+      headers: cookie,
+    });
+    expect(started.statusCode).toBe(200);
+  };
+
+  const createIntentThroughApi = async (cookie: Record<string, string>): Promise<string> => {
+    const intentId = await createDraftThroughApi(cookie);
+    await startIntentThroughApi(cookie, intentId);
+    return intentId;
+  };
+
+  const postUserMessage = async (
+    cookie: Record<string, string>,
+    intentId: string,
+    body: string,
+  ): Promise<string> => {
+    const posted = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/messages`,
+      headers: cookie,
+      payload: { body },
+    });
+    expect(posted.statusCode).toBe(201);
+    return posted.json<{ id: string }>().id;
   };
 
   const nextOffer = async (mock: MockRunner): Promise<{ jobId: string; stage: string }> => {
@@ -313,6 +481,24 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(offer.stage).toBe(stage);
     mock.send({ type: 'job.accept', jobId: offer.jobId });
     return offer.jobId;
+  };
+
+  const depsAroundTransactions = (
+    before: () => Promise<void>,
+    after: () => Promise<void>,
+  ): OrchestratorDeps => {
+    const db = new Proxy(harness.db, {
+      get(target, property, receiver) {
+        if (property !== 'transaction') return Reflect.get(target, property, receiver);
+        return async (callback: Parameters<Database['transaction']>[0]) => {
+          await before();
+          const result = await target.transaction(callback);
+          await after();
+          return result;
+        };
+      },
+    });
+    return { db, events: harness.events, memory: harness.memory, now: harness.now, logger: createLogger('silent') };
   };
 
   const seedBlockedSpecCritic = async (
@@ -385,6 +571,27 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       })
       .returning();
     if (!row) throw new Error('intent insert returned no row');
+    return row;
+  };
+
+  const seedPlannedIntent = async (
+    project: ProjectRow,
+    createdBy: string,
+    plan: Plan,
+  ): Promise<IntentRow> => {
+    const [row] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Planned intent',
+        statement: 'Drive the plan through its task workflows',
+        status: 'planned',
+        createdBy,
+      })
+      .returning();
+    if (!row) throw new Error('intent insert returned no row');
+    await seedSpecRow(row.id);
+    await writeArtifact(harness.db, { intentId: row.id, kind: 'plan', meta: { ...plan } });
     return row;
   };
 
@@ -497,6 +704,81 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       status: 'approved',
       sha256: sha256(VALID_SPEC),
     });
+  };
+
+  const stageKindsOf = async (intentId: string): Promise<string[]> => {
+    const rows = await harness.db
+      .select({ kind: stages.kind, startedAt: stages.startedAt })
+      .from(stages)
+      .where(eq(stages.intentId, intentId));
+    return rows
+      .sort((left, right) => (left.startedAt?.getTime() ?? 0) - (right.startedAt?.getTime() ?? 0))
+      .map((row) => row.kind);
+  };
+
+  const requeueImmediately = async (jobId: string): Promise<void> => {
+    await harness.db
+      .update(jobs)
+      .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+      .where(eq(jobs.id, jobId));
+    await harness.app.orchestrator.dispatch();
+  };
+
+  const writeResearchArtifact = async (
+    intentId: string,
+    summary = 'The catalog routes intents by card kind.',
+  ): Promise<void> => {
+    await writeArtifact(harness.db, {
+      intentId,
+      kind: 'research',
+      meta: {
+        summary,
+        reportPath: 'docs/research/2026-12-04-intent-pipelines.md',
+        files: ['docs/research/2026-12-04-intent-pipelines.md'],
+        branch: null,
+        commit: null,
+        prUrl: null,
+      },
+    });
+  };
+
+  const seedBlockedResearch = async (
+    project: ProjectRow,
+    createdBy: string,
+    withResearchStage: boolean,
+  ): Promise<string> => {
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Research review',
+        statement: 'A report the review rejected',
+        status: 'clarifying',
+        workflowId: 'research',
+        createdBy,
+      })
+      .returning();
+    if (!intent) throw new Error('intent insert returned no row');
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: RESEARCH_CARD });
+    await writeResearchArtifact(intent.id);
+    if (withResearchStage) {
+      await harness.db.insert(stages).values({
+        intentId: intent.id,
+        kind: 'research',
+        status: 'succeeded',
+        startedAt: new Date(Date.now() - 120_000),
+        finishedAt: new Date(Date.now() - 60_000),
+      });
+    }
+    await harness.db.insert(stages).values({
+      intentId: intent.id,
+      kind: 'review',
+      status: 'blocked',
+      startedAt: new Date(Date.now() - 30_000),
+      finishedAt: new Date(Date.now() - 10_000),
+      error: 'review round limit reached',
+    });
+    return intent.id;
   };
 
   const currentJob = async (jobId: string): Promise<JobRow> => {
@@ -770,6 +1052,349 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       unsubscribe();
     },
     40_000,
+  );
+
+  it(
+    'runs a mixed plan through each task workflow in ordinal order',
+    async () => {
+      const { cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const intentId = await createIntentThroughApi(cookie);
+
+      const intakeJob = await offerFor(mock, 'intake');
+      mock.send({ type: 'job.result', seq: 1, jobId: intakeJob, status: 'succeeded', result: { card: INTENT_CARD } });
+
+      const specJob = await offerFor(mock, 'spec');
+      mock.send({ type: 'job.spec', seq: 1, jobId: specJob, bodyMd: VALID_SPEC });
+      mock.send({ type: 'job.result', seq: 2, jobId: specJob, status: 'succeeded' });
+
+      const criticJob = await offerFor(mock, 'spec_critic');
+      mock.send({ type: 'job.verdict', seq: 1, jobId: criticJob, role: 'spec_critic', decision: 'approve' });
+      mock.send({ type: 'job.result', seq: 2, jobId: criticJob, status: 'succeeded' });
+
+      const planJob = await offerFor(mock, 'plan');
+      mock.send({ type: 'job.result', seq: 1, jobId: planJob, status: 'succeeded', result: { plan: MIXED_PLAN } });
+
+      const offeredStages: string[] = [];
+      const stagePrompts = new Map<string, string>();
+      for (let index = 0; index < 7; index += 1) {
+        const offer = await nextOffer(mock);
+        offeredStages.push(offer.stage);
+        mock.send({ type: 'job.accept', jobId: offer.jobId });
+        const payload = jobPayloadOf(await currentJob(offer.jobId));
+        if (payload.taskId !== undefined) stagePrompts.set(`${payload.taskId}:${payload.kind}`, payload.prompt);
+        if (payload.kind === 'research') {
+          mock.send({
+            type: 'job.diff_summary',
+            seq: 1,
+            jobId: offer.jobId,
+            files: [
+              {
+                path: 'docs/research/2026-12-04-task-workflows.md',
+                status: 'added',
+                additions: 40,
+                deletions: 0,
+              },
+            ],
+          });
+          mock.send({
+            type: 'job.result',
+            seq: 2,
+            jobId: offer.jobId,
+            status: 'succeeded',
+            result: { summary: 'the task workflows answer' },
+          });
+        } else if (payload.kind === 'reproduce') {
+          mock.send({
+            type: 'job.diff_summary',
+            seq: 1,
+            jobId: offer.jobId,
+            files: [{ path: 'apps/api/test/repro.test.ts', status: 'added', additions: 8, deletions: 0 }],
+          });
+          mock.send({
+            type: 'job.result',
+            seq: 2,
+            jobId: offer.jobId,
+            status: 'succeeded',
+            result: { summary: 'reproduced the bug' },
+          });
+        } else {
+          mock.send({
+            type: 'job.diff_summary',
+            seq: 1,
+            jobId: offer.jobId,
+            files: [{ path: 'apps/api/src/orchestrator/flow.ts', status: 'modified', additions: 5, deletions: 1 }],
+          });
+          mock.send({ type: 'job.result', seq: 2, jobId: offer.jobId, status: 'succeeded', result: {} });
+        }
+        if (index < 6) {
+          const reviews = await harness.db
+            .select()
+            .from(stages)
+            .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'review')));
+          expect(reviews).toHaveLength(0);
+        }
+      }
+      expect(offeredStages.sort()).toEqual(['build', 'build', 'build', 'docs', 'reproduce', 'research', 'tests']);
+      expect(stagePrompts.get('mixed-quickfix:build')).toContain(
+        'Make the smallest change that satisfies the task; do not refactor or extend beyond it.',
+      );
+      expect(stagePrompts.get('mixed-feature:build')).toContain(
+        'Implement the task in the repository worktree',
+      );
+
+      await expect
+        .poll(
+          async () => {
+            const rows = await harness.db.select().from(taskRuns).where(eq(taskRuns.intentId, intentId));
+            return rows.length === 7 && rows.every((run) => run.status === 'succeeded');
+          },
+          { timeout: 5000 },
+        )
+        .toBe(true);
+      await expect
+        .poll(
+          async () => {
+            const rows = await harness.db
+              .select({ id: jobs.id })
+              .from(jobs)
+              .innerJoin(stages, eq(jobs.stageId, stages.id))
+              .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'review')));
+            return rows.length;
+          },
+          { timeout: 5000 },
+        )
+        .toBe(6);
+      const reviewStages = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'review')));
+      const reviewStage = reviewStages[0];
+      if (reviewStage === undefined) throw new Error('review stage is missing');
+      const reviewJobs = await harness.db.select({ payload: jobs.payload }).from(jobs).where(eq(jobs.stageId, reviewStage.id));
+      expect(reviewJobs).toHaveLength(6);
+      const reviewTaskIds = reviewJobs.map((row) => JobPayloadSchema.parse(row.payload).taskId).sort();
+      expect(reviewTaskIds).toEqual(MIXED_PLAN.tasks.map((task) => task.id).sort());
+
+      const prompts = new Map<string, string>();
+      for (let index = 0; index < 6; index += 1) {
+        const reviewJobId = await offerFor(mock, 'review');
+        const payload = jobPayloadOf(await currentJob(reviewJobId));
+        if (payload.taskId === undefined) throw new Error('review job has no taskId');
+        prompts.set(payload.taskId, payload.prompt);
+        mock.send({ type: 'job.verdict', seq: 1, jobId: reviewJobId, role: 'review', decision: 'approve' });
+        mock.send({ type: 'job.result', seq: 2, jobId: reviewJobId, status: 'succeeded' });
+      }
+      for (const taskId of ['mixed-research', 'mixed-docs']) {
+        expect(prompts.get(taskId)).toContain('Review the committed document against the task and its AC.');
+      }
+      expect(prompts.get('mixed-tests')).toContain('Review the committed tests against the task and its AC.');
+      for (const taskId of ['mixed-feature', 'mixed-quickfix', 'mixed-bugfix']) {
+        expect(prompts.get(taskId)).toContain('Review the change against the task and its AC.');
+      }
+
+      const verifyJob = await offerFor(mock, 'verify');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: verifyJob,
+        status: 'succeeded',
+        result: { gates: [{ criterion: 'build', status: 'pass', durationMs: 5, exitCode: 0 }] },
+      });
+      await expect
+        .poll(async () => {
+          const detail = await harness.app.inject({ method: 'GET', url: `/api/intents/${intentId}`, headers: cookie });
+          return detail.json<{ intent: { status: string } }>().intent.status;
+        })
+        .toBe('awaiting_acceptance');
+      const accepted = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intentId}/accept`,
+        headers: cookie,
+      });
+      expect(accepted.statusCode).toBe(200);
+      expect(accepted.json<{ status: string }>().status).toBe('accepted');
+
+      const runs = await harness.db.select().from(taskRuns).where(eq(taskRuns.intentId, intentId));
+      const stagesOf = (taskId: string): string[] =>
+        runs
+          .filter((run) => run.taskId === taskId)
+          .sort((left, right) => left.ordinal - right.ordinal)
+          .map((run) => `${run.stageKind}:${run.ordinal}`);
+      expect(stagesOf('mixed-bugfix')).toEqual(['reproduce:0', 'build:1']);
+      expect(stagesOf('mixed-tests')).toEqual(['tests:0']);
+      expect(stagesOf('mixed-research')).toEqual(['research:0']);
+      expect(stagesOf('mixed-docs')).toEqual(['docs:0']);
+      expect(stagesOf('mixed-feature')).toEqual(['build:0']);
+      expect(stagesOf('mixed-quickfix')).toEqual(['build:0']);
+      expect(runs.every((run) => run.status === 'succeeded' && run.attempt === 0)).toBe(true);
+
+      const buildJobRows = await harness.db
+        .select({ payload: jobs.payload })
+        .from(jobs)
+        .innerJoin(stages, eq(jobs.stageId, stages.id))
+        .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'build')))
+        .orderBy(asc(jobs.createdAt), asc(jobs.id));
+      const kindsByTask = new Map<string, string[]>();
+      for (const row of buildJobRows) {
+        const payload = JobPayloadSchema.parse(row.payload);
+        if (payload.taskId === undefined) continue;
+        const kinds = kindsByTask.get(payload.taskId) ?? [];
+        kinds.push(payload.kind);
+        kindsByTask.set(payload.taskId, kinds);
+      }
+      expect(kindsByTask.get('mixed-feature')).toEqual(['build']);
+      expect(kindsByTask.get('mixed-quickfix')).toEqual(['build']);
+      expect(kindsByTask.get('mixed-bugfix')).toEqual(['reproduce', 'build']);
+      expect(kindsByTask.get('mixed-tests')).toEqual(['tests']);
+      expect(kindsByTask.get('mixed-research')).toEqual(['research']);
+      expect(kindsByTask.get('mixed-docs')).toEqual(['docs']);
+
+      const artifactRows = await harness.db
+        .select({ kind: artifacts.kind, meta: artifacts.meta })
+        .from(artifacts)
+        .where(eq(artifacts.intentId, intentId));
+      expect(artifactRows.filter((row) => row.kind === 'research')).toHaveLength(0);
+      const researchSummary = artifactRows.find((row) => row.kind === 'diff_summary:mixed-research');
+      expect(JSON.stringify(researchSummary?.meta)).toContain('docs/research/2026-12-04-task-workflows.md');
+
+      const verifyStages = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'verify')));
+      expect(verifyStages).toHaveLength(1);
+      const finalReviewStages = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'review')));
+      expect(finalReviewStages).toHaveLength(1);
+    },
+    60_000,
+  );
+
+  it(
+    "waits for a dependency's last pre-review stage before offering the dependent task",
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, DEPENDENT_PLAN);
+      const mock = await connectRunner(cookie);
+      await harness.app.orchestrator.startBuild(intent);
+      await offerFor(mock, 'build');
+
+      const mockSecond = await connectRunner(cookie, 'dsh-second');
+      await harness.app.orchestrator.dispatch();
+
+      const buildStages = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+      const buildStage = buildStages[0];
+      if (buildStage === undefined) throw new Error('build stage is missing');
+      const jobRows = await harness.db.select().from(jobs).where(eq(jobs.stageId, buildStage.id));
+      const docsJob = jobRows.find((job) => JobPayloadSchema.parse(job.payload).taskId === 'dep-docs');
+      if (docsJob === undefined) throw new Error('dependent docs job is missing');
+      expect(docsJob.status).toBe('queued');
+      const runs = await harness.db.select().from(taskRuns).where(eq(taskRuns.intentId, intent.id));
+      expect(runs.find((run) => run.taskId === 'dep-docs')?.status).toBe('running');
+      await expect(mockSecond.next(500)).rejects.toThrow(/timeout/);
+
+      const buildJob = jobRows.find((job) => JobPayloadSchema.parse(job.payload).taskId === 'dep-feature');
+      if (buildJob === undefined) throw new Error('dependency build job is missing');
+      mock.send({
+        type: 'job.diff_summary',
+        seq: 1,
+        jobId: buildJob.id,
+        files: [{ path: 'apps/api/src/dependency.ts', status: 'added', additions: 3, deletions: 0 }],
+      });
+      mock.send({ type: 'job.result', seq: 2, jobId: buildJob.id, status: 'succeeded', result: {} });
+      await offerFor(mock, 'docs');
+    },
+    30_000,
+  );
+
+  it(
+    'creates the whole build pass in one commit so a dispatch never offers a dependent before its dependency exists',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, DEPENDENT_FIRST_PLAN);
+      const mock = await connectRunner(cookie);
+      const deps = depsAroundTransactions(
+        async () => {},
+        async () => {
+          await harness.app.orchestrator.dispatch();
+        },
+      );
+      await startBuild(deps, intent);
+
+      const offer = await nextOffer(mock);
+      expect(offer.stage).toBe('build');
+      const offered = jobPayloadOf(await currentJob(offer.jobId));
+      expect(offered.taskId).toBe('dep-feature');
+
+      const buildStages = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+      expect(buildStages).toHaveLength(1);
+      const buildStage = buildStages[0];
+      if (buildStage === undefined) throw new Error('build stage is missing');
+      const jobRows = await harness.db.select().from(jobs).where(eq(jobs.stageId, buildStage.id));
+      const docsJob = jobRows.find((job) => JobPayloadSchema.parse(job.payload).taskId === 'dep-docs');
+      if (docsJob === undefined) throw new Error('dependent docs job is missing');
+      expect(docsJob.status).toBe('queued');
+      const runs = await harness.db.select().from(taskRuns).where(eq(taskRuns.intentId, intent.id));
+      expect(runs.map((run) => `${run.taskId}:${run.status}`).sort()).toEqual([
+        'dep-docs:running',
+        'dep-feature:running',
+      ]);
+    },
+    30_000,
+  );
+
+  it(
+    'creates one build pass when two starts run at the same time',
+    async () => {
+      const { owner, project } = await setupProject();
+      const intent = await seedPlannedIntent(
+        project,
+        owner.id,
+        SINGLE_TASK_PLAN({
+          id: 'concurrent-feature',
+          title: 'Concurrent feature',
+          spec: 'Land one build pass.',
+          paths: ['apps/api/src/concurrent'],
+          acceptance: ['AC-1'],
+          dependsOn: [],
+          reviewLens: 'code-reviewer',
+        }),
+      );
+      let arrived = 0;
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const deps = (): OrchestratorDeps =>
+        depsAroundTransactions(
+          async () => {
+            arrived += 1;
+            if (arrived === 2) release();
+            await gate;
+          },
+          async () => {},
+        );
+
+      const [left, right] = await Promise.all([startBuild(deps(), intent), startBuild(deps(), intent)]);
+
+      expect(left.id).toBe(right.id);
+      const buildStages = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+      expect(buildStages).toHaveLength(1);
+      const runs = await harness.db.select().from(taskRuns).where(eq(taskRuns.intentId, intent.id));
+      expect(runs).toHaveLength(1);
+    },
+    30_000,
   );
 
   it('does not lose a job when the runner reconnects', async () => {
@@ -1513,6 +2138,147 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(intentStages.map((row) => row.status)).toEqual(['cancelled']);
   }, 20_000);
 
+  it('cancels a running job on drop and sends job.cancel', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+    const intakeJob = await offerFor(mock, 'intake');
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/drop`,
+      headers: cookie,
+      payload: { reason: 'No budget this quarter' },
+    });
+    expect(response.statusCode).toBe(200);
+
+    const frame = await mock.next();
+    expect(text(frame, 'type')).toBe('job.cancel');
+    expect(text(frame, 'jobId')).toBe(intakeJob);
+    expect(text(frame, 'reason')).toBe('intent dropped');
+    expect((await currentJob(intakeJob)).status).toBe('cancelled');
+    const [stage] = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
+    expect(stage?.status).toBe('cancelled');
+  }, 20_000);
+
+  it('ignores a job result for a dropped intent', async () => {
+    const { owner, project } = await setupProject();
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Dropped intent',
+        statement: 'The intent was dropped before the result arrived',
+        status: 'dropped',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    const [stage] = await harness.db
+      .insert(stages)
+      .values({ intentId: intent.id, kind: 'intake', status: 'pending' })
+      .returning();
+    if (stage === undefined) throw new Error('stage insert returned no row');
+    const [job] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        stageId: stage.id,
+        runtime: 'dsh',
+        status: 'offered',
+        payload: {
+          kind: 'intake',
+          prompt: '',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          dependsOn: [],
+          gateCriteria: [],
+        },
+      })
+      .returning();
+    if (job === undefined) throw new Error('job insert returned no row');
+
+    await onJobResult(
+      {
+        db: harness.db,
+        events: harness.events,
+        memory: harness.memory,
+        now: () => new Date(),
+        logger: createLogger('silent'),
+      },
+      job,
+      'succeeded',
+      { card: INTENT_CARD },
+    );
+
+    const [stored] = await harness.db.select().from(intents).where(eq(intents.id, intent.id));
+    expect(stored?.status).toBe('dropped');
+    expect((await currentJob(job.id)).status).toBe('offered');
+    const [storedStage] = await harness.db.select().from(stages).where(eq(stages.id, stage.id));
+    expect(storedStage?.status).toBe('pending');
+    const cardRows = await harness.db.select().from(artifacts).where(eq(artifacts.intentId, intent.id));
+    expect(cardRows).toEqual([]);
+  });
+
+  it('refuses to cancel a dropped intent before touching its jobs or offering a next step', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Dropped intent',
+        statement: 'A dropped intent cannot be cancelled again',
+        status: 'dropped',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    const [stage] = await harness.db
+      .insert(stages)
+      .values({ intentId: intent.id, kind: 'intake', status: 'pending' })
+      .returning();
+    if (stage === undefined) throw new Error('stage insert returned no row');
+    const [job] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        stageId: stage.id,
+        runtime: 'dsh',
+        status: 'offered',
+        payload: {
+          kind: 'intake',
+          prompt: '',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          dependsOn: [],
+          gateCriteria: [],
+        },
+      })
+      .returning();
+    if (job === undefined) throw new Error('job insert returned no row');
+
+    const cancelled = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/cancel`,
+      headers: cookie,
+    });
+    expect(cancelled.statusCode).toBe(409);
+    expect(cancelled.json<{ code: string }>().code).toBe('CONFLICT');
+
+    const [storedJob] = await harness.db.select().from(jobs).where(eq(jobs.id, job.id));
+    expect(storedJob?.status).toBe('offered');
+    const [storedStage] = await harness.db.select().from(stages).where(eq(stages.id, stage.id));
+    expect(storedStage?.status).toBe('pending');
+
+    const overview = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${intent.id}/overview`,
+      headers: cookie,
+    });
+    expect(overview.statusCode).toBe(200);
+    expect(overview.json<{ next: { kind: string } | null }>().next).toBeNull();
+  });
+
   it('renews the lease on job.heartbeat and refuses a job owned by another runner', async () => {
     const { cookie } = await setupProject();
     const mock = await connectRunner(cookie);
@@ -2032,6 +2798,164 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       .poll(async () => (await harness.db.select().from(intents).where(eq(intents.id, intent.id)))[0]?.status)
       .toBe('building');
   }, 20_000);
+
+  it('re-reviews only the tasks a changes verdict reopened', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    await seedSpecRow(intent.id);
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN_TWO } });
+    const priorBuildRows = await harness.db
+      .insert(stages)
+      .values({
+        intentId: intent.id,
+        kind: 'build',
+        status: 'succeeded',
+        startedAt: new Date(Date.now() - 120_000),
+        finishedAt: new Date(Date.now() - 110_000),
+      })
+      .returning();
+    const priorBuild = priorBuildRows[0];
+    if (priorBuild === undefined) throw new Error('prior build stage insert returned no row');
+    for (const task of PLAN_TWO.tasks) {
+      const jobRows = await harness.db
+        .insert(jobs)
+        .values({
+          intentId: intent.id,
+          stageId: priorBuild.id,
+          runtime: 'test',
+          status: 'succeeded',
+          attempt: 1,
+          payload: {
+            kind: 'build',
+            prompt: 'test',
+            context: '',
+            limits: { timeoutSeconds: 3600 },
+            taskId: task.id,
+            dependsOn: [],
+            gateCriteria: [],
+          },
+        })
+        .returning();
+      const job = jobRows[0];
+      if (job === undefined) throw new Error('prior build job insert returned no row');
+      await harness.db.insert(taskRuns).values({
+        intentId: intent.id,
+        taskId: task.id,
+        workflowId: 'feature-delivery',
+        stageKind: 'build',
+        ordinal: 0,
+        attempt: 0,
+        status: 'succeeded',
+        jobId: job.id,
+        finishedAt: new Date(),
+      });
+    }
+    const { stage, jobRows } = await seedReviewStage(intent.id, mock.runnerId, [
+      'orchestrator-jobs',
+      'orchestrator-flow',
+    ]);
+    const first = jobRows[0];
+    const sibling = jobRows[1];
+    if (first === undefined || sibling === undefined) throw new Error('review jobs were not seeded');
+
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: first.id,
+      role: 'code-reviewer',
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'AC-1 has no stage branch',
+          evidence: 'the stage machine has no review branch',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 2, jobId: first.id, role: 'code-reviewer', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 3, jobId: first.id, status: 'succeeded' });
+    await expect.poll(async () => (await currentJob(first.id)).status).toBe('failed');
+    mock.send({ type: 'job.verdict', seq: 1, jobId: sibling.id, role: 'review', decision: 'approve' });
+    mock.send({ type: 'job.result', seq: 2, jobId: sibling.id, status: 'succeeded' });
+    await expect
+      .poll(async () => (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status)
+      .toBe('failed');
+    await expect
+      .poll(
+        async () =>
+          (
+            await harness.db
+              .select()
+              .from(stages)
+              .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')))
+          ).length,
+      )
+      .toBe(2);
+    await expect
+      .poll(async () => (await harness.db.select().from(intents).where(eq(intents.id, intent.id)))[0]?.status)
+      .toBe('building');
+
+    const allBuildStages = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+    const reworkStage = allBuildStages.find((row) => row.id !== priorBuild.id);
+    if (reworkStage === undefined) throw new Error('rework build stage is missing');
+    const reworkJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, reworkStage.id));
+    expect(reworkJobs).toHaveLength(1);
+    const reworkJob = reworkJobs[0];
+    if (reworkJob === undefined) throw new Error('rework build job is missing');
+    expect(JobPayloadSchema.parse(reworkJob.payload).taskId).toBe('orchestrator-jobs');
+
+    const buildJobId = await offerFor(mock, 'build');
+    expect(jobPayloadOf(await currentJob(buildJobId)).taskId).toBe('orchestrator-jobs');
+    mock.send({
+      type: 'job.diff_summary',
+      seq: 1,
+      jobId: buildJobId,
+      files: [{ path: 'apps/api/src/orchestrator/jobs.ts', status: 'modified', additions: 2, deletions: 0 }],
+    });
+    mock.send({ type: 'job.result', seq: 2, jobId: buildJobId, status: 'succeeded', result: {} });
+
+    const reviewJobId = await offerFor(mock, 'review');
+    expect(jobPayloadOf(await currentJob(reviewJobId)).taskId).toBe('orchestrator-jobs');
+    const allReviewStages = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'review')));
+    expect(allReviewStages).toHaveLength(2);
+    const reReview = allReviewStages.find((row) => row.id !== stage.id);
+    if (reReview === undefined) throw new Error('re-review stage is missing');
+    const reReviewJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, reReview.id));
+    expect(reReviewJobs).toHaveLength(1);
+
+    const buildJobRows = await harness.db
+      .select({ payload: jobs.payload })
+      .from(jobs)
+      .innerJoin(stages, eq(jobs.stageId, stages.id))
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+    const flowBuildJobs = buildJobRows
+      .map((row) => JobPayloadSchema.parse(row.payload))
+      .filter((payload) => payload.taskId === 'orchestrator-flow');
+    expect(flowBuildJobs).toHaveLength(1);
+    const flowAttemptRows = await harness.db
+      .select()
+      .from(taskRuns)
+      .where(and(eq(taskRuns.intentId, intent.id), eq(taskRuns.taskId, 'orchestrator-flow'), eq(taskRuns.attempt, 1)));
+    expect(flowAttemptRows).toHaveLength(0);
+
+    const reviewJobRows = await harness.db
+      .select({ payload: jobs.payload })
+      .from(jobs)
+      .innerJoin(stages, eq(jobs.stageId, stages.id))
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'review')));
+    const flowReviewJobs = reviewJobRows
+      .map((row) => JobPayloadSchema.parse(row.payload))
+      .filter((payload) => payload.taskId === 'orchestrator-flow');
+    expect(flowReviewJobs).toHaveLength(1);
+  }, 30_000);
 
   it('collects the findings of every lens before one rework', async () => {
     const { owner, project, cookie } = await setupProject();
@@ -2691,4 +3615,925 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       await cleanup.close();
     }
   }, 30_000);
+
+  it('enqueues one stage-less discuss job for one message', async () => {
+    const { cookie } = await setupProject();
+    const intentId = await createDraftThroughApi(cookie);
+    const messageId = await postUserMessage(cookie, intentId, 'Which queue do we use?');
+
+    const rows = await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId));
+    expect(rows).toHaveLength(1);
+    const job = rows[0];
+    if (job === undefined) throw new Error('discuss job is missing');
+    expect(job.stageId).toBeNull();
+    expect(job.status).toBe('queued');
+    const payload = jobPayloadOf(job);
+    expect(payload.kind).toBe('discuss');
+    expect(payload.replyToMessageId).toBe(messageId);
+
+    const [intentRow] = await harness.db.select().from(intents).where(eq(intents.id, intentId));
+    expect(intentRow?.status).toBe('draft');
+    const messages = await harness.db
+      .select()
+      .from(intentMessages)
+      .where(eq(intentMessages.intentId, intentId));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ role: 'user', body: 'Which queue do we use?' });
+  });
+
+  it('stores the discuss summary as an assistant message', async () => {
+    const { cookie } = await setupProject();
+    const seen: { type: string; data?: Record<string, unknown> }[] = [];
+    const unsubscribe = harness.events.subscribe((event) =>
+      seen.push({ type: event.type, data: event.data }),
+    );
+    const mock = await connectRunner(cookie);
+    const intentId = await createDraftThroughApi(cookie);
+    await postUserMessage(cookie, intentId, 'Which scope?');
+    const discussJob = await offerFor(mock, 'discuss');
+    const summary = 'The scope covers the queue and the runner.';
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: discussJob,
+      status: 'succeeded',
+      result: { summary },
+    });
+
+    const messagesOf = async () =>
+      harness.db
+        .select()
+        .from(intentMessages)
+        .where(eq(intentMessages.intentId, intentId))
+        .orderBy(intentMessages.createdAt);
+    await expect.poll(async () => (await messagesOf()).length).toBe(2);
+    const messages = await messagesOf();
+    expect(messages[0]).toMatchObject({ role: 'user' });
+    expect(messages[1]).toMatchObject({ role: 'assistant', body: summary, authorUserId: null });
+
+    const job = await currentJob(discussJob);
+    expect(job.status).toBe('succeeded');
+    expect(job.result).toMatchObject({ summary });
+    expect(
+      seen.some((event) => event.type === 'intent.updated' && event.data?.id === intentId),
+    ).toBe(true);
+    unsubscribe();
+  });
+
+  it('drains a burst of three messages with one follow-up', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createDraftThroughApi(cookie);
+    await postUserMessage(cookie, intentId, 'The first message.');
+    const firstJob = await offerFor(mock, 'discuss');
+    await postUserMessage(cookie, intentId, 'The second message.');
+    const message3 = await postUserMessage(cookie, intentId, 'The third message.');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: firstJob,
+      status: 'succeeded',
+      result: { summary: 'First reply.' },
+    });
+
+    const secondJob = await offerFor(mock, 'discuss');
+    expect(jobPayloadOf(await currentJob(secondJob)).replyToMessageId).toBe(message3);
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: secondJob,
+      status: 'succeeded',
+      result: { summary: 'The newest message is the price cap.' },
+    });
+
+    const assistantMessages = async () =>
+      harness.db
+        .select()
+        .from(intentMessages)
+        .where(and(eq(intentMessages.intentId, intentId), eq(intentMessages.role, 'assistant')))
+        .orderBy(intentMessages.createdAt);
+    await expect.poll(async () => (await assistantMessages()).length).toBe(2);
+    const replies = await assistantMessages();
+    expect(replies[1]?.body).toBe('The newest message is the price cap.');
+    const discussJobs = await harness.db
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.intentId, intentId), isNull(jobs.stageId)));
+    expect(discussJobs).toHaveLength(2);
+  });
+
+  it('keeps a running discuss reply when the intent starts', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createDraftThroughApi(cookie);
+    await postUserMessage(cookie, intentId, 'Which queue?');
+    const discussJob = await offerFor(mock, 'discuss');
+
+    await startIntentThroughApi(cookie, intentId);
+    expect((await currentJob(discussJob)).status).toBe('running');
+
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: discussJob,
+      status: 'succeeded',
+      result: { summary: 'Keep the queue.' },
+    });
+    const assistantMessages = async () =>
+      harness.db
+        .select()
+        .from(intentMessages)
+        .where(and(eq(intentMessages.intentId, intentId), eq(intentMessages.role, 'assistant')));
+    await expect.poll(async () => (await assistantMessages()).length).toBe(1);
+    expect((await assistantMessages())[0]?.body).toBe('Keep the queue.');
+
+    const stageRows = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
+    expect(stageRows).toHaveLength(1);
+    expect(stageRows[0]?.kind).toBe('intake');
+    const discussJobs = await harness.db
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.intentId, intentId), isNull(jobs.stageId)));
+    expect(discussJobs).toHaveLength(1);
+    expect(discussJobs[0]?.status).toBe('succeeded');
+  });
+
+  it(
+    'runs intake, research and a document review for a research intent, then accepts it',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const intentId = await createIntentThroughApi(cookie);
+
+      const intakeJob = await offerFor(mock, 'intake');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: intakeJob,
+        status: 'succeeded',
+        result: { card: RESEARCH_CARD },
+      });
+
+      const researchJob = await offerFor(mock, 'research');
+      await expect
+        .poll(async () => {
+          const [row] = await harness.db
+            .select({ workflowId: intents.workflowId })
+            .from(intents)
+            .where(eq(intents.id, intentId));
+          return row?.workflowId;
+        })
+        .toBe('research');
+
+      mock.send({
+        type: 'job.diff_summary',
+        seq: 1,
+        jobId: researchJob,
+        files: [
+          {
+            path: 'docs/research/2026-12-04-intent-pipelines.md',
+            status: 'added',
+            additions: 40,
+            deletions: 0,
+          },
+        ],
+      });
+      mock.send({
+        type: 'job.result',
+        seq: 2,
+        jobId: researchJob,
+        status: 'succeeded',
+        result: {
+          summary: 'The catalog routes intents by card kind.',
+          branch: 'intentra/orchestrator-pipelines',
+          commit: 'abc1234',
+          link: 'https://github.com/ship/intentra/pull/7',
+        },
+      });
+
+      const reviewJob = await offerFor(mock, 'review');
+      expect(jobPayloadOf(await currentJob(reviewJob)).prompt).toContain(
+        'You are the document reviewer for Intentra.',
+      );
+      mock.send({ type: 'job.verdict', seq: 1, jobId: reviewJob, role: 'review', decision: 'approve' });
+      mock.send({ type: 'job.result', seq: 2, jobId: reviewJob, status: 'succeeded' });
+
+      await expect
+        .poll(async () => {
+          const detail = await harness.app.inject({
+            method: 'GET',
+            url: `/api/intents/${intentId}`,
+            headers: cookie,
+          });
+          return detail.json<{ intent: { status: string } }>().intent.status;
+        })
+        .toBe('awaiting_acceptance');
+
+      const evidence = await harness.app.inject({
+        method: 'GET',
+        url: `/api/intents/${intentId}/evidence`,
+        headers: cookie,
+      });
+      expect(evidence.statusCode).toBe(200);
+      const pack = evidence.json<{
+        stages: { kind: string }[];
+        research: Record<string, unknown> | null;
+      }>();
+      expect(pack.stages.map((stage) => stage.kind)).toEqual(['intake', 'research', 'review']);
+      expect(pack.research).toEqual({
+        summary: 'The catalog routes intents by card kind.',
+        reportPath: 'docs/research/2026-12-04-intent-pipelines.md',
+        files: ['docs/research/2026-12-04-intent-pipelines.md'],
+        branch: 'intentra/orchestrator-pipelines',
+        commit: 'abc1234',
+        prUrl: 'https://github.com/ship/intentra/pull/7',
+      });
+
+      const jobKinds = (await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId))).map(
+        (job) => jobPayloadOf(job).kind,
+      );
+      expect(jobKinds).not.toContain('verify');
+
+      const notificationRows = await harness.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.intentId, intentId));
+      expect(notificationRows.map((row) => ({ kind: row.kind, userId: row.userId }))).toEqual([
+        { kind: 'acceptance', userId: owner.id },
+      ]);
+
+      const [seededIntent] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title: 'Research next stage',
+          statement: 'A card already submitted',
+          status: 'clarifying',
+          workflowId: 'research',
+          createdBy: owner.id,
+        })
+        .returning();
+      if (seededIntent === undefined) throw new Error('intent insert returned no row');
+      await harness.db.insert(stages).values({
+        intentId: seededIntent.id,
+        kind: 'intake',
+        status: 'succeeded',
+        startedAt: new Date(),
+        finishedAt: new Date(),
+      });
+      const overview = await harness.app.inject({
+        method: 'GET',
+        url: `/api/intents/${seededIntent.id}/overview`,
+        headers: cookie,
+      });
+      expect(overview.json<{ next: { kind: string } | null }>().next?.kind).toBe('research');
+
+      const accepted = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intentId}/accept`,
+        headers: cookie,
+      });
+      expect(accepted.statusCode).toBe(200);
+      expect(accepted.json<{ status: string }>().status).toBe('accepted');
+    },
+    40_000,
+  );
+
+  it.each(INTENT_ROUTES)(
+    'routes a $kind card to the $workflow intent pipeline and offers $nextStage after intake',
+    async ({ kind, workflow, nextStage }) => {
+      const { cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const intentId = await createIntentThroughApi(cookie);
+
+      const intakeJob = await offerFor(mock, 'intake');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: intakeJob,
+        status: 'succeeded',
+        result: { card: { ...INTENT_CARD, kind } },
+      });
+
+      const offer = await nextOffer(mock);
+      expect(offer.stage).toBe(nextStage);
+      const [row] = await harness.db
+        .select({ workflowId: intents.workflowId })
+        .from(intents)
+        .where(eq(intents.id, intentId));
+      expect(row?.workflowId).toBe(workflow);
+    },
+    20_000,
+  );
+
+  it(
+    'discusses a draft, starts on request, runs the research pipeline and accepts the dated report',
+    async () => {
+      const { cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const intentId = await createDraftThroughApi(cookie);
+
+      await postUserMessage(cookie, intentId, 'Why do we need a dated research report?');
+      expect(await harness.db.select().from(stages).where(eq(stages.intentId, intentId))).toHaveLength(0);
+
+      const discussJob = await offerFor(mock, 'discuss');
+      const reply = 'The report must stay in the repository with a dated name.';
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: discussJob,
+        status: 'succeeded',
+        result: { summary: reply },
+      });
+      const messagesOf = async (): Promise<{ role: string; body: string }[]> =>
+        harness.db
+          .select({ role: intentMessages.role, body: intentMessages.body })
+          .from(intentMessages)
+          .where(eq(intentMessages.intentId, intentId))
+          .orderBy(intentMessages.createdAt);
+      await expect.poll(async () => (await messagesOf()).length).toBe(2);
+      expect((await messagesOf())[1]).toMatchObject({ role: 'assistant', body: reply });
+      expect(await harness.db.select().from(stages).where(eq(stages.intentId, intentId))).toHaveLength(0);
+
+      await startIntentThroughApi(cookie, intentId);
+      const intakeJob = await offerFor(mock, 'intake');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: intakeJob,
+        status: 'succeeded',
+        result: { card: RESEARCH_CARD },
+      });
+
+      const researchJob = await offerFor(mock, 'research');
+      expect(await stageKindsOf(intentId)).toEqual(['intake', 'research']);
+      const summary = 'Pipelines route by card kind and keep the report in the repository.';
+      const reportPath = 'docs/research/2026-12-05-research-pipeline.md';
+      mock.send({
+        type: 'job.diff_summary',
+        seq: 1,
+        jobId: researchJob,
+        files: [{ path: reportPath, status: 'added', additions: 40, deletions: 0 }],
+      });
+      mock.send({
+        type: 'job.result',
+        seq: 2,
+        jobId: researchJob,
+        status: 'succeeded',
+        result: {
+          summary,
+          branch: 'intentra/orchestrator-pipelines',
+          commit: 'abc1234',
+          link: 'https://github.com/ship/intentra/pull/8',
+        },
+      });
+
+      const reviewJob = await offerFor(mock, 'review');
+      expect(jobPayloadOf(await currentJob(reviewJob)).prompt).toContain(
+        'You are the document reviewer for Intentra.',
+      );
+      mock.send({ type: 'job.verdict', seq: 1, jobId: reviewJob, role: 'review', decision: 'approve' });
+      mock.send({ type: 'job.result', seq: 2, jobId: reviewJob, status: 'succeeded' });
+
+      await expect
+        .poll(async () => {
+          const detail = await harness.app.inject({
+            method: 'GET',
+            url: `/api/intents/${intentId}`,
+            headers: cookie,
+          });
+          return detail.json<{ intent: { status: string } }>().intent.status;
+        })
+        .toBe('awaiting_acceptance');
+
+      const evidence = await harness.app.inject({
+        method: 'GET',
+        url: `/api/intents/${intentId}/evidence`,
+        headers: cookie,
+      });
+      expect(evidence.statusCode).toBe(200);
+      const pack = evidence.json<{
+        stages: { kind: string }[];
+        research: Record<string, unknown> | null;
+      }>();
+      expect(pack.stages.map((stage) => stage.kind)).toEqual(['intake', 'research', 'review']);
+      expect(pack.research).toEqual({
+        summary,
+        reportPath,
+        files: [reportPath],
+        branch: 'intentra/orchestrator-pipelines',
+        commit: 'abc1234',
+        prUrl: 'https://github.com/ship/intentra/pull/8',
+      });
+
+      const jobKinds = (await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId))).map(
+        (job) => jobPayloadOf(job).kind,
+      );
+      expect(jobKinds.sort()).toEqual(['discuss', 'intake', 'research', 'review']);
+
+      const accepted = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intentId}/accept`,
+        headers: cookie,
+      });
+      expect(accepted.statusCode).toBe(200);
+      expect(accepted.json<{ status: string }>().status).toBe('accepted');
+    },
+    40_000,
+  );
+
+  it('skips the spec critic for a quick-fix intent and plans after the spec', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+    const seen: string[] = [];
+    const unsubscribe = harness.events.subscribe((event) => {
+      if (event.type !== 'intent.updated' || !isRecord(event.data)) return;
+      const { id, status } = event.data;
+      if (id === intentId && typeof status === 'string') seen.push(status);
+    });
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: QUICK_FIX_CARD },
+    });
+
+    const specJob = await offerFor(mock, 'spec');
+    mock.send({ type: 'job.spec', seq: 1, jobId: specJob, bodyMd: VALID_SPEC });
+    mock.send({ type: 'job.result', seq: 2, jobId: specJob, status: 'succeeded' });
+
+    const planJob = await offerFor(mock, 'plan');
+    expect(await stageKindsOf(intentId)).toEqual(['intake', 'spec', 'plan']);
+    const spec = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${intentId}/spec`,
+      headers: cookie,
+    });
+    expect(spec.statusCode).toBe(200);
+    expect(spec.json<{ spec: { status: string } }>().spec.status).toBe('approved');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: planJob,
+      status: 'succeeded',
+      result: { plan: PLAN },
+    });
+
+    await expect.poll(() => seen.includes('planned')).toBe(true);
+    unsubscribe();
+  }, 20_000);
+
+  it('reproduces before the spec for a bugfix intent', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: BUGFIX_CARD },
+    });
+
+    const reproduceJob = await offerFor(mock, 'reproduce');
+    mock.send({
+      type: 'job.diff_summary',
+      seq: 1,
+      jobId: reproduceJob,
+      files: [{ path: 'tests/repro.test.ts', status: 'added', additions: 5, deletions: 0 }],
+    });
+    mock.send({
+      type: 'job.result',
+      seq: 2,
+      jobId: reproduceJob,
+      status: 'succeeded',
+      result: { summary: 'Reproduced on main at tests/repro.test.ts:12' },
+    });
+
+    const specJob = await offerFor(mock, 'spec');
+    expect(await stageKindsOf(intentId)).toEqual(['intake', 'reproduce', 'spec']);
+    const prompt = jobPayloadOf(await currentJob(specJob)).prompt;
+    expect(prompt).toContain('## Previous investigation');
+    expect(prompt).toContain('Reproduced on main at tests/repro.test.ts:12');
+  }, 20_000);
+
+  it('audits before the spec for a project-setup intent', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: PROJECT_SETUP_CARD },
+    });
+
+    const researchJob = await offerFor(mock, 'research');
+    mock.send({
+      type: 'job.diff_summary',
+      seq: 1,
+      jobId: researchJob,
+      files: [
+        {
+          path: 'docs/research/2026-12-04-project-audit.md',
+          status: 'added',
+          additions: 30,
+          deletions: 0,
+        },
+      ],
+    });
+    mock.send({
+      type: 'job.result',
+      seq: 2,
+      jobId: researchJob,
+      status: 'succeeded',
+      result: { summary: 'The project has no lint gate' },
+    });
+
+    const specJob = await offerFor(mock, 'spec');
+    expect(await stageKindsOf(intentId)).toEqual(['intake', 'research', 'spec']);
+    const prompt = jobPayloadOf(await currentJob(specJob)).prompt;
+    expect(prompt).toContain('## Previous investigation');
+    expect(prompt).toContain('The project has no lint gate');
+  }, 20_000);
+
+  it('retries a research result without a dated report and blocks the stage at the attempt cap', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: RESEARCH_CARD },
+    });
+
+    let researchJob = await offerFor(mock, 'research');
+    const invalidResult = { summary: 'A summary without a dated report.' };
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: researchJob,
+      status: 'succeeded',
+      result: invalidResult,
+    });
+    await expect.poll(async () => (await currentJob(researchJob)).status).toBe('queued');
+    expect(jobPayloadOf(await currentJob(researchJob)).prompt).toContain(
+      'the research result names no docs/research/YYYY-MM-DD-<slug>.md report',
+    );
+
+    for (const attempt of [2, 3]) {
+      await requeueImmediately(researchJob);
+      researchJob = await offerFor(mock, 'research');
+      expect((await currentJob(researchJob)).attempt).toBe(attempt);
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: researchJob,
+        status: 'succeeded',
+        result: invalidResult,
+      });
+      if (attempt < 3) {
+        await expect.poll(async () => (await currentJob(researchJob)).status).toBe('queued');
+      }
+    }
+
+    await expect
+      .poll(async () => {
+        const [stage] = await harness.db
+          .select()
+          .from(stages)
+          .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'research')));
+        return stage?.status;
+      })
+      .toBe('blocked');
+    const [stage] = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'research')));
+    expect(stage?.error).toBe('the research result names no docs/research/YYYY-MM-DD-<slug>.md report');
+  }, 40_000);
+
+  it('retries a reproduce result that changed no file and blocks the stage at the attempt cap', async () => {
+    const { cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await createIntentThroughApi(cookie);
+
+    const intakeJob = await offerFor(mock, 'intake');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: intakeJob,
+      status: 'succeeded',
+      result: { card: BUGFIX_CARD },
+    });
+
+    let reproduceJob = await offerFor(mock, 'reproduce');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: reproduceJob,
+      status: 'succeeded',
+      result: {},
+    });
+    await expect.poll(async () => (await currentJob(reproduceJob)).status).toBe('queued');
+    expect(jobPayloadOf(await currentJob(reproduceJob)).prompt).toContain(
+      'the reproduce result changed no file and has no summary',
+    );
+
+    for (const attempt of [2, 3]) {
+      await requeueImmediately(reproduceJob);
+      reproduceJob = await offerFor(mock, 'reproduce');
+      expect((await currentJob(reproduceJob)).attempt).toBe(attempt);
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: reproduceJob,
+        status: 'succeeded',
+        result: {},
+      });
+      if (attempt < 3) {
+        await expect.poll(async () => (await currentJob(reproduceJob)).status).toBe('queued');
+      }
+    }
+
+    await expect
+      .poll(async () => {
+        const [stage] = await harness.db
+          .select()
+          .from(stages)
+          .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'reproduce')));
+        return stage?.status;
+      })
+      .toBe('blocked');
+    const [stage] = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'reproduce')));
+    expect(stage?.error).toBe('the reproduce result changed no file and has no summary');
+  }, 40_000);
+
+  it('retries a task research result without a dated report and fails the build stage', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const intent = await seedPlannedIntent(
+      project,
+      owner.id,
+      SINGLE_TASK_PLAN({
+        id: 'retry-research',
+        title: 'Retry research',
+        spec: 'Answer the question and write the report.',
+        paths: ['docs/research'],
+        acceptance: ['AC-1'],
+        dependsOn: [],
+        reviewLens: 'code-reviewer',
+        workflow: 'research',
+      }),
+    );
+    const mock = await connectRunner(cookie);
+    await harness.app.orchestrator.startBuild(intent);
+
+    const researchJobId = await offerFor(mock, 'research');
+    const invalidResult = { summary: 'a report without a dated path' };
+    mock.send({
+      type: 'job.diff_summary',
+      seq: 1,
+      jobId: researchJobId,
+      files: [{ path: 'apps/api/src/orchestrator/flow.ts', status: 'modified', additions: 1, deletions: 0 }],
+    });
+    mock.send({ type: 'job.result', seq: 2, jobId: researchJobId, status: 'succeeded', result: invalidResult });
+    await expect.poll(async () => (await currentJob(researchJobId)).status).toBe('queued');
+    expect(jobPayloadOf(await currentJob(researchJobId)).prompt).toContain(
+      'the research result names no docs/research/YYYY-MM-DD-<slug>.md report',
+    );
+
+    for (let attempt = 2; attempt <= 3; attempt += 1) {
+      await requeueImmediately(researchJobId);
+      await offerFor(mock, 'research');
+      mock.send({ type: 'job.diff_summary', seq: 1, jobId: researchJobId, files: [] });
+      mock.send({ type: 'job.result', seq: 2, jobId: researchJobId, status: 'succeeded', result: invalidResult });
+      if (attempt === 2) {
+        await expect.poll(async () => (await currentJob(researchJobId)).status).toBe('queued');
+      }
+    }
+
+    const buildStages = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+    const stage = buildStages[0];
+    if (stage === undefined) throw new Error('build stage is missing');
+    await expect
+      .poll(async () => (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status)
+      .toBe('failed');
+    const failedStage = (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0];
+    expect(failedStage?.error).toContain(
+      'the research result names no docs/research/YYYY-MM-DD-<slug>.md report',
+    );
+    const runs = await harness.db.select().from(taskRuns).where(eq(taskRuns.intentId, intent.id));
+    expect(runs.map((run) => run.status)).toEqual(['failed']);
+  }, 30_000);
+
+  it('retries a task reproduce result that changed no file', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const intent = await seedPlannedIntent(
+      project,
+      owner.id,
+      SINGLE_TASK_PLAN({
+        id: 'retry-reproduce',
+        title: 'Retry reproduce',
+        spec: 'Reproduce the bug before the fix.',
+        paths: ['apps/api/test'],
+        acceptance: ['AC-1'],
+        dependsOn: [],
+        reviewLens: 'code-reviewer',
+        workflow: 'bugfix',
+      }),
+    );
+    const mock = await connectRunner(cookie);
+    await harness.app.orchestrator.startBuild(intent);
+
+    const reproduceJobId = await offerFor(mock, 'reproduce');
+    mock.send({
+      type: 'job.result',
+      seq: 1,
+      jobId: reproduceJobId,
+      status: 'succeeded',
+      result: { summary: 'no file yet' },
+    });
+    await expect.poll(async () => (await currentJob(reproduceJobId)).status).toBe('queued');
+    await requeueImmediately(reproduceJobId);
+    await offerFor(mock, 'reproduce');
+    mock.send({ type: 'job.result', seq: 1, jobId: reproduceJobId, status: 'succeeded', result: {} });
+
+    await expect.poll(async () => (await currentJob(reproduceJobId)).status).toBe('queued');
+    const queued = await currentJob(reproduceJobId);
+    expect(queued.attempt).toBe(2);
+    expect(jobPayloadOf(queued).prompt).toContain(
+      'the reproduce result changed no file and has no summary',
+    );
+    const runs = await harness.db.select().from(taskRuns).where(eq(taskRuns.intentId, intent.id));
+    expect(runs.map((run) => run.status)).toEqual(['running']);
+  }, 30_000);
+
+  it('resumes a blocked research stage', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Blocked research',
+        statement: 'The report never named a dated path',
+        status: 'clarifying',
+        workflowId: 'research',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: RESEARCH_CARD });
+    await harness.db.insert(stages).values({
+      intentId: intent.id,
+      kind: 'research',
+      status: 'blocked',
+      startedAt: new Date(Date.now() - 10_000),
+      finishedAt: new Date(),
+      error: 'the research result names no docs/research/YYYY-MM-DD-<slug>.md report',
+    });
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const researchJob = await offerFor(mock, 'research');
+    expect(jobPayloadOf(await currentJob(researchJob)).kind).toBe('research');
+    const running = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intent.id), eq(stages.status, 'running')));
+    expect(running.map((row) => row.kind)).toEqual(['research']);
+    const audit = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'intent.stage.resume'), eq(auditLog.target, intent.id)));
+    expect(audit).toHaveLength(1);
+  }, 20_000);
+
+  it('reopens research when a blocked research review is resumed', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await seedBlockedResearch(project, owner.id, false);
+    await harness.db.insert(findings).values({
+      intentId,
+      role: 'review',
+      class: 'missing-evidence',
+      severity: 'blocking',
+      requirement: 'Name the missing date in the report.',
+      evidence: 'the report has no dated path',
+      round: 1,
+      status: 'open',
+    });
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    const researchJob = await offerFor(mock, 'research');
+    expect(jobPayloadOf(await currentJob(researchJob)).prompt).toContain(
+      'Name the missing date in the report.',
+    );
+    expect(await stageKindsOf(intentId)).toEqual(['review', 'research']);
+    const closed = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.status, 'failed')));
+    expect(closed[0]?.error).toBe('resumed: reworking research with the review findings');
+  }, 20_000);
+
+  it('re-runs the document review when a blocked research review has no blocking finding', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intentId = await seedBlockedResearch(project, owner.id, true);
+    await harness.db.insert(findings).values({
+      intentId,
+      role: 'review',
+      class: 'ambiguous',
+      severity: 'nit',
+      requirement: 'Tighten the summary.',
+      round: 1,
+      status: 'open',
+    });
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intentId}/stages/resume`,
+      headers: cookie,
+    });
+    expect(response.statusCode).toBe(200);
+
+    await offerFor(mock, 'review');
+    const closed = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.status, 'failed')));
+    expect(closed[0]?.error).toBe('resumed: re-running the review');
+    expect((await stageKindsOf(intentId)).filter((kind) => kind === 'research')).toHaveLength(1);
+  }, 20_000);
+
+  it('reopens research when a research intent is reworked', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        projectId: project.id,
+        title: 'Research rework',
+        statement: 'The report misses the alternatives',
+        status: 'awaiting_acceptance',
+        workflowId: 'research',
+        createdBy: owner.id,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: RESEARCH_CARD });
+
+    const planRework = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/rework`,
+      headers: cookie,
+      payload: { reason: 'the report misses the alternatives', target: 'plan' },
+    });
+    expect(planRework.statusCode).toBe(409);
+
+    const rework = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/rework`,
+      headers: cookie,
+      payload: { reason: 'the report misses the alternatives', target: 'build' },
+    });
+    expect(rework.statusCode).toBe(200);
+    expect(rework.json<{ status: string }>().status).toBe('clarifying');
+
+    const researchJob = await offerFor(mock, 'research');
+    const prompt = jobPayloadOf(await currentJob(researchJob)).prompt;
+    expect(prompt).toContain('Human rework request');
+    expect(prompt).toContain('the report misses the alternatives');
+  }, 20_000);
 });

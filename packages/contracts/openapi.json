@@ -45,6 +45,9 @@
       "name": "read-models"
     },
     {
+      "name": "workflows"
+    },
+    {
       "name": "search"
     },
     {
@@ -2662,8 +2665,16 @@
               "awaiting_acceptance",
               "accepted",
               "rejected",
-              "cancelled"
+              "cancelled",
+              "dropped"
             ]
+          },
+          "workflowId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
           },
           "createdBy": {
             "type": "string",
@@ -2687,6 +2698,7 @@
           "title",
           "statement",
           "status",
+          "workflowId",
           "createdBy",
           "createdAt",
           "acceptedAt"
@@ -2727,8 +2739,16 @@
                     "awaiting_acceptance",
                     "accepted",
                     "rejected",
-                    "cancelled"
+                    "cancelled",
+                    "dropped"
                   ]
+                },
+                "workflowId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                 },
                 "createdBy": {
                   "type": "string",
@@ -2752,6 +2772,7 @@
                 "title",
                 "statement",
                 "status",
+                "workflowId",
                 "createdBy",
                 "createdAt",
                 "acceptedAt"
@@ -2803,8 +2824,16 @@
                   "awaiting_acceptance",
                   "accepted",
                   "rejected",
-                  "cancelled"
+                  "cancelled",
+                  "dropped"
                 ]
+              },
+              "workflowId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
               },
               "createdBy": {
                 "type": "string",
@@ -2828,6 +2857,7 @@
               "title",
               "statement",
               "status",
+              "workflowId",
               "createdBy",
               "createdAt",
               "acceptedAt"
@@ -2839,6 +2869,36 @@
               "null"
             ],
             "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "feature",
+                  "bugfix",
+                  "quick-fix",
+                  "research",
+                  "project-setup"
+                ],
+                "default": "feature"
+              },
+              "purpose": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "expectedOutcome": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "alternatives": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "minItems": 1
+              },
               "objective": {
                 "type": "string",
                 "minLength": 1,
@@ -2923,6 +2983,9 @@
               }
             },
             "required": [
+              "purpose",
+              "expectedOutcome",
+              "alternatives",
               "objective",
               "users",
               "jobs",
@@ -3123,6 +3186,36 @@
       "IntentCard": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "feature",
+              "bugfix",
+              "quick-fix",
+              "research",
+              "project-setup"
+            ],
+            "default": "feature"
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "expectedOutcome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "minItems": 1
+          },
           "objective": {
             "type": "string",
             "minLength": 1,
@@ -3207,6 +3300,9 @@
           }
         },
         "required": [
+          "purpose",
+          "expectedOutcome",
+          "alternatives",
           "objective",
           "users",
           "jobs",
@@ -3585,6 +3681,19 @@
               "plan"
             ],
             "default": "build"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "DropIntentInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
           }
         },
         "required": [
@@ -4066,6 +4175,202 @@
           "spec",
           "acceptance",
           "reviewLens"
+        ]
+      },
+      "Workflow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "intent",
+              "task"
+            ]
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "intake",
+                    "spec",
+                    "spec_critic",
+                    "plan",
+                    "build",
+                    "review",
+                    "verify",
+                    "accept",
+                    "discuss",
+                    "research",
+                    "reproduce",
+                    "tests",
+                    "docs"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "maxRounds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "title"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "scope",
+          "stages"
+        ]
+      },
+      "WorkflowStage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "intake",
+              "spec",
+              "spec_critic",
+              "plan",
+              "build",
+              "review",
+              "verify",
+              "accept",
+              "discuss",
+              "research",
+              "reproduce",
+              "tests",
+              "docs"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "maxRounds": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title"
+        ]
+      },
+      "WorkflowList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "intent",
+                    "task"
+                  ]
+                },
+                "stages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "intake",
+                          "spec",
+                          "spec_critic",
+                          "plan",
+                          "build",
+                          "review",
+                          "verify",
+                          "accept",
+                          "discuss",
+                          "research",
+                          "reproduce",
+                          "tests",
+                          "docs"
+                        ]
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "maxRounds": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "title"
+                    ]
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "scope",
+                "stages"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "Job": {
@@ -4612,7 +4917,12 @@
                     "build",
                     "review",
                     "verify",
-                    "accept"
+                    "accept",
+                    "discuss",
+                    "research",
+                    "reproduce",
+                    "tests",
+                    "docs"
                   ]
                 },
                 "status": {
@@ -5021,6 +5331,55 @@
               "met",
               "total"
             ]
+          },
+          "research": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "reportPath": {
+                "type": "string",
+                "pattern": "^docs\\/research\\/\\d{4}-\\d{2}-\\d{2}-[a-z0-9-]+\\.md$"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "commit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "summary",
+              "reportPath",
+              "files",
+              "branch",
+              "commit",
+              "prUrl"
+            ]
           }
         },
         "required": [
@@ -5031,7 +5390,8 @@
           "jobs",
           "gates",
           "metrics",
-          "acceptance"
+          "acceptance",
+          "research"
         ]
       },
       "Escalation": {
@@ -5194,7 +5554,12 @@
               "build",
               "review",
               "verify",
-              "accept"
+              "accept",
+              "discuss",
+              "research",
+              "reproduce",
+              "tests",
+              "docs"
             ]
           },
           "status": {
@@ -6097,6 +6462,11 @@
               "review",
               "verify",
               "accept",
+              "discuss",
+              "research",
+              "reproduce",
+              "tests",
+              "docs",
               null
             ]
           },
@@ -6168,7 +6538,8 @@
               "awaiting_acceptance",
               "accepted",
               "rejected",
-              "cancelled"
+              "cancelled",
+              "dropped"
             ]
           },
           "stage": {
@@ -6187,7 +6558,12 @@
                   "build",
                   "review",
                   "verify",
-                  "accept"
+                  "accept",
+                  "discuss",
+                  "research",
+                  "reproduce",
+                  "tests",
+                  "docs"
                 ]
               },
               "status": {
@@ -6365,7 +6741,8 @@
                     "awaiting_acceptance",
                     "accepted",
                     "rejected",
-                    "cancelled"
+                    "cancelled",
+                    "dropped"
                   ]
                 },
                 "stage": {
@@ -6384,7 +6761,12 @@
                         "build",
                         "review",
                         "verify",
-                        "accept"
+                        "accept",
+                        "discuss",
+                        "research",
+                        "reproduce",
+                        "tests",
+                        "docs"
                       ]
                     },
                     "status": {
@@ -6742,6 +7124,11 @@
                   "review",
                   "verify",
                   "accept",
+                  "discuss",
+                  "research",
+                  "reproduce",
+                  "tests",
+                  "docs",
                   null
                 ]
               },
@@ -7017,6 +7404,11 @@
                         "review",
                         "verify",
                         "accept",
+                        "discuss",
+                        "research",
+                        "reproduce",
+                        "tests",
+                        "docs",
                         null
                       ]
                     },
@@ -7327,6 +7719,11 @@
                   "review",
                   "verify",
                   "accept",
+                  "discuss",
+                  "research",
+                  "reproduce",
+                  "tests",
+                  "docs",
                   null
                 ]
               },
@@ -7390,6 +7787,11 @@
                   "review",
                   "verify",
                   "accept",
+                  "discuss",
+                  "research",
+                  "reproduce",
+                  "tests",
+                  "docs",
                   null
                 ]
               },
@@ -7880,7 +8282,8 @@
                         "awaiting_acceptance",
                         "accepted",
                         "rejected",
-                        "cancelled"
+                        "cancelled",
+                        "dropped"
                       ]
                     },
                     "stage": {
@@ -7899,7 +8302,12 @@
                             "build",
                             "review",
                             "verify",
-                            "accept"
+                            "accept",
+                            "discuss",
+                            "research",
+                            "reproduce",
+                            "tests",
+                            "docs"
                           ]
                         },
                         "status": {
@@ -8082,7 +8490,8 @@
                     "awaiting_acceptance",
                     "accepted",
                     "rejected",
-                    "cancelled"
+                    "cancelled",
+                    "dropped"
                   ]
                 },
                 "stage": {
@@ -8101,7 +8510,12 @@
                         "build",
                         "review",
                         "verify",
-                        "accept"
+                        "accept",
+                        "discuss",
+                        "research",
+                        "reproduce",
+                        "tests",
+                        "docs"
                       ]
                     },
                     "status": {
@@ -8450,6 +8864,11 @@
                         "review",
                         "verify",
                         "accept",
+                        "discuss",
+                        "research",
+                        "reproduce",
+                        "tests",
+                        "docs",
                         null
                       ]
                     },
@@ -8587,6 +9006,11 @@
               "review",
               "verify",
               "accept",
+              "discuss",
+              "research",
+              "reproduce",
+              "tests",
+              "docs",
               null
             ]
           },
@@ -8638,8 +9062,16 @@
                   "awaiting_acceptance",
                   "accepted",
                   "rejected",
-                  "cancelled"
+                  "cancelled",
+                  "dropped"
                 ]
+              },
+              "workflowId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
               },
               "createdBy": {
                 "type": "string",
@@ -8663,6 +9095,7 @@
               "title",
               "statement",
               "status",
+              "workflowId",
               "createdBy",
               "createdAt",
               "acceptedAt"
@@ -8707,7 +9140,12 @@
                     "build",
                     "review",
                     "verify",
-                    "accept"
+                    "accept",
+                    "discuss",
+                    "research",
+                    "reproduce",
+                    "tests",
+                    "docs"
                   ]
                 },
                 "status": {
@@ -8789,6 +9227,11 @@
                   "review",
                   "verify",
                   "accept",
+                  "discuss",
+                  "research",
+                  "reproduce",
+                  "tests",
+                  "docs",
                   null
                 ]
               },
@@ -8858,6 +9301,11 @@
                   "review",
                   "verify",
                   "accept",
+                  "discuss",
+                  "research",
+                  "reproduce",
+                  "tests",
+                  "docs",
                   null
                 ]
               },
@@ -8892,7 +9340,12 @@
                   "build",
                   "review",
                   "verify",
-                  "accept"
+                  "accept",
+                  "discuss",
+                  "research",
+                  "reproduce",
+                  "tests",
+                  "docs"
                 ]
               }
             },
@@ -9578,7 +10031,12 @@
                 "build",
                 "review",
                 "verify",
-                "accept"
+                "accept",
+                "discuss",
+                "research",
+                "reproduce",
+                "tests",
+                "docs"
               ]
             }
           },
@@ -9688,7 +10146,12 @@
                       "build",
                       "review",
                       "verify",
-                      "accept"
+                      "accept",
+                      "discuss",
+                      "research",
+                      "reproduce",
+                      "tests",
+                      "docs"
                     ]
                   }
                 },
@@ -9803,7 +10266,12 @@
                 "build",
                 "review",
                 "verify",
-                "accept"
+                "accept",
+                "discuss",
+                "research",
+                "reproduce",
+                "tests",
+                "docs"
               ]
             },
             "default": []
@@ -9881,7 +10349,12 @@
                 "build",
                 "review",
                 "verify",
-                "accept"
+                "accept",
+                "discuss",
+                "research",
+                "reproduce",
+                "tests",
+                "docs"
               ]
             }
           },
@@ -11656,7 +12129,8 @@
                                   "awaiting_acceptance",
                                   "accepted",
                                   "rejected",
-                                  "cancelled"
+                                  "cancelled",
+                                  "dropped"
                                 ]
                               },
                               "stage": {
@@ -11675,7 +12149,12 @@
                                       "build",
                                       "review",
                                       "verify",
-                                      "accept"
+                                      "accept",
+                                      "discuss",
+                                      "research",
+                                      "reproduce",
+                                      "tests",
+                                      "docs"
                                     ]
                                   },
                                   "status": {
@@ -11858,7 +12337,8 @@
                               "awaiting_acceptance",
                               "accepted",
                               "rejected",
-                              "cancelled"
+                              "cancelled",
+                              "dropped"
                             ]
                           },
                           "stage": {
@@ -11877,7 +12357,12 @@
                                   "build",
                                   "review",
                                   "verify",
-                                  "accept"
+                                  "accept",
+                                  "discuss",
+                                  "research",
+                                  "reproduce",
+                                  "tests",
+                                  "docs"
                                 ]
                               },
                               "status": {
@@ -12226,6 +12711,11 @@
                                   "review",
                                   "verify",
                                   "accept",
+                                  "discuss",
+                                  "research",
+                                  "reproduce",
+                                  "tests",
+                                  "docs",
                                   null
                                 ]
                               },
@@ -14098,6 +14588,11 @@
                                   "review",
                                   "verify",
                                   "accept",
+                                  "discuss",
+                                  "research",
+                                  "reproduce",
+                                  "tests",
+                                  "docs",
                                   null
                                 ]
                               },
@@ -14479,6 +14974,11 @@
                                   "review",
                                   "verify",
                                   "accept",
+                                  "discuss",
+                                  "research",
+                                  "reproduce",
+                                  "tests",
+                                  "docs",
                                   null
                                 ]
                               },
@@ -15295,6 +15795,11 @@
                             "review",
                             "verify",
                             "accept",
+                            "discuss",
+                            "research",
+                            "reproduce",
+                            "tests",
+                            "docs",
                             null
                           ]
                         },
@@ -15358,6 +15863,11 @@
                             "review",
                             "verify",
                             "accept",
+                            "discuss",
+                            "research",
+                            "reproduce",
+                            "tests",
+                            "docs",
                             null
                           ]
                         },
@@ -17175,8 +17685,16 @@
                               "awaiting_acceptance",
                               "accepted",
                               "rejected",
-                              "cancelled"
+                              "cancelled",
+                              "dropped"
                             ]
+                          },
+                          "workflowId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                           },
                           "createdBy": {
                             "type": "string",
@@ -17200,6 +17718,7 @@
                           "title",
                           "statement",
                           "status",
+                          "workflowId",
                           "createdBy",
                           "createdAt",
                           "acceptedAt"
@@ -17379,8 +17898,16 @@
                         "awaiting_acceptance",
                         "accepted",
                         "rejected",
-                        "cancelled"
+                        "cancelled",
+                        "dropped"
                       ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                     },
                     "createdBy": {
                       "type": "string",
@@ -17404,6 +17931,7 @@
                     "title",
                     "statement",
                     "status",
+                    "workflowId",
                     "createdBy",
                     "createdAt",
                     "acceptedAt"
@@ -17561,7 +18089,8 @@
                 "awaiting_acceptance",
                 "accepted",
                 "rejected",
-                "cancelled"
+                "cancelled",
+                "dropped"
               ]
             },
             "required": false,
@@ -17579,7 +18108,12 @@
                 "build",
                 "review",
                 "verify",
-                "accept"
+                "accept",
+                "discuss",
+                "research",
+                "reproduce",
+                "tests",
+                "docs"
               ]
             },
             "required": false,
@@ -17657,7 +18191,8 @@
                               "awaiting_acceptance",
                               "accepted",
                               "rejected",
-                              "cancelled"
+                              "cancelled",
+                              "dropped"
                             ]
                           },
                           "stage": {
@@ -17676,7 +18211,12 @@
                                   "build",
                                   "review",
                                   "verify",
-                                  "accept"
+                                  "accept",
+                                  "discuss",
+                                  "research",
+                                  "reproduce",
+                                  "tests",
+                                  "docs"
                                 ]
                               },
                               "status": {
@@ -18000,8 +18540,16 @@
                             "awaiting_acceptance",
                             "accepted",
                             "rejected",
-                            "cancelled"
+                            "cancelled",
+                            "dropped"
                           ]
+                        },
+                        "workflowId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                         },
                         "createdBy": {
                           "type": "string",
@@ -18025,6 +18573,7 @@
                         "title",
                         "statement",
                         "status",
+                        "workflowId",
                         "createdBy",
                         "createdAt",
                         "acceptedAt"
@@ -18036,6 +18585,36 @@
                         "null"
                       ],
                       "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "feature",
+                            "bugfix",
+                            "quick-fix",
+                            "research",
+                            "project-setup"
+                          ],
+                          "default": "feature"
+                        },
+                        "purpose": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "expectedOutcome": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "alternatives": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          },
+                          "minItems": 1
+                        },
                         "objective": {
                           "type": "string",
                           "minLength": 1,
@@ -18120,6 +18699,9 @@
                         }
                       },
                       "required": [
+                        "purpose",
+                        "expectedOutcome",
+                        "alternatives",
                         "objective",
                         "users",
                         "jobs",
@@ -18458,8 +19040,16 @@
                             "awaiting_acceptance",
                             "accepted",
                             "rejected",
-                            "cancelled"
+                            "cancelled",
+                            "dropped"
                           ]
+                        },
+                        "workflowId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                         },
                         "createdBy": {
                           "type": "string",
@@ -18483,6 +19073,7 @@
                         "title",
                         "statement",
                         "status",
+                        "workflowId",
                         "createdBy",
                         "createdAt",
                         "acceptedAt"
@@ -18527,7 +19118,12 @@
                               "build",
                               "review",
                               "verify",
-                              "accept"
+                              "accept",
+                              "discuss",
+                              "research",
+                              "reproduce",
+                              "tests",
+                              "docs"
                             ]
                           },
                           "status": {
@@ -18609,6 +19205,11 @@
                             "review",
                             "verify",
                             "accept",
+                            "discuss",
+                            "research",
+                            "reproduce",
+                            "tests",
+                            "docs",
                             null
                           ]
                         },
@@ -18678,6 +19279,11 @@
                             "review",
                             "verify",
                             "accept",
+                            "discuss",
+                            "research",
+                            "reproduce",
+                            "tests",
+                            "docs",
                             null
                           ]
                         },
@@ -18712,7 +19318,12 @@
                             "build",
                             "review",
                             "verify",
-                            "accept"
+                            "accept",
+                            "discuss",
+                            "research",
+                            "reproduce",
+                            "tests",
+                            "docs"
                           ]
                         }
                       },
@@ -19815,8 +20426,16 @@
                         "awaiting_acceptance",
                         "accepted",
                         "rejected",
-                        "cancelled"
+                        "cancelled",
+                        "dropped"
                       ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                     },
                     "createdBy": {
                       "type": "string",
@@ -19840,6 +20459,7 @@
                     "title",
                     "statement",
                     "status",
+                    "workflowId",
                     "createdBy",
                     "createdAt",
                     "acceptedAt"
@@ -20046,8 +20666,16 @@
                         "awaiting_acceptance",
                         "accepted",
                         "rejected",
-                        "cancelled"
+                        "cancelled",
+                        "dropped"
                       ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                     },
                     "createdBy": {
                       "type": "string",
@@ -20071,6 +20699,7 @@
                     "title",
                     "statement",
                     "status",
+                    "workflowId",
                     "createdBy",
                     "createdAt",
                     "acceptedAt"
@@ -20286,8 +20915,16 @@
                         "awaiting_acceptance",
                         "accepted",
                         "rejected",
-                        "cancelled"
+                        "cancelled",
+                        "dropped"
                       ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                     },
                     "createdBy": {
                       "type": "string",
@@ -20311,6 +20948,7 @@
                     "title",
                     "statement",
                     "status",
+                    "workflowId",
                     "createdBy",
                     "createdAt",
                     "acceptedAt"
@@ -20490,8 +21128,16 @@
                         "awaiting_acceptance",
                         "accepted",
                         "rejected",
-                        "cancelled"
+                        "cancelled",
+                        "dropped"
                       ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                     },
                     "createdBy": {
                       "type": "string",
@@ -20515,6 +21161,7 @@
                     "title",
                     "statement",
                     "status",
+                    "workflowId",
                     "createdBy",
                     "createdAt",
                     "acceptedAt"
@@ -20634,6 +21281,487 @@
         }
       }
     },
+    "/api/intents/{id}/start": {
+      "post": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Start the work: create the intake stage and cancel queued discussion jobs",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Intent whose intake stage started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "statement": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "clarifying",
+                        "specified",
+                        "critiqued",
+                        "planned",
+                        "building",
+                        "verifying",
+                        "awaiting_acceptance",
+                        "accepted",
+                        "rejected",
+                        "cancelled",
+                        "dropped"
+                      ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "createdBy": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "acceptedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "projectId",
+                    "title",
+                    "statement",
+                    "status",
+                    "workflowId",
+                    "createdBy",
+                    "createdAt",
+                    "acceptedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The intent is terminal, accepted or already started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intents/{id}/drop": {
+      "post": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Drop an intent before acceptance and record the reason",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dropped intent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "statement": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "clarifying",
+                        "specified",
+                        "critiqued",
+                        "planned",
+                        "building",
+                        "verifying",
+                        "awaiting_acceptance",
+                        "accepted",
+                        "rejected",
+                        "cancelled",
+                        "dropped"
+                      ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "createdBy": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "acceptedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "projectId",
+                    "title",
+                    "statement",
+                    "status",
+                    "workflowId",
+                    "createdBy",
+                    "createdAt",
+                    "acceptedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The intent is terminal or accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/intents/{id}/stages/resume": {
       "post": {
         "tags": [
@@ -20695,8 +21823,16 @@
                         "awaiting_acceptance",
                         "accepted",
                         "rejected",
-                        "cancelled"
+                        "cancelled",
+                        "dropped"
                       ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                     },
                     "createdBy": {
                       "type": "string",
@@ -20720,6 +21856,7 @@
                     "title",
                     "statement",
                     "status",
+                    "workflowId",
                     "createdBy",
                     "createdAt",
                     "acceptedAt"
@@ -20900,8 +22037,16 @@
                         "awaiting_acceptance",
                         "accepted",
                         "rejected",
-                        "cancelled"
+                        "cancelled",
+                        "dropped"
                       ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
                     },
                     "createdBy": {
                       "type": "string",
@@ -20925,6 +22070,7 @@
                     "title",
                     "statement",
                     "status",
+                    "workflowId",
                     "createdBy",
                     "createdAt",
                     "acceptedAt"
@@ -22406,7 +23552,12 @@
                               "build",
                               "review",
                               "verify",
-                              "accept"
+                              "accept",
+                              "discuss",
+                              "research",
+                              "reproduce",
+                              "tests",
+                              "docs"
                             ]
                           },
                           "status": {
@@ -22815,6 +23966,55 @@
                         "met",
                         "total"
                       ]
+                    },
+                    "research": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "summary": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096
+                        },
+                        "reportPath": {
+                          "type": "string",
+                          "pattern": "^docs\\/research\\/\\d{4}-\\d{2}-\\d{2}-[a-z0-9-]+\\.md$"
+                        },
+                        "files": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "branch": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "commit": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "prUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "summary",
+                        "reportPath",
+                        "files",
+                        "branch",
+                        "commit",
+                        "prUrl"
+                      ]
                     }
                   },
                   "required": [
@@ -22825,7 +24025,8 @@
                     "jobs",
                     "gates",
                     "metrics",
-                    "acceptance"
+                    "acceptance",
+                    "research"
                   ]
                 }
               }
@@ -26969,7 +28170,12 @@
                                 "build",
                                 "review",
                                 "verify",
-                                "accept"
+                                "accept",
+                                "discuss",
+                                "research",
+                                "reproduce",
+                                "tests",
+                                "docs"
                               ]
                             }
                           },
@@ -27213,7 +28419,12 @@
                         "build",
                         "review",
                         "verify",
-                        "accept"
+                        "accept",
+                        "discuss",
+                        "research",
+                        "reproduce",
+                        "tests",
+                        "docs"
                       ]
                     },
                     "default": []
@@ -27307,7 +28518,12 @@
                           "build",
                           "review",
                           "verify",
-                          "accept"
+                          "accept",
+                          "discuss",
+                          "research",
+                          "reproduce",
+                          "tests",
+                          "docs"
                         ]
                       }
                     },
@@ -27582,7 +28798,12 @@
                         "build",
                         "review",
                         "verify",
-                        "accept"
+                        "accept",
+                        "discuss",
+                        "research",
+                        "reproduce",
+                        "tests",
+                        "docs"
                       ]
                     }
                   },
@@ -27666,7 +28887,12 @@
                           "build",
                           "review",
                           "verify",
-                          "accept"
+                          "accept",
+                          "discuss",
+                          "research",
+                          "reproduce",
+                          "tests",
+                          "docs"
                         ]
                       }
                     },
@@ -29066,6 +30292,150 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflows": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "The two-level workflow catalog",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Intent and task workflows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
+                          "scope": {
+                            "type": "string",
+                            "enum": [
+                              "intent",
+                              "task"
+                            ]
+                          },
+                          "stages": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "intake",
+                                    "spec",
+                                    "spec_critic",
+                                    "plan",
+                                    "build",
+                                    "review",
+                                    "verify",
+                                    "accept",
+                                    "discuss",
+                                    "research",
+                                    "reproduce",
+                                    "tests",
+                                    "docs"
+                                  ]
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 120
+                                },
+                                "maxRounds": {
+                                  "type": "integer",
+                                  "minimum": 1
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "kind",
+                                "title"
+                              ]
+                            },
+                            "minItems": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "scope",
+                          "stages"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
             "content": {
               "application/json": {
                 "schema": {

@@ -13,7 +13,17 @@ import {
   type Harness,
 } from './harness.js';
 import { INTENT_CARD, VALID_SPEC } from './fixtures.js';
-import { escalations, decisions, intentMessages, intents, jobs, projectMembers } from '../src/db/schema.js';
+import {
+  escalations,
+  decisions,
+  artifacts,
+  auditLog,
+  intentMessages,
+  intents,
+  jobs,
+  projectMembers,
+  stages,
+} from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
 import {
   SPEC_CRITIC_ROLE,
@@ -125,7 +135,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       statement: 'Turn intent conversations into reviewed specs',
     });
     const { intent } = await postMessage(deps(), actor, created, { body: 'Hi' });
-    return intent;
+    return transitionIntent(deps(), actor, intent, 'clarifying');
   };
 
   const critiqued = async (projectId: string, actor: Actor): Promise<IntentRow> => {
@@ -181,7 +191,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const detail = await call(viewer.headers, 'GET', `/api/intents/${intent.id}`);
     expect(detail.statusCode).toBe(200);
     expect(detail.json()).toMatchObject({
-      intent: { id: intent.id, status: 'clarifying' },
+      intent: { id: intent.id, status: 'draft' },
       card: null,
       openEscalations: [],
     });
@@ -203,6 +213,56 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       card: INTENT_CARD,
       openEscalations: [],
     });
+  });
+
+  it('exposes the workflow id on the intent detail', async () => {
+    const { editor, viewer, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Workflow id',
+      statement: 'Expose the stored workflow id',
+    });
+    await harness.db.update(intents).set({ workflowId: 'delivery' }).where(eq(intents.id, created.id));
+    const detail = await call(viewer.headers, 'GET', `/api/intents/${created.id}`);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json<{ intent: { workflowId: string | null } }>().intent.workflowId).toBe('delivery');
+
+    const draft = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Draft workflow',
+      statement: 'A draft intent has no workflow yet',
+    });
+    const draftDetail = await call(viewer.headers, 'GET', `/api/intents/${draft.id}`);
+    expect(draftDetail.json<{ intent: { workflowId: string | null } }>().intent.workflowId).toBeNull();
+  });
+
+  it('returns a null card for a stored card that predates the required fields', async () => {
+    const { editor, viewer, project } = await setupProject();
+    const created = await createIntent(deps(), actorOf(editor.user), {
+      projectId: project.id,
+      title: 'Legacy card',
+      statement: 'A stored card predates the new fields',
+    });
+    await harness.db.insert(artifacts).values({
+      intentId: created.id,
+      kind: 'intent_card',
+      uri: `intent://${created.id}/intent_card`,
+      meta: {
+        objective: 'Ship the fix',
+        users: ['operators'],
+        jobs: ['report a failure'],
+        inScope: ['the failing endpoint'],
+        outOfScope: ['the redesign'],
+        constraints: ['control plane only'],
+        successSignals: ['no 500'],
+        assumptions: ['Postgres is up'],
+        risks: ['the fix regresses'],
+        openQuestions: [],
+      },
+    });
+    const detail = await call(viewer.headers, 'GET', `/api/intents/${created.id}`);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json<{ card: unknown }>().card).toBeNull();
   });
 
   it('answers an escalation and returns the accepted decision', async () => {
@@ -610,5 +670,120 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     harness.events.subscribe((event) => seen.push({ type: event.type, projectId: event.projectId }));
     await createIntentThroughApi(editor.headers);
     expect(seen).toEqual(expect.arrayContaining([{ type: 'intent.updated', projectId: project.id }]));
+  });
+
+  it('creates a draft intent with no job and no stage', async () => {
+    const { editor } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers);
+    expect(intent.status).toBe('draft');
+    expect(await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id))).toHaveLength(0);
+    expect(await harness.db.select().from(stages).where(eq(stages.intentId, intent.id))).toHaveLength(0);
+  });
+
+  it('starts the intake stage and cancels the queued discuss job', async () => {
+    const { editor } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers);
+    const posted = await call(editor.headers, 'POST', `/api/intents/${intent.id}/messages`, {
+      body: 'Which queue do we use?',
+    });
+    expect(posted.statusCode).toBe(201);
+
+    const started = await call(editor.headers, 'POST', `/api/intents/${intent.id}/start`);
+    expect(started.statusCode).toBe(200);
+    expect(started.json()).toMatchObject({ status: 'draft' });
+
+    const stageRows = await harness.db.select().from(stages).where(eq(stages.intentId, intent.id));
+    expect(stageRows).toHaveLength(1);
+    expect(stageRows[0]).toMatchObject({ kind: 'intake', status: 'running' });
+
+    const jobRows = await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+    expect(jobRows).toHaveLength(2);
+    const discuss = jobRows.find((job) => job.stageId === null);
+    expect(discuss?.status).toBe('cancelled');
+    const intake = jobRows.find((job) => job.stageId !== null);
+    expect(intake?.status).toBe('queued');
+
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'intent.start'));
+    expect(audits).toHaveLength(1);
+  });
+
+  it('refuses a second start with 409', async () => {
+    const { editor } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers);
+    const posted = await call(editor.headers, 'POST', `/api/intents/${intent.id}/messages`, {
+      body: 'Which queue do we use?',
+    });
+    expect(posted.statusCode).toBe(201);
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/start`)).statusCode).toBe(200);
+
+    const second = await call(editor.headers, 'POST', `/api/intents/${intent.id}/start`);
+    expect(second.statusCode).toBe(409);
+    expect(second.json()).toMatchObject({ code: 'CONFLICT' });
+    expect(await harness.db.select().from(stages).where(eq(stages.intentId, intent.id))).toHaveLength(1);
+    expect(await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id))).toHaveLength(2);
+  });
+
+  it('drops the intent with a recorded reason and cancels its jobs', async () => {
+    const { editor } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers);
+    const posted = await call(editor.headers, 'POST', `/api/intents/${intent.id}/messages`, {
+      body: 'Which queue do we use?',
+    });
+    expect(posted.statusCode).toBe(201);
+
+    const dropped = await call(editor.headers, 'POST', `/api/intents/${intent.id}/drop`, {
+      reason: 'No budget this quarter',
+    });
+    expect(dropped.statusCode).toBe(200);
+    expect(dropped.json()).toMatchObject({ status: 'dropped' });
+    const [discuss] = await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+    expect(discuss?.status).toBe('cancelled');
+
+    const decisionRows = await harness.db
+      .select()
+      .from(decisions)
+      .where(eq(decisions.intentId, intent.id));
+    expect(decisionRows).toHaveLength(1);
+    expect(decisionRows[0]).toMatchObject({
+      question: 'Why was intent "Intent-driven flow" dropped?',
+      answer: 'No budget this quarter',
+      status: 'accepted',
+      intentId: intent.id,
+    });
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'intent.drop'));
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.meta).toMatchObject({ reason: 'No budget this quarter' });
+  });
+
+  it('refuses to drop an accepted intent', async () => {
+    const { owner, editor, project } = await setupProject();
+    const actor = actorOf(owner.user);
+    const acceptedIntent = await critiqued(project.id, actor);
+    await submitPlan(deps(), actor, acceptedIntent, PLAN);
+    let current = await reload(acceptedIntent.id);
+    for (const next of ['building', 'verifying', 'awaiting_acceptance'] as const) {
+      current = await transitionIntent(deps(), actor, current, next);
+    }
+    const accepted = await call(owner.headers, 'POST', `/api/intents/${current.id}/accept`);
+    expect(accepted.statusCode).toBe(200);
+
+    const dropped = await call(editor.headers, 'POST', `/api/intents/${current.id}/drop`, {
+      reason: 'too late',
+    });
+    expect(dropped.statusCode).toBe(409);
+    expect(dropped.json()).toMatchObject({ code: 'CONFLICT' });
+    expect((await reload(current.id)).status).toBe('accepted');
+    expect(
+      await harness.db.select().from(decisions).where(eq(decisions.intentId, current.id)),
+    ).toHaveLength(0);
+    expect(
+      await harness.db.select().from(auditLog).where(eq(auditLog.action, 'intent.drop')),
+    ).toHaveLength(0);
   });
 });

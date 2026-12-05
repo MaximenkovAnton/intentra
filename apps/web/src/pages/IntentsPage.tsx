@@ -7,10 +7,12 @@ import type { IntentSummary } from "../api/types"
 import { canEdit } from "../auth/permissions"
 import { IntentCreateDialog } from "../components/IntentCreateDialog"
 import { IntentRow } from "../components/intent/IntentRow"
+import { StatusBadge } from "../components/StatusBadge"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
 import { useShellStream } from "../components/shell/ShellStreamContext"
 import { formatElapsedClock, formatRelativeTime } from "../i18n/time"
 import { XIcon } from "../ui/icons"
+import { intentTone } from "../ui/status"
 import {
   Banner,
   Button,
@@ -404,6 +406,14 @@ export const IntentsPage = () => {
                             dotsLabel={dotsLabel(states, t)}
                             time={time.value}
                             timeTitle={time.title}
+                            subtitle={
+                              group === "done" ? (
+                                <StatusBadge
+                                  label={t(`intents.statuses.${intent.status}`)}
+                                  tone={intentTone(intent.status)}
+                                />
+                              ) : undefined
+                            }
                             legend={t("intent.dots.legend")}
                             legendRegress={t("intent.dots.legendRegress")}
                             legendTrigger={t("intent.dots.legendTrigger")}

@@ -21,6 +21,11 @@ export const StageKindSchema = z.enum([
   'review',
   'verify',
   'accept',
+  'discuss',
+  'research',
+  'reproduce',
+  'tests',
+  'docs',
 ]);
 export type StageKind = z.infer<typeof StageKindSchema>;
 
@@ -76,6 +81,7 @@ export const JobPayloadSchema = z.object({
   gateCriteria: z.array(z.string().min(1).max(100)).default([]),
   agent: AgentRefSchema.optional(),
   skills: SkillCatalogueSchema.optional(),
+  replyToMessageId: IdSchema.optional(),
 });
 export type JobPayload = z.infer<typeof JobPayloadSchema>;
 

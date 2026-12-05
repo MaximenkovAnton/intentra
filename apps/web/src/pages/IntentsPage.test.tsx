@@ -2,6 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router"
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { STAGE_KINDS } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import { intentDetail, intentSummary, intentSummaryList, member, meContext, project, today } from "../test/fixtures"
@@ -304,6 +305,25 @@ describe("IntentsPage", () => {
     }
   })
 
+  it("shows a dropped intent in the done group", async () => {
+    installRoutes({
+      list: () =>
+        jsonResponse({
+          items: [summary({ id: "drop-1", title: "dropped-one", status: "dropped" })],
+          nextCursor: null,
+        }),
+    })
+    renderApp("/intents?status=done")
+
+    const link = await screen.findByRole("link", { name: "dropped-one" })
+    const row = link.closest(".p-intent-row")
+    if (row === null) throw new Error("the dropped intent row is missing")
+    expect(
+      screen.getByRole("heading", { name: "Завершённые", level: 2 }),
+    ).toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText("Отброшен")).toBeInTheDocument()
+  })
+
   it("filters by the three state groups", async () => {
     const user = userEvent.setup()
     installRoutes({
@@ -369,7 +389,7 @@ describe("IntentsPage", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Этап Все" }))
     const stageMenu = await within(panel).findByRole("listbox", { name: "Этап" })
-    expect(within(stageMenu).getAllByRole("option")).toHaveLength(9)
+    expect(within(stageMenu).getAllByRole("option")).toHaveLength(STAGE_KINDS.length + 1)
     await user.click(within(stageMenu).getByRole("option", { name: "Сборка" }))
     await waitFor(() => {
       expect((view.router.state.location.search as { stage?: string }).stage).toBe("build")

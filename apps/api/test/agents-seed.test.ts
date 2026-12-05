@@ -252,3 +252,44 @@ it('dev goals carry the verification policy', () => {
     expect(agent.goal).toContain(policy);
   }
 });
+
+it('seeds an agent for every task stage kind', () => {
+  const stagesOf = (slug: string): readonly string[] => {
+    const agent = SEED_AGENTS.find((candidate) => candidate.slug === slug);
+    if (agent === undefined) throw new Error(`missing seed agent ${slug}`);
+    return agent.stages;
+  };
+  expect(stagesOf('architect')).toContain('research');
+  expect(stagesOf('business-analyst')).toContain('docs');
+  expect(stagesOf('test-writer')).toContain('tests');
+  expect(stagesOf('test-writer')).toContain('reproduce');
+});
+
+it('seeds the card fields and the task workflows in the agent goals', () => {
+  const frontOffice = SEED_AGENTS.find((agent) => agent.slug === 'product-front-office');
+  const planner = SEED_AGENTS.find((agent) => agent.slug === 'planner');
+  if (frontOffice === undefined || planner === undefined) throw new Error('missing seed agent');
+  for (const field of ['kind', 'purpose', 'expectedOutcome', 'alternatives']) {
+    expect(frontOffice.goal).toContain(field);
+  }
+  expect(planner.goal).toContain('feature-delivery, quick-fix, bugfix, test-authoring, research, docs');
+});
+
+it('seeds the date-based ADR naming rule', () => {
+  const architect = SEED_AGENTS.find((agent) => agent.slug === 'architect');
+  const analyst = SEED_AGENTS.find((agent) => agent.slug === 'business-analyst');
+  if (architect === undefined || analyst === undefined) throw new Error('missing seed agent');
+  for (const literal of [
+    'docs/adr/YYYY-MM-DD-topic.md',
+    '# YYYY-MM-DD: Topic',
+    'no sequential numbers',
+    'distinct topic slugs',
+    'a reference uses the file name',
+    'supersedes <file>',
+  ]) {
+    expect(architect.goal).toContain(literal);
+  }
+  expect(architect.goal).not.toContain('supersedes <id>');
+  expect(analyst.goal).toContain('the ADR file names');
+  expect(analyst.goal).not.toContain('the ADR ids');
+});

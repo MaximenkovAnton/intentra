@@ -6,6 +6,7 @@ import {
   EscalationSchema,
   exactlyOneAnswer,
 } from './escalation.js';
+import { WorkflowIdSchema } from './workflow.js';
 
 export const IntentStatusSchema = z.enum([
   'draft',
@@ -19,6 +20,7 @@ export const IntentStatusSchema = z.enum([
   'accepted',
   'rejected',
   'cancelled',
+  'dropped',
 ]);
 export type IntentStatus = z.infer<typeof IntentStatusSchema>;
 
@@ -28,6 +30,7 @@ export const IntentSchema = z.object({
   title: z.string(),
   statement: z.string(),
   status: IntentStatusSchema,
+  workflowId: WorkflowIdSchema.nullable(),
   createdBy: IdSchema,
   createdAt: IsoDateSchema,
   acceptedAt: IsoDateSchema.nullable(),
@@ -91,7 +94,16 @@ export const ReworkIntentInputSchema = z.object({
 });
 export type ReworkIntentInput = z.infer<typeof ReworkIntentInputSchema>;
 
+export const DropIntentInputSchema = z.object({
+  reason: z.string().min(1).max(2000),
+});
+export type DropIntentInput = z.infer<typeof DropIntentInputSchema>;
+
 export const IntentCardSchema = z.object({
+  kind: z.enum(['feature', 'bugfix', 'quick-fix', 'research', 'project-setup']).default('feature'),
+  purpose: z.string().min(1).max(4000),
+  expectedOutcome: z.string().min(1).max(4000),
+  alternatives: z.array(z.string().min(1).max(1000)).min(1),
   objective: z.string().min(1).max(4000),
   users: z.array(z.string().min(1).max(1000)).min(1),
   jobs: z.array(z.string().min(1).max(1000)).min(1),

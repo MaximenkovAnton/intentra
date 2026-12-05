@@ -16,6 +16,7 @@ import {
   specBundle,
   specVersionList,
   user,
+  workflowList,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 import { createWaitingUpdateManager } from "../test/pwaUpdate"
@@ -33,6 +34,7 @@ const routes = (status: string, overrides: Record<string, (request: Request) => 
   [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(acceptanceEvidence),
   [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
   [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
+  "GET /api/workflows": () => jsonResponse(workflowList),
   ...overrides,
 })
 
@@ -251,6 +253,45 @@ describe("IntentShellPage", () => {
       await screen.findByRole("heading", { name: "Хранить интенты", level: 1 }),
     ).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("treats a dropped intent as terminal", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      routes("dropped", {
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse({
+            ...buildEvidence,
+            stages: [failedIntakeStage],
+          }),
+      }),
+    )
+    renderApp(`/intents/${intentId}`)
+
+    await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
+    expect(screen.queryByRole("button", { name: "Отменить интент" })).toBeNull()
+    expect(screen.queryByText("Почему интент не исполняется")).toBeNull()
+    await waitFor(() => {
+      expect(document.querySelector(".p-intent-header time")).toHaveAttribute(
+        "title",
+        "Завершено",
+      )
+    })
+  })
+
+  it("does not offer retry for a draft with no stage", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      routes("draft", {
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse({ ...buildEvidence, stages: [] }),
+      }),
+    )
+    renderApp(`/intents/${intentId}`)
+
+    await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
+    expect(await screen.findByRole("button", { name: "Отменить интент" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Повторить запуск" })).toBeNull()
   })
 
   it("hides the retry action from a viewer", async () => {

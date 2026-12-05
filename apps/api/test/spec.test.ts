@@ -3,6 +3,7 @@ import type { FindingInput, Plan, PlanTask } from '@intentra/contracts';
 import { critiqueSpec } from '../src/spec/critic.js';
 import { validatePlan } from '../src/spec/plan.js';
 import { formatOnlyTestRefChecker, knownTestRefChecker } from '../src/spec/test-refs.js';
+import { workflowForTaskId } from '../src/workflows/catalog.js';
 
 import { VALID_SPEC } from './fixtures.js';
 
@@ -213,6 +214,48 @@ describe('plan validation', () => {
         }),
       ]),
     );
+  });
+
+  it('accepts a plan task with a known task workflow', () => {
+    const plan = planOf(
+      task({ id: 'api', acceptance: ['AC-1'] }),
+      task({ id: 'fix', acceptance: ['AC-2'], workflow: 'bugfix' }),
+    );
+    expect(planFindings(plan)).toEqual([]);
+  });
+
+  it('rejects a plan task with an unknown workflow', () => {
+    const plan = planOf(
+      task({ id: 'api', acceptance: ['AC-1', 'AC-2'], workflow: 'deploy' }),
+    );
+    const findings = planFindings(plan);
+    expect(findings).toHaveLength(1);
+    expect(findings).toEqual([
+      {
+        class: 'contradiction',
+        severity: 'blocking',
+        requirement: 'Plan task "api" names unknown workflow "deploy"',
+        requiredChange: 'Use a task workflow id from the catalog',
+      },
+    ]);
+  });
+
+  it('reads an absent workflow as feature-delivery', () => {
+    const plan = planOf(task({ id: 'api', acceptance: ['AC-1', 'AC-2'] }));
+    expect(planFindings(plan)).toEqual([]);
+    expect(workflowForTaskId(undefined).id).toBe('feature-delivery');
+  });
+
+  it('rejects an intent workflow id on a plan task', () => {
+    const plan = planOf(
+      task({ id: 'api', acceptance: ['AC-1', 'AC-2'], workflow: 'delivery' }),
+    );
+    expect(planFindings(plan)).toEqual([
+      expect.objectContaining({
+        class: 'contradiction',
+        requirement: 'Plan task "api" names unknown workflow "delivery"',
+      }),
+    ]);
   });
 
   it('reports a criterion no plan task accepts', () => {

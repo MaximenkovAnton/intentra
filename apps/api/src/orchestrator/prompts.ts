@@ -1,5 +1,7 @@
-import type { FindingClass, Plan, PlanTask } from '@intentra/contracts';
+import type { FindingClass, IntentCard, Plan, PlanTask } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
+import { cardLines } from '../prompts/templates.js';
+import { TASK_WORKFLOWS } from '../workflows/catalog.js';
 
 export const BUILD_VERIFICATION_POLICY =
   'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: they run once at the verify stage. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.';
@@ -71,19 +73,25 @@ export interface PlanPromptOptions {
   readonly reworkReason?: string;
 }
 
+export type BuildPromptVariant = 'full' | 'quick-fix';
+
 export interface BuildPromptOptions {
   readonly agentSection?: string;
   readonly findings?: readonly FindingView[];
   readonly verify?: VerifyContextView | null;
   readonly previousWork?: BuildWorkView | null;
   readonly reworkReason?: string;
+  readonly variant?: BuildPromptVariant;
 }
+
+export type ReviewVariant = 'code' | 'document' | 'test';
 
 export interface ReviewPromptOptions {
   readonly agentSection?: string;
   readonly findings?: readonly FindingView[];
   readonly verify?: VerifyContextView | null;
   readonly links?: readonly BuildLinkView[];
+  readonly variant?: ReviewVariant;
 }
 
 export interface VerifyPromptOptions {
@@ -93,6 +101,29 @@ export interface VerifyPromptOptions {
   readonly verdicts?: readonly ReviewVerdictView[];
   readonly findings?: readonly FindingView[];
   readonly previous?: VerifyContextView | null;
+}
+
+export interface ResearchReportView {
+  readonly reportPath: string;
+  readonly summary: string;
+}
+
+export interface ResearchPromptOptions {
+  readonly followUp: 'spec' | 'review';
+  readonly findings?: readonly FindingView[];
+  readonly reworkReason?: string;
+  readonly agentSection?: string;
+}
+
+export interface ReproducePromptOptions {
+  readonly findings?: readonly FindingView[];
+  readonly reworkReason?: string;
+  readonly agentSection?: string;
+}
+
+export interface DocumentReviewPromptOptions {
+  readonly findings?: readonly FindingView[];
+  readonly agentSection?: string;
 }
 
 const choiceList = (values: readonly string[], fallback: string): string =>
@@ -153,7 +184,8 @@ export function planPrompt(
 ): string {
   const lines = [
     'You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.',
-    'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens.',
+    'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow.',
+    `Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.`,
     'Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.',
     `Choose stack only from this list: ${choiceList(options.stacks ?? [], '(none — omit stack)')}.`,
     `Choose reviewLens only from this list: ${choiceList(options.lenses ?? [], '(none — use general-purpose)')}.`,
@@ -185,7 +217,7 @@ export function planPrompt(
     '',
     'Call submit_plan with the plan; do not return it any other way.',
     '',
-    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer"}]}}',
+    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer","workflow":"feature-delivery"}]}}',
   );
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
@@ -196,7 +228,9 @@ export function buildPrompt(
   options: BuildPromptOptions = {},
 ): string {
   const lines = [
-    'You are the build agent for Intentra. Implement the task in the repository worktree.',
+    options.variant === 'quick-fix'
+      ? 'You are the build agent for Intentra. Make the smallest change that satisfies the task; do not refactor or extend beyond it.'
+      : 'You are the build agent for Intentra. Implement the task in the repository worktree.',
     'Return a commit, a diff summary and a link through job.diff_summary and job.link.',
     'Do not return file contents or logs: the centre stores statuses, metadata and summaries only.',
     '',
@@ -253,8 +287,14 @@ export function reviewPrompt(
   changedFiles: readonly ChangedFileView[],
   options: ReviewPromptOptions = {},
 ): string {
+  const opening =
+    options.variant === 'document'
+      ? 'Review the committed document against the task and its AC.'
+      : options.variant === 'test'
+        ? 'Review the committed tests against the task and its AC.'
+        : 'Review the change against the task and its AC.';
   const lines = [
-    `You are the review lens "${task.reviewLens}" for Intentra. Review the change against the task and its AC.`,
+    `You are the review lens "${task.reviewLens}" for Intentra. ${opening}`,
     'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
     'A changed verdict sends the intent back to build. Approve only when every previous blocking finding is answered.',
     '',
@@ -282,6 +322,93 @@ export function reviewPrompt(
     lines.push('', `## Previous verify\n${verifyContextLines(options.verify)}`);
   }
   lines.push('', `## Spec\n${specMd}`);
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+const taskPromptBody = (
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions,
+): string[] => {
+  const lines = [
+    `## Task ${task.id}: ${task.title}`,
+    task.spec,
+    '',
+    `## Acceptance criteria\n${task.acceptance.map((acId) => `- ${acId}`).join('\n')}`,
+    '',
+    `## Paths\n${task.paths.map((path) => `- ${path}`).join('\n')}`,
+  ];
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Review findings\n${findingLines(options.findings ?? [])}`,
+      '',
+      'The previous review rejected this task for these findings. Fix every blocking one.',
+    );
+  }
+  if (options.reworkReason !== undefined && options.reworkReason !== '') {
+    lines.push('', `## Human rework request\n${options.reworkReason}`);
+  }
+  lines.push('', `## Spec (context)\n${specMd}`);
+  return lines;
+};
+
+export function taskReproducePrompt(
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions = {},
+): string {
+  const lines = [
+    'You are the reproduce agent for Intentra. Reproduce the reported behaviour before anyone writes a fix.',
+    'Commit at least one file: a repro note or a failing test.',
+    'Do not implement the fix.',
+    'Return a summary of what you reproduced and where through job.result.',
+    ...taskPromptBody(task, specMd, options),
+  ];
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function testAuthoringPrompt(
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions = {},
+): string {
+  const lines = [
+    'You are the test author for Intentra. Write the tests this task names; do not change production code.',
+    'Every test must be able to fail: prove it against the current code or a stub before returning.',
+    'Return a commit and a diff summary through job.diff_summary and job.link.',
+    ...taskPromptBody(task, specMd, options),
+  ];
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function taskResearchPrompt(
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions = {},
+): string {
+  const lines = [
+    "You are the research agent for Intentra. Answer this task's question from the code and the repository, then write the report.",
+    "Write and commit exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today's date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.",
+    'End the result with a summary under 2 KB; that summary is stored with the task.',
+    'Change no other file.',
+    ...taskPromptBody(task, specMd, options),
+  ];
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function docsPrompt(
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions = {},
+): string {
+  const lines = [
+    'You are the documentation agent for Intentra. Write the documentation this task names and commit it.',
+    'Change only the files the task paths name; do not change product code.',
+    'An ADR is docs/adr/YYYY-MM-DD-topic.md with the heading # YYYY-MM-DD: Topic: the date is the decision date, there are no sequential numbers, two decisions made on one day get distinct topic slugs, and a reference uses the file name.',
+    'Return a summary of what you documented through job.result.',
+    ...taskPromptBody(task, specMd, options),
+  ];
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
 
@@ -339,6 +466,92 @@ export function verifyPrompt(
     '',
     'Return one entry per DoD row keyed by dodRowId; status is pass, fail or skipped.',
     'A skipped row leaves the stored status unchanged; do not echo testRef, output or file contents.',
+  );
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function researchPrompt(card: IntentCard, options: ResearchPromptOptions): string {
+  const lines = [
+    'You are the research agent for Intentra. Answer the question of this intent from the code and the repository, then write the report.',
+    'Write and commit exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today\'s date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.',
+    'End the result with a summary under 2 KB; that summary is stored with the intent.',
+    'Change no other file.',
+    '',
+    `## Intent card\n${cardLines(card)}`,
+  ];
+  lines.push(
+    '',
+    options.followUp === 'review'
+      ? 'The review stage reads the report.'
+      : 'The spec stage follows this audit.',
+  );
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Review findings\n${findingLines(options.findings ?? [])}`,
+      '',
+      'The previous review rejected the report for these findings. Fix every blocking one in the report.',
+    );
+  }
+  if (options.reworkReason !== undefined && options.reworkReason !== '') {
+    lines.push('', `## Human rework request\n${options.reworkReason}`);
+  }
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function reproducePrompt(card: IntentCard, options: ReproducePromptOptions = {}): string {
+  const lines = [
+    'You are the reproduce agent for Intentra. Reproduce the reported behaviour before anyone writes a fix.',
+    'Commit at least one file: a repro note or a failing test.',
+    'Do not implement the fix.',
+    'Return a summary of what you reproduced and where through job.result.',
+    '',
+    `## Intent card\n${cardLines(card)}`,
+  ];
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Review findings\n${findingLines(options.findings ?? [])}`,
+      '',
+      'The previous review rejected the reproduction for these findings. Fix every blocking one.',
+    );
+  }
+  if (options.reworkReason !== undefined && options.reworkReason !== '') {
+    lines.push('', `## Human rework request\n${options.reworkReason}`);
+  }
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function documentReviewPrompt(
+  card: IntentCard,
+  research: ResearchReportView,
+  changedFiles: readonly ChangedFileView[],
+  options: DocumentReviewPromptOptions = {},
+): string {
+  const lines = [
+    'You are the document reviewer for Intentra. Review the committed research report against the intent card.',
+    'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
+    'A changed verdict sends the intent back to the research stage. Approve only when the report answers the intent and every previous blocking finding.',
+    '',
+    `## Report\nPath: ${research.reportPath}\nSummary: ${research.summary}`,
+    '',
+    `## Changed files (path and line counts)\n${changedFileLines(changedFiles)}`,
+    '',
+    'The worktree holds the report; the list above is metadata.',
+  ];
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Previous review findings\n${findingLines(options.findings ?? [])}`,
+      '',
+      'Re-check each previous finding against the report. Do not report a finding that is fixed; report the ones that remain and any new blocking defect in the report.',
+    );
+  }
+  lines.push(
+    '',
+    `## Intent card\n${cardLines(card)}`,
+    '',
+    'The verdict is bound to the research report artifact.',
   );
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }

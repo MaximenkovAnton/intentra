@@ -1,9 +1,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { desc, eq } from 'drizzle-orm';
 import type { IntentCard, PlanTask } from '@intentra/contracts';
-import { buildPrompt, planPrompt, reviewPrompt, verifyPrompt } from '../src/orchestrator/prompts.js';
+import {
+  buildPrompt,
+  documentReviewPrompt,
+  docsPrompt,
+  planPrompt,
+  reproducePrompt,
+  researchPrompt,
+  reviewPrompt,
+  verifyPrompt,
+} from '../src/orchestrator/prompts.js';
 import {
   assembleFrontOfficePrompt,
+  discussionPrompt,
   frontOfficePrompt,
   specCriticPrompt,
   specWriterPrompt,
@@ -22,6 +32,7 @@ import { dodRows, intents, jobs, requirements, specs } from '../src/db/schema.js
 import { startVerify } from '../src/orchestrator/flow.js';
 import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
 import { createLogger } from '../src/logger.js';
+import { TASK_WORKFLOWS } from '../src/workflows/catalog.js';
 
 const TASK: PlanTask = {
   id: 'api',
@@ -34,6 +45,10 @@ const TASK: PlanTask = {
 };
 
 const CARD: IntentCard = {
+  kind: 'feature',
+  purpose: 'Ship a reviewed spec from a conversation.',
+  expectedOutcome: 'A spec with AC ids and a DoD row for every criterion.',
+  alternatives: ['write the spec by hand', 'skip the critic'],
   objective: 'Give a product owner a reviewed spec from a conversation.',
   users: ['product owner', 'engineer'],
   jobs: ['turn an intent into a spec', 'review the spec without a human'],
@@ -87,6 +102,55 @@ describe('prompt templates', () => {
     expect(prompt).toMatchSnapshot();
   });
 
+  it('renders a discussion prompt that answers the chat and submits no card', () => {
+    const prompt = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [
+        { role: 'assistant', body: 'What should the queue do?' },
+        { role: 'user', body: 'Which queue do we use?' },
+      ],
+      contextPack: PACK,
+    });
+    for (const token of [
+      'product_front_office',
+      'discussion mode',
+      'Answer the last user message.',
+      'under 6 KB',
+      'Which queue do we use?',
+    ]) {
+      expect(prompt).toContain(token);
+    }
+    expect(prompt).not.toContain('submit_intent_card');
+    expect(prompt).toContain('### Decisions');
+  });
+
+  it('renders the four new card fields in the front-office prompt', () => {
+    const prompt = frontOfficePrompt({
+      title: 'Fix the endpoint',
+      statement: 'The endpoint returns 500',
+      messages: [],
+      contextPack: PACK,
+      previousCard: {
+        ...CARD,
+        kind: 'bugfix',
+        purpose: 'Ship the fix',
+        expectedOutcome: 'No 500',
+        alternatives: ['patch', 'rewrite'],
+      },
+    });
+    for (const token of ['"kind"', '"purpose"', '"expectedOutcome"', '"alternatives"']) {
+      expect(prompt).toContain(token);
+    }
+    for (const kind of ['feature', 'bugfix', 'quick-fix', 'research', 'project-setup']) {
+      expect(prompt).toContain(kind);
+    }
+    expect(prompt).toContain('Kind: bugfix');
+    expect(prompt).toContain('Purpose: Ship the fix');
+    expect(prompt).toContain('Expected outcome: No 500');
+    expect(prompt).toContain('Alternatives: patch; rewrite');
+  });
+
   it('renders the spec writer prompt from an intent card and revises the previous spec', () => {
     const prompt = specWriterPrompt({
       card: CARD,
@@ -115,6 +179,47 @@ describe('prompt templates', () => {
     expect(prompt).toContain('(assumption: the user did not answer in time, the default was applied)');
     expect(prompt).toContain('Which docs source wins? -> Keep docs/ for this diff');
     expect(prompt).toMatchSnapshot();
+  });
+
+  it('omits the previous investigation when the intent has none', () => {
+    const prompt = specWriterPrompt({ card: CARD, acceptedDecisions: [], contextPack: PACK });
+    expect(prompt).toContain('## Previous spec');
+    expect(prompt).not.toContain('## Previous investigation');
+  });
+
+  it('builds the research, reproduce and document review prompts', () => {
+    const research = researchPrompt(CARD, { followUp: 'review' });
+    expect(research).toContain('You are the research agent for Intentra.');
+    expect(research).toContain('docs/research/YYYY-MM-DD-<slug>.md');
+    expect(research).toContain('The review stage reads the report.');
+    expect(researchPrompt(CARD, { followUp: 'spec' })).toContain('The spec stage follows this audit.');
+
+    const reproduce = reproducePrompt(CARD);
+    expect(reproduce).toContain('You are the reproduce agent for Intentra.');
+    expect(reproduce).toContain('Commit at least one file: a repro note or a failing test.');
+    expect(reproduce).toContain('Do not implement the fix.');
+
+    const review = documentReviewPrompt(
+      CARD,
+      {
+        reportPath: 'docs/research/2026-12-04-intent-pipelines.md',
+        summary: 'The catalog routes intents by card kind.',
+      },
+      [{ path: 'docs/research/2026-12-04-intent-pipelines.md', additions: 40, deletions: 0 }],
+    );
+    expect(review).toContain('You are the document reviewer for Intentra.');
+    expect(review).toContain('## Report');
+    expect(review).toContain('Path: docs/research/2026-12-04-intent-pipelines.md');
+    expect(review).toContain('The catalog routes intents by card kind.');
+    expect(review).toContain('The verdict is bound to the research report artifact.');
+  });
+
+  it('tells the documentation agent the date-based ADR naming rule', () => {
+    const prompt = docsPrompt(TASK, '# Spec');
+    expect(prompt).toContain('docs/adr/YYYY-MM-DD-topic.md');
+    expect(prompt).toContain('# YYYY-MM-DD: Topic');
+    expect(prompt).toContain('no sequential numbers');
+    expect(prompt).toContain('a reference uses the file name');
   });
 
   it('renders the spec critic prompt bound to the spec sha', () => {
@@ -221,6 +326,39 @@ describe('prompt templates', () => {
     expect(prompt).toContain('commit abc1234');
     expect(prompt).toContain('## Human rework request');
     expect(prompt).toContain('The phone header still overlaps the content');
+  });
+
+  it('quick-fix build keeps the change minimal', () => {
+    const prompt = buildPrompt(TASK, '# Spec', { variant: 'quick-fix' });
+    expect(
+      prompt.startsWith(
+        'You are the build agent for Intentra. Make the smallest change that satisfies the task; do not refactor or extend beyond it.',
+      ),
+    ).toBe(true);
+    expect(prompt).not.toContain('Implement the task in the repository worktree');
+    expect(buildPrompt(TASK, '# Spec').startsWith('You are the build agent for Intentra.')).toBe(true);
+  });
+
+  it('review variant switches the document and test texts', () => {
+    const files = [{ path: 'docs/research/2026-12-04-task-workflows.md', additions: 1, deletions: 0 }];
+    expect(reviewPrompt(TASK, '# Spec', files, { variant: 'document' })).toContain(
+      'Review the committed document against the task and its AC.',
+    );
+    expect(reviewPrompt(TASK, '# Spec', files, { variant: 'test' })).toContain(
+      'Review the committed tests against the task and its AC.',
+    );
+    expect(reviewPrompt(TASK, '# Spec', files)).toContain(
+      'Review the change against the task and its AC.',
+    );
+  });
+
+  it('asks the planner for a task workflow from the catalog', () => {
+    const prompt = planPrompt('# Spec', ['AC-1']);
+    expect(prompt).toContain(
+      'Choose workflow only from this list: feature-delivery, quick-fix, bugfix, test-authoring, research, docs.',
+    );
+    expect(prompt).toContain('"workflow":"feature-delivery"');
+    expect(prompt).toContain(TASK_WORKFLOWS.map((item) => item.id).join(', '));
   });
 
   it('plan revises the previous plan with its findings', () => {

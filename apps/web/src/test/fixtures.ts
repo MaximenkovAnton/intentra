@@ -1,4 +1,14 @@
-import type { Agent, Runner, RunnerDetail, RunnerSummary, Skill } from "../api/types"
+import type {
+  Agent,
+  Plan,
+  PlanTask,
+  Runner,
+  RunnerDetail,
+  RunnerSummary,
+  Skill,
+  WorkflowList,
+  WorkflowStage,
+} from "../api/types"
 
 export const userId = "00000000-0000-4000-8000-000000000002"
 export const projectId = "00000000-0000-4000-8000-000000000001"
@@ -131,6 +141,7 @@ export const intentDetail = {
     title: "Хранить интенты",
     statement: "Нужно хранить интенты и их историю.",
     status: "clarifying",
+    workflowId: "delivery",
     createdBy: userId,
     createdAt: "2026-01-01T00:00:00.000Z",
     acceptedAt: null,
@@ -197,6 +208,8 @@ export const emptyEvidence = {
   stages: [],
   jobs: [],
   gates: [],
+  acceptance: null,
+  research: null,
   metrics: emptyMetrics,
 }
 
@@ -604,7 +617,7 @@ export const planWithTasks = {
       acceptance: ["AC-1"],
       reviewLens: "test-reviewer",
       stack: "typescript",
-      workflow: "frontend",
+      workflow: "feature-delivery",
     },
   ],
 }
@@ -695,4 +708,211 @@ export const intentMemory = {
       createdAt: "2026-11-26T10:00:00.000Z",
     },
   ],
+}
+
+const workflowStage = (kind: WorkflowStage["kind"], title: string): WorkflowStage => ({
+  id: kind,
+  kind,
+  title,
+})
+
+export const workflowList: WorkflowList = {
+  items: [
+    {
+      id: "delivery",
+      title: "Delivery",
+      scope: "intent" as const,
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("spec", "Spec"),
+        workflowStage("spec_critic", "Spec review"),
+        workflowStage("plan", "Plan"),
+        workflowStage("build", "Build"),
+        workflowStage("review", "Review"),
+        workflowStage("verify", "Verify"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "quick-fix",
+      title: "Quick fix",
+      scope: "intent" as const,
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("spec", "Spec"),
+        workflowStage("plan", "Plan"),
+        workflowStage("build", "Build"),
+        workflowStage("review", "Review"),
+        workflowStage("verify", "Verify"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "bugfix",
+      title: "Bugfix",
+      scope: "intent" as const,
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("reproduce", "Reproduce"),
+        workflowStage("spec", "Spec"),
+        workflowStage("plan", "Plan"),
+        workflowStage("build", "Build"),
+        workflowStage("review", "Review"),
+        workflowStage("verify", "Verify"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "project-setup",
+      title: "Project setup",
+      scope: "intent" as const,
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("research", "Research"),
+        workflowStage("spec", "Spec"),
+        workflowStage("plan", "Plan"),
+        workflowStage("build", "Build"),
+        workflowStage("review", "Review"),
+        workflowStage("verify", "Verify"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "research",
+      title: "Research",
+      scope: "intent" as const,
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("research", "Research"),
+        workflowStage("review", "Review"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "feature-delivery",
+      title: "Feature delivery",
+      scope: "task" as const,
+      stages: [workflowStage("build", "Build")],
+    },
+    {
+      id: "quick-fix",
+      title: "Quick fix",
+      scope: "task" as const,
+      stages: [workflowStage("build", "Build")],
+    },
+    {
+      id: "bugfix",
+      title: "Bugfix",
+      scope: "task" as const,
+      stages: [workflowStage("reproduce", "Reproduce"), workflowStage("build", "Build")],
+    },
+    {
+      id: "test-authoring",
+      title: "Test authoring",
+      scope: "task" as const,
+      stages: [workflowStage("tests", "Tests")],
+    },
+    {
+      id: "research",
+      title: "Research",
+      scope: "task" as const,
+      stages: [workflowStage("research", "Research")],
+    },
+    {
+      id: "docs",
+      title: "Docs",
+      scope: "task" as const,
+      stages: [workflowStage("docs", "Docs")],
+    },
+  ],
+}
+
+const planTaskBase: PlanTask = {
+  id: "web-ui",
+  title: "Web UI",
+  spec: "Все экраны §10.",
+  dependsOn: [],
+  paths: ["apps/web/src"],
+  acceptance: ["AC-1"],
+  reviewLens: "test-reviewer",
+  stack: "typescript",
+  workflow: "feature-delivery",
+}
+
+const planTask = (overrides: Partial<PlanTask> & Pick<PlanTask, "id" | "title">): PlanTask => ({
+  ...planTaskBase,
+  ...overrides,
+})
+
+export const mixedWorkflowPlan: Plan = {
+  tasks: [
+    planTask({ id: "bug-1", title: "Исправить ошибку", workflow: "bugfix" }),
+    planTask({ id: "test-1", title: "Написать тесты", workflow: "test-authoring" }),
+    planTask({ id: "research-1", title: "Исследовать", workflow: "research" }),
+    planTask({ id: "docs-1", title: "Описать", workflow: "docs" }),
+  ],
+}
+
+export const researchTaskId = "research-task"
+
+export const researchTaskPlan: Plan = {
+  tasks: [
+    planTask({
+      id: researchTaskId,
+      title: "Исследовать веб-поверхности",
+      paths: ["docs/research"],
+      acceptance: [],
+      workflow: "research",
+    }),
+  ],
+}
+
+export const researchTaskJob = {
+  id: "00000000-0000-4000-8000-000000000040",
+  intentId,
+  stageId: null,
+  runnerId,
+  runtime: "dsh",
+  status: "succeeded",
+  payload: { kind: "research", taskId: researchTaskId },
+  result: {
+    link: "https://github.com/acme/repo/blob/main/docs/research/2026-12-05-web-surfaces.md",
+    diffSummary: {
+      files: 1,
+      additions: 10,
+      deletions: 0,
+      entries: [
+        {
+          path: "docs/research/2026-12-05-web-surfaces.md",
+          status: "A",
+          additions: 10,
+          deletions: 0,
+          binary: false,
+        },
+      ],
+    },
+  },
+  leaseUntil: null,
+  attempt: 1,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  startedAt: "2026-01-01T00:01:00.000Z",
+  finishedAt: "2026-01-01T00:02:00.000Z",
+}
+
+export const researchTaskEvidence = {
+  ...emptyEvidence,
+  jobs: [researchTaskJob],
+}
+
+export const researchAcceptanceEvidence = {
+  ...emptyEvidence,
+  acceptance: null,
+  research: {
+    summary: "Отчёт о веб-поверхностях",
+    reportPath: "docs/research/2026-12-05-web-surfaces.md",
+    files: ["apps/web/src/pages/IntentOfficePage.tsx"],
+    branch: "feat/orchestrator-pipelines",
+    commit: "abcdef1234567890",
+    prUrl: null,
+  },
 }

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import type { Page, Route } from "@playwright/test"
+import { workflowList } from "./support/pulse"
 
 const userId = "00000000-0000-4000-8000-000000000002"
 const projectId = "00000000-0000-4000-8000-000000000001"
@@ -219,6 +220,7 @@ const installApi = async (
   }
 
   await page.route("**/favicon.ico", (route) => route.fulfill({ status: 204, body: "" }))
+  await page.route("**/api/workflows", (route) => json(route, workflowList))
   await page.route(/\/api\/events(\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,

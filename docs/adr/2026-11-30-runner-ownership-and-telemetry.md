@@ -1,8 +1,8 @@
-# ADR-0011 — Runner ownership and telemetry
+# 2026-11-30: Runner ownership and telemetry
 
 - Status: accepted
 - Date: 2026-11-30
-- Extends ADR-0003 (read models) and ADR-0005 (one request per surface); supersedes neither.
+- Extends 2026-11-27-read-model-contracts.md (read models) and 2026-11-27-pulse-screen-data-flow.md (one request per surface); supersedes neither.
 
 ## Context
 

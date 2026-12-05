@@ -1,10 +1,10 @@
-# ADR-0007 — Notification channels
+# 2026-11-28: Notification channels
 
 Status: accepted
 
-Amended by: ADR-0011 (the settings surface only — decision 8; all delivery decisions stand).
+Amended by: 2026-11-30-notification-settings-page.md (the settings surface only — decision 8; all delivery decisions stand).
 
-File: `docs/adr/0007-notification-channels.md`
+File: `docs/adr/2026-11-28-notification-channels.md`
 
 ## Rollback
 
@@ -22,7 +22,7 @@ push from the generated VAPID pair, leaves Telegram and email unavailable, and t
 
 ## Context
 
-ADR-0006 shipped a durable in-app inbox: one row per produced decision, four `NotificationKind`
+2026-11-28-in-app-notifications.md shipped a durable in-app inbox: one row per produced decision, four `NotificationKind`
 values, a recipient matrix and a recipient-addressed user SSE stream. That inbox answers "what
 happened" but reaches a user only while a tab is open, and its `notification_preferences` carried
 one switch, `in_app_enabled`, written by SQL only. The UX overhaul asks for three out-of-band
@@ -55,7 +55,7 @@ must stay inside the existing one-origin deployment without a broker, and must s
 
    *Cost of the rejected option:* reusing the memory `OutboxWorker` would add no table, but its
    `OutboxPayloadSchema` is memory-only and the two failure domains would share one queue; a
-   second inbox was rejected because ADR-0006 owns the notification row and the recipient matrix.
+   second inbox was rejected because 2026-11-28-in-app-notifications.md owns the notification row and the recipient matrix.
 
 2. **The matrix is three additive columns.** `notification_preferences` gains `push_enabled`
    (`true`), `telegram_enabled` (`false`) and `email_enabled` (`false`); `in_app_enabled` stays
@@ -167,7 +167,7 @@ must stay inside the existing one-origin deployment without a broker, and must s
 
 Send inline and block the request on the provider — violates the request latency and failure
 isolation; per-channel preference tables — three homes for one matrix; a second inbox —
-contradicts ADR-0006; `404` for expired or replayed Telegram codes — the Bot API retries non-2xx
+contradicts 2026-11-28-in-app-notifications.md; `404` for expired or replayed Telegram codes — the Bot API retries non-2xx
 for hours; a session-based unsubscribe — the mail link must work without login; a plaintext code —
 the hash-only requirement; a Strategy per kind × channel — one pure builder plus one `if` per
 transport is smaller and testable.

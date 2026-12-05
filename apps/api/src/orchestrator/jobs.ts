@@ -6,6 +6,7 @@ import {
   type FindingStatus,
   type JobPayload,
   type StageKind,
+  type WorkflowId,
 } from '@intentra/contracts';
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
@@ -15,10 +16,12 @@ import {
   intents,
   jobs,
   stages,
+  taskRuns,
   type FindingRow,
   type IntentRow,
   type JobRow,
   type StageRow,
+  type TaskRunRow,
 } from '../db/schema.js';
 
 export interface OrchestratorDeps {
@@ -138,7 +141,7 @@ export async function finishStageRow(
 export async function insertJob(
   executor: InsertExecutor,
   intent: IntentRow,
-  stage: StageRow,
+  stage: StageRow | null,
   payload: JobPayload,
   now: Date,
 ): Promise<JobRow> {
@@ -146,7 +149,7 @@ export async function insertJob(
     .insert(jobs)
     .values({
       intentId: intent.id,
-      stageId: stage.id,
+      stageId: stage?.id ?? null,
       runtime: 'auto',
       status: 'queued',
       payload: JobPayloadSchema.parse(payload),
@@ -155,6 +158,107 @@ export async function insertJob(
     .returning();
   if (!job) throw new Error('job insert returned no row');
   return job;
+}
+
+export interface NewTaskRun {
+  readonly taskId: string;
+  readonly workflowId: WorkflowId;
+  readonly stageKind: StageKind;
+  readonly ordinal: number;
+  readonly attempt: number;
+  readonly jobId: string;
+}
+
+export async function insertTaskRun(
+  executor: InsertExecutor,
+  intentId: string,
+  run: NewTaskRun,
+  now: Date,
+): Promise<TaskRunRow> {
+  const [row] = await executor
+    .insert(taskRuns)
+    .values({
+      intentId,
+      taskId: run.taskId,
+      workflowId: run.workflowId,
+      stageKind: run.stageKind,
+      ordinal: run.ordinal,
+      attempt: run.attempt,
+      status: 'running',
+      jobId: run.jobId,
+      createdAt: now,
+    })
+    .returning();
+  if (!row) throw new Error('task run insert returned no row');
+  return row;
+}
+
+export async function finishTaskRun(
+  executor: QueryExecutor,
+  runId: string,
+  status: 'succeeded' | 'failed' | 'cancelled',
+  now: Date,
+): Promise<void> {
+  await executor
+    .update(taskRuns)
+    .set({ status, finishedAt: now })
+    .where(and(eq(taskRuns.id, runId), inArray(taskRuns.status, ['pending', 'running'])));
+}
+
+export async function failTaskRunsForJobs(
+  executor: QueryExecutor,
+  jobIds: readonly string[],
+  status: 'failed' | 'cancelled',
+  now: Date,
+): Promise<void> {
+  if (jobIds.length === 0) return;
+  await executor
+    .update(taskRuns)
+    .set({ status, finishedAt: now })
+    .where(and(inArray(taskRuns.jobId, [...jobIds]), inArray(taskRuns.status, ['pending', 'running'])));
+}
+
+export async function taskRunsOfStage(
+  executor: QueryExecutor,
+  stageId: string,
+): Promise<readonly TaskRunRow[]> {
+  const rows = await executor
+    .select({ run: taskRuns })
+    .from(taskRuns)
+    .innerJoin(jobs, eq(jobs.id, taskRuns.jobId))
+    .where(eq(jobs.stageId, stageId));
+  return rows.map((row) => row.run);
+}
+
+export async function taskRunOfJob(executor: QueryExecutor, jobId: string): Promise<TaskRunRow | null> {
+  const [row] = await executor.select().from(taskRuns).where(eq(taskRuns.jobId, jobId)).limit(1);
+  return row ?? null;
+}
+
+export async function activeBuildStage(
+  executor: QueryExecutor,
+  intentId: string,
+): Promise<StageRow | null> {
+  const [row] = await executor
+    .select()
+    .from(stages)
+    .where(
+      and(
+        eq(stages.intentId, intentId),
+        eq(stages.kind, 'build'),
+        inArray(stages.status, ['pending', 'running']),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+export async function countBuildStages(executor: QueryExecutor, intentId: string): Promise<number> {
+  const [row] = await executor
+    .select({ value: sql<number>`count(*)` })
+    .from(stages)
+    .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'build')));
+  return Number(row?.value ?? 0);
 }
 
 export async function enqueueJob(
@@ -169,19 +273,18 @@ export async function enqueueJob(
 }
 
 async function isTaskReady(deps: OrchestratorDeps, job: JobRow, payload: JobPayload): Promise<boolean> {
-  if (payload.kind !== 'build' || payload.dependsOn.length === 0 || job.stageId === null) return true;
-  const siblings = await deps.db
-    .select({ payload: jobs.payload, status: jobs.status })
-    .from(jobs)
-    .where(eq(jobs.stageId, job.stageId));
-  const statusByTask = new Map<string, string>();
-  for (const sibling of siblings) {
-    const parsed = JobPayloadSchema.safeParse(sibling.payload);
-    if (parsed.success && parsed.data.taskId !== undefined) {
-      statusByTask.set(parsed.data.taskId, sibling.status);
-    }
+  if (payload.taskId === undefined || payload.dependsOn.length === 0 || job.stageId === null) return true;
+  const runs = await taskRunsOfStage(deps.db, job.stageId);
+  const byTask = new Map<string, TaskRunRow[]>();
+  for (const run of runs) {
+    const group = byTask.get(run.taskId);
+    if (group === undefined) byTask.set(run.taskId, [run]);
+    else group.push(run);
   }
-  return payload.dependsOn.every((taskId) => statusByTask.get(taskId) === 'succeeded');
+  return payload.dependsOn.every((taskId) => {
+    const group = byTask.get(taskId);
+    return group === undefined || group.every((run) => run.status === 'succeeded');
+  });
 }
 
 export async function nextQueuedJob(
@@ -308,12 +411,14 @@ export async function finishJob(
   return updated;
 }
 
-async function failStageForJob(deps: OrchestratorDeps, job: JobRow, error: string): Promise<void> {
+export async function failStageForJob(deps: OrchestratorDeps, job: JobRow, error: string): Promise<void> {
   const stage = await loadStage(deps.db, job.stageId);
   if (!stage || (stage.status !== 'running' && stage.status !== 'pending')) return;
   const intent = await loadIntent(deps.db, job.intentId);
   if (!intent) return;
+  const now = deps.now();
   await finishStageRow(deps, intent, stage, 'failed', error);
+  await failTaskRunsForJobs(deps.db, [job.id], 'failed', now);
   // A failed stage has no one to finish its other jobs, and a queued job from a failed stage would
   // still be offered to a runner and then ignored: cancel the remaining siblings with it.
   await cancelStageJobs(deps, intent, stage.id);
@@ -402,35 +507,55 @@ export async function requeueRunnerJobs(
   return requeued;
 }
 
-export async function cancelIntentJobs(
-  deps: OrchestratorDeps,
-  intent: IntentRow,
-  reason = 'intent cancelled',
-): Promise<readonly JobRow[]> {
-  const now = deps.now();
-  const running = await deps.db
+export interface CancelledWork {
+  readonly jobs: readonly JobRow[];
+  readonly stages: readonly StageRow[];
+}
+
+export async function cancelActiveWork(
+  executor: QueryExecutor,
+  intentId: string,
+  now: Date,
+): Promise<CancelledWork> {
+  const running = await executor
     .select()
     .from(jobs)
-    .where(and(eq(jobs.intentId, intent.id), inArray(jobs.status, ['queued', 'offered', 'running'])));
+    .where(and(eq(jobs.intentId, intentId), inArray(jobs.status, ['queued', 'offered', 'running'])));
   const cancelled: JobRow[] = [];
   for (const job of running) {
-    const [updated] = await deps.db
+    const [updated] = await executor
       .update(jobs)
       .set({ status: 'cancelled', finishedAt: now, leaseUntil: null })
       .where(and(eq(jobs.id, job.id), inArray(jobs.status, ['queued', 'offered', 'running'])))
       .returning();
     if (!updated) continue;
     cancelled.push(updated);
-    publishJob(deps, intent, updated);
-    releaseClaim(deps, updated, reason);
   }
-  const stageRows = await deps.db
+  await failTaskRunsForJobs(
+    executor,
+    cancelled.map((job) => job.id),
+    'cancelled',
+    now,
+  );
+  const cancelledStages = await executor
     .update(stages)
     .set({ status: 'cancelled', finishedAt: now })
-    .where(and(eq(stages.intentId, intent.id), inArray(stages.status, ['pending', 'running'])))
+    .where(and(eq(stages.intentId, intentId), inArray(stages.status, ['pending', 'running'])))
     .returning();
-  for (const stage of stageRows) publishStage(deps, intent, stage);
-  return cancelled;
+  return { jobs: cancelled, stages: cancelledStages };
+}
+
+export function publishCancelledWork(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  work: CancelledWork,
+  reason: string,
+): void {
+  for (const job of work.jobs) {
+    publishJob(deps, intent, job);
+    releaseClaim(deps, job, reason);
+  }
+  for (const stage of work.stages) publishStage(deps, intent, stage);
 }
 
 export async function cancelStageJobs(
@@ -444,6 +569,12 @@ export async function cancelStageJobs(
     .set({ status: 'cancelled', finishedAt: now, leaseUntil: null })
     .where(and(eq(jobs.stageId, stageId), inArray(jobs.status, ['queued', 'offered', 'running'])))
     .returning();
+  await failTaskRunsForJobs(
+    deps.db,
+    rows.map((job) => job.id),
+    'cancelled',
+    now,
+  );
   for (const job of rows) {
     publishJob(deps, intent, job);
     releaseClaim(deps, job, 'stage cancelled');
@@ -461,6 +592,26 @@ export async function updateJobPayload(
     .set({ payload: JobPayloadSchema.parse(payload) })
     .where(eq(jobs.id, jobId));
 }
+
+// A requeued job is handed to the same agent again; without the reason it repeats the result the
+// centre just rejected. The note is appended to the prompt the agent will read next attempt. Read
+// the row back first: the caller may have just replaced the prompt with stage context.
+export const retryOrBlock = async (
+  deps: OrchestratorDeps,
+  job: JobRow,
+  reason: string,
+): Promise<void> => {
+  const [current] = await deps.db.select().from(jobs).where(eq(jobs.id, job.id)).limit(1);
+  const payload = jobPayloadOf(current ?? job);
+  const note = [
+    '## Previous attempt',
+    reason,
+    '',
+    'The previous run did not complete this stage. Fix this cause before returning; do not repeat the same result.',
+  ].join('\n');
+  await updateJobPayload(deps, job.id, { ...payload, prompt: `${payload.prompt}\n\n${note}` });
+  await requeueJob(deps, job, deps.now(), reason);
+};
 
 export const isRunnerSeqNew = (job: JobRow, seq: number): boolean =>
   job.runnerSeq === null || job.runnerSeq < seq;

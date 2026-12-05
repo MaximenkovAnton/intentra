@@ -518,5 +518,14 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     const current = await pack();
     expect(current.text).toContain('AC-DRAFT');
     expect(current.text).not.toContain('AC-DONE');
+
+    for (const stage of ['discuss', 'research', 'reproduce'] satisfies MemoryStage[]) {
+      expect((await pack(stage)).text).not.toContain('AC-');
+    }
+    for (const stage of ['tests', 'docs'] satisfies MemoryStage[]) {
+      const stagePack = await pack(stage);
+      expect(stagePack.text).toContain('AC-DONE');
+      expect(stagePack.text).not.toContain('AC-DRAFT');
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -741,5 +742,240 @@ describe.skipIf(!hasDatabase)('migration client', () => {
     } finally {
       await pool.end();
     }
+  });
+});
+
+const workflowModelTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0012_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0012_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const workflowModelUpSql = (): string => readFileSync(join(drizzleDir, `${workflowModelTag()}.sql`), 'utf8');
+
+const taskRunColumns = async (
+  pool: MigrationPool,
+): Promise<CatalogueColumn[]> => {
+  const result = await pool.query<CatalogueColumn>(
+    `select column_name, udt_name, is_nullable, column_default
+       from information_schema.columns
+      where table_schema = 'public' and table_name = 'task_runs'
+      order by ordinal_position`,
+  );
+  return result.rows;
+};
+
+const workflowColumn = async (
+  pool: MigrationPool,
+): Promise<{ udt_name: string; is_nullable: string; column_default: string | null } | undefined> => {
+  const result = await pool.query<{ udt_name: string; is_nullable: string; column_default: string | null }>(
+    `select udt_name, is_nullable, column_default
+       from information_schema.columns
+      where table_schema = 'public' and table_name = 'intents' and column_name = 'workflow_id'`,
+  );
+  return result.rows[0];
+};
+
+const sqlStateOf = async (run: () => Promise<unknown>): Promise<string> => {
+  try {
+    await run();
+    return 'no error';
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error) {
+      const { code } = error as { code?: unknown };
+      return typeof code === 'string' ? code : 'unknown';
+    }
+    return 'unknown';
+  }
+};
+
+const firstId = async (pool: MigrationPool, sql: string, params: unknown[]): Promise<string> => {
+  const result = await pool.query<{ id: string }>(sql, params);
+  const id = result.rows[0]?.id;
+  if (id === undefined) throw new Error('insert returned no row');
+  return id;
+};
+
+describe.skipIf(!hasDatabase)('workflow model migration', () => {
+  it('creates intents.workflow_id and the task_runs table on a fresh database', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      expect(await workflowColumn(pool)).toEqual({
+        udt_name: 'text',
+        is_nullable: 'YES',
+        column_default: null,
+      });
+      expect(
+        (await taskRunColumns(pool)).map(
+          (column) =>
+            `${column.column_name} ${column.udt_name} ${column.is_nullable} ${column.column_default ?? '(none)'}`,
+        ),
+      ).toEqual([
+        'id uuid NO gen_random_uuid()',
+        'intent_id uuid NO (none)',
+        'task_id text NO (none)',
+        'workflow_id text NO (none)',
+        'stage_kind text NO (none)',
+        'ordinal int4 NO (none)',
+        'attempt int4 NO 0',
+        "status text NO 'pending'::text",
+        'job_id uuid YES (none)',
+        'created_at timestamptz NO now()',
+        'finished_at timestamptz YES (none)',
+      ]);
+
+      const foreignKeys = await pool.query<{ conname: string; confdeltype: string }>(
+        `select conname, confdeltype::text as confdeltype
+           from pg_constraint
+          where contype = 'f' and conrelid = 'public.task_runs'::regclass
+          order by conname`,
+      );
+      expect(foreignKeys.rows).toEqual([
+        { conname: 'task_runs_intent_id_intents_id_fk', confdeltype: 'c' },
+        { conname: 'task_runs_job_id_jobs_id_fk', confdeltype: 'n' },
+      ]);
+
+      const indexes = await pool.query<IndexRow>(
+        `select indexname, indexdef from pg_indexes
+          where schemaname = 'public' and tablename = 'task_runs'
+          order by indexname`,
+      );
+      expect(indexes.rows.map((row) => row.indexname)).toEqual([
+        'task_runs_intent_task_stage_attempt_uq',
+        'task_runs_job_id_idx',
+        'task_runs_pkey',
+      ]);
+      const byName = new Map(indexes.rows.map((row) => [row.indexname, row.indexdef]));
+      expect(byName.get('task_runs_intent_task_stage_attempt_uq')).toContain('CREATE UNIQUE INDEX');
+      expect(byName.get('task_runs_intent_task_stage_attempt_uq')).toContain(
+        '(intent_id, task_id, stage_kind, attempt)',
+      );
+      expect(byName.get('task_runs_job_id_idx')).toContain('(job_id)');
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('drops and recreates the workflow model with the rollback file', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      const upSql = workflowModelUpSql();
+      const up = upStatements(upSql);
+      expect(up[0]).toBe("SET lock_timeout = '10s';");
+      expect(upSql).toContain(
+        '-- Rollout order: migration, api, web, runner binaries; an old runner fails intake (retry, then block).',
+      );
+      expect(upSql.indexOf('CREATE TABLE "task_runs"')).toBeLessThan(
+        upSql.indexOf('UPDATE "intents" SET "workflow_id" = \'delivery\''),
+      );
+
+      const downSql = readFileSync(
+        join(drizzleDir, 'rollback', '0012_workflow_model.down.sql'),
+        'utf8',
+      );
+      expect(downSql.trim()).toBe(
+        [
+          "SET lock_timeout = '10s';",
+          'DROP TABLE IF EXISTS "task_runs";',
+          'ALTER TABLE "intents" DROP COLUMN IF EXISTS "workflow_id";',
+        ].join('\n'),
+      );
+
+      for (const statement of downStatements(downSql)) await pool.query(statement);
+      expect(await tableExists(pool, 'task_runs')).toBe(false);
+      expect(await workflowColumn(pool)).toBeUndefined();
+
+      for (const statement of up) await pool.query(statement);
+      expect(await tableExists(pool, 'task_runs')).toBe(true);
+      expect((await workflowColumn(pool))?.udt_name).toBe('text');
+
+      const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+        entries: { tag: string }[];
+      };
+      expect(journal.entries.some((entry) => /^0012_/.test(entry.tag))).toBe(true);
+      expect(existsSync(join(drizzleDir, 'meta', '0012_snapshot.json'))).toBe(true);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('enforces one task run per task stage attempt', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      const userId = await firstId(
+        pool,
+        `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
+        [`subject-${randomUUID()}`, `${randomUUID()}@example.com`, 'Task run'],
+      );
+      const projectId = await firstId(
+        pool,
+        `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
+        [`key-${randomUUID().slice(0, 8)}`, 'Task run project', userId],
+      );
+      const intentId = await firstId(
+        pool,
+        `insert into intents (project_id, title, statement, created_by) values ($1, $2, $3, $4) returning id`,
+        [projectId, 'Task runs', 'One row per task stage attempt', userId],
+      );
+      const insert = (attempt: number): Promise<unknown> =>
+        pool.query(
+          `insert into task_runs (intent_id, task_id, workflow_id, stage_kind, ordinal, attempt)
+           values ($1, 'api', 'bugfix', 'build', 1, $2)`,
+          [intentId, attempt],
+        );
+      await insert(0);
+      expect(await sqlStateOf(() => insert(0))).toBe('23505');
+      await insert(1);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('backfills existing intents with the delivery workflow', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      const downSql = readFileSync(
+        join(drizzleDir, 'rollback', '0012_workflow_model.down.sql'),
+        'utf8',
+      );
+      for (const statement of downStatements(downSql)) await pool.query(statement);
+      const userId = await firstId(
+        pool,
+        `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
+        [`subject-${randomUUID()}`, `${randomUUID()}@example.com`, 'Backfill'],
+      );
+      const projectId = await firstId(
+        pool,
+        `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
+        [`key-${randomUUID().slice(0, 8)}`, 'Backfill project', userId],
+      );
+      const intentId = await firstId(
+        pool,
+        `insert into intents (project_id, title, statement, created_by) values ($1, $2, $3, $4) returning id`,
+        [projectId, 'Pre-change intent', 'The row predates the workflow column', userId],
+      );
+      for (const statement of upStatements(workflowModelUpSql())) await pool.query(statement);
+      const row = await pool.query<{ workflow_id: string | null }>(
+        `select workflow_id from intents where id = $1`,
+        [intentId],
+      );
+      expect(row.rows[0]?.workflow_id).toBe('delivery');
+      for (const statement of downStatements(downSql)) await pool.query(statement);
+      expect(await workflowColumn(pool)).toBeUndefined();
+      for (const statement of upStatements(workflowModelUpSql())) await pool.query(statement);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('records the rollout order in the workflow-model migration', async () => {
+    const upSql = workflowModelUpSql();
+    expect(upSql).toContain(
+      '-- Rollout order: migration, api, web, runner binaries; an old runner fails intake (retry, then block).',
+    );
+    expect(upStatements(upSql)[0]).toBe("SET lock_timeout = '10s';");
   });
 });

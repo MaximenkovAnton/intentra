@@ -11,6 +11,7 @@ import {
   IntentStatusSchema,
   JobPayloadSchema,
   RegisterRunnerInputSchema,
+  ResearchAcceptanceSchema,
   UpdateProjectInputSchema,
 } from '../src/index.js';
 
@@ -136,6 +137,7 @@ describe('front office contracts', () => {
     title: 'Хранить интенты',
     statement: 'Нужно хранить интенты.',
     status: 'clarifying' as const,
+    workflowId: null,
     createdBy: id,
     createdAt: '2026-01-01T00:00:00.000Z',
     acceptedAt: null,
@@ -203,5 +205,25 @@ describe('front office contracts', () => {
     expect(
       AnswerIntentInputSchema.safeParse({ escalationId: id, customAnswer: '   ' }).success,
     ).toBe(false);
+  });
+});
+
+describe('evidence contract', () => {
+  const research = {
+    summary: 'The catalog routes intents by card kind.',
+    reportPath: 'docs/research/2026-12-04-intent-pipelines.md',
+    files: ['docs/research/2026-12-04-intent-pipelines.md'],
+    branch: 'intentra/orchestrator-pipelines',
+    commit: 'abc1234',
+    prUrl: 'https://github.com/ship/intentra/pull/7',
+  };
+
+  it('parses a research acceptance and rejects a report path outside docs/research', () => {
+    const parsed = ResearchAcceptanceSchema.parse(research);
+    expect(parsed.reportPath).toBe('docs/research/2026-12-04-intent-pipelines.md');
+    expect(parsed.files).toEqual(['docs/research/2026-12-04-intent-pipelines.md']);
+    expect(ResearchAcceptanceSchema.safeParse({ ...research, reportPath: 'notes/report.md' }).success).toBe(
+      false,
+    );
   });
 });

@@ -1,13 +1,13 @@
-# ADR-0003: Read-model contracts, preferences and the user-scoped event stream
+# 2026-11-27: Read-model contracts, preferences and the user-scoped event stream
 
 - Status: accepted
 - Date: 2026-11-27
 - Task: board task `pulse-read-models` of task `d8d951bf-e000-47b3-9b8f-df226e7e031e`
 - Source contract: `.agile/tasks/d8d951bf-e000-47b3-9b8f-df226e7e031e/board-tasks/pulse-read-models/spec.md`
   and its appendices A.1–A.5 and A.8
-- Numbering: the board task's specification calls this ADR-0002; ADR-0002 already records the
-  public/authenticated routing split, so this decision takes the next free number and both
-  stand.
+- Naming: the board task's specification numbers this decision after the routing decision;
+  2026-11-27-public-authenticated-routing.md already records the public/authenticated routing
+  split, so this decision keeps its own name and both stand.
 
 ## Context
 
@@ -160,8 +160,8 @@ endpoints, and the new bundle is only deployed together with the new API.
 - Specification: `.agile/tasks/d8d951bf-e000-47b3-9b8f-df226e7e031e/board-tasks/pulse-read-models/spec.md`,
   appendices A.1–A.5 and A.8 in `spec-appendix.md`.
 - Documents: [`docs/development/web-ui.md`](../development/web-ui.md).
-- Related decisions: [`0001-pulse-design-foundation.md`](0001-pulse-design-foundation.md),
-  [`0002-public-authenticated-routing.md`](0002-public-authenticated-routing.md).
+- Related decisions: [`2026-11-27-pulse-design-foundation.md`](2026-11-27-pulse-design-foundation.md),
+  [`2026-11-27-public-authenticated-routing.md`](2026-11-27-public-authenticated-routing.md).
 - Capability rows that consume these read models: [`web-settings`](../capabilities/web-settings.md),
   [`web-runners`](../capabilities/web-runners.md),
   [`web-intent-workspace`](../capabilities/web-intent-workspace.md).
