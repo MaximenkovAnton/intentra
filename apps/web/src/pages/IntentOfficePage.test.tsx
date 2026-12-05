@@ -12,8 +12,11 @@ import {
   intentDetail,
   intentId,
   intentMessageList,
+  intentOverview,
+  isoNow,
   meContext,
   user,
+  workflowList,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
@@ -22,6 +25,9 @@ const routes = (overrides: Record<string, RouteHandler> = {}) => ({
   "GET /api/me/context": () => jsonResponse(meContext),
   [`GET /api/intents/${intentId}`]: () => jsonResponse(intentDetail),
   [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
+  [`GET /api/intents/${intentId}/overview`]: () =>
+    jsonResponse({ ...intentOverview, intent: intentDetail.intent, stages: [], activeJob: null, next: null }),
+  "GET /api/workflows": () => jsonResponse(workflowList),
   ...overrides,
 })
 
@@ -171,6 +177,7 @@ describe("IntentOfficePage", () => {
     }
 
     expect(within(assistantItem).getByText("Intentra")).toBeInTheDocument()
+    expect(within(assistantItem).getByText("Контекст собран")).toBeInTheDocument()
     expect(within(viewerItem).getByText("Ada Lovelace")).toBeInTheDocument()
     expect(viewerItem.querySelector('img[src="/avatars/ada.png"]')).not.toBeNull()
     expect(within(viewerItem).getByText("это я")).toBeInTheDocument()
@@ -416,5 +423,230 @@ describe("IntentOfficePage", () => {
     expect(screen.queryByRole("button", { name: "Отправить" })).toBeNull()
     expect(screen.queryByRole("radio", { name: "Свой вариант" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Ответить" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Начать" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Отбросить" })).toBeNull()
+  })
+
+  it("shows start and drop for a draft with no stage", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({ ...intentDetail, intent: { ...intentDetail.intent, status: "draft" } }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/office`)
+
+    expect(await screen.findByRole("button", { name: "Начать" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Отбросить" })).toBeInTheDocument()
+  })
+
+  it("starts the work from the office page", async () => {
+    await i18n.changeLanguage("ru")
+    let startCalls = 0
+    let started = false
+    installApiMock(
+      routes({
+        [`POST /api/intents/${intentId}/start`]: () => {
+          startCalls += 1
+          started = true
+          return jsonResponse(intentDetail.intent)
+        },
+        [`GET /api/intents/${intentId}/overview`]: () =>
+          jsonResponse({
+            ...intentOverview,
+            intent: intentDetail.intent,
+            stages: started
+              ? [
+                  {
+                    id: "00000000-0000-4000-8000-000000000008",
+                    intentId,
+                    kind: "intake",
+                    status: "running",
+                    attempt: 1,
+                    startedAt: isoNow,
+                    finishedAt: null,
+                    error: null,
+                  },
+                ]
+              : [],
+            activeJob: null,
+            next: null,
+          }),
+      }),
+    )
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}/office`)
+
+    await userEventApi.click(await screen.findByRole("button", { name: "Начать" }))
+    await waitFor(() => expect(startCalls).toBe(1))
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Начать" })).toBeNull()
+    })
+    expect(startCalls).toBe(1)
+  })
+
+  it("drops the intent with a recorded reason", async () => {
+    await i18n.changeLanguage("ru")
+    const bodies: unknown[] = []
+    let dropped = false
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({
+            ...intentDetail,
+            intent: {
+              ...intentDetail.intent,
+              status: dropped ? "dropped" : "clarifying",
+            },
+          }),
+        [`POST /api/intents/${intentId}/drop`]: async (request: Request) => {
+          bodies.push(await request.json())
+          dropped = true
+          return jsonResponse({ ...intentDetail.intent, status: "dropped" })
+        },
+      }),
+    )
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}/office`)
+
+    await userEventApi.click(await screen.findByRole("button", { name: "Отбросить" }))
+    const dialog = await screen.findByRole("dialog")
+    await userEventApi.type(
+      within(dialog).getByRole("textbox", { name: "Причина" }),
+      "Не нужно",
+    )
+    await userEventApi.click(within(dialog).getByRole("button", { name: "Отбросить" }))
+
+    await waitFor(() => expect(bodies).toEqual([{ reason: "Не нужно" }]))
+    expect(await screen.findByText("Отброшен")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Начать" })).toBeNull()
+  })
+
+  it("hides start while a stage or job is active", async () => {
+    await i18n.changeLanguage("ru")
+    const stageRoute = (overrides: Record<string, unknown>) =>
+      routes({
+        [`GET /api/intents/${intentId}/overview`]: () =>
+          jsonResponse({
+            ...intentOverview,
+            intent: intentDetail.intent,
+            stages: [],
+            activeJob: null,
+            next: null,
+            ...overrides,
+          }),
+      })
+    installApiMock(
+      stageRoute({
+        stages: [
+          {
+            id: "00000000-0000-4000-8000-000000000008",
+            intentId,
+            kind: "intake",
+            status: "running",
+            attempt: 1,
+            startedAt: isoNow,
+            finishedAt: null,
+            error: null,
+          },
+        ],
+      }),
+    )
+    const first = renderApp(`/intents/${intentId}/office`)
+    await screen.findByRole("heading", { name: "Front Office", level: 1 })
+    expect(await screen.findByRole("button", { name: "Отбросить" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Начать" })).toBeNull()
+    first.unmount()
+
+    installApiMock(stageRoute({ activeJob: intentOverview.activeJob }))
+    renderApp(`/intents/${intentId}/office`)
+    await screen.findByRole("heading", { name: "Front Office", level: 1 })
+    expect(await screen.findByRole("button", { name: "Отбросить" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Начать" })).toBeNull()
+  })
+
+  it("shows the chosen workflow and the pending hint", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({
+            ...intentDetail,
+            intent: { ...intentDetail.intent, workflowId: "research" },
+          }),
+      }),
+    )
+    const first = renderApp(`/intents/${intentId}/office`)
+    expect(await screen.findByText("Пайплайн: Исследование")).toBeInTheDocument()
+    first.unmount()
+
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({
+            ...intentDetail,
+            intent: { ...intentDetail.intent, workflowId: null },
+          }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/office`)
+    expect(
+      await screen.findByText("Пайплайн выбирается при отправке карточки."),
+    ).toBeInTheDocument()
+  })
+
+  it("shows the catalog title for a workflow without an i18n key", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({
+            ...intentDetail,
+            intent: { ...intentDetail.intent, workflowId: "custom" },
+          }),
+        "GET /api/workflows": () =>
+          jsonResponse({
+            items: [
+              ...workflowList.items,
+              {
+                id: "custom",
+                title: "Custom flow",
+                scope: "intent" as const,
+                stages: [{ id: "intake", kind: "intake" as const, title: "Intake" }],
+              },
+            ],
+          }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/office`)
+
+    expect(await screen.findByText("Пайплайн: Custom flow")).toBeInTheDocument()
+  })
+
+  it("requires a drop reason", async () => {
+    await i18n.changeLanguage("ru")
+    let dropCalls = 0
+    installApiMock(
+      routes({
+        [`POST /api/intents/${intentId}/drop`]: () => {
+          dropCalls += 1
+          return jsonResponse({ ...intentDetail.intent, status: "dropped" })
+        },
+      }),
+    )
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}/office`)
+
+    await userEventApi.click(await screen.findByRole("button", { name: "Отбросить" }))
+    const dialog = await screen.findByRole("dialog")
+    await userEventApi.type(
+      within(dialog).getByRole("textbox", { name: "Причина" }),
+      "   ",
+    )
+    await userEventApi.click(within(dialog).getByRole("button", { name: "Отбросить" }))
+
+    expect(await screen.findByText("Опишите причину.")).toBeInTheDocument()
+    expect(dropCalls).toBe(0)
   })
 })

@@ -305,6 +305,25 @@ describe("IntentsPage", () => {
     }
   })
 
+  it("shows a dropped intent in the done group", async () => {
+    installRoutes({
+      list: () =>
+        jsonResponse({
+          items: [summary({ id: "drop-1", title: "dropped-one", status: "dropped" })],
+          nextCursor: null,
+        }),
+    })
+    renderApp("/intents?status=done")
+
+    const link = await screen.findByRole("link", { name: "dropped-one" })
+    const row = link.closest(".p-intent-row")
+    if (row === null) throw new Error("the dropped intent row is missing")
+    expect(
+      screen.getByRole("heading", { name: "Завершённые", level: 2 }),
+    ).toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText("Отброшен")).toBeInTheDocument()
+  })
+
   it("filters by the three state groups", async () => {
     const user = userEvent.setup()
     installRoutes({

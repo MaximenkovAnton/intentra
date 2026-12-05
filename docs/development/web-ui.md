@@ -37,14 +37,14 @@ These are the routes registered in `src/router.tsx`:
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
 | `/today` (`?project=`) | legacy redirect to /overview, keeping `?project=` | — |
-| `/intents` (`?q=`, `?status=`, `?project=`, `?stage=`) | global intents index: one list grouped В работе → В очереди → Завершённые, a sticky panel with a title search, the three group filters, a project listbox, a stage listbox and «Новое намерение», and an 8+4 reveal from a scroll sentinel; `?status=` holds the three group ids; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=`/`?stage=` narrow; the cursor pages are accumulated client-side), `POST /api/projects/:key/intents` |
+| `/intents` (`?q=`, `?status=`, `?project=`, `?stage=`) | global intents index: one list grouped В работе → В очереди → Завершённые (dropped rows count as done), a sticky panel with a title search, the three group filters, a project listbox, a stage listbox and «Новое намерение», and an 8+4 reveal from a scroll sentinel; `?status=` holds the three group ids; `?project=` scopes it to one project | `GET /api/intents` (all accessible projects; `?project=`/`?stage=` narrow; the cursor pages are accumulated client-side), `POST /api/projects/:key/intents` |
 | `/overview` (`?project=`) | canonical authenticated home: «Требует внимания» (escalations and awaiting acceptance), «В работе» (building/verifying title + ten dots), «Состояние системы» (the four real runner states) and «Последние результаты» (the three latest accepted) | `GET /api/today` and one `GET /api/intents?status=accepted` |
-| `/intents/:id` (`?office=1`) | intent workspace «Обзор»: breadcrumb «Намерения › …», `h1`, state badge, time-in-state, ten dots and the `statement`; «Текущее положение» with «Что уже установлено», «Что происходит сейчас», «Какой шаг ожидается», «Требует вашего решения», the link «Проверить результат» to the acceptance tab and the «Front Office» navigation to `/intents/:id/office`; `?office=1` is accepted and ignored: it opens the default «Обзор» tab and no dialog | intent detail, `GET /api/intents/:id/overview`, `/plan`, `/evidence`, `/me/context`; spec accept and the rework/cancel/retry/resume mutations |
+| `/intents/:id` (`?office=1`) | intent workspace «Обзор»: breadcrumb «Намерения › …», `h1`, state badge, time-in-state, ten dots and the `statement`; «Текущее положение» with «Что уже установлено», «Что происходит сейчас», «Какой шаг ожидается», «Требует вашего решения», the link «Проверить результат» to the acceptance tab and the «Front Office» navigation to `/intents/:id/office`; a compact stage rail built from the intent workflow, with stage labels by kind and each step marked done, current or queued; `?office=1` is accepted and ignored: it opens the default «Обзор» tab and no dialog | intent detail, `GET /api/intents/:id/overview`, `/plan`, `/evidence`, `/me/context`, `GET /api/workflows`; spec accept and the rework/cancel/retry/resume mutations |
 | `/intents/:id/context` | «Контекст» workspace tab: the request, objective and success signals, in-scope/out-of-scope bounds, clarifications and decisions, memory, the shared participants block (owner and participants, «Вы» for the viewer), the open-escalation count and the «Front Office» navigation to `/intents/:id/office`; no fabricated values | intent detail, `GET /api/intents/:id/evidence` (decisions), `/overview`, `/memory`, `/me/context` |
-| `/intents/:id/execution` | «Исполнение» workspace tab: one hierarchy — intent root → plan tasks → each task's workflow steps — through the shared `IntentRow`, workflow badge, collapse and a task-title link to the task page; the honest empty state when the plan has no tasks, and no universal Spec/Critic/Plan/Build list | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts, stages, gates), `/overview` (active job) |
-| `/intents/:id/acceptance` | «Приёмка» workspace tab: DoD rows (time/duration first, one status column at the right), gates, verdicts, the spec version with its sha256 prefix chip and body disclosure, metrics and findings behind disclosures, and the only «Принять» action (a manager of an `awaiting_acceptance` intent) | intent detail, `GET /api/intents/:id/evidence`, `/spec`, `/findings`, `/me/context`, `POST /api/intents/:id/accept` |
-| `/intents/:id/tasks/:taskId` | standalone lazy task page: breadcrumb «Намерения › … › Исполнение › <задача>», `h1`, workflow badge, «К исполнению», the task's workflow steps from its jobs (build before review) with the build diff summary behind a disclosure, its spec, dependencies, files, review lens, acceptance criteria and its review findings; an honest not-found state for an unknown task | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts), `/findings` |
-| `/intents/:id/office` | standalone Front Office page (a lazy sibling route, not inside the workspace chrome): its own breadcrumb «Намерения › … › Front Office», `h1` «Front Office», «К обзору» to `/intents/:id`, the intent participants, every message with its author (`Intentra` for the assistant, «Автор не указан» for a legacy row with no author, «это я» on the viewer's own), the message time, the «Показать более ранние» cursor history with its honest end, an escalation answer form with «Свой вариант» and a 20 000-character composer; a viewer gets a read-only history and browser Back returns to the workspace | intent detail (participants, open escalations), `GET /api/intents/:id/messages`, `POST /api/intents/:id/messages`, `POST /api/intents/:id/answer`, `/me/context` |
+| `/intents/:id/execution` | «Исполнение» workspace tab: one hierarchy — intent root → plan tasks → each task's workflow steps — through the shared `IntentRow`, each task's catalog workflow title, collapse and a task-title link to the task page, the task's jobs ordered by that workflow and then `review`; the honest empty state when the plan has no tasks, and no universal Spec/Critic/Plan/Build list | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts, stages, gates), `/overview` (active job), `GET /api/workflows` |
+| `/intents/:id/acceptance` | «Приёмка» workspace tab: DoD rows (time/duration first, one status column at the right), gates, verdicts, the spec version with its sha256 prefix chip and body disclosure, metrics and findings behind disclosures, the research result block with its summary, changed files, report path and optional PR link, and the only «Принять» action (a manager of an `awaiting_acceptance` intent); the DoD table is hidden when `Evidence.acceptance` is `null` | intent detail, `GET /api/intents/:id/evidence`, `/spec`, `/findings`, `/me/context`, `POST /api/intents/:id/accept` |
+| `/intents/:id/tasks/:taskId` | standalone lazy task page: breadcrumb «Намерения › … › Исполнение › <задача>», `h1`, the task's catalog workflow title, «К исполнению», the task's workflow steps from its jobs in that workflow's order and then `review`, with the build diff summary behind a disclosure, its spec, dependencies, files, review lens, acceptance criteria and its review findings; a `research` task also shows its report path and the result link; an honest not-found state for an unknown task | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts), `/findings`, `GET /api/workflows` |
+| `/intents/:id/office` | standalone Front Office page (a lazy sibling route, not inside the workspace chrome): its own breadcrumb «Намерения › … › Front Office», `h1` «Front Office», «К обзору» to `/intents/:id`, a header line with the status badge and, once chosen, the workflow title as «Pipeline: …»/«Пайплайн: …», the intent participants, every message with its author (`Intentra` for the assistant, «Автор не указан» for a legacy row with no author, «это я» on the viewer's own), the message time, the «Показать более ранние» cursor history with its honest end, an escalation answer form with «Свой вариант» and a 20 000-character composer; an editor gets the start action (`draft`/`clarifying`, no stage row, no active job) and the drop action with a required 1..2000-character reason, hidden on a terminal intent; a viewer gets a read-only history and browser Back returns to the workspace | intent detail (participants, open escalations), `GET /api/intents/:id/messages`, `POST /api/intents/:id/messages`, `POST /api/intents/:id/answer`, `POST /api/intents/:id/start`, `POST /api/intents/:id/drop`, `GET /api/workflows`, `/me/context` |
 | `/intents/:id/spec`, `/intents/:id/critic`, `/intents/:id/plan`, `/intents/:id/build` | legacy tab URLs redirect (`replace`) to `/intents/:id/execution` | — |
 | `/intents/:id/memory` | legacy tab URL redirects to `/intents/:id/context` | — |
 | `/intents/:id/evidence` | legacy tab URL redirects to `/intents/:id/acceptance` | — |
@@ -68,7 +68,10 @@ redirects to `/intents?project=:key` and `/projects/:key/memory` redirects to `/
 the project key.
 The intent subtree is `/intents/:id` plus the three routed tabs `/intents/:id/context`,
 `/intents/:id/execution` and `/intents/:id/acceptance` beside «Обзор», the standalone task route
-`/intents/:id/tasks/:taskId`, and the standalone Front Office page `/intents/:id/office`. Six legacy tab URLs stay alive
+`/intents/:id/tasks/:taskId`, and the standalone Front Office page `/intents/:id/office`. Stage
+order and workflow titles come from `GET /api/workflows`; the client keeps no stage list. `dropped`
+is the fourth terminal status: the shell hides the cancel action and the failure block, shows the
+finished-time title, and the list keeps dropped rows in «Завершённые». Six legacy tab URLs stay alive
 as `beforeLoad` redirects with `replace: true`: `/intents/:id/spec`, `/intents/:id/critic`,
 `/intents/:id/plan` and `/intents/:id/build` redirect to `/intents/:id/execution`;
 `/intents/:id/memory` redirects to `/intents/:id/context`; `/intents/:id/evidence` redirects to
@@ -76,17 +79,19 @@ as `beforeLoad` redirects with `replace: true`: `/intents/:id/spec`, `/intents/:
 
 ### Execution hierarchy and the task page
 
-«Исполнение» renders one data-driven hierarchy instead of a fixed stage list: the intent root is
-the first `IntentRow`, each plan task is a child row with its workflow badge, dots and time, and
-expanding a task appends the steps of the jobs whose payload carries that `taskId`, build before
-review. Collapse hides a task's steps and flips `aria-expanded`; dots are computed from plan, jobs
-and verdicts with the four fixed states (a failed task is a status subtitle, not a fifth dot). A
-task title opens the standalone `/intents/:id/tasks/:taskId` page outside the workspace chrome: it
-reads the same plan, jobs and verdicts for that task and shows that task's workflow steps, spec,
-dependencies, files, review lens, acceptance criteria and review findings; «К исполнению» and the
-browser Back button return to `/intents/:id/execution`. The plan is flat — `PlanTask` has no
-parent/children field — so the third level is the task's own workflow and a nested plan is the
-documented gap; `IntentRow.children` is already ready for it.
+«Исполнение» renders one data-driven hierarchy: the intent root is the first `IntentRow`, each plan
+task is a child row with its catalog workflow title, dots and time, and expanding a task appends the
+steps of the jobs whose payload carries that `taskId`, ordered by the task's workflow and
+then `review` (`reproduce` before `build` in `bugfix`, `tests` in `test-authoring`, `research` in
+`research`, `docs` in `docs`). Collapse hides a task's steps and flips `aria-expanded`; dots are
+computed from plan, jobs and verdicts with the four fixed states (a failed task is a status
+subtitle, not a fifth dot). A task title opens the standalone `/intents/:id/tasks/:taskId` page
+outside the workspace chrome: it reads the same plan, jobs and verdicts for that task and shows the
+task's catalog workflow title, its workflow-ordered steps, spec, dependencies, files, review lens,
+acceptance criteria and review findings, plus the report path and result link for a `research`
+task; «К исполнению» and the browser Back button return to `/intents/:id/execution`. The plan is
+flat — `PlanTask` has no parent/children field — so the third level is the task's own workflow and a
+nested plan is the documented gap; `IntentRow.children` is already ready for it.
 
 ## Planned (owner)
 
@@ -105,6 +110,7 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | Endpoint | Returns / use |
 |---|---|
 | `GET /api/me/context` | the user, every accessible project with the caller's role and counts, and one resolved `activeProject` |
+| `GET /api/workflows` | the intent and task workflow catalog: each workflow's `id`, `title`, `scope` (`intent`/`task`) and ordered `stages` (`id`, `kind`, `title`, optional `maxRounds`); the web caches it under `["workflows"]` with `staleTime` 5 min and takes stage order and workflow titles from it |
 | `GET /api/today` | the scoped project, `requiresYou`, `inMotion`, `runners` and a rolling 7-day accepted-intent week |
 | `GET /api/intents` | intent summaries across all accessible projects; `?project=` and `?stage=` narrow, cursor paging. `/intents` sends neither `status` nor `q` and applies its groups, order and title search client-side |
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
@@ -128,7 +134,8 @@ The screens consume only these read-model DTOs (never the legacy project-scoped 
 and each render makes one call per read model: Today is `GET /api/today`, the intent list is one
 `GET /api/intents` per filter/page, the project overview adds one `GET /api/intents?limit=5`,
 the global runners page is one `GET /api/runners` and the project tab is one
-`GET /api/projects/:key/runners`. The active project is stored in the profile **and** carried in
+`GET /api/projects/:key/runners`; the workflow catalog is one `GET /api/workflows` shared by every
+intent surface and cached for 5 minutes. The active project is stored in the profile **and** carried in
 `?project=` on list routes: a URL value wins over the stored `activeProject`, and choosing a
 project PATCHes `/api/auth/me` and re-reads the global surfaces without navigating away. The shell
 resolves the user, every accessible project, the caller's role and the counts from exactly one
@@ -182,9 +189,10 @@ instance profile on the settings screen and unlocks the `/agents` agent team cat
 `/api/admin/*` routes enforce the same rule with `requireAdmin` server-side. A non-admin who opens
 `/agents` directly sees «Нужны права администратора интентра.» and the page makes no admin
 request. `src/auth/permissions.ts` is the single source of
-truth: viewers never get mutation controls, editors create intents, answer escalations, send
-messages and cancel; owners additionally accept, rework, manage members, project settings and
-runner registration tokens; only the runner owner rotates, renames or revokes a runner. The API
+truth: viewers never get mutation controls, editors create intents, start them, drop them with a
+reason, answer escalations, send messages and cancel; owners additionally accept, rework, manage
+members, project settings and runner registration tokens; only the runner owner rotates, renames or
+revokes a runner. The API
 enforces the same rules server-side, so the UI hides controls but never relies on hiding for
 authorisation. A `403` from `GET /api/projects/:key` renders «Нет доступа к проекту» with a link
 back to `/projects` and no retry action, because retrying cannot grant membership.
@@ -321,6 +329,9 @@ Some screens stay reachable and explain the state where the control plane has no
   link to `/settings/notifications`, where the event multi-select, quiet hours and push devices
   live.
 - **Artifacts.** There is no artifacts endpoint; diff summary and links are read from `job.result`.
+- **Workflow catalog.** Stage order and workflow titles come from `GET /api/workflows`; a plan task
+  without a `workflow` id reads as `feature-delivery`. Upgrade: a catalog write path and a plan
+  that always names a task workflow.
 - **AUTH_MODE=dev indicator.** `AUTH_MODE` is server-side only; `/api/auth/me` exposes no auth mode.
 
 ## Deploy and security
@@ -342,7 +353,9 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   `src/pages/{LandingPage,RegistrationPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
   `src/components/shell/{AppShell,TopBar,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
   `src/pages/AgentsPage.test.tsx`, `src/components/agents/{AgentFormSheet,SkillFormSheet}.test.tsx`,
-  `src/motion/motion.test.tsx`, and the doc/design gates `src/docs/{docs,capabilities,deploy}.test.ts`,
+  `src/pages/intentWorkflow.test.ts` (catalog workflow lookup, the rail states and the task step
+  order), `src/motion/motion.test.tsx`, and the doc/design gates
+  `src/docs/{docs,capabilities,deploy}.test.ts`,
   `src/styles/{landing,token-hygiene,tokens}.test.ts`.
   The landing unit suite holds one `h1`, both CTAs, the seven-section order, the 4/5/3 counts, the
   illustrative chip and footnote, the header controls, the landmarks and the zero `aria-live`.

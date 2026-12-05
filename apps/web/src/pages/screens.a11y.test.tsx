@@ -27,6 +27,7 @@ import {
   specVersionList,
   today,
   user,
+  workflowList,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
@@ -55,6 +56,7 @@ const appRoutes = {
   [`GET /api/intents/${intentId}/memory`]: () => jsonResponse(intentMemory),
   [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
+  "GET /api/workflows": () => jsonResponse(workflowList),
   "GET /api/search": () =>
     jsonResponse({
       query: "alp",
@@ -136,6 +138,11 @@ describe("owned surfaces", () => {
         document.querySelectorAll('[role="tab"][aria-selected="true"]').length,
         `${route.path} selected tabs`,
       ).toBe(tabbed ? 1 : 0)
+
+      if (route.path === `/intents/${intentId}`) {
+        const rail = await screen.findByRole("progressbar", { name: "Прогресс по стадиям" })
+        expect(rail).toHaveAttribute("aria-valuemax", "8")
+      }
 
       const controls = [
         ...document.querySelectorAll("button, a[href], input, select, textarea"),

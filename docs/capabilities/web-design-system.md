@@ -29,6 +29,7 @@ entry points:
 - apps/web/src/components/shell
 - apps/web/src/pages/DesignGalleryPage.tsx
 - apps/web/src/ui/primitives/ProgressDots.tsx
+- apps/web/src/ui/primitives/StageRail.tsx
 - apps/web/src/ui/primitives/CodeChip.tsx
 - apps/web/src/ui/primitives/Breadcrumbs.tsx
 - apps/web/src/ui/primitives/Listbox.tsx
@@ -49,6 +50,7 @@ tests:
 - apps/web/src/components/shell/*.test.tsx
 - apps/web/src/pages/DesignGalleryPage.test.tsx
 - apps/web/src/ui/primitives/ProgressDots.test.tsx
+- apps/web/src/ui/primitives/StageRail.test.tsx
 - apps/web/src/ui/primitives/no-native-controls.test.ts
 - apps/web/src/theme/*.test.ts
 - apps/web/src/components/intent/IntentRow.test.tsx
@@ -57,11 +59,16 @@ tests:
 The bundle budget that belongs to the same foundation is measured by
 `apps/web/scripts/check-budget.mjs` (`pnpm --filter @intentra/web budget`, after `build`) and
 proved on fixtures by `apps/web/scripts/budget.test.mjs`. The UX-refresh layer is part of the same foundation: `ProgressDots` renders the ten-dot row with
-the `done | live | queued | regressed` states and its legend, `CodeChip` copies a full value while
-showing a prefix, `Breadcrumbs` marks the current item, `Listbox` replaces the native select behind
-a `role="listbox"` keyboard contract, the card presentation of Checkbox/Switch/RadioGroup uses
-`.p-control--card`, and `IntentRow` composes the row anatomy (`components/intent/IntentRow.tsx`).
-`i18n/time.ts` owns the elapsed clock and the localized relative time.
+the `done | live | queued | regressed` states and its legend, `StageRail` renders an ordered
+`items` array of `{ kind, label, state }` with the `done | current | queued` state contract,
+its shell sets `--stagerail-count` and `--stagerail-progress`, and its progress bar carries
+`aria-valuemax={items.length}`; the intent overview mounts the compact variant from the catalog
+workflow, while the workspace header keeps the ten aggregate `ProgressDots`. `CodeChip` copies a
+full value while showing a prefix, `Breadcrumbs` marks the current item, `Listbox` replaces the
+native select behind a `role="listbox"` keyboard contract, the card presentation of
+Checkbox/Switch/RadioGroup uses `.p-control--card`, and `IntentRow` composes the row anatomy
+(`components/intent/IntentRow.tsx`). `i18n/time.ts` owns the elapsed clock and the localized
+relative time.
 
 The workspace extends `IntentRow` additively instead of adding a second row component: `href` is
 optional, and the row accepts a pre-rendered typed `link` node (the component stays router-free), a

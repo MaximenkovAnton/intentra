@@ -28,6 +28,32 @@ test("shows the author of each message and the intent participants on the front 
   expectNoConsoleErrors(consoleErrors)
 })
 
+test("starts and drops the intent from the front office", async ({ page }) => {
+  const consoleErrors = collectConsoleErrors(page)
+  const state = await installPulseApi(page, {
+    role: "owner",
+    signedIn: true,
+    intentStatus: "clarifying",
+    officeFlow: true,
+  })
+  await page.goto(`/intents/${intentId}/office`)
+  await expect(page.getByRole("heading", { name: "Front Office", level: 1 })).toBeVisible()
+
+  await page.getByRole("button", { name: "Начать" }).click()
+  await expect.poll(() => state.startCalls).toBe(1)
+  await expect(page.getByRole("button", { name: "Начать" })).toHaveCount(0)
+
+  await page.getByRole("button", { name: "Отбросить" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("textbox", { name: "Причина" }).fill("Не нужно")
+  await dialog.getByRole("button", { name: "Отбросить" }).click()
+  await expect.poll(() => state.dropBody).toEqual({ reason: "Не нужно" })
+  await expect(page.getByText("Отброшен")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Начать" })).toHaveCount(0)
+
+  expectNoConsoleErrors(consoleErrors)
+})
+
 test("answers an escalation with a custom variant and sends the typed text", async ({ page }) => {
   const state = await installPulseApi(page, { role: "owner", signedIn: true })
   await page.goto(`/intents/${intentId}/office`)
