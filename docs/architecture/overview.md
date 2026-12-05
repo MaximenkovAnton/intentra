@@ -123,7 +123,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    planner revises its rejected plan with the plan findings, build sees the review findings, the
    previous verify report, its previous attempt and a human rework reason, review re-checks its
    carried findings and the previous verify, verify sees the changed files, review verdicts and its
-   previous report, and a requeued job carries the reason it was requeued.
+   previous report, and a requeued job carries the reason it was requeued. The plan prompt names
+   the project expectations, not only the tasks: the gates green at accept, the documents the
+   delivery owes, the architecture test that holds each boundary and the isolated environment the
+   tests need. Build, review and verify keep one proof per worktree (verify runs the full suite
+   once), send a command that prints a long log to a subagent that returns the exit code and the
+   proving lines, and check the architecture test and the documents the change owes.
    When a job is created, the orchestrator selects an agent from the global catalogue by stage — a
    build task also by its plan `stack`, review by an optional `reviewLens` — except a build task
    whose plan entry has no `stack`, which runs with no agent section and the unchanged stage
