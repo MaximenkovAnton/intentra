@@ -14,6 +14,7 @@ import {
   intentOverview,
   meContext,
   planWithTasks,
+  researchAcceptanceEvidence,
   reviewJob,
   specBundle,
   user,
@@ -228,6 +229,77 @@ describe("IntentAcceptanceTab", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Повторить" }))
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
     expect(await screen.findByRole("button", { name: "Принять" })).toBeInTheDocument()
+  })
+
+  it("shows the research summary, files and report path", async () => {
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse(researchAcceptanceEvidence),
+      }),
+    )
+    renderApp(acceptancePath)
+
+    expect(
+      await screen.findByRole("heading", { name: "Результат исследования", level: 2 }),
+    ).toBeInTheDocument()
+    expect(await findText("Отчёт о веб-поверхностях")).toBeInTheDocument()
+    expect(
+      screen.getByText("apps/web/src/pages/IntentOfficePage.tsx"),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("docs/research/2026-12-05-web-surfaces.md"),
+    ).toBeInTheDocument()
+  })
+
+  it("hides the DoD table for a research intent", async () => {
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}`]: intentWithStatus("awaiting_acceptance"),
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse(researchAcceptanceEvidence),
+      }),
+    )
+    renderApp(acceptancePath)
+
+    await findText("Результат исследования")
+    expect(
+      screen.queryByRole("heading", { name: "Критерии приёмки", level: 2 }),
+    ).toBeNull()
+    expect(screen.getByRole("button", { name: "Принять" })).toBeInTheDocument()
+  })
+
+  it("renders the research link only when it exists", async () => {
+    const reportPath = "docs/research/2026-12-05-web-surfaces.md"
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse(researchAcceptanceEvidence),
+      }),
+    )
+    const first = renderApp(acceptancePath)
+    await findText("Результат исследования")
+    expect(screen.getByText(reportPath).closest("a")).toBeNull()
+    first.unmount()
+
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse({
+            ...researchAcceptanceEvidence,
+            research: {
+              ...researchAcceptanceEvidence.research,
+              prUrl: "https://github.com/acme/repo/pull/7",
+            },
+          }),
+      }),
+    )
+    renderApp(acceptancePath)
+    await findText("Результат исследования")
+    expect(screen.getByText(reportPath).closest("a")).toHaveAttribute(
+      "href",
+      "https://github.com/acme/repo/pull/7",
+    )
   })
 
   it("hides the metrics behind a disclosure", async () => {

@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { isNotFoundError } from "../api/errors"
 import { useEvidence, useFindings, useIntent, usePlan } from "../api/queries"
+import { useWorkflows } from "../api/readModels"
+import { readJobLinks } from "../api/results"
 import type { Finding } from "../api/types"
 import { IntentRow } from "../components/intent/IntentRow"
 import { Disclosure } from "../components/intent/Disclosure"
@@ -11,7 +13,8 @@ import { StatusBadge } from "../components/StatusBadge"
 import { Breadcrumbs } from "../ui/primitives/Breadcrumbs"
 import { Button } from "../ui/primitives/Button"
 import { findingTone, jobTone } from "../ui/status"
-import { jobTimeInState, taskSteps, workflowOf } from "./intentWorkspace"
+import { orderedTaskSteps, taskWorkflowOf, workflowTitleKey } from "./intentWorkflow"
+import { jobTimeInState } from "./intentWorkspace"
 
 const kindLabelKey = (kind: string): string => `intent.workflowSteps.${kind}`
 
@@ -22,6 +25,7 @@ export const IntentTaskPage = ({ intentId, taskId }: { intentId: string; taskId:
   const plan = usePlan(intentId)
   const evidence = useEvidence(intentId)
   const findings = useFindings(intentId)
+  const workflows = useWorkflows()
   const apiErrorMessage = useApiErrorMessage()
   const [now] = useState(() => Date.now())
 
@@ -82,14 +86,25 @@ export const IntentTaskPage = ({ intentId, taskId }: { intentId: string; taskId:
   if (task === undefined) return notFoundState
 
   const jobs = evidence.data.jobs
-  const steps = taskSteps(task.id, jobs)
+  const workflow = taskWorkflowOf(task, workflows.data)
+  const steps = orderedTaskSteps(task.id, jobs, workflow)
   const reviewJobIds = new Set(
     steps.filter((step) => step.kind === "review").map((step) => step.id),
   )
   const taskFindings: Finding[] = (findings.data?.items ?? []).filter(
     (finding) => finding.jobId !== null && reviewJobIds.has(finding.jobId),
   )
-  const workflow = workflowOf(task)
+  const workflowSlug = workflow?.id ?? task.workflow ?? "feature-delivery"
+  const workflowTitle =
+    workflow === null
+      ? workflowSlug
+      : t(workflowTitleKey(workflow.id), { defaultValue: workflow.title })
+  const researchStep = steps.find((step) => step.kind === "research")
+  const reportEntry =
+    researchStep?.diff?.entries.find((entry) => entry.path.endsWith(".md")) ??
+    researchStep?.diff?.entries[0]
+  const reportPath = reportEntry?.path ?? null
+  const reportLink = researchStep === undefined ? null : readJobLinks(researchStep.job.result).link
 
   return (
     <section className="p-screen">
@@ -104,13 +119,15 @@ export const IntentTaskPage = ({ intentId, taskId }: { intentId: string; taskId:
       />
       <header className="p-intent-task-header">
         <p className="p-intent-task-header__eyebrow">
-          {t("intent.task.taskLabel")} · {t("intent.execution.workflowBadge", { workflow })}
+          {t("intent.task.taskLabel")} · {t("intent.execution.workflowBadge", { workflow: workflowTitle })}
         </p>
         <h1 id="intent-task-title" tabIndex={-1}>
           {task.title}
         </h1>
         <p className="p-intent-task-header__meta">
-          <span className="badge">{t("intent.execution.workflowBadge", { workflow })}</span>
+          <span className="badge">
+            {t("intent.execution.workflowBadge", { workflow: workflowTitle })}
+          </span>
           {backLink}
         </p>
       </header>
@@ -173,6 +190,22 @@ export const IntentTaskPage = ({ intentId, taskId }: { intentId: string; taskId:
             )
           })}
         </section>
+        {reportPath === null ? null : (
+          <section className="p-intent-block" aria-labelledby="intent-task-report">
+            <h2 className="p-intent-block__title" id="intent-task-report">
+              {t("intent.task.researchTitle")}
+            </h2>
+            <p>
+              {reportLink === null ? (
+                <code>{reportPath}</code>
+              ) : (
+                <a href={reportLink}>
+                  <code>{reportPath}</code>
+                </a>
+              )}
+            </p>
+          </section>
+        )}
         <section className="p-intent-block" aria-labelledby="intent-task-spec">
           <h2 className="p-intent-block__title" id="intent-task-spec">
             {t("intent.task.specTitle")}

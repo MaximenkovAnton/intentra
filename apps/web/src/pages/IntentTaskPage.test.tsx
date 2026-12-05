@@ -12,8 +12,12 @@ import {
   intentId,
   meContext,
   planWithTasks,
+  researchTaskEvidence,
+  researchTaskId,
+  researchTaskPlan,
   taskEvidence,
   user,
+  workflowList,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
@@ -24,6 +28,7 @@ const baseRoutes = (overrides: Record<string, RouteHandler> = {}) => ({
   [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
   [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(taskEvidence),
   [`GET /api/intents/${intentId}/findings`]: () => jsonResponse(findingsList),
+  "GET /api/workflows": () => jsonResponse(workflowList),
   ...overrides,
 })
 
@@ -56,7 +61,7 @@ describe("IntentTaskPage", () => {
       `/intents/${intentId}/execution`,
     )
     expect(crumbs.querySelector('[aria-current="page"]')).toHaveTextContent("Web UI")
-    expect(screen.getByText("frontend workflow")).toHaveClass("badge")
+    expect(screen.getByText("Пайплайн: Доставка фичи")).toHaveClass("badge")
     expect(screen.getByRole("link", { name: "К исполнению" })).toHaveAttribute(
       "href",
       `/intents/${intentId}/execution`,
@@ -126,6 +131,82 @@ describe("IntentTaskPage", () => {
     expect(screen.getByText("test-reviewer")).toBeInTheDocument()
     expect(screen.getByText("AC-1")).toBeInTheDocument()
     expect(screen.getByText("Зависимости").nextElementSibling).toHaveTextContent("—")
+  })
+
+  it("orders a bugfix task's steps by the workflow", async () => {
+    await i18n.changeLanguage("ru")
+    const task = {
+      id: "bug-1",
+      title: "Fix bug",
+      spec: "Fix the bug.",
+      dependsOn: [],
+      paths: ["src"],
+      acceptance: ["AC-1"],
+      reviewLens: "test-reviewer",
+      stack: "typescript",
+      workflow: "bugfix",
+    }
+    const job = (id: string, kind: string, createdAt: string) => ({
+      id,
+      intentId,
+      stageId: null,
+      runnerId: "00000000-0000-4000-8000-000000000007",
+      runtime: "dsh",
+      status: "succeeded",
+      payload: { kind, taskId: task.id },
+      result: null,
+      leaseUntil: null,
+      attempt: 1,
+      createdAt,
+      startedAt: createdAt,
+      finishedAt: createdAt,
+    })
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/plan`]: () => jsonResponse({ tasks: [task] }),
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse({
+            ...emptyEvidence,
+            jobs: [
+              job("job-build", "build", "2026-01-01T00:01:00.000Z"),
+              job("job-review", "review", "2026-01-01T00:02:00.000Z"),
+              job("job-reproduce", "reproduce", "2026-01-01T00:03:00.000Z"),
+            ],
+          }),
+        [`GET /api/intents/${intentId}/findings`]: () =>
+          jsonResponse({ items: [], nextCursor: null }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/tasks/bug-1`)
+
+    await screen.findByRole("heading", { name: "Fix bug", level: 1 })
+    const titles = Array.from(
+      document.querySelectorAll(
+        '.p-intent-block[aria-labelledby="intent-task-workflow"] .p-intent-row__title',
+      ),
+    ).map((title) => title.textContent)
+    expect(titles).toEqual(["Воспроизведение", "Сборка", "Ревью"])
+  })
+
+  it("shows the research report path and link", async () => {
+    await i18n.changeLanguage("ru")
+    const reportPath = "docs/research/2026-12-05-web-surfaces.md"
+    const reportLink = `https://github.com/acme/repo/blob/main/${reportPath}`
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(researchTaskPlan),
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(researchTaskEvidence),
+        [`GET /api/intents/${intentId}/findings`]: () =>
+          jsonResponse({ items: [], nextCursor: null }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/tasks/${researchTaskId}`)
+
+    await screen.findByRole("heading", { name: "Исследовать веб-поверхности", level: 1 })
+    expect(screen.getByRole("link", { name: reportPath })).toHaveAttribute(
+      "href",
+      reportLink,
+    )
   })
 
   it("shows its review findings on the task page", async () => {

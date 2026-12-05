@@ -28,6 +28,7 @@ import type {
   UpdateAgentInput,
   UpdateMeInput,
   UpdateSkillInput,
+  WorkflowList,
 } from "./types"
 
 export type IntentFilters = {
@@ -40,6 +41,7 @@ export type IntentFilters = {
 
 export const readModelKeys = {
   meContext: ["me", "context"] as const,
+  workflows: ["workflows"] as const,
   today: (project: string | null) => ["today", project] as const,
   intents: (filters: IntentFilters) => ["intents", "search", filters] as const,
   search: (query: string) => ["search", query] as const,
@@ -60,6 +62,14 @@ export const meContextQueryOptions = queryOptions<MeContext>({
 })
 
 export const useMeContext = () => useQuery(meContextQueryOptions)
+
+export const workflowsQueryOptions = queryOptions<WorkflowList>({
+  queryKey: readModelKeys.workflows,
+  queryFn: () => unwrapResponse(api.GET("/api/workflows")),
+  staleTime: 5 * 60_000,
+})
+
+export const useWorkflows = () => useQuery(workflowsQueryOptions)
 
 export const useToday = (project: string | null) =>
   useQuery({

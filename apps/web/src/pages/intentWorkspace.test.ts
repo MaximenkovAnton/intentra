@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Job, Plan, PlanTask, Stage, Verdict } from "../api/types"
 import { intentId } from "../test/fixtures"
-import { intentDots, intentTimeInState, taskDots, taskState, workflowOf } from "./intentWorkspace"
+import { intentDots, intentTimeInState, taskDots, taskState } from "./intentWorkspace"
 
 const NOW = 1_000_000
 
@@ -393,13 +393,5 @@ describe("intentWorkspace time and dots", () => {
       "queued",
       "queued",
     ])
-  })
-
-  it("falls back to stack and then reviewLens for the workflow badge", () => {
-    expect(workflowOf({ ...task, workflow: "frontend" })).toBe("frontend")
-    expect(workflowOf({ ...task, workflow: undefined, stack: "typescript" })).toBe("typescript")
-    expect(
-      workflowOf({ ...task, workflow: undefined, stack: undefined, reviewLens: "test-reviewer" }),
-    ).toBe("test-reviewer")
   })
 })

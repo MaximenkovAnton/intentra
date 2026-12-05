@@ -48,6 +48,7 @@ export const intent = {
   title: "Хранить интенты",
   statement: "Нужно хранить интенты и их историю.",
   status: "awaiting_acceptance",
+  workflowId: "delivery",
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   acceptedAt: null,
@@ -224,7 +225,120 @@ export const plan = {
       acceptance: ["AC-1"],
       reviewLens: "test-reviewer",
       stack: "typescript",
-      workflow: "frontend",
+      workflow: "feature-delivery",
+    },
+  ],
+}
+
+const workflowStage = (kind: string, title: string) => ({ id: kind, kind, title })
+
+export const workflowList = {
+  items: [
+    {
+      id: "delivery",
+      title: "Delivery",
+      scope: "intent",
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("spec", "Spec"),
+        workflowStage("spec_critic", "Spec review"),
+        workflowStage("plan", "Plan"),
+        workflowStage("build", "Build"),
+        workflowStage("review", "Review"),
+        workflowStage("verify", "Verify"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "quick-fix",
+      title: "Quick fix",
+      scope: "intent",
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("spec", "Spec"),
+        workflowStage("plan", "Plan"),
+        workflowStage("build", "Build"),
+        workflowStage("review", "Review"),
+        workflowStage("verify", "Verify"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "bugfix",
+      title: "Bugfix",
+      scope: "intent",
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("reproduce", "Reproduce"),
+        workflowStage("spec", "Spec"),
+        workflowStage("plan", "Plan"),
+        workflowStage("build", "Build"),
+        workflowStage("review", "Review"),
+        workflowStage("verify", "Verify"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "project-setup",
+      title: "Project setup",
+      scope: "intent",
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("research", "Research"),
+        workflowStage("spec", "Spec"),
+        workflowStage("plan", "Plan"),
+        workflowStage("build", "Build"),
+        workflowStage("review", "Review"),
+        workflowStage("verify", "Verify"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "research",
+      title: "Research",
+      scope: "intent",
+      stages: [
+        workflowStage("intake", "Intake"),
+        workflowStage("research", "Research"),
+        workflowStage("review", "Review"),
+        workflowStage("accept", "Acceptance"),
+      ],
+    },
+    {
+      id: "feature-delivery",
+      title: "Feature delivery",
+      scope: "task",
+      stages: [workflowStage("build", "Build")],
+    },
+    {
+      id: "quick-fix",
+      title: "Quick fix",
+      scope: "task",
+      stages: [workflowStage("build", "Build")],
+    },
+    {
+      id: "bugfix",
+      title: "Bugfix",
+      scope: "task",
+      stages: [workflowStage("reproduce", "Reproduce"), workflowStage("build", "Build")],
+    },
+    {
+      id: "test-authoring",
+      title: "Test authoring",
+      scope: "task",
+      stages: [workflowStage("tests", "Tests")],
+    },
+    {
+      id: "research",
+      title: "Research",
+      scope: "task",
+      stages: [workflowStage("research", "Research")],
+    },
+    {
+      id: "docs",
+      title: "Docs",
+      scope: "task",
+      stages: [workflowStage("docs", "Docs")],
     },
   ],
 }
@@ -349,6 +463,9 @@ export type PulseState = {
   answerBody: unknown
   reworkBody: unknown
   acceptCalls: number
+  startCalls: number
+  dropBody: unknown
+  started: boolean
   todayMode: "data" | "empty" | "error"
   todayDelayMs: number
   todayFailsAfterFirst: boolean
@@ -407,6 +524,7 @@ export type PulseOptions = {
   todayFailsAfterFirst?: boolean
   isAdmin?: boolean
   noProjects?: boolean
+  officeFlow?: boolean
 }
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -426,6 +544,9 @@ export const installPulseApi = async (
     answerBody: null,
     reworkBody: null,
     acceptCalls: 0,
+    startCalls: 0,
+    dropBody: null,
+    started: false,
     todayMode: options.todayMode ?? "data",
     todayDelayMs: options.todayDelayMs ?? 0,
     todayFailsAfterFirst: options.todayFailsAfterFirst ?? false,
@@ -441,6 +562,7 @@ export const installPulseApi = async (
       body: ": ok\n\n",
     }),
   )
+  await page.route("**/api/workflows", (route) => json(route, workflowList))
   await page.route("**/api/auth/me", (route) =>
     state.signedIn
       ? json(route, {
@@ -626,6 +748,16 @@ export const installPulseApi = async (
       },
     })
   })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/start$/, (route) => {
+    state.startCalls += 1
+    state.started = true
+    return json(route, { ...intent, status: "clarifying" })
+  })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/drop$/, (route) => {
+    state.dropBody = route.request().postDataJSON()
+    state.intentStatus = "dropped"
+    return json(route, { ...intent, status: "dropped" })
+  })
   await page.route(/\/api\/intents\/[0-9a-f-]+\/accept$/, (route) => {
     state.acceptCalls += 1
     state.intentStatus = "accepted"
@@ -732,7 +864,14 @@ export const installPulseApi = async (
     json(route, {
       intent: { ...intent, status: state.intentStatus },
       project: { key: "alpha", name: "Alpha" },
-      stages: [stage],
+      stages:
+        options.officeFlow === true && !state.started
+          ? []
+          : [
+              state.started
+                ? { ...stage, kind: "intake", status: "running", finishedAt: null }
+                : stage,
+            ],
       activeJob: null,
       lastEvent: null,
       next: { kind: "verify", status: "pending" },

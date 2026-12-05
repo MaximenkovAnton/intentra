@@ -12,9 +12,9 @@ import type {
   Stage,
   StageKindValue,
   Verdict,
+  Workflow,
 } from "../api/types"
-import { readDiffSummary, readJobKind, readJobTaskId } from "../api/results"
-import type { DiffSummary } from "../api/results"
+import { readJobKind, readJobTaskId } from "../api/results"
 import type { ProjectAccess } from "../auth/permissions"
 import { formatElapsedClock, formatRelativeTime } from "../i18n/time"
 import type { ProgressDotState } from "../ui/primitives/ProgressDots"
@@ -47,14 +47,12 @@ export type TimeInState = {
 
 export type TaskState = "queued" | "live" | "failed" | "regressed" | "done"
 
-export type TaskStep = {
-  id: string
-  kind: string
-  job: Job
-  diff: DiffSummary | null
-}
-
-const TERMINAL_STATUSES = new Set<IntentStatus>(["accepted", "rejected", "cancelled"])
+const TERMINAL_STATUSES = new Set<IntentStatus>([
+  "accepted",
+  "rejected",
+  "cancelled",
+  "dropped",
+])
 
 const lastStartedStage = (stages: readonly Stage[]): Stage | undefined => {
   const started = stages.filter((stage) => stage.startedAt !== null)
@@ -203,34 +201,32 @@ export const jobTimeInState = (job: Job, now: number, locale: string): TimeInSta
   return { text, titleKey: "intent.time.queued" }
 }
 
+const failedJob = (job: Job | null): boolean =>
+  job?.status === "failed" || job?.status === "expired" || job?.status === "cancelled"
+
 export const taskState = (
   task: PlanTask,
   jobs: readonly Job[],
   verdicts: readonly Verdict[],
+  workflow: Workflow | null = null,
 ): TaskState => {
   const taskJobs = taskJobsOf(task.id, jobs)
   if (taskJobs.length === 0) return "queued"
   if (taskJobs.some((job) => job.status === "running" || job.status === "offered")) return "live"
-  const build = latestJobOfKind(taskJobs, "build")
+  const workKinds = workflow === null ? ["build"] : workflow.stages.map((stage) => stage.kind)
+  const work = taskJobs
+    .filter((job) => workKinds.includes(readJobKind(job.payload) ?? ""))
+    .reduce<Job | null>(
+      (latest, job) => (latest === null || job.createdAt > latest.createdAt ? job : latest),
+      null,
+    )
   const review = latestJobOfKind(taskJobs, "review")
-  if (
-    build?.status === "failed" ||
-    build?.status === "expired" ||
-    build?.status === "cancelled"
-  ) {
-    return "failed"
-  }
+  if (failedJob(work)) return "failed"
   const verdict = latestTaskVerdict(task.id, jobs, verdicts)
   if (verdict?.decision === "changes" || verdict?.decision === "block") return "regressed"
   if (review?.status === "queued") return "live"
-  if (
-    review?.status === "failed" ||
-    review?.status === "expired" ||
-    review?.status === "cancelled"
-  ) {
-    return "failed"
-  }
-  if (build?.status !== "succeeded") return "live"
+  if (failedJob(review)) return "failed"
+  if (work?.status !== "succeeded") return "live"
   if (review !== null && review.status !== "succeeded") return "live"
   return "done"
 }
@@ -273,8 +269,9 @@ export const taskDots = (
   task: PlanTask,
   jobs: readonly Job[],
   verdicts: readonly Verdict[],
+  workflow: Workflow | null = null,
 ): readonly ProgressDotState[] => {
-  const state = taskState(task, jobs, verdicts)
+  const state = taskState(task, jobs, verdicts, workflow)
   if (state === "done") return Array<ProgressDotState>(10).fill("done")
   const steps = taskJobsOf(task.id, jobs)
   if (steps.length === 0) return Array<ProgressDotState>(10).fill("queued")
@@ -287,24 +284,6 @@ export const taskDots = (
   return states
 }
 
-export const workflowOf = (task: PlanTask): string =>
-  task.workflow ?? task.stack ?? task.reviewLens
-
-export const taskSteps = (taskId: string, jobs: readonly Job[]): TaskStep[] => {
-  const rank = (job: Job): number => {
-    const kind = readJobKind(job.payload)
-    return kind === "build" ? 0 : kind === "review" ? 1 : 2
-  }
-  return taskJobsOf(taskId, jobs)
-    .sort((left, right) => rank(left) - rank(right) || left.createdAt.localeCompare(right.createdAt))
-    .map((job) => ({
-      id: job.id,
-      kind: readJobKind(job.payload) ?? "",
-      job,
-      diff: readDiffSummary(job.result),
-    }))
-}
-
 export type IntentDotsInput = {
   status: IntentStatus
   stages: readonly Stage[]
@@ -312,6 +291,7 @@ export type IntentDotsInput = {
   plan: Plan | undefined
   jobs: readonly Job[]
   verdicts: readonly Verdict[]
+  taskWorkflow?: (task: PlanTask) => Workflow | null
 }
 
 const stageStatus = (stages: readonly Stage[], kind: Stage["kind"]): Stage["status"] | null =>
@@ -358,16 +338,18 @@ export const intentDots = (input: IntentDotsInput): readonly ProgressDotState[] 
 
   const tasks = input.plan?.tasks ?? []
   if ((isDone(plan) || input.plan !== undefined) && tasks.length > 0) {
-    const done = tasks.filter((task) => taskState(task, input.jobs, input.verdicts) === "done").length
+    const stateOf = (task: PlanTask): TaskState =>
+      taskState(task, input.jobs, input.verdicts, input.taskWorkflow?.(task) ?? null)
+    const done = tasks.filter((task) => stateOf(task) === "done").length
     const filled = Math.min(4, Math.ceil((done / tasks.length) * 4))
     for (let index = 0; index < filled; index += 1) states[3 + index] = "done"
-    if (tasks.some((task) => taskState(task, input.jobs, input.verdicts) === "live")) {
+    if (tasks.some((task) => stateOf(task) === "live")) {
       const slot = states.findIndex(
         (state, index) => index >= 3 && index <= 6 && state === "queued",
       )
       if (slot !== -1) states[slot] = "live"
     }
-    if (tasks.some((task) => taskState(task, input.jobs, input.verdicts) === "regressed")) {
+    if (tasks.some((task) => stateOf(task) === "regressed")) {
       const live = states.findIndex(
         (state, index) => index >= 3 && index <= 6 && state === "live",
       )

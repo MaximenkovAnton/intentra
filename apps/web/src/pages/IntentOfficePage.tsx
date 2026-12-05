@@ -1,20 +1,84 @@
 import { Link, useParams } from "@tanstack/react-router"
 import { useState } from "react"
+import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
+import { useApiErrorMessage } from "../api/errorMessages"
 import { ApiRequestError, isNotFoundError } from "../api/errors"
-import { useIntent } from "../api/queries"
-import { useMeContext } from "../api/readModels"
-import type { Escalation } from "../api/types"
+import { useDropIntent, useIntent, useStartIntent } from "../api/queries"
+import { useIntentOverview, useMeContext, useWorkflows } from "../api/readModels"
+import type { Escalation, IntentStatus } from "../api/types"
 import { canEdit } from "../auth/permissions"
 import { EscalationAnswerForm } from "../components/intent/EscalationAnswerForm"
 import { FrontOfficePanel } from "../components/intent/FrontOfficePanel"
 import { IntentParticipants } from "../components/intent/IntentParticipants"
+import { StatusBadge } from "../components/StatusBadge"
+import { useUnsavedWork } from "../pwa/unsavedWork"
 import { Breadcrumbs } from "../ui/primitives/Breadcrumbs"
 import { Button } from "../ui/primitives/Button"
+import { Dialog } from "../ui/primitives/Dialog"
+import { Textarea } from "../ui/primitives/Field"
+import { intentTone } from "../ui/status"
+import { intentWorkflowOf, workflowTitleKey } from "./intentWorkflow"
 import { projectRole } from "./intentWorkspace"
+
+const TERMINAL_STATUSES = new Set<IntentStatus>(["accepted", "rejected", "cancelled", "dropped"])
 
 const messageOf = (error: unknown, fallback: string): string =>
   error instanceof ApiRequestError ? error.message : fallback
+
+const DropForm = ({ intentId, onClose }: { intentId: string; onClose: () => void }) => {
+  const { t } = useTranslation()
+  const drop = useDropIntent(intentId)
+  const apiErrorMessage = useApiErrorMessage()
+  const [reason, setReason] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  useUnsavedWork(reason.trim() !== "")
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const trimmed = reason.trim()
+    if (trimmed === "") {
+      setError(t("intent.office.dropReasonRequired"))
+      return
+    }
+    setError(null)
+    drop.mutate(trimmed, { onSuccess: () => onClose() })
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+      title={t("intent.office.dropTitle")}
+      closeLabel={t("common.close")}
+    >
+      <form className="p-intent-rework" onSubmit={handleSubmit} noValidate>
+        <Textarea
+          label={t("intent.office.dropReason")}
+          value={reason}
+          maxLength={2000}
+          error={error ?? undefined}
+          onChange={(event) => setReason(event.target.value)}
+        />
+        {drop.isError ? (
+          <p className="field__error" role="alert">
+            {apiErrorMessage(drop.error)}
+          </p>
+        ) : null}
+        <div className="p-screen__actions">
+          <Button type="submit" variant="danger" loading={drop.isPending}>
+            {t("intent.office.dropSubmit")}
+          </Button>
+          <Button variant="ghost" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
 
 export const IntentOfficeRoute = () => {
   const intentId = (useParams({ strict: false }) as { id?: string }).id
@@ -24,8 +88,13 @@ export const IntentOfficeRoute = () => {
 export const IntentOfficePage = ({ intentId }: { intentId: string }) => {
   const { t } = useTranslation()
   const detail = useIntent(intentId)
+  const overview = useIntentOverview(intentId)
+  const workflows = useWorkflows()
+  const start = useStartIntent(intentId)
   const context = useMeContext()
+  const apiErrorMessage = useApiErrorMessage()
   const [answered, setAnswered] = useState<readonly Escalation[]>([])
+  const [isDropping, setIsDropping] = useState(false)
 
   if (detail.isError) {
     if (isNotFoundError(detail.error)) {
@@ -65,6 +134,19 @@ export const IntentOfficePage = ({ intentId }: { intentId: string }) => {
   const canWrite = canEdit(projectRole(context.data, data.intent.projectId))
   const answeredIds = new Set(answered.map((escalation) => escalation.id))
   const open = data.openEscalations.filter((escalation) => !answeredIds.has(escalation.id))
+  const status = data.intent.status
+  const workflow = intentWorkflowOf(data, workflows.data)
+  const workflowName =
+    workflow === null
+      ? data.intent.workflowId
+      : t(workflowTitleKey(workflow.id), { defaultValue: workflow.title })
+  const canStart =
+    canWrite &&
+    (status === "draft" || status === "clarifying") &&
+    overview.data !== undefined &&
+    overview.data.stages.length === 0 &&
+    overview.data.activeJob === null
+  const canDrop = canWrite && !TERMINAL_STATUSES.has(status)
 
   return (
     <section className="p-screen">
@@ -81,15 +163,49 @@ export const IntentOfficePage = ({ intentId }: { intentId: string }) => {
           <h1 id="intent-office-title" tabIndex={-1}>
             {t("intent.office.title")}
           </h1>
+          <p className="p-intent-header__meta">
+            <StatusBadge
+              label={t(`intents.statuses.${status}`)}
+              tone={intentTone(status)}
+            />
+            {workflowName === null ? (
+              <span className="muted">{t("intent.office.workflowPending")}</span>
+            ) : (
+              <span className="badge">
+                {t("intent.execution.workflowBadge", { workflow: workflowName })}
+              </span>
+            )}
+          </p>
         </div>
-        <Link
-          className="p-button p-button--ghost p-button--sm"
-          to="/intents/$id"
-          params={{ id: intentId }}
-        >
-          {t("intent.office.backToOverview")}
-        </Link>
+        <div className="p-screen__actions">
+          {canStart ? (
+            <Button
+              variant="primary"
+              loading={start.isPending}
+              onClick={() => start.mutate()}
+            >
+              {t("intent.office.start")}
+            </Button>
+          ) : null}
+          {canDrop ? (
+            <Button variant="danger" onClick={() => setIsDropping(true)}>
+              {t("intent.office.drop")}
+            </Button>
+          ) : null}
+          <Link
+            className="p-button p-button--ghost p-button--sm"
+            to="/intents/$id"
+            params={{ id: intentId }}
+          >
+            {t("intent.office.backToOverview")}
+          </Link>
+        </div>
       </header>
+      {start.isError ? (
+        <p className="field__error" role="alert">
+          {apiErrorMessage(start.error)}
+        </p>
+      ) : null}
       <div className="p-intent-tab-surface">
         <IntentParticipants participants={data.participants ?? []} meId={me?.id} />
         <section className="p-intent-block" aria-labelledby="intent-office-escalations-title">
@@ -137,6 +253,9 @@ export const IntentOfficePage = ({ intentId }: { intentId: string }) => {
           <FrontOfficePanel intentId={intentId} canWrite={canWrite} />
         </section>
       </div>
+      {isDropping ? (
+        <DropForm intentId={intentId} onClose={() => setIsDropping(false)} />
+      ) : null}
     </section>
   )
 }

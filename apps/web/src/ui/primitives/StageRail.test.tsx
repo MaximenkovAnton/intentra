@@ -1,83 +1,89 @@
 import { render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { StageRail } from "./StageRail"
-import type { RailNode, StageKind } from "./StageRail"
+import type { RailState, StageRailItem, StageRailProps } from "./StageRail"
 
-const labels: Record<RailNode, string> = {
-  intake: "Приём",
-  spec: "Спека",
-  spec_critic: "Критик",
-  plan: "План",
-  build: "Исполнение",
-  review: "Своя проверка",
-  accept: "Приёмка",
-}
-
-const nodeTexts = ["Приём", "Спека", "Критик", "План", "Исполнение", "Своя проверка", "Приёмка"]
-
-const mappings: Array<[StageKind, number]> = [
-  ["intake", 0],
-  ["spec", 1],
-  ["spec_critic", 2],
-  ["plan", 3],
-  ["build", 4],
-  ["review", 5],
-  ["verify", 5],
-  ["accept", 6],
+const items: readonly StageRailItem[] = [
+  { kind: "intake", label: "Приём", state: "done" },
+  { kind: "spec", label: "Спека", state: "current" },
+  { kind: "build", label: "Исполнение", state: "queued" },
 ]
 
+const renderRail = (props: Partial<StageRailProps> = {}) =>
+  render(
+    <StageRail
+      items={items}
+      valueText="2 из 3: Спека"
+      progressLabel="Прогресс по стадиям"
+      {...props}
+    />,
+  )
+
 describe("StageRail", () => {
-  it("maps the eight StageKinds onto seven labelled nodes", () => {
-    for (const [kind, expectedIndex] of mappings) {
-      const { unmount } = render(
-        <StageRail labels={labels} current={kind} valueText="5 из 7: Исполнение" progressLabel="Прогресс по стадиям" />,
-      )
-      const items = screen.getAllByRole("listitem")
-      expect(items).toHaveLength(7)
-      expect(items.map((item) => item.textContent)).toEqual(nodeTexts)
-      const currentItems = items.filter((item) => item.getAttribute("aria-current") === "step")
-      expect(currentItems).toHaveLength(1)
-      expect(items[expectedIndex]).toBe(currentItems[0])
-      const progressbars = screen.getAllByRole("progressbar")
-      expect(progressbars).toHaveLength(1)
-      expect(progressbars[0]).toHaveAccessibleName("Прогресс по стадиям")
-      expect(progressbars[0]).toHaveAttribute("aria-valuemin", "1")
-      expect(progressbars[0]).toHaveAttribute("aria-valuemax", "7")
-      expect(progressbars[0]).toHaveAttribute("aria-valuenow", String(expectedIndex + 1))
-      unmount()
-    }
+  it("renders one listitem per item with its label", () => {
+    renderRail()
 
-    const fullView = render(
-      <StageRail labels={labels} current="build" valueText="5 из 7: Исполнение" progressLabel="Прогресс по стадиям" />,
-    )
-    const fullTexts = screen.getAllByRole("listitem").map((item) => item.textContent)
-    fullView.unmount()
+    const listitems = screen.getAllByRole("listitem")
+    expect(listitems).toHaveLength(items.length)
+    expect(listitems.map((item) => item.textContent)).toEqual(items.map((item) => item.label))
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", String(items.length))
+  })
 
-    const { container, unmount } = render(
-      <StageRail
-        labels={labels}
-        current="build"
-        valueText="5 из 7: Исполнение"
-        progressLabel="Прогресс по стадиям"
-        variant="compact"
-      />,
-    )
-    const compactItems = screen.getAllByRole("listitem")
-    expect(compactItems).toHaveLength(7)
-    expect(compactItems.map((item) => item.textContent)).toEqual(fullTexts)
+  it("marks the done and current items", () => {
+    renderRail()
 
-    const progressbars = screen.getAllByRole("progressbar")
-    expect(progressbars).toHaveLength(1)
-    const progressbar = progressbars[0]!
+    const [done, current, queued] = screen.getAllByRole("listitem")
+    expect(done).toHaveClass("p-stagerail__node--done")
+    expect(done).not.toHaveAttribute("aria-current")
+    expect(current).toHaveClass("p-stagerail__node--current")
+    expect(current).toHaveAttribute("aria-current", "step")
+    expect(queued).toHaveClass("p-stagerail__node")
+    expect(queued).not.toHaveClass("p-stagerail__node--done")
+    expect(queued).not.toHaveClass("p-stagerail__node--current")
+  })
+
+  it("exposes the progress values on the progressbar", () => {
+    renderRail()
+
+    const progressbar = screen.getByRole("progressbar", { name: "Прогресс по стадиям" })
     expect(progressbar).toHaveAttribute("aria-valuemin", "1")
-    expect(progressbar).toHaveAttribute("aria-valuemax", "7")
-    expect(progressbar).toHaveAttribute("aria-valuenow", "5")
-    expect(progressbar).toHaveAttribute("aria-valuetext", "5 из 7: Исполнение")
+    expect(progressbar).toHaveAttribute("aria-valuemax", "3")
+    expect(progressbar).toHaveAttribute("aria-valuenow", "2")
+    expect(progressbar).toHaveAttribute("aria-valuetext", "2 из 3: Спека")
+  })
 
-    const list = container.querySelector("ol")
-    expect(list).not.toBeNull()
-    expect(list).not.toHaveAttribute("role")
-    expect(list?.contains(progressbar)).toBe(false)
-    unmount()
+  it("renders the nodeLink output for each item", () => {
+    const nodeLink = vi.fn((item: StageRailItem) => (
+      <a href={`/stages/${item.kind}`}>{`${item.label} →`}</a>
+    ))
+    renderRail({ nodeLink })
+
+    expect(nodeLink).toHaveBeenCalledTimes(items.length)
+    expect(nodeLink).toHaveBeenCalledWith(items[1])
+    expect(screen.getByRole("link", { name: "Спека →" })).toHaveAttribute("href", "/stages/spec")
+  })
+
+  it("adds the compact variant class", () => {
+    const { container } = renderRail({ variant: "compact" })
+
+    expect(container.querySelector("ol")).toHaveClass("p-stagerail--compact")
+  })
+
+  it.each<{ label: string; states: readonly RailState[]; expected: number }>([
+    { label: "the last done item", states: ["done", "done", "queued"], expected: 2 },
+    { label: "the first item when nothing is done", states: ["queued", "queued", "queued"], expected: 1 },
+  ])("falls back to $label when no item is current", ({ states, expected }) => {
+    const fallbackItems = states.map((state, index) => ({
+      kind: `node-${index}`,
+      label: `Узел ${index + 1}`,
+      state,
+    }))
+    renderRail({ items: fallbackItems })
+
+    const progressbar = screen.getByRole("progressbar")
+    expect(progressbar).toHaveAttribute("aria-valuenow", String(expected))
+    const shell = progressbar.parentElement
+    expect(shell?.style.getPropertyValue("--stagerail-progress")).toBe(String(expected))
+    expect(shell?.style.getPropertyValue("--stagerail-count")).toBe(String(states.length))
   })
 })

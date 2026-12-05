@@ -312,7 +312,7 @@
 
 .p-stagerail {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--stagerail-count, 7), minmax(0, 1fr));
   gap: var(--space-2);
   margin: 0;
   padding: 0;
@@ -329,6 +329,11 @@
   border-radius: var(--radius-md);
   color: var(--color-text-faint);
   font-size: var(--font-body-sm-size);
+}
+
+.p-stagerail__label {
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 .p-stagerail__node--done {
@@ -377,7 +382,7 @@
   content: "";
   display: block;
   block-size: 100%;
-  inline-size: calc(var(--stagerail-progress, 0) * 100% / 7);
+  inline-size: calc(var(--stagerail-progress, 0) * 100% / var(--stagerail-count, 7));
   background: var(--color-accent-strong);
 }
 

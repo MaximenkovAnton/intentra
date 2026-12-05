@@ -13,12 +13,13 @@ import {
   useRetryIntent,
   useReworkIntent,
 } from "../api/queries"
-import { useIntentOverview, useMeContext } from "../api/readModels"
+import { useIntentOverview, useMeContext, useWorkflows } from "../api/readModels"
 import type { ReworkIntentInput } from "../api/types"
 import { canEdit, canManage } from "../auth/permissions"
 import { IntentTabs } from "../components/intent/IntentTabs"
 import { StatusBadge } from "../components/StatusBadge"
 import { useUnsavedWork } from "../pwa/unsavedWork"
+import { taskWorkflowOf } from "./intentWorkflow"
 import { intentDots, intentTimeInState, projectRole } from "./intentWorkspace"
 import { Breadcrumbs } from "../ui/primitives/Breadcrumbs"
 import { Button } from "../ui/primitives/Button"
@@ -28,7 +29,7 @@ import { Listbox } from "../ui/primitives/Listbox"
 import { ProgressDots } from "../ui/primitives/ProgressDots"
 import { intentTone } from "../ui/status"
 
-const TERMINAL = new Set(["accepted", "rejected", "cancelled"])
+const TERMINAL = new Set(["accepted", "rejected", "cancelled", "dropped"])
 
 type ReworkTarget = ReworkIntentInput["target"]
 
@@ -126,6 +127,7 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const intent = useIntent(intentId)
   const overview = useIntentOverview(intentId)
   const plan = usePlan(intentId)
+  const workflows = useWorkflows()
   const context = useMeContext()
   const evidence = useEvidence(intentId)
   const retry = useRetryIntent(intentId)
@@ -199,6 +201,7 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
     plan: plan.data,
     jobs: evidence.data?.jobs ?? [],
     verdicts: evidence.data?.verdicts ?? [],
+    taskWorkflow: (task) => taskWorkflowOf(task, workflows.data),
   })
   const doneDots = dots.filter((state) => state === "done").length
   const dotsLabel =
@@ -266,7 +269,7 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
               {t("intent.actions.rework")}
             </Button>
           ) : null}
-          {edit && data.intent.status === "draft" ? (
+          {edit && data.intent.status === "draft" && latestStage?.status === "failed" ? (
             <Button
               variant="primary"
               loading={retry.isPending}

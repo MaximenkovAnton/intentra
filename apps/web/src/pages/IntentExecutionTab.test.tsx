@@ -12,8 +12,12 @@ import {
   intentMessageList,
   intentOverview,
   meContext,
+  mixedWorkflowPlan,
   planWithTasks,
+  researchTaskEvidence,
+  researchTaskPlan,
   user,
+  workflowList,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
@@ -27,6 +31,7 @@ const baseRoutes = (overrides: Record<string, RouteHandler> = {}) => ({
   [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}/memory`]: () => jsonResponse(intentMemory),
   [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
+  "GET /api/workflows": () => jsonResponse(workflowList),
   ...overrides,
 })
 
@@ -57,7 +62,7 @@ describe("IntentExecutionTab", () => {
     expect(within(rowAt(0)).getByText("Хранить интенты")).toBeInTheDocument()
     expect(within(rowAt(1)).getByText("Web UI")).toBeInTheDocument()
     expect(within(rowAt(2)).getByText("Сборка")).toBeInTheDocument()
-    expect(within(rowAt(1)).getByText("frontend workflow")).toHaveClass("badge")
+    expect(within(rowAt(1)).getByText("Пайплайн: Доставка фичи")).toHaveClass("badge")
   })
 
   it("collapses a task's workflow steps", async () => {
@@ -229,6 +234,77 @@ describe("IntentExecutionTab", () => {
     if (reviewRow === undefined) throw new Error("review step row is missing")
     expect(within(reviewRow).getByText("Ревью")).toBeInTheDocument()
     expect(within(reviewRow).getByText("Истёк")).toBeInTheDocument()
+  })
+
+  it("shows each task's catalog workflow title", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(mixedWorkflowPlan),
+      }),
+    )
+    renderApp(`/intents/${intentId}/execution`)
+
+    await waitFor(() => {
+      expect(document.querySelectorAll(".p-intent-row")).toHaveLength(5)
+    })
+    for (const title of [
+      "Пайплайн: Исправление ошибки",
+      "Пайплайн: Написание тестов",
+      "Пайплайн: Исследование",
+      "Пайплайн: Документация",
+    ]) {
+      expect(screen.getByText(title)).toBeInTheDocument()
+    }
+  })
+
+  it("renders the default and the unknown task workflow as a badge", async () => {
+    await i18n.changeLanguage("ru")
+    const task = (id: string, title: string, workflow?: string) => ({
+      id,
+      title,
+      spec: "Spec.",
+      dependsOn: [],
+      paths: ["src"],
+      acceptance: ["AC-1"],
+      reviewLens: "test-reviewer",
+      stack: "typescript",
+      ...(workflow === undefined ? {} : { workflow }),
+    })
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/plan`]: () =>
+          jsonResponse({
+            tasks: [
+              task("no-workflow", "Без пайплайна"),
+              task("unknown-workflow", "Чужой пайплайн", "frontend"),
+            ],
+          }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/execution`)
+
+    expect(await screen.findByText("Без пайплайна")).toBeInTheDocument()
+    expect(screen.getByText("Пайплайн: Доставка фичи")).toBeInTheDocument()
+    expect(screen.getByText("Пайплайн: frontend")).toBeInTheDocument()
+  })
+
+  it("shows a research task as done after its research job", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(researchTaskPlan),
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(researchTaskEvidence),
+      }),
+    )
+    renderApp(`/intents/${intentId}/execution`)
+
+    await waitFor(() => {
+      expect(document.querySelectorAll(".p-intent-row")).toHaveLength(3)
+    })
+    const taskRow = rowAt(1)
+    expect(within(taskRow).getByRole("img", { name: "Прогресс 10 из 10" })).toBeInTheDocument()
+    expect(within(taskRow).queryByText("Сбой")).toBeNull()
   })
 
   it("shows an honest empty state and no universal stage list", async () => {

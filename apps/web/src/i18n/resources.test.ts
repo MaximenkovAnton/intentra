@@ -1,7 +1,6 @@
 import { StageKindSchema } from "@intentra/contracts"
 import { describe, expect, it } from "vitest"
 import { stageLabelKey } from "../pages/IntentOverviewTab"
-import { railNodes } from "../ui/primitives/StageRail"
 import { en } from "./en"
 import { ru } from "./ru"
 
@@ -164,6 +163,9 @@ describe("i18n resources", () => {
       "intent.acceptance.metOfTotal",
       "intent.acceptance.consequence",
       "intent.acceptance.acceptOnlyOwner",
+      "intent.acceptance.researchTitle",
+      "intent.office.start",
+      "intent.workflows.research",
       "intent.sticky.details",
     ]
 
@@ -192,18 +194,27 @@ describe("i18n resources", () => {
       }
     }
 
-    for (const kind of ["discuss", "research", "reproduce", "tests", "docs"] as const) {
+    for (const kind of [
+      "intake",
+      "spec",
+      "spec_critic",
+      "plan",
+      "build",
+      "review",
+      "verify",
+      "accept",
+      "discuss",
+      "research",
+      "reproduce",
+      "tests",
+      "docs",
+    ] as const) {
       const key = stageLabelKey(kind)
       expect(key).toBe(`intent.rail.nodes.${kind}`)
       expect(textAt(ru, key), `ru ${key}`).not.toBe("")
       expect(textAt(en, key), `en ${key}`).not.toBe("")
     }
-    expect(stageLabelKey("verify")).toBe("intent.rail.nodes.review")
-
-    for (const node of railNodes) {
-      expect(textAt(ru, `intent.rail.nodes.${node}`), `ru intent.rail.nodes.${node}`).not.toBe("")
-      expect(textAt(en, `intent.rail.nodes.${node}`), `en intent.rail.nodes.${node}`).not.toBe("")
-    }
+    expect(stageLabelKey("verify")).toBe("intent.rail.nodes.verify")
 
     expect(textAt(ru, "intents.statuses.dropped")).not.toBe("")
     expect(textAt(en, "intents.statuses.dropped")).not.toBe("")

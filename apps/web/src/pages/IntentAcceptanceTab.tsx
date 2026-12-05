@@ -85,9 +85,44 @@ export const IntentAcceptanceTab = ({ intentId }: { intentId: string }) => {
     return at === null ? t("intent.acceptance.noTime") : formatRelativeTime(at, new Date(now), locale)
   }
   const findingsItems = findings.data?.items ?? data.findings
+  const research = data.research ?? null
+  const hideDod = research !== null && (data.acceptance ?? null) === null
 
   return (
     <div className="p-intent-tab-surface">
+      {research === null ? null : (
+        <section className="p-intent-block" aria-labelledby="acceptance-research-title">
+          <h2 id="acceptance-research-title" className="p-intent-block__title">
+            {t("intent.acceptance.researchTitle")}
+          </h2>
+          <p>{research.summary}</p>
+          {research.files.length === 0 ? null : (
+            <>
+              <h3 className="p-intent-block__subtitle">
+                {t("intent.acceptance.researchFiles")}
+              </h3>
+              <ul className="list">
+                {research.files.map((file) => (
+                  <li key={file} className="list__item">
+                    <code>{file}</code>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p>
+            <span className="field__label">{t("intent.acceptance.researchPath")}</span>{" "}
+            {research.prUrl === null ? (
+              <code>{research.reportPath}</code>
+            ) : (
+              <a href={research.prUrl}>
+                <code>{research.reportPath}</code>
+              </a>
+            )}
+          </p>
+        </section>
+      )}
+      {hideDod ? null : (
       <section className="p-intent-block" aria-labelledby="acceptance-dod-title">
         <div className="p-acceptance__header">
           <h2 id="acceptance-dod-title" className="p-intent-block__title">
@@ -136,6 +171,7 @@ export const IntentAcceptanceTab = ({ intentId }: { intentId: string }) => {
           </ul>
         )}
       </section>
+      )}
 
       <section className="p-intent-block" aria-labelledby="acceptance-gates-title">
         <h2 id="acceptance-gates-title" className="p-intent-block__title">

@@ -23,6 +23,7 @@ import { RadioGroup } from "../ui/primitives/Radio"
 import { Sheet } from "../ui/primitives/Sheet"
 import { Skeleton } from "../ui/primitives/Skeleton"
 import { StageRail } from "../ui/primitives/StageRail"
+import type { StageRailItem } from "../ui/primitives/StageRail"
 import { StatusDot } from "../ui/primitives/StatusDot"
 import { Switch } from "../ui/primitives/Switch"
 import { Tabs } from "../ui/primitives/Tabs"
@@ -54,14 +55,22 @@ const DesignSection = ({
   </section>
 )
 
-const stageLabels = {
-  intake: "Приём",
-  spec: "Спека",
-  spec_critic: "Критик",
-  plan: "План",
-  build: "Исполнение",
-  review: "Проверка",
-  accept: "Приёмка",
+const stageRailNodes = [
+  { kind: "intake", label: "Приём" },
+  { kind: "spec", label: "Спека" },
+  { kind: "spec_critic", label: "Критик" },
+  { kind: "plan", label: "План" },
+  { kind: "build", label: "Исполнение" },
+  { kind: "review", label: "Проверка" },
+  { kind: "accept", label: "Приёмка" },
+]
+
+const stageRailItems = (current: string): StageRailItem[] => {
+  const currentIndex = stageRailNodes.findIndex((node) => node.kind === current)
+  return stageRailNodes.map((node, index) => ({
+    ...node,
+    state: index < currentIndex ? "done" : index === currentIndex ? "current" : "queued",
+  }))
 }
 
 const weekDays = [
@@ -348,16 +357,14 @@ export const DesignGalleryPage = () => (
       <StateRow state="default">
         <StageRail
           progressLabel="Stage progress"
-          labels={stageLabels}
-          current="build"
+          items={stageRailItems("build")}
           valueText="5 из 7: Исполнение"
         />
       </StateRow>
       <StateRow state="focus">
         <StageRail
           progressLabel="Stage progress"
-          labels={stageLabels}
-          current="review"
+          items={stageRailItems("review")}
           valueText="6 из 7: Проверка"
           variant="compact"
         />
