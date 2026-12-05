@@ -13,7 +13,8 @@ fonts, the 27-icon set, the Intentra brand mark and horizontal lockup, and the p
 keyboard and accessibility contracts, the AppShell skeleton with three polite live regions, and
 the DEV-only `/design` gallery. The approved design contract stays tracked at
 `_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/DESIGN.md` and `EXPERIENCE.md`; this map and
-[ADR-0001](../adr/0001-pulse-design-foundation.md) record how the foundation implements it.
+[2026-11-27: Pulse design foundation](../adr/2026-11-27-pulse-design-foundation.md) records how the
+foundation implements it.
 
 ## Entry points
 

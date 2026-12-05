@@ -94,7 +94,8 @@ keeps the raw slug (`Пайплайн: frontend`); a task without a workflow rea
 steps of the jobs whose `payload.taskId` names the task, ordered by the task's workflow
 (`reproduce` before `build` in `bugfix`, `tests` in `test-authoring`, `research` in `research`,
 `docs` in `docs`); dots and time-in-state are computed client-side with the fixed
-`done | live | queued | regressed` vocabulary (ADR-0010), a failed task being a status subtitle,
+`done | live | queued | regressed` vocabulary
+([2026-11-30: UX refresh foundation](../adr/2026-11-30-ux-refresh-foundation.md)), a failed task being a status subtitle,
 never a fifth dot. `PlanTask.workflow` names the task's catalog workflow; an absent id falls back to
 `feature-delivery`, and `validatePlan` rejects an id outside the catalog with a `contradiction`
 finding. Acceptance reads `evidence.acceptance` and `evidence.research` and remains truthful:
@@ -107,6 +108,8 @@ seven-tab case file, its six tab pages and the `AcceptanceCard` are deleted in t
 legacy URLs stay alive only through the redirects above. The catalog contract is recorded in
 [2026-12-05: Web workflow catalog](../adr/2026-12-05-web-workflow-catalog.md), and the terminal set
 in [2026-12-05: Intent list terminal statuses](../adr/2026-12-05-intent-list-terminal-statuses.md).
+The pipelines behind the rail, the task steps and the start and drop actions are recorded in
+[2026-12-05: Orchestrator work-type pipelines](../adr/2026-12-05-orchestrator-work-type-pipelines.md).
 
 ## Shortcuts
 
