@@ -22,8 +22,8 @@ The DSH agile plugin is the reference for work types: a board task selects a pip
 and the pipeline is data with stages, agents and limits. Intentra needs the same model at two
 levels, the intent and the plan task. The plugin has no research pipeline; Intentra adds one.
 
-ADR files used sequential numbers (`docs/adr/0001..0013`) and several decisions shared one number,
-so two authors adding an ADR in parallel collided.
+ADR files used sequential numbers and several decisions shared one number, so two authors adding an
+ADR in parallel collided.
 
 ## Decision
 
@@ -90,8 +90,8 @@ files and the link as `Evidence.research`, and the review stage runs a document 
 made on one day get distinct topic slugs, and a reference uses the file name. Existing ADR files,
 headings and references are renamed. The agile plugin applies the same rule and bumps
 `PROMPTS_VERSION` so existing installations adopt it on their next start. The Intentra prompts and
-agent seeds still refer to numeric ADR ids; adopting the rule there is a separate change. This ADR
-follows its own rule.
+agent seeds state the same rule (`apps/api/src/agents/seed/agents.ts`,
+`apps/api/src/orchestrator/prompts.ts`). This ADR follows its own rule.
 
 ## Consequences
 

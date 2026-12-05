@@ -57,9 +57,11 @@ catalogue of that agent's skills into the job payload (`JobPayloadSchema.agent` 
 `JobPayloadSchema.skills` in `packages/contracts/src/job.ts`). A build task is selected by its plan
 `stack`; a build task whose plan entry has no `stack` is not resolved at all and runs with no agent
 section and the unchanged stage prompt (`apps/api/src/orchestrator/flow.ts`). Both payload fields
-are optional, so stored payloads and retried jobs without them still parse; without an agent every
-prompt stays byte-for-byte the existing one (`apps/api/src/orchestrator/prompts.ts`,
-`apps/api/src/agents/prompt.ts`).
+are optional, so stored payloads and retried jobs without them still parse; without an agent the
+prompt is the stage prompt of the intent's pipeline, not a fixed byte-for-byte one — the quick-fix
+build runs its own build variant ([2026-12-05: Orchestrator work-type
+pipelines](2026-12-05-orchestrator-work-type-pipelines.md),
+`apps/api/src/orchestrator/prompts.ts`).
 
 **D5 — Agent selection.** An agent declares the stages it serves, the stacks it serves and a
 `sortOrder`; the fallback agent is one row. The selector (`apps/api/src/agents/resolve.ts`) filters
@@ -129,8 +131,9 @@ the build rules cover it.
 - **Skills only through MCP.** DSH and generic-CLI runtimes that connect
   `intentra-runner mcp --job` get the catalogue; a bare CLI adapter gets the prompt alone, and the
   DSH profile is not materialised with native skills.
-- **Fallback and plan portability.** A plan task without `stack` is still valid: its build job runs
-  with no agent section and the byte-for-byte old prompt, so old stored plans keep running.
+- **Fallback and plan portability.** A plan task without `stack` is still valid: its build job
+  runs with no agent section and the stage prompt of its workflow, so old stored plans keep
+  running.
 - **Display names.** The flag is labelled «Администратор интентра» in the UI (RU/EN), and the
   instance-only «Команда агентов» entry appears in the sidebar, rail, «Ещё» sheet and command
   palette only for that user.

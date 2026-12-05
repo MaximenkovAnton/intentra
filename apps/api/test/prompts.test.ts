@@ -4,6 +4,7 @@ import type { IntentCard, PlanTask } from '@intentra/contracts';
 import {
   buildPrompt,
   documentReviewPrompt,
+  docsPrompt,
   planPrompt,
   reproducePrompt,
   researchPrompt,
@@ -211,6 +212,14 @@ describe('prompt templates', () => {
     expect(review).toContain('Path: docs/research/2026-12-04-intent-pipelines.md');
     expect(review).toContain('The catalog routes intents by card kind.');
     expect(review).toContain('The verdict is bound to the research report artifact.');
+  });
+
+  it('tells the documentation agent the date-based ADR naming rule', () => {
+    const prompt = docsPrompt(TASK, '# Spec');
+    expect(prompt).toContain('docs/adr/YYYY-MM-DD-topic.md');
+    expect(prompt).toContain('# YYYY-MM-DD: Topic');
+    expect(prompt).toContain('no sequential numbers');
+    expect(prompt).toContain('a reference uses the file name');
   });
 
   it('renders the spec critic prompt bound to the spec sha', () => {
