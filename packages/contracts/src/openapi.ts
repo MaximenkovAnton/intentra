@@ -62,10 +62,12 @@ import {
   IntentListSchema,
   IntentMessageListSchema,
   IntentMessageSchema,
+  IntentPrioritySchema,
   IntentSchema,
   IntentStatusSchema,
   PostIntentMessageInputSchema,
   ReworkIntentInputSchema,
+  UpdateIntentInputSchema,
 } from './intent.js';
 import { SpecBundleSchema, SpecVersionListSchema, SpecVersionSchema } from './spec.js';
 import { FindingListSchema, FindingSchema } from './finding.js';
@@ -222,6 +224,8 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('IntentMessage', IntentMessageSchema);
   registry.register('IntentAnswerResult', IntentAnswerResultSchema);
   registry.register('CreateIntentInput', CreateIntentInputSchema);
+  registry.register('UpdateIntentInput', UpdateIntentInputSchema);
+  registry.register('IntentPriority', IntentPrioritySchema);
   registry.register('PostIntentMessageInput', PostIntentMessageInputSchema);
   registry.register('AnswerIntentInput', AnswerIntentInputSchema);
   registry.register('ReworkIntentInput', ReworkIntentInputSchema);
@@ -780,6 +784,23 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       200: { description: 'Intent detail', content: { 'application/json': { schema: IntentDetailSchema } } },
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/intents/{id}',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Change the priority of an intent',
+    request: {
+      params: IntentParams,
+      body: { content: { 'application/json': { schema: UpdateIntentInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Updated intent', content: { 'application/json': { schema: IntentSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
     },
   });
   registry.registerPath({

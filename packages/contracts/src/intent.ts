@@ -24,12 +24,23 @@ export const IntentStatusSchema = z.enum([
 ]);
 export type IntentStatus = z.infer<typeof IntentStatusSchema>;
 
+export const IntentPrioritySchema = z.enum(['low', 'normal', 'high', 'urgent']);
+export type IntentPriority = z.infer<typeof IntentPrioritySchema>;
+
+export const INTENT_PRIORITY_RANK = {
+  low: 0,
+  normal: 1,
+  high: 2,
+  urgent: 3,
+} as const satisfies Record<IntentPriority, number>;
+
 export const IntentSchema = z.object({
   id: IdSchema,
   projectId: IdSchema,
   title: z.string(),
   statement: z.string(),
   status: IntentStatusSchema,
+  priority: IntentPrioritySchema,
   workflowId: WorkflowIdSchema.nullable(),
   createdBy: IdSchema,
   createdAt: IsoDateSchema,
@@ -46,8 +57,14 @@ export type IntentList = z.infer<typeof IntentListSchema>;
 export const CreateIntentInputSchema = z.object({
   title: z.string().min(1).max(200),
   statement: z.string().min(1).max(20_000),
+  priority: IntentPrioritySchema.default('normal'),
 });
 export type CreateIntentInput = z.infer<typeof CreateIntentInputSchema>;
+
+export const UpdateIntentInputSchema = z.object({
+  priority: IntentPrioritySchema,
+});
+export type UpdateIntentInput = z.infer<typeof UpdateIntentInputSchema>;
 
 export const IntentAuthorSchema = z.object({
   userId: IdSchema,

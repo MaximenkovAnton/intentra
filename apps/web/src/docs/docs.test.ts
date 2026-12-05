@@ -560,6 +560,32 @@ describe("repository documentation", () => {
     }
   })
 
+  it("records the intent priority capability in the map and the ADR", () => {
+    const index = readDoc("docs/capabilities/index.md")
+    const adr = readDoc("docs/adr/2026-12-05-intent-priority-queue.md")
+    const overview = readDoc("docs/architecture/overview.md")
+    const changelog = readDoc("CHANGELOG.md")
+
+    expect(index).toContain("| Intent priority:")
+    expect(adr).toContain("# 2026-12-05: Intent priority in the runner queue")
+    expect(adr).toContain("Status: accepted")
+    expect(adr).toContain("## Rollback")
+    expect(changelog).toContain("docs/adr/2026-12-05-intent-priority-queue.md")
+    expect(overview.replace(/\s+/g, " ")).toContain("higher intent priority first")
+
+    const row = index.split(/\r?\n/).find((line) => line.startsWith("| Intent priority:"))
+    expect(row).toBeDefined()
+    expect(row).toContain("docs/adr/2026-12-05-intent-priority-queue.md")
+    const paths = [...(row ?? "").matchAll(/`((?:apps|packages|docs)\/[^`]+)`/g)].map(
+      (match) => match[1] ?? "",
+    )
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) {
+      expect(existsSync(join(repoRoot, path)), `${path} from the Intent priority row`).toBe(true)
+    }
+    expect(existsSync(join(repoRoot, "docs/adr/2026-12-05-intent-priority-queue.md"))).toBe(true)
+  })
+
   it("keeps the relative links of the documented files intact", () => {
     const docs = [
       "docs/adr/2026-11-29-intentra-administrator-and-agent-team.md",

@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Intent priority: an intent carries `low`, `normal`, `high` or `urgent` (default `normal`), chosen
+  at creation and editable by the author and project editors through `PATCH /api/intents/{id}`. The
+  dispatcher serves queued runner jobs of a higher intent priority first (FIFO by `createdAt` and
+  `id` for equals) without preempting an offered or running job, and the intent summaries carry the
+  priority and the author for the list filter. Decisions:
+  [2026-12-05-intent-priority-queue.md](docs/adr/2026-12-05-intent-priority-queue.md).
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

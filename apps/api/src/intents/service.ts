@@ -6,6 +6,7 @@ import type {
   CreateEscalationInput,
   IntentAnswerResult,
   IntentCard,
+  IntentPriority,
   IntentStatus,
   WorkflowId,
   Plan,
@@ -131,7 +132,12 @@ export async function transitionIntent(
 export async function createIntent(
   deps: IntentDeps,
   actor: Actor,
-  input: { readonly projectId: string; readonly title: string; readonly statement: string },
+  input: {
+    readonly projectId: string;
+    readonly title: string;
+    readonly statement: string;
+    readonly priority: IntentPriority;
+  },
 ): Promise<IntentRow> {
   const [created] = await deps.db
     .insert(intents)
@@ -139,6 +145,7 @@ export async function createIntent(
       projectId: input.projectId,
       title: input.title,
       statement: input.statement,
+      priority: input.priority,
       createdBy: actor.id,
       status: 'draft',
     })
@@ -149,10 +156,33 @@ export async function createIntent(
     actorId: actor.id,
     action: 'intent.create',
     target: created.id,
-    meta: { projectId: input.projectId },
+    meta: { projectId: input.projectId, priority: input.priority },
   });
   publishIntent(deps, created);
   return created;
+}
+
+export async function setIntentPriority(
+  deps: IntentDeps,
+  actor: Actor,
+  intent: IntentRow,
+  priority: IntentPriority,
+): Promise<IntentRow> {
+  const [updated] = await deps.db
+    .update(intents)
+    .set({ priority })
+    .where(eq(intents.id, intent.id))
+    .returning();
+  if (!updated) throw new HttpError('NOT_FOUND', 'Intent not found');
+  await recordAudit(deps.db, {
+    actorKind: auditActorKind(actor),
+    actorId: actor.id,
+    action: 'intent.priority',
+    target: intent.id,
+    meta: { previous: intent.priority, priority },
+  });
+  publishIntent(deps, updated);
+  return updated;
 }
 
 export async function postMessage(

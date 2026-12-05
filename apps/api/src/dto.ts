@@ -112,6 +112,7 @@ export function toIntentDto(intent: IntentRow): Intent {
     title: intent.title,
     statement: intent.statement,
     status: intent.status,
+    priority: intent.priority,
     workflowId: intent.workflowId,
     createdBy: intent.createdBy,
     createdAt: iso(intent.createdAt),

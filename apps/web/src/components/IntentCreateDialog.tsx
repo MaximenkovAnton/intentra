@@ -38,7 +38,7 @@ export const IntentCreateDialog = ({ projectKey, onClose }: IntentCreateDialogPr
     }
     setError(null)
     createIntent.mutate(
-      { title: trimmedTitle, statement: trimmedStatement },
+      { title: trimmedTitle, statement: trimmedStatement, priority: "normal" },
       { onSuccess: onClose },
     )
   }

@@ -72,6 +72,7 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
       projectId,
       title,
       statement: 'Isolate every job in its own git worktree',
+      priority: 'normal',
     });
 
   const countStages = async (intentId: string): Promise<number> => {

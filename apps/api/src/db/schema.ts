@@ -24,6 +24,7 @@ import type {
   EscalationStatus,
   FindingClass,
   FindingStatus,
+  IntentPriority,
   IntentStatus,
   JobStatus,
   MemoryCodeRef,
@@ -270,6 +271,7 @@ export const intents = pgTable(
     title: text('title').notNull(),
     statement: text('statement').notNull(),
     status: text('status').$type<IntentStatus>().notNull().default('draft'),
+    priority: text('priority').$type<IntentPriority>().notNull().default('normal'),
     workflowId: text('workflow_id').$type<WorkflowId>(),
     createdBy: uuid('created_by')
       .notNull()

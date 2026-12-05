@@ -400,6 +400,10 @@ describe('OpenAPI 3.1 document', () => {
   it('keeps the committed openapi.json in sync with the generator', () => {
     const committed = readFileSync(fileURLToPath(new URL('../openapi.json', import.meta.url)), 'utf8');
     expect(committed).toBe(`${JSON.stringify(document, null, 2)}\n`);
+
+    const webTypes = read('apps/web/src/api/schema.d.ts');
+    const block = /"\/api\/intents\/\{id\}": \{[\s\S]*?\n {4}\};/.exec(webTypes)?.[0] ?? '';
+    expect(block).toContain('patch: {');
   });
 
   it('keeps the generated artifacts in sync with the device endpoints', () => {
@@ -420,7 +424,10 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(70);
+    expect(sessionOperations).toHaveLength(71);
+    expect(document.paths?.['/api/intents/{id}']?.patch).toBeDefined();
+    expect(document.components?.schemas?.IntentPriority).toBeDefined();
+    expect(document.components?.schemas?.UpdateIntentInput).toBeDefined();
     expect(document.paths?.['/api/intents/{id}/start']?.post?.security).toEqual([
       { session: [] },
       { bearerSession: [] },
@@ -438,6 +445,7 @@ describe('OpenAPI 3.1 document', () => {
     expect(document.paths?.['/api/auth/me']?.get?.security).toEqual([{ session: [] }, { bearerSession: [] }]);
     const webTypes = read('apps/web/src/api/schema.d.ts');
     expect(webTypes).toContain('"/api/auth/device/start"');
+    expect(webTypes).toContain('UpdateIntentInput');
     const committed = readFileSync(fileURLToPath(new URL('../openapi.json', import.meta.url)), 'utf8');
     expect(committed).toBe(`${JSON.stringify(document, null, 2)}\n`);
   });
