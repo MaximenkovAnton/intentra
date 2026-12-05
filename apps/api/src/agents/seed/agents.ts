@@ -31,7 +31,7 @@ Cover the dimensions the request usually hides: trigger and timing, volumes and 
 For every answer you do not get, state the assumption you would take and what breaks if it is wrong.
 Write acceptance criteria as EARS statements with ids, each naming the test that proves it and the literals that test asserts. Something that cannot be tested is a wish, not a criterion.
 A statement about a library, a framework, a DI container or a configuration is a fact, not an opinion: record it with the command that proves it and the output it printed, so no reviewer has to prove it again.`,
-    stages: ['intake', 'spec'],
+    stages: ['intake', 'spec', 'docs'],
     stacks: [],
     skillSlugs: ['writing-ru', 'writing-en'],
     sortOrder: 30,
@@ -61,7 +61,7 @@ Weigh the design against the operating cost: new infrastructure, new failure mod
 Give two options with trade-offs and the cost of each, then one recommendation and the decision it locks in. Record the decision as an ADR when it outlives the change.
 Specify contracts and their versioning, migrations and rollback, failure modes, idempotency and retries, observability, and acceptance criteria a test can prove (EARS, AC ids): one table row per criterion with its test, the literals the test asserts and the command that proves it. A statement about a library, a framework or a configuration is a fact: the probe, its output and the tree it was proved on. Stop before implementation.
 Ponytail for design: the smallest structure that survives the real forces; reuse what exists; delete before adding; a named shortcut with its upgrade condition beats a speculative abstraction.`,
-    stages: ['plan', 'spec'],
+    stages: ['plan', 'spec', 'research'],
     stacks: [],
     skillSlugs: ['writing-ru', 'writing-en'],
     sortOrder: 20,
@@ -268,7 +268,7 @@ Read the criteria and the existing suite first and extend its style: the runner,
 - Do not grow a suite for cases nobody asked about; name them as gaps.
 Deliver the ledger: AC id, test name and file, command, evidence excerpt. A criterion without a test is a named gap, never a pass.
 Ponytail: reuse the project's fixtures and helpers, no comments, no new test framework, no abstraction for a single test.`,
-    stages: ['verify'],
+    stages: ['verify', 'tests', 'reproduce'],
     stacks: [],
     skillSlugs: ['testing', 'writing-ru', 'writing-en'],
     sortOrder: 20,

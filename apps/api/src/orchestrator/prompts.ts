@@ -73,19 +73,25 @@ export interface PlanPromptOptions {
   readonly reworkReason?: string;
 }
 
+export type BuildPromptVariant = 'full' | 'quick-fix';
+
 export interface BuildPromptOptions {
   readonly agentSection?: string;
   readonly findings?: readonly FindingView[];
   readonly verify?: VerifyContextView | null;
   readonly previousWork?: BuildWorkView | null;
   readonly reworkReason?: string;
+  readonly variant?: BuildPromptVariant;
 }
+
+export type ReviewVariant = 'code' | 'document' | 'test';
 
 export interface ReviewPromptOptions {
   readonly agentSection?: string;
   readonly findings?: readonly FindingView[];
   readonly verify?: VerifyContextView | null;
   readonly links?: readonly BuildLinkView[];
+  readonly variant?: ReviewVariant;
 }
 
 export interface VerifyPromptOptions {
@@ -222,7 +228,9 @@ export function buildPrompt(
   options: BuildPromptOptions = {},
 ): string {
   const lines = [
-    'You are the build agent for Intentra. Implement the task in the repository worktree.',
+    options.variant === 'quick-fix'
+      ? 'You are the build agent for Intentra. Make the smallest change that satisfies the task; do not refactor or extend beyond it.'
+      : 'You are the build agent for Intentra. Implement the task in the repository worktree.',
     'Return a commit, a diff summary and a link through job.diff_summary and job.link.',
     'Do not return file contents or logs: the centre stores statuses, metadata and summaries only.',
     '',
@@ -279,8 +287,14 @@ export function reviewPrompt(
   changedFiles: readonly ChangedFileView[],
   options: ReviewPromptOptions = {},
 ): string {
+  const opening =
+    options.variant === 'document'
+      ? 'Review the committed document against the task and its AC.'
+      : options.variant === 'test'
+        ? 'Review the committed tests against the task and its AC.'
+        : 'Review the change against the task and its AC.';
   const lines = [
-    `You are the review lens "${task.reviewLens}" for Intentra. Review the change against the task and its AC.`,
+    `You are the review lens "${task.reviewLens}" for Intentra. ${opening}`,
     'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
     'A changed verdict sends the intent back to build. Approve only when every previous blocking finding is answered.',
     '',
@@ -308,6 +322,92 @@ export function reviewPrompt(
     lines.push('', `## Previous verify\n${verifyContextLines(options.verify)}`);
   }
   lines.push('', `## Spec\n${specMd}`);
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+const taskPromptBody = (
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions,
+): string[] => {
+  const lines = [
+    `## Task ${task.id}: ${task.title}`,
+    task.spec,
+    '',
+    `## Acceptance criteria\n${task.acceptance.map((acId) => `- ${acId}`).join('\n')}`,
+    '',
+    `## Paths\n${task.paths.map((path) => `- ${path}`).join('\n')}`,
+  ];
+  if ((options.findings ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Review findings\n${findingLines(options.findings ?? [])}`,
+      '',
+      'The previous review rejected this task for these findings. Fix every blocking one.',
+    );
+  }
+  if (options.reworkReason !== undefined && options.reworkReason !== '') {
+    lines.push('', `## Human rework request\n${options.reworkReason}`);
+  }
+  lines.push('', `## Spec (context)\n${specMd}`);
+  return lines;
+};
+
+export function taskReproducePrompt(
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions = {},
+): string {
+  const lines = [
+    'You are the reproduce agent for Intentra. Reproduce the reported behaviour before anyone writes a fix.',
+    'Commit at least one file: a repro note or a failing test.',
+    'Do not implement the fix.',
+    'Return a summary of what you reproduced and where through job.result.',
+    ...taskPromptBody(task, specMd, options),
+  ];
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function testAuthoringPrompt(
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions = {},
+): string {
+  const lines = [
+    'You are the test author for Intentra. Write the tests this task names; do not change production code.',
+    'Every test must be able to fail: prove it against the current code or a stub before returning.',
+    'Return a commit and a diff summary through job.diff_summary and job.link.',
+    ...taskPromptBody(task, specMd, options),
+  ];
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function taskResearchPrompt(
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions = {},
+): string {
+  const lines = [
+    "You are the research agent for Intentra. Answer this task's question from the code and the repository, then write the report.",
+    "Write and commit exactly one report at docs/research/YYYY-MM-DD-<slug>.md: today's date, a lowercase slug, the report states the question, the evidence with file:line, the options and the recommendation.",
+    'End the result with a summary under 2 KB; that summary is stored with the task.',
+    'Change no other file.',
+    ...taskPromptBody(task, specMd, options),
+  ];
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+export function docsPrompt(
+  task: PlanTask,
+  specMd: string,
+  options: ReproducePromptOptions = {},
+): string {
+  const lines = [
+    'You are the documentation agent for Intentra. Write the documentation this task names and commit it.',
+    'Change only the files the task paths name; do not change product code.',
+    'Return a summary of what you documented through job.result.',
+    ...taskPromptBody(task, specMd, options),
+  ];
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
 

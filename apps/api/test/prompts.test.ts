@@ -319,6 +319,30 @@ describe('prompt templates', () => {
     expect(prompt).toContain('The phone header still overlaps the content');
   });
 
+  it('quick-fix build keeps the change minimal', () => {
+    const prompt = buildPrompt(TASK, '# Spec', { variant: 'quick-fix' });
+    expect(
+      prompt.startsWith(
+        'You are the build agent for Intentra. Make the smallest change that satisfies the task; do not refactor or extend beyond it.',
+      ),
+    ).toBe(true);
+    expect(prompt).not.toContain('Implement the task in the repository worktree');
+    expect(buildPrompt(TASK, '# Spec').startsWith('You are the build agent for Intentra.')).toBe(true);
+  });
+
+  it('review variant switches the document and test texts', () => {
+    const files = [{ path: 'docs/research/2026-12-04-task-workflows.md', additions: 1, deletions: 0 }];
+    expect(reviewPrompt(TASK, '# Spec', files, { variant: 'document' })).toContain(
+      'Review the committed document against the task and its AC.',
+    );
+    expect(reviewPrompt(TASK, '# Spec', files, { variant: 'test' })).toContain(
+      'Review the committed tests against the task and its AC.',
+    );
+    expect(reviewPrompt(TASK, '# Spec', files)).toContain(
+      'Review the change against the task and its AC.',
+    );
+  });
+
   it('asks the planner for a task workflow from the catalog', () => {
     const prompt = planPrompt('# Spec', ['AC-1']);
     expect(prompt).toContain(
