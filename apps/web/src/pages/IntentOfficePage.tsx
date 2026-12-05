@@ -142,6 +142,7 @@ export const IntentOfficePage = ({ intentId }: { intentId: string }) => {
       : t(workflowTitleKey(workflow.id), { defaultValue: workflow.title })
   const canStart =
     canWrite &&
+    !start.isSuccess &&
     (status === "draft" || status === "clarifying") &&
     overview.data !== undefined &&
     overview.data.stages.length === 0 &&

@@ -405,6 +405,7 @@ export function docsPrompt(
   const lines = [
     'You are the documentation agent for Intentra. Write the documentation this task names and commit it.',
     'Change only the files the task paths name; do not change product code.',
+    'An ADR is docs/adr/YYYY-MM-DD-topic.md with the heading # YYYY-MM-DD: Topic: the date is the decision date, there are no sequential numbers, two decisions made on one day get distinct topic slugs, and a reference uses the file name.',
     'Return a summary of what you documented through job.result.',
     ...taskPromptBody(task, specMd, options),
   ];

@@ -486,6 +486,38 @@ describe("IntentOfficePage", () => {
     expect(startCalls).toBe(1)
   })
 
+  it("does not offer start again after a successful start when the overview is stale", async () => {
+    await i18n.changeLanguage("ru")
+    let startCalls = 0
+    let started = false
+    installApiMock(
+      routes({
+        [`POST /api/intents/${intentId}/start`]: () => {
+          startCalls += 1
+          started = true
+          return jsonResponse(intentDetail.intent)
+        },
+        [`GET /api/intents/${intentId}/overview`]: () =>
+          started
+            ? jsonResponse({ code: "INTERNAL", message: "Сервер недоступен" }, 500)
+            : jsonResponse({
+                ...intentOverview,
+                intent: intentDetail.intent,
+                stages: [],
+                activeJob: null,
+                next: null,
+              }),
+      }),
+    )
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}/office`)
+
+    await userEventApi.click(await screen.findByRole("button", { name: "Начать" }))
+    await waitFor(() => expect(startCalls).toBe(1))
+    expect(screen.queryByRole("button", { name: "Начать" })).toBeNull()
+    expect(startCalls).toBe(1)
+  })
+
   it("drops the intent with a recorded reason", async () => {
     await i18n.changeLanguage("ru")
     const bodies: unknown[] = []

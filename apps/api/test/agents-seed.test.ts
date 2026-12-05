@@ -274,3 +274,22 @@ it('seeds the card fields and the task workflows in the agent goals', () => {
   }
   expect(planner.goal).toContain('feature-delivery, quick-fix, bugfix, test-authoring, research, docs');
 });
+
+it('seeds the date-based ADR naming rule', () => {
+  const architect = SEED_AGENTS.find((agent) => agent.slug === 'architect');
+  const analyst = SEED_AGENTS.find((agent) => agent.slug === 'business-analyst');
+  if (architect === undefined || analyst === undefined) throw new Error('missing seed agent');
+  for (const literal of [
+    'docs/adr/YYYY-MM-DD-topic.md',
+    '# YYYY-MM-DD: Topic',
+    'no sequential numbers',
+    'distinct topic slugs',
+    'a reference uses the file name',
+    'supersedes <file>',
+  ]) {
+    expect(architect.goal).toContain(literal);
+  }
+  expect(architect.goal).not.toContain('supersedes <id>');
+  expect(analyst.goal).toContain('the ADR file names');
+  expect(analyst.goal).not.toContain('the ADR ids');
+});

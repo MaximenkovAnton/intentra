@@ -700,7 +700,7 @@ describe("repository documentation", () => {
       expect(overview, `overview must describe ${literal}`).toContain(literal)
     }
     for (const literal of [
-      "The Intentra prompts and agent seeds do not carry it yet",
+      "in the Intentra prompts and agent seeds",
       "at the attempt cap the stage fails",
       "blocks the stage for a human resume",
     ]) {
@@ -722,11 +722,11 @@ describe("repository documentation", () => {
     }
     for (const literal of [
       "fails the card schema and retries with the rejection note",
-      "agent seeds still refer to numeric ADR ids",
+      "agent seeds state the same rule",
     ]) {
       expect(adr, `ADR must state ${literal}`).toContain(literal)
     }
-    expect(changelog).toContain("still refer to numeric ADR ids")
+    expect(changelog).toContain("Intentra prompts and agent seeds carry the same")
     expect(changelog).toContain("docs/adr/2026-12-05-orchestrator-work-type-pipelines.md")
 
     for (const [file, text] of [

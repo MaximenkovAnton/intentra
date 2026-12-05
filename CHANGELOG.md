@@ -39,8 +39,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - ADR files and headings are date-based: `docs/adr/YYYY-MM-DD-topic.md` with the heading
   `# YYYY-MM-DD: Topic`. Existing ADRs are renamed and their references updated, and the agile
-  plugin uses the same rule for new decisions. The Intentra prompts and agent seeds are not part
-  of this change and still refer to numeric ADR ids.
+  plugin uses the same rule for new decisions. The Intentra prompts and agent seeds carry the same
+  rule.
 
 ## [0.4.0] - 2026-12-01
 

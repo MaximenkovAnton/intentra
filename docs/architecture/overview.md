@@ -166,10 +166,10 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 
 A decision is an ADR at `docs/adr/YYYY-MM-DD-topic.md` with the heading `# YYYY-MM-DD: Topic`; the
 date is the decision date. There is no shared number, so two decisions made on one day get distinct
-topic slugs, and a reference uses the file name. The rule is in `AGENTS.md` and in the agile
-plugin. The Intentra prompts and agent seeds do not carry it yet and still refer to numeric ADR
-ids, so Intentra's own prompts do not write date-named ADRs. The work-type pipelines and the
-discussion before start are recorded in
+topic slugs, and a reference uses the file name. The rule is in `AGENTS.md`, in the agile plugin,
+and in the Intentra prompts and agent seeds (`apps/api/src/agents/seed/agents.ts`,
+`apps/api/src/orchestrator/prompts.ts`), so a project worked on by Intentra uses it. The work-type
+pipelines and the discussion before start are recorded in
 [2026-12-05: Orchestrator work-type pipelines](../adr/2026-12-05-orchestrator-work-type-pipelines.md);
 the client side of the catalog is in
 [2026-12-05: Web workflow catalog](../adr/2026-12-05-web-workflow-catalog.md).
