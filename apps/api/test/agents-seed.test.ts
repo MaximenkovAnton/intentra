@@ -253,6 +253,18 @@ it('dev goals carry the verification policy', () => {
   }
 });
 
+it('seeds an agent for every task stage kind', () => {
+  const stagesOf = (slug: string): readonly string[] => {
+    const agent = SEED_AGENTS.find((candidate) => candidate.slug === slug);
+    if (agent === undefined) throw new Error(`missing seed agent ${slug}`);
+    return agent.stages;
+  };
+  expect(stagesOf('architect')).toContain('research');
+  expect(stagesOf('business-analyst')).toContain('docs');
+  expect(stagesOf('test-writer')).toContain('tests');
+  expect(stagesOf('test-writer')).toContain('reproduce');
+});
+
 it('seeds the card fields and the task workflows in the agent goals', () => {
   const frontOffice = SEED_AGENTS.find((agent) => agent.slug === 'product-front-office');
   const planner = SEED_AGENTS.find((agent) => agent.slug === 'planner');

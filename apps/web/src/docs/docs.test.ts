@@ -607,6 +607,24 @@ describe("repository documentation", () => {
     }
   })
 
+  it("records the task workflows in the capability map", () => {
+    const index = readDoc("docs/capabilities/index.md")
+    const lines = index.split(/\r?\n/)
+    expect(index).toContain("| Task workflows:")
+    const row = lines.find((line) => line.startsWith("| Task workflows:"))
+    const intentGates = lines.find((line) => line.startsWith("| Intent gates:"))
+    const handoff = lines.find((line) => line.startsWith("| Stage hand-off:"))
+    expect(intentGates).toContain("reopens the whole task workflow")
+    expect(handoff).toContain("quick-fix build variant")
+    const paths = [...(row ?? "").matchAll(/`((?:apps|packages)\/[^`]+)`/g)].map(
+      (match) => match[1] ?? "",
+    )
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) {
+      expect(existsSync(join(repoRoot, path)), `${path} from the task workflows row`).toBe(true)
+    }
+  })
+
   it("records the intents index in the capability map and the intents index ADR", () => {
     const capability = readDoc("docs/capabilities/web-intent-workspace.md")
     const adr = readDoc("docs/adr/2026-11-30-intent-index-list-model.md")

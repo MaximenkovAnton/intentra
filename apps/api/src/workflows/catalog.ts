@@ -127,3 +127,12 @@ export function workflowForTaskId(workflowId: string | undefined): Workflow {
 export function taskWorkflowStages(workflowId: string | undefined): readonly StageKind[] {
   return workflowForTaskId(workflowId).stages.map((item) => item.kind);
 }
+
+export type TaskReviewVariant = 'code' | 'document' | 'test';
+
+export function taskReviewVariant(workflowId: string | undefined): TaskReviewVariant {
+  const id = workflowForTaskId(workflowId).id;
+  if (id === 'research' || id === 'docs') return 'document';
+  if (id === 'test-authoring') return 'test';
+  return 'code';
+}

@@ -5,6 +5,7 @@ import {
   TASK_WORKFLOWS,
   WORKFLOWS,
   WorkflowNotFoundError,
+  taskReviewVariant,
   taskWorkflowStages,
   workflowById,
   workflowForIntentKind,
@@ -124,6 +125,15 @@ describe('workflow catalog', () => {
     expect(taskWorkflowStages('bugfix')).toEqual(['reproduce', 'build']);
     expect(taskWorkflowStages('test-authoring')).toEqual(['tests']);
     expect(taskWorkflowStages(undefined)).toEqual(['build']);
+  });
+
+  it('maps each task workflow to its review variant', () => {
+    expect(taskReviewVariant('research')).toBe('document');
+    expect(taskReviewVariant('docs')).toBe('document');
+    expect(taskReviewVariant('test-authoring')).toBe('test');
+    for (const id of ['feature-delivery', 'quick-fix', 'bugfix', undefined]) {
+      expect(taskReviewVariant(id)).toBe('code');
+    }
   });
 
   it('takes stage round limits from STAGE_LIMITS', () => {
