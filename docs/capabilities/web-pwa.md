@@ -11,7 +11,8 @@ navigation fallback, offline page, runtime asset cache, `SKIP_WAITING`, `pushsub
 the install surface in «Ещё» and `/settings` (with the iOS instruction), the update toast that
 defers on unsaved work and restores focus/scroll, the persisted read cache of the root screens,
 and the cache clearing on sign-out, 401 and account switch. It owns acceptance criteria
-`AC-PWA-01`…`AC-PWA-21`; decisions are recorded in `docs/adr/0008-pwa-offline-shell.md`, and the
+`AC-PWA-01`…`AC-PWA-21`; decisions are recorded in
+`docs/adr/2026-11-28-pwa-offline-shell.md`, and the
 deployed nginx headers/CSP plus the built-image e2e prove the production contract.
 
 ## Entry points

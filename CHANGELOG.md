@@ -21,6 +21,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   replies, questions, status reports) and for English text on disk (commit messages, MR/PR
   descriptions, docs, ADRs). The built-in catalogue now holds 15 skills, and the seed test allows
   a skill body up to the contract's 8 KiB.
+- Work-type pipelines: an intent runs a pipeline selected from its card kind (`delivery`,
+  `quick-fix`, `bugfix`, `project-setup`, `research`) and every plan task runs its own task
+  workflow (`feature-delivery`, `quick-fix`, `bugfix`, `test-authoring`, `research`, `docs`). The
+  catalog is data in `apps/api/src/workflows/catalog.ts` and `GET /api/workflows` serves it, so
+  the web builds the stage rail and the task steps from it. Decisions:
+  [2026-12-05-orchestrator-work-type-pipelines.md](docs/adr/2026-12-05-orchestrator-work-type-pipelines.md).
+- Discussion before start: a new intent stays a `draft` with stage-less discuss jobs, `POST
+  /api/intents/{id}/start` starts the intake grill, and `POST /api/intents/{id}/drop` closes the
+  intent as `dropped` with a reason. The grill records the card's `kind`, `purpose`,
+  `expectedOutcome` and `alternatives`, and rejects a card without a purpose or an outcome.
+- Research intents run intake, research, review and human acceptance; the dated report
+  `docs/research/YYYY-MM-DD-<slug>.md` stays on the branch and the centre stores its summary,
+  changed files and link.
+
+### Changed
+
+- ADR files and headings are date-based: `docs/adr/YYYY-MM-DD-topic.md` with the heading
+  `# YYYY-MM-DD: Topic`. Existing ADRs are renamed and their references updated, and the agile
+  plugin uses the same rule for new decisions. The Intentra prompts and agent seeds are not part
+  of this change and still refer to numeric ADR ids.
 
 ## [0.4.0] - 2026-12-01
 

@@ -5,10 +5,12 @@ documents. A **control plane** (web + API + Postgres) orchestrates the work; a *
 user's machine executes agent jobs locally. The control plane never receives code, diffs, logs,
 transcripts or keys (privacy boundary, spec §3.3).
 
-Status: the v1 slice is implemented. The contracts package, the control plane (OIDC + RBAC,
-projects/members, intents and the front office, specs with AC/DoD and the mechanical critic that
+Status: the v1 slice and the work-type pipelines are implemented. The contracts package, the
+control plane (OIDC + RBAC, projects/members, intents and the front office, the discussion and
+explicit start before the orchestrator, specs with AC/DoD and the mechanical critic that
 asks the user when a contradiction cannot be resolved from decisions or code, the
-planner, the orchestrator with jobs/leases/verify/accept, the global agent and skill catalogue
+planner, the orchestrator with work-type pipelines, per-task workflows and job
+leases/verify/accept, the global agent and skill catalogue
 that selects an agent per stage and, for build tasks, per stack, memory, SSE, the RU/EN UI) and
 the Rust runner (transport, worktree/git, index, MCP, claims/gates/diff summary,
 DSH/generic-CLI/mock adapters) are in the tree. Deployment and operating steps are in
@@ -24,15 +26,15 @@ DSH/generic-CLI/mock adapters) are in the tree. Deployment and operating steps a
 | ingress | `infra/compose/ingress.conf` | nginx 1.29, Docker DNS resolver | The only published port (`${WEB_PORT:-8090}`); proxies to the web upstream and re-resolves it so a rolled web container is picked up without a restart. |
 | api | `apps/api` | Fastify 5, Node 24, TypeScript strict, Zod, Drizzle + `pg`, pino, `openid-client`, SSE | OIDC login/session, RBAC, projects/members/runners; the resting place for orchestration (stages, jobs, leases, retries, budgets), the global agent/skill catalogue with agent selection, memory context API and the WSS runner hub. |
 | contracts | `packages/contracts` | Zod, OpenAPI 3.1 via `@asteasolutions/zod-to-openapi`, WS protocol and adapter types | Single source of REST/WS shapes; emits the OpenAPI document consumed by web via `openapi-typescript`. |
-| Postgres 18 | external instance | — | Users, sessions, projects, members, runners, and the planned intent/spec/job/finding tables. |
+| Postgres 18 | external instance | — | Users, sessions, projects, members, runners, and the intent/spec/job/finding tables. |
 
 Supporting services are deployed separately and reached by URL, not by this compose file: Pocket
 ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 
 ### Runner (Rust, on the machine with the code)
 
-- `crates/runner-core` — protocol structs shared by centre and runner (hello/heartbeat now, job
-  messages later).
+- `crates/runner-core` — protocol structs shared by centre and runner (hello/heartbeat and job
+  messages).
 - `crates/runner` — the `intentra` CLI: device-code login with a bearer session, projects, the
   intent lifecycle, runners, today/search/notifications, read-only memory and layered help
   (`help`, `schema`, `agent-guide`), a REPL, completions and man pages. The same binary hosts the
@@ -66,35 +68,66 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    treated like any non-member (`403` on project surfaces). The flag only unlocks instance-wide
    administration — the agent and skill catalogue under `/api/admin/*` is guarded by
    `requireAdmin` — and labels the instance profile in the UI.
-4. Intent flow: the user creates an intent → api runs stages (`intake`, `spec`, `spec_critic`,
-   `plan`, `build`, `review`, `verify`, `accept`) and offers jobs to a runner → the runner
-   executes locally with the configured agent runtime. The intake card kind selects the intent
-   workflow from the catalog — `delivery`, `quick-fix`, `bugfix`, `project-setup` or `research` —
-   and the orchestrator takes each next stage from it: quick-fix omits `spec_critic`, bugfix runs
-   `reproduce` before `spec`, project-setup runs `research` before `spec`, and the research
-   workflow runs `intake`, `research`, `review` then human acceptance with the dated report
-   `docs/research/YYYY-MM-DD-<slug>.md` on the branch, whose summary, changed files and link are
-   the only research data the centre stores. The intake stage is a grill: the front
-   office keeps asking the user until every material question is answered and submits a card with
-   empty `openQuestions`; a card that still has open questions is rejected back into the same
-   intake stage (up to three attempts, then a blocked stage a human resumes), so the spec never
-   starts on invented answers. The spec critic asks the same way when a contradiction or ambiguity
-   cannot be resolved from memory, code or accepted decisions, and an intent may ask as many
-   questions as it needs → an answer is an accepted decision; a question the user does not answer
-   within the timeout is applied as its default and carried to the next intake, writer and critic
-   as a provisional assumption → statuses, findings, verdicts and a content-free diff summary come
-   back → the human accepts. The intake, spec writer and spec critic prompts render the project memory context pack as it
-   is at that stage, and every stage prompt carries the results of the stages before it: the writer revises the previous spec
-   against the current findings and may change only the criteria those findings name (drift is a
-   mechanical `scope` finding), the spec critic re-checks the findings of the rejected round, the
+4. Intent lifecycle: a new intent is stored as `draft` and enqueues nothing. Until the human starts
+   it, each user message enqueues at most one stage-less `discuss` job; the job reads the last 20
+   messages, answers in chat under the front-office prompt and has no stage row, and its reply
+   becomes an assistant intent message. A burst of messages drains through one follow-up that
+   answers the newest message. `POST /api/intents/{id}/start` cancels the queued discuss jobs (a
+   running one finishes and keeps its reply) and starts the intake grill as the first stage.
+   `POST /api/intents/{id}/drop` closes the intent as `dropped` with the reason recorded as an
+   accepted decision and in the audit, and cancels its active work.
+   The intake stage is a grill: the front office asks about the work only where the answer changes
+   its scope, cost, priority or the decision to do it, records the card's `kind`, `purpose`,
+   `expectedOutcome` and `alternatives`, and submits only when `openQuestions` is empty. A card
+   with an empty purpose or expected outcome fails the card schema and is retried with the
+   rejection note; at the attempt cap the stage fails and the human retries the draft intent with
+   `POST /api/intents/{id}/retry`. A card that still has open questions goes back into the grill
+   and, after three attempts, blocks the stage for a human resume
+   (`POST /api/intents/{id}/stages/resume`), so the spec never starts on invented answers. An
+   answer that shows the work is not needed or should be done
+   differently leads to a drop or a restated intent instead of a card. The spec critic asks the
+   same way when a contradiction or ambiguity cannot be resolved from memory, code or accepted
+   decisions, and an intent may ask as many questions as it needs: an answer is an accepted
+   decision; a question the user does not answer within the timeout is applied as its default and
+   carried to the next intake, writer and critic as a provisional assumption.
+   A workflow is data: `{ id, title, scope, stages }` in `packages/contracts/src/workflow.ts`, with
+   the values in `apps/api/src/workflows/catalog.ts`, served by `GET /api/workflows`. The card
+   `kind` selects the intent workflow by a static table: `feature` to `delivery`, `bugfix` to
+   `bugfix`, `quick-fix` to `quick-fix`, `research` to `research`, `project-setup` to
+   `project-setup`, and a missing kind means `feature`. `delivery` runs intake, spec, spec_critic,
+   plan, build, review, verify and accept; `quick-fix` omits `spec_critic`; `bugfix` runs
+   `reproduce` before spec; `project-setup` runs `research` before spec; the `research` pipeline
+   runs intake, research, review and human acceptance, writes the dated report
+   `docs/research/YYYY-MM-DD-<slug>.md` on the branch and keeps only its summary, changed files and
+   link as `Evidence.research`, and its review stage runs one document-review job on the report.
+   The orchestrator takes each next stage from the workflow
+   (`apps/api/src/workflows/navigation.ts`), and the human never picks a pipeline.
+   Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build), `bugfix`
+   (reproduce then build), `test-authoring` (tests), `research` (research) or `docs` (docs).
+   `validatePlan` rejects an unknown id, and a task without one reads as `feature-delivery`. The
+   build stage runs the pre-review stages of each task workflow in order, honours `dependsOn` and
+   journals each task stage in a `task_runs` row per build attempt. The review stage runs one job
+   per task with the code, document or test review variant of its workflow; a changes pass carries
+   its findings, reopens the task workflow of every task whose acceptance covers them and
+   re-reviews only those tasks. Verify runs once after review.
+   Intent status stays coarse and follows the artifact that moved it: the intake card sets
+   `clarifying`, the spec `specified`, the critic `critiqued`, the plan `planned`, the build
+   `building`, verify `verifying`, and the stage before acceptance `awaiting_acceptance`.
+   `dropped` is a new terminal status next to `accepted`, `rejected` and `cancelled`, and the web
+   lists it under the finished intents.
+5. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
+   context pack as it is at that stage, and every stage prompt carries the results of the stages
+   before it: the writer revises the previous spec against the current findings and may change only
+   the criteria those findings name (drift is a mechanical `scope` finding), the spec critic
+   re-checks the findings of the rejected round, the
    planner revises its rejected plan with the plan findings, build sees the review findings, the
    previous verify report, its previous attempt and a human rework reason, review re-checks its
    carried findings and the previous verify, verify sees the changed files, review verdicts and its
    previous report, and a requeued job carries the reason it was requeued.
-   When a job is created,
-   the orchestrator selects an agent from the global catalogue by stage — a build task also by its
-   plan `stack`, review by an optional `reviewLens` — except a build task whose plan entry has no
-   `stack`, which runs with no agent section and the unchanged stage prompt. A matching agent
+   When a job is created, the orchestrator selects an agent from the global catalogue by stage — a
+   build task also by its plan `stack`, review by an optional `reviewLens` — except a build task
+   whose plan entry has no `stack`, which runs with no agent section and the unchanged stage
+   prompt. A matching agent
    section is prepended to the stage prompt and the agent's skill catalogue goes into the payload;
    the runner exposes the catalogue through the MCP tools `skills_list` and `skill_load`, and the
    agent loads the skills the task needs. Dev agents verify their change with the linters and the
@@ -109,21 +142,37 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    claimed by a job the queue has taken back, which would stall every following stage. A spec
    stage is done only when its own job submitted a spec: a job that returns without calling
    `submit_spec` retries instead of running the critic on the old text. A review pass runs one job
-   per build task and decides only when the last lens has voted: the first `changes` verdict no
-   longer cancels the rest, so one rework sees every blocking finding instead of discovering one
-   per cycle. A changes pass carries its findings and reopens build only for the tasks whose plan
-   acceptance covers those findings (the other tasks already landed on the branch); a pass with no
-   blocking finding closes the findings and goes to verify. When `spec_critic` or `review` reaches
-   its round limit the stage becomes `blocked` and the human decides:
+   per task (or the single document-review job of a research intent) and decides only when the last
+   lens has voted: the first `changes` verdict no longer cancels the rest, so one rework sees every
+   blocking finding instead of discovering one per cycle. A changes pass reopens the stage before
+   `review`: `build` for an intent with a build stage, only for the tasks whose plan acceptance
+   covers the findings (the other tasks already landed on the branch), and `research` for a research
+   intent, so the report is rewritten with those findings. A pass with no blocking finding closes
+   the findings and starts the next stage of the workflow: `verify` for an intent with a build
+   stage and `accept` for a research intent. When `spec_critic` or `review` reaches its round
+   limit the stage becomes `blocked` and the human decides:
    `POST /api/intents/{id}/stages/resume` gives the stage its next real input — the grill when the
    card still has open questions, otherwise the writer with the open findings; a blocked review
-   carries its findings and reopens the build with them instead of re-running the reviewers on
-   unchanged bytes; the blocked stage closes before the resume audit, so the round budget counts
+   carries its findings and reopens the stage before `review` with them, `build` or `research`,
+   instead of re-running the reviewers on unchanged bytes; the blocked stage closes before the
+   resume audit, so the round budget counts
    the new work. `POST /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open
    spec findings as `waived` and continues to the plan.
-5. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
+6. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.
+
+## Decision records
+
+A decision is an ADR at `docs/adr/YYYY-MM-DD-topic.md` with the heading `# YYYY-MM-DD: Topic`; the
+date is the decision date. There is no shared number, so two decisions made on one day get distinct
+topic slugs, and a reference uses the file name. The rule is in `AGENTS.md` and in the agile
+plugin. The Intentra prompts and agent seeds do not carry it yet and still refer to numeric ADR
+ids, so Intentra's own prompts do not write date-named ADRs. The work-type pipelines and the
+discussion before start are recorded in
+[2026-12-05: Orchestrator work-type pipelines](../adr/2026-12-05-orchestrator-work-type-pipelines.md);
+the client side of the catalog is in
+[2026-12-05: Web workflow catalog](../adr/2026-12-05-web-workflow-catalog.md).
 
 ## Deployment shape
 

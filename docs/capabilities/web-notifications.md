@@ -15,8 +15,9 @@ rollback, arrival toasts for escalation and acceptance, and the skeleton/empty/e
 states. Rows survive a restart, resolve on their decision (answered or expired escalation, accepted
 or reworked acceptance) and are cleaned up after a fixed 90-day window. This capability owns
 acceptance criteria `AC-NT-01`…`AC-NT-28`, and with `pulse-channels` the channel criteria
-`AC-CH-01`…`AC-CH-30`; the in-app decisions are recorded in `docs/adr/0006-in-app-notifications.md`,
-the channel decisions in `docs/adr/0007-notification-channels.md`, and both are proven by the API,
+`AC-CH-01`…`AC-CH-30`; the in-app decisions are recorded in
+`docs/adr/2026-11-28-in-app-notifications.md`,
+the channel decisions in `docs/adr/2026-11-28-notification-channels.md`, and both are proven by the API,
 contract and web tests below.
 
 ## Entry points
@@ -88,7 +89,8 @@ and the project-scoped stream never carries them. Resolving a row publishes no f
 
 ## Channels
 
-Three out-of-band channels extend this inbox with `pulse-channels` (ADR-0007): Web Push over VAPID,
+Three out-of-band channels extend this inbox with `pulse-channels`
+(2026-11-28: Notification channels): Web Push over VAPID,
 Telegram through one operator bot and Email over SMTP. `/settings/notifications` is a settings page,
 not a matrix: each of the four event kinds renders an event group with an event multi-select of
 Push, Telegram and email, the in-app row is a checked, disabled checkbox («Всегда включено») because
@@ -97,7 +99,7 @@ it is the durable inbox record, and a channel the deployment has not configured 
 asks the browser permission and creates one subscription before the preference write. Quiet hours
 keep the switch, the `22:00–08:00` range and the `08:00` digest explanation; the effective IANA zone
 is shown read-only with a link to General settings, where the zone is edited and saved through
-`PATCH /api/auth/me` (ADR-0011). Delivery is enqueued in the same function that inserts the inbox
+`PATCH /api/auth/me` ([2026-11-30: Notification settings page](../adr/2026-11-30-notification-settings-page.md)). Delivery is enqueued in the same function that inserts the inbox
 row, sent by an app-owned 5 s worker with capped exponential backoff, and a push endpoint answering
 `410`, `404` or `403` is deleted; escalations pass quiet hours, the other kinds are held for the
 `08:00` digest in the profile IANA zone (`users.timezone`, `UTC` fallback). The payload boundary is

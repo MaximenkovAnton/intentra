@@ -542,7 +542,7 @@ describe("repository documentation", () => {
 
     expect(index).toContain("AI agent team:")
     expect(index).toContain("exec vitest run agents-admin agents-orchestration agents-seed prompt")
-    expect(index).toContain("../adr/0009-intentra-administrator-and-agent-team.md")
+    expect(index).toContain("../adr/2026-11-29-intentra-administrator-and-agent-team.md")
     expect(changelog).toContain("AI agent team")
     expect(changelog).toContain("docs/adr/2026-11-29-intentra-administrator-and-agent-team.md")
   })
@@ -560,11 +560,17 @@ describe("repository documentation", () => {
     }
   })
 
-  it("keeps the relative links of the agent-team documents intact", () => {
+  it("keeps the relative links of the documented files intact", () => {
     const docs = [
       "docs/adr/2026-11-29-intentra-administrator-and-agent-team.md",
+      "docs/adr/2026-12-05-orchestrator-work-type-pipelines.md",
       "docs/architecture/overview.md",
       "docs/capabilities/index.md",
+      "docs/capabilities/web-app-shell.md",
+      "docs/capabilities/web-design-system.md",
+      "docs/capabilities/web-intent-workspace.md",
+      "docs/capabilities/web-notifications.md",
+      "docs/capabilities/web-pwa.md",
       "CHANGELOG.md",
       "docs/operations/idp.md",
       "docs/runbook.md",
@@ -641,5 +647,104 @@ describe("repository documentation", () => {
     }
     expect(adr).toContain("Status: accepted")
     expect(adr).toContain("Supersedes: 2026-11-27-pulse-screen-data-flow.md decision 5")
+  })
+
+  it("records the work-type pipelines, the discussion before start and the dated ADR rule", () => {
+    const adrPath = "docs/adr/2026-12-05-orchestrator-work-type-pipelines.md"
+    const adr = readDoc(adrPath)
+    const index = readDoc("docs/capabilities/index.md")
+    const overview = readDoc("docs/architecture/overview.md")
+    const changelog = readDoc("CHANGELOG.md")
+
+    expect(adr).toContain("# 2026-12-05: Orchestrator work-type pipelines")
+    for (const section of [
+      "Status: accepted",
+      "## Context",
+      "## Decision",
+      "## Consequences",
+      "## Rejected alternatives",
+      "## Rollback",
+    ]) {
+      expect(adr, `the pipelines ADR must contain ${section}`).toContain(section)
+    }
+    for (const literal of [
+      "workflow",
+      "task_runs",
+      "discuss",
+      "dropped",
+      "docs/adr/YYYY-MM-DD-topic.md",
+    ]) {
+      expect(adr, `the pipelines ADR must describe ${literal}`).toContain(literal)
+    }
+
+    expect(index).toContain("../adr/2026-12-05-orchestrator-work-type-pipelines.md")
+    for (const prefix of ["| Intent workflows:", "| Research intents:", "| Intent grill:"]) {
+      const row = index.split(/\r?\n/).find((line) => line.startsWith(prefix))
+      expect(row, `${prefix} row is missing`).toBeDefined()
+      const paths = [...(row ?? "").matchAll(/`((?:apps|packages)\/[^`]+)`/g)].map(
+        (match) => match[1] ?? "",
+      )
+      expect(paths.length, `${prefix} row names no code path`).toBeGreaterThan(0)
+      for (const path of paths) {
+        expect(existsSync(join(repoRoot, path)), `${path} from the ${prefix} row`).toBe(true)
+      }
+    }
+    for (const literal of [
+      "GET /api/workflows",
+      "task_runs",
+      "awaiting_acceptance",
+      "dropped",
+      "discuss",
+      "docs/adr/YYYY-MM-DD-topic.md",
+    ]) {
+      expect(overview, `overview must describe ${literal}`).toContain(literal)
+    }
+    for (const literal of [
+      "The Intentra prompts and agent seeds do not carry it yet",
+      "at the attempt cap the stage fails",
+      "blocks the stage for a human resume",
+    ]) {
+      expect(overview, `overview must state ${literal}`).toContain(literal)
+    }
+    for (const pattern of [
+      /reopens the stage before\s+`review`: `build` for an intent with a build stage/,
+      /`research` for a research\s+intent, so the report is rewritten/,
+      /`verify` for an intent with a build\s+stage and `accept` for a research intent/,
+      /carries its findings and reopens the stage before `review` with them, `build` or `research`/,
+    ]) {
+      expect(overview, `overview must state ${pattern}`).toMatch(pattern)
+    }
+    for (const pattern of [
+      /reopens build\s+only for the tasks/,
+      /carries its findings and reopens the build/,
+    ]) {
+      expect(overview, `overview must not claim ${pattern}`).not.toMatch(pattern)
+    }
+    for (const literal of [
+      "fails the card schema and retries with the rejection note",
+      "agent seeds still refer to numeric ADR ids",
+    ]) {
+      expect(adr, `ADR must state ${literal}`).toContain(literal)
+    }
+    expect(changelog).toContain("still refer to numeric ADR ids")
+    expect(changelog).toContain("docs/adr/2026-12-05-orchestrator-work-type-pipelines.md")
+
+    for (const [file, text] of [
+      ["docs/capabilities/index.md", index],
+      ["docs/capabilities/web-app-shell.md", readDoc("docs/capabilities/web-app-shell.md")],
+      ["docs/capabilities/web-design-system.md", readDoc("docs/capabilities/web-design-system.md")],
+      [
+        "docs/capabilities/web-intent-workspace.md",
+        readDoc("docs/capabilities/web-intent-workspace.md"),
+      ],
+      ["docs/capabilities/web-notifications.md", readDoc("docs/capabilities/web-notifications.md")],
+      ["docs/capabilities/web-pwa.md", readDoc("docs/capabilities/web-pwa.md")],
+      ["docs/architecture/overview.md", overview],
+      ["CHANGELOG.md", changelog],
+    ] as const) {
+      expect(text, `${file} must have no numeric ADR reference`).not.toMatch(
+        /adr\/0\d{3}-|ADR[- ]?0\d{3}/,
+      )
+    }
   })
 })
