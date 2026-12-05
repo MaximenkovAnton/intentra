@@ -219,6 +219,14 @@ const QUICK_FIX_CARD: IntentCard = { ...INTENT_CARD, kind: 'quick-fix' };
 const BUGFIX_CARD: IntentCard = { ...INTENT_CARD, kind: 'bugfix' };
 const PROJECT_SETUP_CARD: IntentCard = { ...INTENT_CARD, kind: 'project-setup' };
 
+const INTENT_ROUTES: { kind: IntentCard['kind']; workflow: string; nextStage: string }[] = [
+  { kind: 'feature', workflow: 'delivery', nextStage: 'spec' },
+  { kind: 'quick-fix', workflow: 'quick-fix', nextStage: 'spec' },
+  { kind: 'bugfix', workflow: 'bugfix', nextStage: 'reproduce' },
+  { kind: 'project-setup', workflow: 'project-setup', nextStage: 'research' },
+  { kind: 'research', workflow: 'research', nextStage: 'research' },
+];
+
 interface MockRunner {
   readonly runnerId: string;
   readonly ws: WebSocket;
@@ -3879,6 +3887,149 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         headers: cookie,
       });
       expect(overview.json<{ next: { kind: string } | null }>().next?.kind).toBe('research');
+
+      const accepted = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intentId}/accept`,
+        headers: cookie,
+      });
+      expect(accepted.statusCode).toBe(200);
+      expect(accepted.json<{ status: string }>().status).toBe('accepted');
+    },
+    40_000,
+  );
+
+  it.each(INTENT_ROUTES)(
+    'routes a $kind card to the $workflow intent pipeline and offers $nextStage after intake',
+    async ({ kind, workflow, nextStage }) => {
+      const { cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const intentId = await createIntentThroughApi(cookie);
+
+      const intakeJob = await offerFor(mock, 'intake');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: intakeJob,
+        status: 'succeeded',
+        result: { card: { ...INTENT_CARD, kind } },
+      });
+
+      const offer = await nextOffer(mock);
+      expect(offer.stage).toBe(nextStage);
+      const [row] = await harness.db
+        .select({ workflowId: intents.workflowId })
+        .from(intents)
+        .where(eq(intents.id, intentId));
+      expect(row?.workflowId).toBe(workflow);
+    },
+    20_000,
+  );
+
+  it(
+    'discusses a draft, starts on request, runs the research pipeline and accepts the dated report',
+    async () => {
+      const { cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const intentId = await createDraftThroughApi(cookie);
+
+      await postUserMessage(cookie, intentId, 'Why do we need a dated research report?');
+      expect(await harness.db.select().from(stages).where(eq(stages.intentId, intentId))).toHaveLength(0);
+
+      const discussJob = await offerFor(mock, 'discuss');
+      const reply = 'The report must stay in the repository with a dated name.';
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: discussJob,
+        status: 'succeeded',
+        result: { summary: reply },
+      });
+      const messagesOf = async (): Promise<{ role: string; body: string }[]> =>
+        harness.db
+          .select({ role: intentMessages.role, body: intentMessages.body })
+          .from(intentMessages)
+          .where(eq(intentMessages.intentId, intentId))
+          .orderBy(intentMessages.createdAt);
+      await expect.poll(async () => (await messagesOf()).length).toBe(2);
+      expect((await messagesOf())[1]).toMatchObject({ role: 'assistant', body: reply });
+      expect(await harness.db.select().from(stages).where(eq(stages.intentId, intentId))).toHaveLength(0);
+
+      await startIntentThroughApi(cookie, intentId);
+      const intakeJob = await offerFor(mock, 'intake');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: intakeJob,
+        status: 'succeeded',
+        result: { card: RESEARCH_CARD },
+      });
+
+      const researchJob = await offerFor(mock, 'research');
+      expect(await stageKindsOf(intentId)).toEqual(['intake', 'research']);
+      const summary = 'Pipelines route by card kind and keep the report in the repository.';
+      const reportPath = 'docs/research/2026-12-05-research-pipeline.md';
+      mock.send({
+        type: 'job.diff_summary',
+        seq: 1,
+        jobId: researchJob,
+        files: [{ path: reportPath, status: 'added', additions: 40, deletions: 0 }],
+      });
+      mock.send({
+        type: 'job.result',
+        seq: 2,
+        jobId: researchJob,
+        status: 'succeeded',
+        result: {
+          summary,
+          branch: 'intentra/orchestrator-pipelines',
+          commit: 'abc1234',
+          link: 'https://github.com/ship/intentra/pull/8',
+        },
+      });
+
+      const reviewJob = await offerFor(mock, 'review');
+      expect(jobPayloadOf(await currentJob(reviewJob)).prompt).toContain(
+        'You are the document reviewer for Intentra.',
+      );
+      mock.send({ type: 'job.verdict', seq: 1, jobId: reviewJob, role: 'review', decision: 'approve' });
+      mock.send({ type: 'job.result', seq: 2, jobId: reviewJob, status: 'succeeded' });
+
+      await expect
+        .poll(async () => {
+          const detail = await harness.app.inject({
+            method: 'GET',
+            url: `/api/intents/${intentId}`,
+            headers: cookie,
+          });
+          return detail.json<{ intent: { status: string } }>().intent.status;
+        })
+        .toBe('awaiting_acceptance');
+
+      const evidence = await harness.app.inject({
+        method: 'GET',
+        url: `/api/intents/${intentId}/evidence`,
+        headers: cookie,
+      });
+      expect(evidence.statusCode).toBe(200);
+      const pack = evidence.json<{
+        stages: { kind: string }[];
+        research: Record<string, unknown> | null;
+      }>();
+      expect(pack.stages.map((stage) => stage.kind)).toEqual(['intake', 'research', 'review']);
+      expect(pack.research).toEqual({
+        summary,
+        reportPath,
+        files: [reportPath],
+        branch: 'intentra/orchestrator-pipelines',
+        commit: 'abc1234',
+        prUrl: 'https://github.com/ship/intentra/pull/8',
+      });
+
+      const jobKinds = (await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId))).map(
+        (job) => jobPayloadOf(job).kind,
+      );
+      expect(jobKinds.sort()).toEqual(['discuss', 'intake', 'research', 'review']);
 
       const accepted = await harness.app.inject({
         method: 'POST',
