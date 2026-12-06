@@ -348,6 +348,7 @@ export const IntentsPage = () => {
                 applySearch({ author: next === "me" ? undefined : next })
               }}
               options={authorOptions}
+              placeholder={t("intents.index.filterAuthorUnknown")}
             />
             <p className="p-intents-filters__note">{t("intents.index.filterNote")}</p>
             <div className="p-intents-filters__reset">

@@ -839,6 +839,7 @@ describe("IntentsPage", () => {
   })
 
   it("keeps an unknown author token and shows the filtered empty state", async () => {
+    const user = userEvent.setup()
     const unknownAuthor = "00000000-0000-4000-8000-000000000099"
     installRoutes({
       list: () =>
@@ -855,6 +856,12 @@ describe("IntentsPage", () => {
     expect(screen.getByRole("button", { name: "Сбросить фильтры" })).toBeInTheDocument()
     expect(document.querySelectorAll(".p-intent-row")).toHaveLength(0)
     expect(view.router.state.location.search).toEqual({ author: unknownAuthor })
+
+    await user.click(screen.getByRole("button", { name: "Фильтры · 1" }))
+    const panel = await screen.findByRole("dialog", { name: "Фильтры · 1" })
+    expect(
+      within(panel).getByRole("button", { name: "Автор Неизвестный автор" }),
+    ).toBeInTheDocument()
   })
 
   it("restores the author filter and the reveal height from the URL", async () => {

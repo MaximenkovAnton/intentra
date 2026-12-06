@@ -281,6 +281,7 @@ const resource = {
       filterProject: "Проект",
       filterStage: "Этап",
       filterAuthor: "Автор",
+      filterAuthorUnknown: "Неизвестный автор",
       filterAll: "Все",
       filterMine: "Мои",
       filterNote: "Фильтры по проекту, состоянию, этапу и автору.",
