@@ -283,6 +283,7 @@ export const en: typeof ru = {
       filterProject: "Project",
       filterStage: "Stage",
       filterAuthor: "Author",
+      filterAuthorUnknown: "Unknown author",
       filterAll: "All",
       filterMine: "Mine",
       filterNote: "Filters by project, state, stage and author.",
