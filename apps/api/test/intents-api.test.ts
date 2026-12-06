@@ -707,6 +707,41 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect((await reload(omitted.json<{ id: string }>().id)).priority).toBe('normal');
   });
 
+  it('round-trips a priority and the author through create, list and patch', async () => {
+    const { editor } = await setupProject();
+    const created = await call(editor.headers, 'POST', '/api/projects/acme/intents', {
+      title: 'Priority round trip',
+      statement: 'The list carries the priority and its author',
+      priority: 'urgent',
+    });
+    expect(created.statusCode).toBe(201);
+    const id = created.json<{ id: string }>().id;
+
+    type Listed = {
+      items: Array<{
+        id: string;
+        priority: string;
+        author: { userId: string; name: string; avatarUrl: string | null };
+      }>;
+    };
+    const list = async (): Promise<Listed> =>
+      (await call(editor.headers, 'GET', '/api/intents?project=acme')).json<Listed>();
+
+    const afterCreate = (await list()).items.find((entry) => entry.id === id);
+    expect(afterCreate?.priority).toBe('urgent');
+    expect(afterCreate?.author).toEqual({
+      userId: editor.user.id,
+      name: editor.user.name,
+      avatarUrl: null,
+    });
+
+    const patched = await call(editor.headers, 'PATCH', `/api/intents/${id}`, {
+      priority: 'low',
+    });
+    expect(patched.statusCode).toBe(200);
+    expect((await list()).items.find((entry) => entry.id === id)?.priority).toBe('low');
+  });
+
   it('changes the priority of an intent and records the audit and the event', async () => {
     const { editor, project } = await setupProject();
     const created = await createIntent(deps(), actorOf(editor.user), {

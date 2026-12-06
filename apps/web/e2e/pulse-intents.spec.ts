@@ -1,5 +1,14 @@
 import { expect, test } from "@playwright/test"
-import { collectConsoleErrors, expectNoConsoleErrors, installPulseApi, intentId, userId } from "./support/pulse"
+import type { Route } from "@playwright/test"
+import {
+  collectConsoleErrors,
+  expectNoConsoleErrors,
+  installPulseApi,
+  intent,
+  intentId,
+  teammateId,
+  userId,
+} from "./support/pulse"
 
 type Author = { userId: string; name: string; avatarUrl: string | null }
 
@@ -49,6 +58,16 @@ const serve = async (
     }),
   )
 }
+
+const reply = async (route: Route, body: unknown, status = 200): Promise<void> => {
+  await route.fulfill({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  })
+}
+
+const teammate = { userId: teammateId, name: "Alan Turing", avatarUrl: null }
 
 test("keeps the toolbar sticky under the topbar", async ({ page }) => {
   const errors = collectConsoleErrors(page)
@@ -170,6 +189,118 @@ test("has no horizontal overflow at 390 px and wraps row titles", async ({ page 
   expect(await title.evaluate((element) => getComputedStyle(element).whiteSpace)).toBe("normal")
   const box = await title.boundingBox()
   expect(box?.height ?? 0).toBeGreaterThan(24)
+
+  expectNoConsoleErrors(errors)
+})
+
+test("opens on my intents with the priority badge and shows a teammate under Все", async ({ page }) => {
+  const errors = collectConsoleErrors(page)
+  await installPulseApi(page, { role: "owner", signedIn: true })
+  await serve(page, [
+    item({ id: uuid(1), title: "Моё срочное намерение", priority: "urgent" }),
+    item({
+      id: uuid(2),
+      title: "Намерение коллеги",
+      priority: "high",
+      author: teammate,
+    }),
+  ])
+  await page.setViewportSize({ width: 1280, height: 1200 })
+  await page.goto("/intents")
+
+  const mine = page.locator(".p-intent-row", { hasText: "Моё срочное намерение" })
+  await expect(mine).toBeVisible()
+  await expect(mine.locator(".badge--danger")).toHaveText("Срочный")
+  await expect(mine.getByText("Ada Lovelace")).toBeVisible()
+  await expect(page.getByText("Намерение коллеги")).toHaveCount(0)
+
+  await page.getByRole("button", { name: "Фильтры", exact: true }).click()
+  await page.getByRole("button", { name: "Автор Мои" }).click()
+  await page.getByRole("listbox", { name: "Автор" }).getByRole("option", { name: "Все" }).click()
+
+  await expect(page.getByText("Намерение коллеги")).toBeVisible()
+  await expect(page).toHaveURL(/[?&]author=all/)
+  await expect(page.getByRole("dialog", { name: "Фильтры · 1" })).toBeVisible()
+  await page.getByRole("button", { name: "Закрыть" }).click()
+  await expect(page.getByRole("button", { name: "Фильтры · 1" })).toBeVisible()
+
+  expectNoConsoleErrors(errors)
+})
+
+test("creates an urgent intent and changes its priority from the header", async ({ page }) => {
+  const errors = collectConsoleErrors(page)
+  await installPulseApi(page, { role: "owner", signedIn: true })
+  const posts: unknown[] = []
+  const patches: unknown[] = []
+  let items: ReturnType<typeof item>[] = []
+
+  await page.route(/\/api\/intents(\?.*)?$/, (route) =>
+    reply(route, { items, nextCursor: null }),
+  )
+  await page.route("**/api/projects/alpha/intents", (route) => {
+    if (route.request().method() !== "POST") return route.fallback()
+    const body = route.request().postDataJSON() as {
+      title: string
+      statement: string
+      priority: string
+    }
+    posts.push(body)
+    items = [item({ id: intentId, title: body.title, priority: body.priority })]
+    return reply(
+      route,
+      {
+        ...intent,
+        id: intentId,
+        title: body.title,
+        statement: body.statement,
+        priority: body.priority,
+        status: "draft",
+      },
+      201,
+    )
+  })
+  await page.route(/\/api\/intents\/[0-9a-f-]+$/, (route) => {
+    const card = items[0] ?? item({})
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as { priority: string }
+      patches.push(body)
+      items = [{ ...card, priority: body.priority }]
+      return reply(route, { ...intent, id: card.id, title: card.title, priority: body.priority })
+    }
+    return reply(route, {
+      intent: { ...intent, id: card.id, title: card.title, priority: card.priority },
+      card: null,
+      participants: [{ userId, name: "Ada Lovelace", avatarUrl: null, role: "owner" }],
+      openEscalations: [],
+    })
+  })
+
+  await page.goto("/intents")
+  await expect(page.getByText("Пока ни одного намерения.")).toBeVisible()
+  await page.locator("#main-content").getByRole("button", { name: "Новое намерение" }).click()
+  await page.getByLabel("Название").fill("Срочная задача")
+  await page.getByLabel("Намерение", { exact: true }).fill("Сделать это первым.")
+  await page.getByRole("button", { name: "Приоритет Обычный" }).click()
+  await page.getByRole("listbox", { name: "Приоритет" }).getByRole("option", { name: "Срочный" }).click()
+  await page.getByRole("button", { name: "Создать интент" }).click()
+
+  await expect.poll(() => posts).toEqual([
+    { title: "Срочная задача", statement: "Сделать это первым.", priority: "urgent" },
+  ])
+  const row = page.locator(".p-intent-row", { hasText: "Срочная задача" })
+  await expect(row).toBeVisible()
+  await expect(row.locator(".badge--danger")).toHaveText("Срочный")
+
+  await page.getByRole("link", { name: "Срочная задача" }).click()
+  await expect(page).toHaveURL(/\/intents\/[0-9a-f-]+$/)
+  await expect(page.getByRole("button", { name: "Приоритет Срочный" })).toBeVisible()
+
+  await page.getByRole("button", { name: "Приоритет Срочный" }).click()
+  await page.getByRole("listbox", { name: "Приоритет" }).getByRole("option", { name: "Высокий" }).click()
+
+  await expect.poll(() => patches).toEqual([{ priority: "high" }])
+  await expect(page.locator(".p-intent-header__meta").getByText("Высокий")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Приоритет Высокий" })).toBeVisible()
 
   expectNoConsoleErrors(errors)
 })
