@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type {
+  IntentDetail,
   IntentMessageList,
   IntentOverview,
   IntentSummary,
@@ -261,6 +262,7 @@ async function seedBaseFixture(db: Harness['db']): Promise<Fixture> {
         title: 'Alpha rollout',
         statement: 'Roll the alpha feature out',
         status: 'awaiting_acceptance',
+        priority: 'high',
         createdBy: member.id,
         createdAt: ago(5 * DAY),
       },
@@ -797,6 +799,55 @@ describe.skipIf(!hasDatabase)('read models', () => {
     const firstIds = new Set(firstPage.items.map((item) => item.id));
     expect(secondPage.items.length).toBeGreaterThan(0);
     expect(secondPage.items.every((item) => !firstIds.has(item.id))).toBe(true);
+  });
+
+  it('returns the priority and the author on every intent summary', async () => {
+    const memberHeaders = await sessionHeaders(fixture.member);
+    const page = (await get(memberHeaders, '/api/intents')).json<IntentSummaryList>();
+    expect(page.items.length).toBeGreaterThan(0);
+    for (const item of page.items) {
+      expect(['low', 'normal', 'high', 'urgent']).toContain(item.priority);
+      expect(item.author.userId).toHaveLength(36);
+      expect(item.author.name.length).toBeGreaterThan(0);
+      expect(item.author.avatarUrl).toBeNull();
+    }
+    const rollout = findByTitle(page.items, 'Alpha rollout');
+    expect(rollout.priority).toBe('high');
+    expect(rollout.author).toEqual({ userId: fixture.member.id, name: 'Member', avatarUrl: null });
+
+    const today = (await get(memberHeaders, '/api/today')).json<Today>();
+    const summaries = [...today.requiresYou.awaitingAcceptance, ...today.inMotion];
+    expect(summaries.length).toBeGreaterThan(0);
+    for (const item of summaries) {
+      expect(['low', 'normal', 'high', 'urgent']).toContain(item.priority);
+      expect(item.author.userId).toHaveLength(36);
+    }
+    const todayRollout = today.requiresYou.awaitingAcceptance.find(
+      (item) => item.id === fixture.i1.id,
+    );
+    expect(todayRollout?.priority).toBe('high');
+    expect(todayRollout?.author).toEqual({
+      userId: fixture.member.id,
+      name: 'Member',
+      avatarUrl: null,
+    });
+  });
+
+  it('reads a stored priority outside the scale as normal', async () => {
+    const memberHeaders = await sessionHeaders(fixture.member);
+    await harness.db.execute(
+      sql`update intents set priority = 'critical' where id = ${fixture.i1.id}`,
+    );
+
+    const list = await get(memberHeaders, '/api/intents');
+    expect(list.statusCode).toBe(200);
+    expect(findByTitle(list.json<IntentSummaryList>().items, 'Alpha rollout').priority).toBe(
+      'normal',
+    );
+
+    const detail = await get(memberHeaders, `/api/intents/${fixture.i1.id}`);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json<IntentDetail>().intent.priority).toBe('normal');
   });
 
   it('filters by project, status and stage and forbids an outsider', async () => {

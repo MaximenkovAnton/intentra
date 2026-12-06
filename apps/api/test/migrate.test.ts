@@ -979,3 +979,94 @@ describe.skipIf(!hasDatabase)('workflow model migration', () => {
     expect(upStatements(upSql)[0]).toBe("SET lock_timeout = '10s';");
   });
 });
+
+const priorityMigrationTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0013_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0013_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const priorityUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${priorityMigrationTag()}.sql`), 'utf8');
+
+const priorityDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0013_intent_priority.down.sql'), 'utf8');
+
+const priorityColumn = async (
+  pool: MigrationPool,
+): Promise<{ udt_name: string; is_nullable: string; column_default: string | null } | undefined> => {
+  const result = await pool.query<{ udt_name: string; is_nullable: string; column_default: string | null }>(
+    `select udt_name, is_nullable, column_default
+       from information_schema.columns
+      where table_schema = 'public' and table_name = 'intents' and column_name = 'priority'`,
+  );
+  return result.rows[0];
+};
+
+describe.skipIf(!hasDatabase)('intent priority migration', () => {
+  it('adds the intent priority column with the normal default and rehearses the rollback', async () => {
+    const upSql = priorityUpSql();
+    expect(upStatements(upSql)[0]).toBe("SET lock_timeout = '10s';");
+    expect(upSql).toContain(
+      'ALTER TABLE "intents" ADD COLUMN "priority" text DEFAULT \'normal\' NOT NULL;',
+    );
+    const downSql = priorityDownSql();
+    expect(downStatements(downSql)[0]).toBe("SET lock_timeout = '10s';");
+    expect(downSql).toContain('ALTER TABLE "intents" DROP COLUMN IF EXISTS "priority";');
+
+    const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+      entries: { tag: string }[];
+    };
+    expect(journal.entries.some((entry) => /^0013_/.test(entry.tag))).toBe(true);
+    expect(existsSync(join(drizzleDir, 'meta', '0013_snapshot.json'))).toBe(true);
+
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      const column = await priorityColumn(pool);
+      expect(column?.udt_name).toBe('text');
+      expect(column?.is_nullable).toBe('NO');
+      expect(column?.column_default).toContain("'normal'");
+
+      for (const statement of downStatements(downSql)) await pool.query(statement);
+      expect(await priorityColumn(pool)).toBeUndefined();
+
+      for (const statement of upStatements(upSql)) await pool.query(statement);
+      expect((await priorityColumn(pool))?.udt_name).toBe('text');
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('backfills existing intents with the normal priority', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      for (const statement of downStatements(priorityDownSql())) await pool.query(statement);
+      const userId = await firstId(
+        pool,
+        `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
+        [`subject-${randomUUID()}`, `${randomUUID()}@example.com`, 'Priority backfill'],
+      );
+      const projectId = await firstId(
+        pool,
+        `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
+        [`key-${randomUUID().slice(0, 8)}`, 'Priority project', userId],
+      );
+      const intentId = await firstId(
+        pool,
+        `insert into intents (project_id, title, statement, created_by) values ($1, $2, $3, $4) returning id`,
+        [projectId, 'Pre-change intent', 'The row predates the priority column', userId],
+      );
+
+      for (const statement of upStatements(priorityUpSql())) await pool.query(statement);
+      const row = await pool.query<{ priority: string }>(`select priority from intents where id = $1`, [
+        intentId,
+      ]);
+      expect(row.rows[0]?.priority).toBe('normal');
+    } finally {
+      await pool.end();
+    }
+  });
+});

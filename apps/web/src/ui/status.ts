@@ -1,6 +1,19 @@
-import type { Finding, GateStatus, Job, Runner, Stage } from "../api/types"
+import type { Finding, GateStatus, IntentPriority, Job, Runner, Stage } from "../api/types"
 
 export type Tone = "neutral" | "success" | "danger" | "warning" | "info" | "memory"
+
+export const PRIORITY_LEVELS: readonly IntentPriority[] = ["low", "normal", "high", "urgent"]
+
+export const priorityTone = (priority: string): Tone => {
+  switch (priority) {
+    case "urgent":
+      return "danger"
+    case "high":
+      return "warning"
+    default:
+      return "neutral"
+  }
+}
 
 export const jobTone = (status: Job["status"]): Tone => {
   switch (status) {

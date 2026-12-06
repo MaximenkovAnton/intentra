@@ -7,6 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Intent priority: an intent carries `low`, `normal`, `high` or `urgent` (default `normal`), chosen
+  at creation and editable by the author and project editors through `PATCH /api/intents/{id}`. The
+  dispatcher serves queued runner jobs of a higher intent priority first (FIFO by `createdAt` and
+  `id` for equals) without preempting an offered or running job, and the intent summaries carry the
+  priority and the author for the list filter. Decisions:
+  [2026-12-05-intent-priority-queue.md](docs/adr/2026-12-05-intent-priority-queue.md).
+- Web intent index: the priority is chosen when an intent is created, shown on every row and in the
+  intent header, and changed from the header by an editor; the index filters by author and defaults
+  to the current user; the «В очереди» group orders by intent priority rank descending. Decisions:
+  [2026-12-06-intent-index-priority-author.md](docs/adr/2026-12-06-intent-index-priority-author.md).
+
 ### Changed
 
 - Plan and stage prompts carry the project expectations: the planner names the gates green at

@@ -1,5 +1,5 @@
 import type { Channels } from '../channels/service.js';
-import { and, asc, eq, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import {
   JobPayloadSchema,
@@ -293,6 +293,7 @@ export async function nextQueuedJob(
   now: Date,
 ): Promise<JobRow | null> {
   if (projectIds.size === 0) return null;
+  const priorityRank = sql`case ${intents.priority} when 'urgent' then 3 when 'high' then 2 when 'normal' then 1 when 'low' then 0 else 1 end`;
   const rows = await deps.db
     .select({ job: jobs })
     .from(jobs)
@@ -304,7 +305,7 @@ export async function nextQueuedJob(
         inArray(intents.projectId, [...projectIds]),
       ),
     )
-    .orderBy(asc(jobs.createdAt), asc(jobs.id))
+    .orderBy(desc(priorityRank), asc(jobs.createdAt), asc(jobs.id))
     .limit(50);
   for (const row of rows) {
     const payload = JobPayloadSchema.safeParse(row.job.payload);

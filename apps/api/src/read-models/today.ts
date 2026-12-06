@@ -3,7 +3,7 @@ import type { IntentStatus, IntentSummary, Today } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
 import type { ReleaseService } from '../services/releases.js';
 import { toEscalationDto } from '../dto.js';
-import { escalations, intents, projects } from '../db/schema.js';
+import { escalations, intents, projects, users } from '../db/schema.js';
 import type { AuthUser } from '../auth/session.js';
 import { projectIntentSummaries } from './intents.js';
 import { todayRunnerSummaries } from './runners.js';
@@ -127,9 +127,15 @@ export async function buildToday(
   const weekStart = weekStarts[0] ?? weekEnd;
   const [intentRows, escalationRows, weekRows, runnerRows] = await Promise.all([
     db
-      .select({ intent: intents, projectKey: projects.key, projectName: projects.name })
+      .select({
+        intent: intents,
+        projectKey: projects.key,
+        projectName: projects.name,
+        author: { id: users.id, name: users.name, avatarUrl: users.avatarUrl },
+      })
       .from(intents)
       .innerJoin(projects, eq(intents.projectId, projects.id))
+      .innerJoin(users, eq(intents.createdBy, users.id))
       .where(and(eq(intents.projectId, scope.id), inArray(intents.status, ['awaiting_acceptance', ...IN_MOTION]))),
     db
       .select({ escalation: escalations, intentTitle: intents.title })

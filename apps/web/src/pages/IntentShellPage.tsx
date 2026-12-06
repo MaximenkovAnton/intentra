@@ -12,6 +12,7 @@ import {
   useResumeStage,
   useRetryIntent,
   useReworkIntent,
+  useUpdateIntentPriority,
 } from "../api/queries"
 import { useIntentOverview, useMeContext, useWorkflows } from "../api/readModels"
 import type { ReworkIntentInput } from "../api/types"
@@ -27,7 +28,7 @@ import { Dialog } from "../ui/primitives/Dialog"
 import { Textarea } from "../ui/primitives/Field"
 import { Listbox } from "../ui/primitives/Listbox"
 import { ProgressDots } from "../ui/primitives/ProgressDots"
-import { intentTone } from "../ui/status"
+import { intentTone, PRIORITY_LEVELS, priorityTone } from "../ui/status"
 
 const TERMINAL = new Set(["accepted", "rejected", "cancelled", "dropped"])
 
@@ -133,6 +134,7 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const retry = useRetryIntent(intentId)
   const resumeStage = useResumeStage(intentId)
   const acceptSpec = useAcceptSpec(intentId)
+  const updatePriority = useUpdateIntentPriority(intentId)
   const apiErrorMessage = useApiErrorMessage()
   const [isReworking, setIsReworking] = useState(false)
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false)
@@ -238,6 +240,10 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
               label={t(`intents.statuses.${data.intent.status}`)}
               tone={intentTone(data.intent.status)}
             />
+            <StatusBadge
+              label={t(`intents.priority.${data.intent.priority}`)}
+              tone={priorityTone(data.intent.priority)}
+            />
             <time title={t(timeInState.titleKey)}>{timeInState.text}</time>
             <ProgressDots
               states={dots}
@@ -264,6 +270,26 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
           >
             {t("intent.office.title")}
           </Link>
+          {edit ? (
+            <Listbox
+              label={t("intents.priority.label")}
+              value={data.intent.priority}
+              disabled={updatePriority.isPending}
+              onValueChange={(next) => {
+                const level = PRIORITY_LEVELS.find((value) => value === next)
+                if (level !== undefined) updatePriority.mutate(level)
+              }}
+              options={PRIORITY_LEVELS.map((value) => ({
+                value,
+                label: t(`intents.priority.${value}`),
+              }))}
+            />
+          ) : null}
+          {updatePriority.isError ? (
+            <p className="field__error" role="alert">
+              {apiErrorMessage(updatePriority.error)}
+            </p>
+          ) : null}
           {manage && data.intent.status === "awaiting_acceptance" && !isReworking ? (
             <Button variant="secondary" onClick={() => setIsReworking(true)}>
               {t("intent.actions.rework")}

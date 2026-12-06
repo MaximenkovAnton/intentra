@@ -12,8 +12,9 @@ import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
 import { useShellStream } from "../components/shell/ShellStreamContext"
 import { formatElapsedClock, formatRelativeTime } from "../i18n/time"
 import { XIcon } from "../ui/icons"
-import { intentTone } from "../ui/status"
+import { intentTone, priorityTone } from "../ui/status"
 import {
+  Avatar,
   Banner,
   Button,
   Checkbox,
@@ -33,6 +34,7 @@ import {
   groupIntents,
   groupOf,
   groupsParam,
+  matchesAuthor,
   matchesQuery,
   parseGroups,
   readReveal,
@@ -55,12 +57,15 @@ export const IntentsPage = () => {
   const now = new Date()
 
   const q = search.q ?? ""
+  const author = search.author ?? "me"
+  const myId = context.data?.user.id
   const selectedGroups = useMemo(() => parseGroups(search.status), [search.status])
   const revealKey = canonicalSearch({
     q,
     status: selectedGroups,
     project: search.project,
     stage: search.stage,
+    author: search.author,
   })
 
   const intents = useIntentPages({ project: search.project, stage: search.stage })
@@ -71,14 +76,29 @@ export const IntentsPage = () => {
   }, [hasNextPage, isPending, isFetchingNextPage, isError, fetchNextPage])
 
   const loaded = useMemo(() => (intents.data?.pages ?? []).flatMap((page) => page.items), [intents.data])
+  const authorOptions = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const intent of loaded) byId.set(intent.author.userId, intent.author.name)
+    if (context.data !== undefined) byId.set(context.data.user.id, context.data.user.name)
+    const authors = [...byId.entries()].sort(
+      ([leftId, leftName], [rightId, rightName]) =>
+        leftName.localeCompare(rightName, locale) || leftId.localeCompare(rightId),
+    )
+    return [
+      { value: "me", label: t("intents.index.filterMine") },
+      { value: "all", label: t("intents.index.filterAll") },
+      ...authors.map(([id, name]) => ({ value: id, label: name })),
+    ]
+  }, [loaded, context.data, locale, t])
   const matching = useMemo(
     () =>
       loaded.filter(
         (intent) =>
           (selectedGroups.length === 0 || selectedGroups.includes(groupOf(intent.status))) &&
-          matchesQuery(intent, q),
+          matchesQuery(intent, q) &&
+          matchesAuthor(intent, author, myId),
       ),
-    [loaded, selectedGroups, q],
+    [loaded, selectedGroups, q, author, myId],
   )
   const groups = useMemo(() => groupIntents(matching), [matching])
   const ordered = useMemo(() => allIntents(groups), [groups])
@@ -132,6 +152,7 @@ export const IntentsPage = () => {
         status: search.status,
         project: search.project,
         stage: search.stage,
+        author: search.author,
         ...patch,
       }
       resetReveal(
@@ -140,11 +161,12 @@ export const IntentsPage = () => {
           status: parseGroups(next.status),
           project: next.project,
           stage: next.stage,
+          author: next.author,
         }),
       )
       void navigate({ to: "/intents", search: next, replace: true })
     },
-    [search.q, search.status, search.project, search.stage, navigate],
+    [search.q, search.status, search.project, search.stage, search.author, navigate],
   )
 
   useEffect(() => {
@@ -167,7 +189,13 @@ export const IntentsPage = () => {
   }
 
   const resetFilters = () => {
-    applySearch({ q: undefined, status: undefined, project: undefined, stage: undefined })
+    applySearch({
+      q: undefined,
+      status: undefined,
+      project: undefined,
+      stage: undefined,
+      author: undefined,
+    })
   }
 
   const projects = context.data?.projects ?? []
@@ -182,13 +210,18 @@ export const IntentsPage = () => {
   const filterCount =
     (selectedGroups.length > 0 ? 1 : 0) +
     (search.project === undefined ? 0 : 1) +
-    (search.stage === undefined ? 0 : 1)
+    (search.stage === undefined ? 0 : 1) +
+    (search.author === undefined ? 0 : 1)
   const filterLabel =
     filterCount === 0
       ? t("intents.index.filters")
       : t("intents.index.filtersCount", { count: filterCount })
   const hasFilters =
-    q !== "" || selectedGroups.length > 0 || search.project !== undefined || search.stage !== undefined
+    q !== "" ||
+    selectedGroups.length > 0 ||
+    search.project !== undefined ||
+    search.stage !== undefined ||
+    search.author !== undefined
 
   const timeFor = (intent: IntentSummary): { value: string; title: string } => {
     const group = groupOf(intent.status)
@@ -210,7 +243,7 @@ export const IntentsPage = () => {
     return { value: "—", title: t("intents.index.timeUnknown") }
   }
 
-  const loading = isPending || (hasNextPage && !isError)
+  const loading = isPending || (hasNextPage && !isError) || (author === "me" && context.isPending)
   const firstPageError = isError && (intents.data === undefined || hasNextPage)
   const stale = isError && !hasNextPage && intents.data !== undefined
 
@@ -308,6 +341,15 @@ export const IntentsPage = () => {
                 })),
               ]}
             />
+            <Listbox
+              label={t("intents.index.filterAuthor")}
+              value={author}
+              onValueChange={(next) => {
+                applySearch({ author: next === "me" ? undefined : next })
+              }}
+              options={authorOptions}
+              placeholder={t("intents.index.filterAuthorUnknown")}
+            />
             <p className="p-intents-filters__note">{t("intents.index.filterNote")}</p>
             <div className="p-intents-filters__reset">
               <Button size="sm" variant="secondary" onClick={resetFilters}>
@@ -354,7 +396,21 @@ export const IntentsPage = () => {
       {!loading && !firstPageError && intents.data !== undefined ? (
         <section className="p-screen__section" aria-busy={intents.isFetching || undefined}>
           {ordered.length === 0 ? (
-            hasFilters ? (
+            loaded.length > 0 && author === "me" && !hasFilters ? (
+              <EmptyState
+                title={t("intents.index.emptyMineTitle")}
+                description=""
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => applySearch({ author: "all" })}
+                  >
+                    {t("intents.index.filterAll")}
+                  </Button>
+                }
+              />
+            ) : hasFilters ? (
               <EmptyState
                 title={t("intents.index.noMatchTitle")}
                 description={t("intents.index.noMatchDescription")}
@@ -407,12 +463,27 @@ export const IntentsPage = () => {
                             time={time.value}
                             timeTitle={time.title}
                             subtitle={
-                              group === "done" ? (
+                              <span className="p-intent-row__meta">
                                 <StatusBadge
-                                  label={t(`intents.statuses.${intent.status}`)}
-                                  tone={intentTone(intent.status)}
+                                  label={t(`intents.priority.${intent.priority}`)}
+                                  tone={priorityTone(intent.priority)}
                                 />
-                              ) : undefined
+                                <span className="p-intent-row__author">
+                                  <Avatar
+                                    name={intent.author.name}
+                                    src={intent.author.avatarUrl}
+                                    size="sm"
+                                    decorative
+                                  />
+                                  {intent.author.name}
+                                </span>
+                                {group === "done" ? (
+                                  <StatusBadge
+                                    label={t(`intents.statuses.${intent.status}`)}
+                                    tone={intentTone(intent.status)}
+                                  />
+                                ) : null}
+                              </span>
                             }
                             legend={t("intent.dots.legend")}
                             legendRegress={t("intent.dots.legendRegress")}

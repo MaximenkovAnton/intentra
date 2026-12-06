@@ -196,6 +196,12 @@ const intentsSearch = (search: Record<string, unknown>): IntentsSearch => ({
     typeof search.stage === "string" && (STAGE_KINDS as readonly string[]).includes(search.stage)
       ? (search.stage as StageKindValue)
       : undefined,
+  author:
+    typeof search.author === "string" &&
+    search.author.trim() !== "" &&
+    search.author.trim() !== "me"
+      ? search.author.trim()
+      : undefined,
 })
 
 const todayRoute = createRoute({

@@ -23,6 +23,12 @@ const base: IntentSummary = {
   project: { key: "alpha", name: "Alpha" },
   title: "Намерение",
   status: "draft",
+  priority: "normal",
+  author: {
+    userId: "00000000-0000-4000-8000-000000000002",
+    name: "Автор",
+    avatarUrl: null,
+  },
   stage: null,
   runner: null,
   activeSince: "2026-01-01T00:00:00.000Z",
@@ -92,16 +98,41 @@ describe("intentList", () => {
     expect(groupIntents([intent]).done).toContain(intent)
   })
 
-  it("orders the active group by activeSince descending and the queued group by createdAt ascending", () => {
+  it("orders the active group by activeSince descending", () => {
     const groups = groupIntents([
       summary({ id: "a1", title: "active-old", status: "building", activeSince: "2026-01-01T00:00:00.000Z" }),
       summary({ id: "a2", title: "active-new", status: "verifying", activeSince: "2026-01-02T00:00:00.000Z" }),
-      summary({ id: "q1", title: "queued-first", status: "draft", createdAt: "2026-01-01T00:00:00.000Z" }),
-      summary({ id: "q2", title: "queued-later", status: "planned", createdAt: "2026-01-02T00:00:00.000Z" }),
     ])
 
     expect(groups.active.map((intent) => intent.title)).toEqual(["active-new", "active-old"])
-    expect(groups.queued.map((intent) => intent.title)).toEqual(["queued-first", "queued-later"])
+  })
+
+  it("orders the queued group by priority rank and keeps FIFO within a priority", () => {
+    const titles = (intents: IntentSummary[]): string[] =>
+      groupIntents(intents).queued.map((intent) => intent.title)
+
+    expect(
+      titles([
+        summary({ id: "n", title: "normal", status: "draft", priority: "normal", createdAt: "2026-01-01T00:03:00.000Z" }),
+        summary({ id: "l", title: "low", status: "draft", priority: "low", createdAt: "2026-01-01T00:01:00.000Z" }),
+        summary({ id: "u", title: "urgent", status: "draft", priority: "urgent", createdAt: "2026-01-01T00:00:00.000Z" }),
+        summary({ id: "h", title: "high", status: "draft", priority: "high", createdAt: "2026-01-01T00:02:00.000Z" }),
+      ]),
+    ).toEqual(["urgent", "high", "normal", "low"])
+
+    expect(
+      titles([
+        summary({ id: "a-newer", title: "newer", status: "planned", createdAt: "2026-01-01T00:01:00.000Z" }),
+        summary({ id: "z-older", title: "older", status: "planned", createdAt: "2026-01-01T00:00:00.000Z" }),
+      ]),
+    ).toEqual(["older", "newer"])
+
+    expect(
+      titles([
+        summary({ id: "b", title: "b", status: "planned", createdAt: "2026-01-01T00:00:00.000Z" }),
+        summary({ id: "a", title: "a", status: "planned", createdAt: "2026-01-01T00:00:00.000Z" }),
+      ]),
+    ).toEqual(["a", "b"])
   })
 
   it("orders the completed group by completion time descending and puts terminal rows without acceptedAt last", () => {
@@ -206,6 +237,14 @@ describe("intentList", () => {
     expect(canonicalSearch({ q: "R&status=done" })).not.toBe(
       canonicalSearch({ q: "R", status: ["done"] }),
     )
+  })
+
+  it("includes the author in the canonical search", () => {
+    expect(canonicalSearch({ author: "all" })).toBe("author=all")
+    expect(canonicalSearch({ author: "00000000-0000-4000-8000-000000000028" })).toBe(
+      "author=00000000-0000-4000-8000-000000000028",
+    )
+    expect(canonicalSearch({ status: ["done"], author: "all" })).toBe("status=done&author=all")
   })
 
   it("keeps the reveal count per canonical search and starts at eight", () => {

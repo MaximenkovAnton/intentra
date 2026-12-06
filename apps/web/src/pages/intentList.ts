@@ -1,3 +1,4 @@
+import { INTENT_PRIORITY_RANK } from "@intentra/contracts"
 import type { TFunction } from "i18next"
 import type { IntentStatus, IntentSummary, StageKindValue } from "../api/types"
 import type { ProgressDotState } from "../ui/primitives/ProgressDots"
@@ -11,6 +12,7 @@ export type IntentsSearch = {
   status?: string
   project?: string
   stage?: StageKindValue
+  author?: string
 }
 
 const GROUP_BY_STATUS: Record<IntentStatus, IntentGroup> = {
@@ -43,12 +45,16 @@ const doneTime = (intent: IntentSummary): number =>
 
 const acceptanceRank = (intent: IntentSummary): number => (intent.status === "accepted" ? 1 : 0)
 
+const priorityRank = (intent: IntentSummary): number => INTENT_PRIORITY_RANK[intent.priority] ?? 1
+
 const compareWithin = (group: IntentGroup) => (left: IntentSummary, right: IntentSummary) => {
   if (group === "active") {
     const byActive = timeOf(right.activeSince) - timeOf(left.activeSince)
     return byActive === 0 ? right.id.localeCompare(left.id) : byActive
   }
   if (group === "queued") {
+    const byPriority = priorityRank(right) - priorityRank(left)
+    if (byPriority !== 0) return byPriority
     const byCreated = timeOf(left.createdAt) - timeOf(right.createdAt)
     return byCreated === 0 ? left.id.localeCompare(right.id) : byCreated
   }
@@ -71,6 +77,16 @@ export const allIntents = (groups: IntentGroups): IntentSummary[] =>
 export const matchesQuery = (intent: IntentSummary, query: string): boolean => {
   const needle = query.trim().toLowerCase()
   return needle === "" || intent.title.toLowerCase().includes(needle)
+}
+
+export const matchesAuthor = (
+  intent: IntentSummary,
+  author: string | undefined,
+  myId: string | undefined,
+): boolean => {
+  if (author === undefined || author === "me") return intent.author.userId === myId
+  if (author === "all") return true
+  return intent.author.userId === author
 }
 
 const PHASE_BEFORE: Record<StageKindValue, number> = {
@@ -165,6 +181,7 @@ export const canonicalSearch = (search: {
   status?: readonly IntentGroup[]
   project?: string
   stage?: StageKindValue
+  author?: string
 }): string => {
   const parts: string[] = []
   if (search.q !== undefined && search.q !== "") parts.push(`q=${encodeURIComponent(search.q)}`)
@@ -172,6 +189,7 @@ export const canonicalSearch = (search: {
   if (status !== undefined) parts.push(`status=${status}`)
   if (search.project !== undefined) parts.push(`project=${encodeURIComponent(search.project)}`)
   if (search.stage !== undefined) parts.push(`stage=${encodeURIComponent(search.stage)}`)
+  if (search.author !== undefined) parts.push(`author=${encodeURIComponent(search.author)}`)
   return parts.join("&")
 }
 

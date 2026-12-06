@@ -75,6 +75,7 @@ describe.skipIf(!hasDatabase)('spec, plan and verdict services', () => {
       projectId,
       title: 'Intent-driven flow',
       statement: 'Turn intent conversations into reviewed specs',
+      priority: 'normal',
     });
     const { intent } = await postMessage(deps(), actor, created, { body: 'Hi' });
     return transitionIntent(deps(), actor, intent, 'clarifying');
@@ -97,6 +98,7 @@ describe.skipIf(!hasDatabase)('spec, plan and verdict services', () => {
       projectId,
       title: 'Intent-driven flow',
       statement: 'Turn intent conversations into reviewed specs',
+      priority: 'normal',
     });
     return submitIntentCard(deps(), actor, created, { ...INTENT_CARD, kind });
   };

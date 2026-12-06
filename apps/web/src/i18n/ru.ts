@@ -280,8 +280,11 @@ const resource = {
       filterState: "Состояние",
       filterProject: "Проект",
       filterStage: "Этап",
+      filterAuthor: "Автор",
+      filterAuthorUnknown: "Неизвестный автор",
       filterAll: "Все",
-      filterNote: "Фильтры по проекту, состоянию и этапу. Людей и дат в данных пока нет.",
+      filterMine: "Мои",
+      filterNote: "Фильтры по проекту, состоянию, этапу и автору.",
       filterReset: "Сбросить фильтры",
       reset: "Сбросить фильтры",
       groups: {
@@ -299,6 +302,14 @@ const resource = {
       timeCompleted: "Завершено",
       timeUnknown: "Время завершения неизвестно",
       emptyAll: "Пока ни одного намерения.",
+      emptyMineTitle: "У вас пока нет намерений",
+    },
+    priority: {
+      label: "Приоритет",
+      low: "Низкий",
+      normal: "Обычный",
+      high: "Высокий",
+      urgent: "Срочный",
     },
     form: {
       title: "Название",

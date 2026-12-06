@@ -14,7 +14,7 @@ import type {
 import type { Database } from '../db/client.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { afterCreatedAt, createdAtText, encodeCursor, pageOf } from '../pagination.js';
-import { toIntentAuthorDto, toIntentDto, toIntentMessageDto } from '../dto.js';
+import { intentPriorityOf, toIntentAuthorDto, toIntentDto, toIntentMessageDto } from '../dto.js';
 import { intentWorkflowFor, nextStageOf } from '../workflows/navigation.js';
 import {
   activeJobOrder,
@@ -43,6 +43,7 @@ import {
   type JobRow,
   type ProjectRow,
   type StageRow,
+  type UserRow,
 } from '../db/schema.js';
 
 const iso = (value: Date): string => value.toISOString();
@@ -83,6 +84,7 @@ export interface IntentRowWithProject {
   readonly intent: IntentRow;
   readonly projectKey: string;
   readonly projectName: string;
+  readonly author: Pick<UserRow, 'id' | 'name' | 'avatarUrl'>;
 }
 
 export interface ArtifactWithJob {
@@ -194,6 +196,8 @@ const summaryOf = (
     project: { key: row.projectKey, name: row.projectName },
     title: row.intent.title,
     status: row.intent.status,
+    priority: intentPriorityOf(row.intent.priority),
+    author: toIntentAuthorDto(row.author),
     stage: latestStage === null ? null : { kind: latestStage.kind, status: latestStage.status },
     runner:
       runnerJob === null || runnerJob.runnerId === null || runnerEntry?.runnerName == null
@@ -307,10 +311,12 @@ export async function listIntents(
       intent: intents,
       projectKey: projects.key,
       projectName: projects.name,
+      author: { id: users.id, name: users.name, avatarUrl: users.avatarUrl },
       cursorAt: createdAtText(intents.createdAt),
     })
     .from(intents)
     .innerJoin(projects, eq(intents.projectId, projects.id))
+    .innerJoin(users, eq(intents.createdBy, users.id))
     .leftJoin(
       projectMembers,
       and(eq(projectMembers.projectId, intents.projectId), eq(projectMembers.userId, filter.viewer.id)),

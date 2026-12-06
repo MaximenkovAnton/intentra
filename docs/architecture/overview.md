@@ -115,6 +115,11 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `building`, verify `verifying`, and the stage before acceptance `awaiting_acceptance`.
    `dropped` is a new terminal status next to `accepted`, `rejected` and `cancelled`, and the web
    lists it under the finished intents.
+   An intent carries a priority `low`, `normal`, `high` or `urgent` (default `normal`), set at
+   creation and changeable by a project editor: the dispatcher serves the queued jobs of a higher
+   intent priority first and breaks ties by `createdAt` then `id`, never preempting an offered or
+   running job, and the `GET /api/intents` and `GET /api/today` summaries carry the priority and
+   the author.
 5. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
    context pack as it is at that stage, and every stage prompt carries the results of the stages
    before it: the writer revises the previous spec against the current findings and may change only

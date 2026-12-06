@@ -76,6 +76,7 @@ describe.skipIf(!hasDatabase)('intent services', () => {
       projectId,
       title: 'Intent-driven flow',
       statement: 'Turn intent conversations into reviewed specs',
+      priority: 'normal',
     });
 
   it('creates an intent in draft and keeps it draft on the first message', async () => {
@@ -394,10 +395,19 @@ describe.skipIf(!hasDatabase)('intent services', () => {
 
   it('audits intent creation with the acting user', async () => {
     const intent = await newIntent();
+    const prioritized = await createIntent(deps(), actor, {
+      projectId,
+      title: 'Urgent intent',
+      statement: 'A priority chosen at creation is audited',
+      priority: 'high',
+    });
     const audits = await harness.db.select().from(auditLog).where(eq(auditLog.action, 'intent.create'));
-    expect(audits).toHaveLength(1);
-    expect(audits[0]?.actorId).toBe(actor.id);
-    expect(audits[0]?.target).toBe(intent.id);
+    expect(audits).toHaveLength(2);
+    const defaultAudit = audits.find((row) => row.target === intent.id);
+    const explicitAudit = audits.find((row) => row.target === prioritized.id);
+    expect(defaultAudit?.actorId).toBe(actor.id);
+    expect(defaultAudit?.meta).toMatchObject({ priority: 'normal' });
+    expect(explicitAudit?.meta).toMatchObject({ priority: 'high' });
     const [row] = await harness.db.select().from(intents).where(eq(intents.id, intent.id));
     expect(row?.projectId).toBe(projectId);
   });

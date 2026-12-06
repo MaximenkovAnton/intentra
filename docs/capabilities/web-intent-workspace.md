@@ -49,6 +49,8 @@ entry points:
 - `apps/web/src/styles/screens.css`
 - `apps/web/src/pages/IntentsPage.tsx`
 - `apps/web/src/pages/intentList.ts`
+- `apps/web/src/components/IntentCreateDialog.tsx`
+- `apps/web/src/api/queries.ts`
 - `apps/web/src/pages/OverviewPage.tsx`
 
 
@@ -72,6 +74,7 @@ tests:
 - `apps/web/e2e/pulse-navigation.spec.ts`
 - `apps/web/src/pages/IntentsPage.test.tsx`
 - `apps/web/src/pages/intentList.test.ts`
+- `apps/web/src/components/IntentCreateDialog.test.tsx`
 - `apps/web/e2e/pulse-intents.spec.ts`
 - `apps/web/src/pages/OverviewPage.test.tsx`
 - `apps/web/e2e/pulse-overview.spec.ts`
@@ -189,13 +192,23 @@ gets neither control, and the API enforces the same editor rule.
 
 `/intents` is one continuous list over the accumulated `IntentSummary` pages of `GET /api/intents`:
 three groups В работе → В очереди → Завершённые, ordered by `activeSince` DESC, `createdAt` ASC and
-completion time DESC; a sticky panel with a title search, the three groups, a project listbox, a
-stage listbox and «Новое намерение»; every row is the title, ten `ProgressDots` and the time in
-state. The URL carries `q`, `status` (the three group ids), `project` and `stage`; the page fetches
+completion time DESC, with the queued group ordered by `priority rank descending`, then `createdAt`
+ASC and then `id`; a sticky panel with a title search, the three groups, a project listbox, a stage
+listbox, an author listbox and «Новое намерение»; every row is the title, ten `ProgressDots`, the
+time in state, a priority `StatusBadge` (urgent danger, high warning, normal and low neutral) and the
+author `Avatar` with the name, with the status badge kept for done-group rows. The author listbox
+offers «Мои» (the default), «Все» and one option per distinct loaded author id sorted by name in the
+current locale; the filter is client-side over the accumulated pages, so it narrows what loaded and
+never reaches `GET /api/intents`. The URL carries `q`, `status` (the three group ids), `project`,
+`stage` and `?author=` as `me`, `all` or a user id, with `me` canonicalized away; the page fetches
 each cursor page of the `project`/`stage` set before it renders, then reveals 8 rows and 4 more from
-a scroll sentinel with the reveal height kept per canonical search for Back. The client-side model
-lives in `apps/web/src/pages/intentList.ts` (`groupOf`, `groupIntents`, `dotsFor`, `dotsLabel`,
-`matchesQuery`, `canonicalSearch`, the reveal helpers), so `ux2-overview-page` can reuse the
+a scroll sentinel with the reveal height kept per canonical search for Back. An empty list shows
+«У вас пока нет намерений» with a «Все» action when «Мои» is the only filter and other authors are
+loaded, «Ничего не найдено» with «Сбросить фильтры» under any search, state, project, stage or author
+filter, and «Пока ни одного намерения.» otherwise. The client-side model lives in
+`apps/web/src/pages/intentList.ts` (`groupOf`, `groupIntents`, `dotsFor`, `dotsLabel`, `matchesQuery`,
+`matchesAuthor`, `canonicalSearch`, the reveal helpers), so `ux2-overview-page` can reuse the
 status→group and status→dots rules. Every status maps to exactly one group; `dropped` is in `done`,
 so a dropped intent renders under «Завершённые» with the «Отброшен» badge and an unknown
-completion time (`—`).
+completion time (`—`). The decision record is
+[2026-12-06-intent-index-priority-author.md](../adr/2026-12-06-intent-index-priority-author.md).

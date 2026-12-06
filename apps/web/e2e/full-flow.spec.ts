@@ -42,6 +42,7 @@ const intent = {
   title: "Хранить интенты",
   statement: "Нужно хранить интенты и их историю.",
   status: "clarifying",
+  priority: "normal",
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   acceptedAt: null,
@@ -246,7 +247,15 @@ const installApi = async (
       return json(route, intent, 201)
     }
     return json(route, {
-      items: state.created ? [{ ...intent, status: state.intentStatus }] : [],
+      items: state.created
+        ? [
+            {
+              ...intent,
+              status: state.intentStatus,
+              author: { userId, name: "Ada Lovelace", avatarUrl: null },
+            },
+          ]
+        : [],
       nextCursor: null,
     })
   })
@@ -356,6 +365,8 @@ const installApi = async (
               project: { key: "alpha", name: "Alpha" },
               title: intent.title,
               status: state.intentStatus,
+              priority: intent.priority,
+              author: { userId, name: "Ada Lovelace", avatarUrl: null },
               stage: null,
               runner: null,
               activeSince: intent.createdAt,
