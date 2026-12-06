@@ -469,6 +469,36 @@ describe('prompt templates', () => {
     expect(prompt).toContain('the full unit and integration suite, e2e and architecture tests');
     expect(prompt).toContain('## Gates');
   });
+
+  it('plan carries the project expectations, not only the tasks', () => {
+    const prompt = planPrompt('# Spec', ['AC-1']);
+    expect(prompt).toContain('## Project expectations');
+    expect(prompt).toContain('the architecture test that holds each boundary');
+    expect(prompt).toContain('how its tests isolate themselves');
+    expect(prompt).toContain('Two tasks that run the same proof on the same worktree are one task');
+  });
+
+  it('build keeps a long log out of the context and proves the documents', () => {
+    const prompt = buildPrompt(TASK, '# Spec');
+    expect(prompt).toContain('in a subagent that returns the exit code');
+    expect(prompt).toContain('a gate an earlier stage recorded on the same tree is proof');
+    expect(prompt).toContain('A test that needs a database, a port, a service or a clock');
+    expect(prompt).toContain('A delivery carries the documents it owes in the same commit');
+  });
+
+  it('verify proves the project expectations once, without repeating a gate', () => {
+    const prompt = verifyPrompt(['build', 'tests'], []);
+    expect(prompt).toContain('a gate an earlier stage recorded on the same tree is proof');
+    expect(prompt).toContain('in a subagent that returns the exit code');
+    expect(prompt).toContain('the architecture test for every boundary it touches');
+  });
+
+  it('review judges the architecture test and the documents and does not re-run verify', () => {
+    const prompt = reviewPrompt(TASK, '# Spec', []);
+    expect(prompt).toContain('do not re-run the full suite here');
+    expect(prompt).toContain('without the architecture test that fails on the wrong import is a blocking finding');
+    expect(prompt).toContain('capability row the task spec named that the diff does not carry');
+  });
 });
 
 describe.skipIf(!hasDatabase)('verify prompt', () => {

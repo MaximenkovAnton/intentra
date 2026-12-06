@@ -293,3 +293,17 @@ it('seeds the date-based ADR naming rule', () => {
   expect(analyst.goal).toContain('the ADR file names');
   expect(analyst.goal).not.toContain('the ADR ids');
 });
+
+it('catalogue goals demand the project expectations', () => {
+  const goalOf = (slug: string): string => {
+    const agent = SEED_AGENTS.find((candidate) => candidate.slug === slug);
+    if (agent === undefined) throw new Error(`missing seed agent ${slug}`);
+    return agent.goal;
+  };
+  expect(goalOf('architect')).toContain('Every architecture rule the project names has a test');
+  expect(goalOf('planner')).toContain('The plan carries the project expectations');
+  expect(goalOf('planner')).toContain('Plan one proof per result');
+  expect(goalOf('verifier')).toContain('A test that needs a database, a port, a service or a clock');
+  expect(goalOf('verifier')).toContain('A missing one is a contradicted claim');
+  expect(goalOf('test-writer')).toContain('A test that needs a database, a port, a service or a clock');
+});
