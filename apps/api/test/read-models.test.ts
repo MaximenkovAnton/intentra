@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type {
+  IntentDetail,
   IntentMessageList,
   IntentOverview,
   IntentSummary,
@@ -830,6 +831,23 @@ describe.skipIf(!hasDatabase)('read models', () => {
       name: 'Member',
       avatarUrl: null,
     });
+  });
+
+  it('reads a stored priority outside the scale as normal', async () => {
+    const memberHeaders = await sessionHeaders(fixture.member);
+    await harness.db.execute(
+      sql`update intents set priority = 'critical' where id = ${fixture.i1.id}`,
+    );
+
+    const list = await get(memberHeaders, '/api/intents');
+    expect(list.statusCode).toBe(200);
+    expect(findByTitle(list.json<IntentSummaryList>().items, 'Alpha rollout').priority).toBe(
+      'normal',
+    );
+
+    const detail = await get(memberHeaders, `/api/intents/${fixture.i1.id}`);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json<IntentDetail>().intent.priority).toBe('normal');
   });
 
   it('filters by project, status and stage and forbids an outsider', async () => {

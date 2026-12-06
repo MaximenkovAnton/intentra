@@ -1,3 +1,4 @@
+import { IntentPrioritySchema } from '@intentra/contracts';
 import type {
   Decision,
   DodRow,
@@ -6,6 +7,7 @@ import type {
   Intent,
   IntentAuthor,
   IntentMessage,
+  IntentPriority,
   Job,
   Member,
   Project,
@@ -105,6 +107,11 @@ export function toRunnerDto(runner: RunnerRow, view: RunnerUpdateView): Runner {
   };
 }
 
+export function intentPriorityOf(stored: string): IntentPriority {
+  const parsed = IntentPrioritySchema.safeParse(stored);
+  return parsed.success ? parsed.data : 'normal';
+}
+
 export function toIntentDto(intent: IntentRow): Intent {
   return {
     id: intent.id,
@@ -112,7 +119,7 @@ export function toIntentDto(intent: IntentRow): Intent {
     title: intent.title,
     statement: intent.statement,
     status: intent.status,
-    priority: intent.priority,
+    priority: intentPriorityOf(intent.priority),
     workflowId: intent.workflowId,
     createdBy: intent.createdBy,
     createdAt: iso(intent.createdAt),

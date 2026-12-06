@@ -14,7 +14,7 @@ import type {
 import type { Database } from '../db/client.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { afterCreatedAt, createdAtText, encodeCursor, pageOf } from '../pagination.js';
-import { toIntentAuthorDto, toIntentDto, toIntentMessageDto } from '../dto.js';
+import { intentPriorityOf, toIntentAuthorDto, toIntentDto, toIntentMessageDto } from '../dto.js';
 import { intentWorkflowFor, nextStageOf } from '../workflows/navigation.js';
 import {
   activeJobOrder,
@@ -196,7 +196,7 @@ const summaryOf = (
     project: { key: row.projectKey, name: row.projectName },
     title: row.intent.title,
     status: row.intent.status,
-    priority: row.intent.priority,
+    priority: intentPriorityOf(row.intent.priority),
     author: toIntentAuthorDto(row.author),
     stage: latestStage === null ? null : { kind: latestStage.kind, status: latestStage.status },
     runner:
