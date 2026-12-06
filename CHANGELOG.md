@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
 ### Added
 
 - Intent priority: an intent carries `low`, `normal`, `high` or `urgent` (default `normal`), chosen
@@ -27,6 +29,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   isolated test environment; build, review and verify keep one proof per worktree, send a long
   log to a subagent and check the architecture test and the documents. The architect, planner,
   verifier and test-writer goals state the same rules.
+- The MCP intake tool `submit_intent_card` now requires `kind`, `purpose`, `expectedOutcome` and a
+  non-empty `alternatives` list, and `intentra intents wait` accepts the `dropped` status and the
+  stage kinds `discuss`, `research`, `reproduce`, `tests` and `docs`.
+- The workspace version is now `0.6.0`; `intentra --version`, `intentra-runner --version` and the
+  `hello` message report it.
 
 ## [0.5.0] - 2026-12-04
 
@@ -154,7 +161,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace version is now `0.2.0`; `intentra-runner --version` and the `hello` message report it.
 
-[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.2.0...v0.3.0
