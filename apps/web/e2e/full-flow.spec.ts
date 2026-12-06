@@ -365,6 +365,8 @@ const installApi = async (
               project: { key: "alpha", name: "Alpha" },
               title: intent.title,
               status: state.intentStatus,
+              priority: intent.priority,
+              author: { userId, name: "Ada Lovelace", avatarUrl: null },
               stage: null,
               runner: null,
               activeSince: intent.createdAt,

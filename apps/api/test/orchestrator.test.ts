@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { WebSocket } from 'ws';
-import { JobPayloadSchema, type IntentCard, type Plan } from '@intentra/contracts';
+import { JobPayloadSchema, type IntentCard, type IntentPriority, type Plan } from '@intentra/contracts';
 import {
   authCookie,
   createHarness,
@@ -4536,4 +4536,108 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(prompt).toContain('Human rework request');
     expect(prompt).toContain('the report misses the alternatives');
   }, 20_000);
+
+  describe('intent priority through the runner queue', () => {
+    const at = (seconds: number): Date => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds));
+
+    const seedPriorityIntent = async (
+      project: ProjectRow,
+      createdBy: string,
+      priority: IntentPriority,
+      createdAt: Date,
+      title: string,
+    ): Promise<string> => {
+      const [row] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title,
+          statement: `${title} statement`,
+          priority,
+          createdBy,
+          createdAt,
+        })
+        .returning();
+      if (!row) throw new Error('intent insert returned no row');
+      return row.id;
+    };
+
+    const seedQueuedJob = async (
+      intentId: string,
+      createdAt: Date,
+      kind: 'build' | 'discuss' = 'build',
+    ): Promise<JobRow> => {
+      const [row] = await harness.db
+        .insert(jobs)
+        .values({
+          intentId,
+          stageId: null,
+          runtime: 'test',
+          status: 'queued',
+          payload: { kind, prompt: 'Do the task', dependsOn: [] },
+          nextAttemptAt: at(0),
+          createdAt,
+        })
+        .returning();
+      if (!row) throw new Error('job insert returned no row');
+      return row;
+    };
+
+    it(
+      'offers the urgent intent before an older normal one',
+      async () => {
+        const { owner, project, cookie } = await setupProject();
+        const normalIntent = await seedPriorityIntent(project, owner.id, 'normal', at(0), 'Old normal');
+        const normalJob = await seedQueuedJob(normalIntent, at(0));
+        const urgentIntent = await seedPriorityIntent(project, owner.id, 'urgent', at(1), 'New urgent');
+        const urgentJob = await seedQueuedJob(urgentIntent, at(1));
+
+        const first = await connectRunner(cookie, 'dsh-first');
+        expect((await nextOffer(first)).jobId).toBe(urgentJob.id);
+
+        const second = await connectRunner(cookie, 'dsh-second');
+        expect((await nextOffer(second)).jobId).toBe(normalJob.id);
+      },
+      20_000,
+    );
+
+    it(
+      'keeps FIFO when equal priorities compete for the offer',
+      async () => {
+        const { owner, project, cookie } = await setupProject();
+        const olderIntent = await seedPriorityIntent(project, owner.id, 'normal', at(0), 'Older normal');
+        const olderJob = await seedQueuedJob(olderIntent, at(0));
+        const newerIntent = await seedPriorityIntent(project, owner.id, 'normal', at(1), 'Newer normal');
+        const newerJob = await seedQueuedJob(newerIntent, at(1));
+
+        const first = await connectRunner(cookie, 'dsh-first');
+        expect((await nextOffer(first)).jobId).toBe(olderJob.id);
+
+        const second = await connectRunner(cookie, 'dsh-second');
+        expect((await nextOffer(second)).jobId).toBe(newerJob.id);
+      },
+      20_000,
+    );
+
+    it(
+      'offers a stage-less discuss job by its urgent intent priority',
+      async () => {
+        const { owner, project, cookie } = await setupProject();
+        const normalIntent = await seedPriorityIntent(project, owner.id, 'normal', at(0), 'Normal build');
+        const normalJob = await seedQueuedJob(normalIntent, at(0));
+        const chatIntent = await seedPriorityIntent(project, owner.id, 'urgent', at(1), 'Urgent chat');
+        const discussJob = await seedQueuedJob(chatIntent, at(1), 'discuss');
+
+        const mock = await connectRunner(cookie);
+        const offer = await nextOffer(mock);
+        expect(offer.jobId).toBe(discussJob.id);
+        expect(offer.stage).toBe('discuss');
+        const served = await currentJob(offer.jobId);
+        expect(served.stageId).toBeNull();
+        expect(served.intentId).toBe(chatIntent);
+        expect(normalJob.id).not.toBe(offer.jobId);
+      },
+      20_000,
+    );
+  });
 });
