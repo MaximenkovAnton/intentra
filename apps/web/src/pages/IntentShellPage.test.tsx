@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
@@ -129,6 +129,90 @@ describe("IntentShellPage", () => {
     const triggers = document.querySelectorAll("#front-office-trigger")
     expect(triggers).toHaveLength(1)
     expect(triggers[0]).toHaveAttribute("href", `/intents/${intentId}/office`)
+  })
+
+  it("changes the priority from the header and invalidates the list", async () => {
+    await i18n.changeLanguage("ru")
+    const bodies: unknown[] = []
+    let saved: "normal" | "urgent" = "normal"
+    let release: (response: Response) => void = () => undefined
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve
+    })
+    installApiMock({
+      ...routes("clarifying"),
+      [`GET /api/intents/${intentId}`]: () =>
+        jsonResponse({
+          ...intentDetail,
+          intent: { ...intentDetail.intent, priority: saved },
+        }),
+      [`PATCH /api/intents/${intentId}`]: async (request: Request) => {
+        bodies.push(await request.json())
+        saved = "urgent"
+        return pending
+      },
+    })
+    const userEventApi = userEvent.setup()
+    const view = renderApp(`/intents/${intentId}`)
+    const header = (await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })).closest(
+      ".p-intent-header",
+    )
+    const trigger = await screen.findByRole("button", { name: "Приоритет Обычный" })
+    const invalidate = vi.spyOn(view.queryClient, "invalidateQueries")
+
+    await userEventApi.click(trigger)
+    await userEventApi.click(await screen.findByRole("option", { name: "Срочный" }))
+
+    await waitFor(() => expect(bodies).toEqual([{ priority: "urgent" }]))
+    expect(trigger).toBeDisabled()
+
+    release(jsonResponse({ ...intentDetail.intent, priority: "urgent" }))
+
+    expect(
+      await screen.findByRole("button", { name: "Приоритет Срочный" }),
+    ).toBeEnabled()
+    expect(header?.querySelector(".p-intent-header__meta .badge--danger")?.textContent).toBe(
+      "Срочный",
+    )
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["intents"] })
+  })
+
+  it("keeps the old priority and shows the error when the change fails", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...routes("clarifying"),
+      [`PATCH /api/intents/${intentId}`]: () =>
+        jsonResponse({ code: "FORBIDDEN", message: "denied" }, 403),
+    })
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}`)
+    const trigger = await screen.findByRole("button", { name: "Приоритет Обычный" })
+
+    await userEventApi.click(trigger)
+    await userEventApi.click(await screen.findByRole("option", { name: "Срочный" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Недостаточно прав для этого действия.",
+    )
+    expect(trigger).toHaveTextContent("Обычный")
+    await waitFor(() => expect(trigger).toBeEnabled())
+  })
+
+  it("shows the priority to a viewer and the change control to an editor", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(draftRoutes("viewer"))
+    const viewer = renderApp(`/intents/${intentId}`)
+    await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
+    expect(screen.getByText("Обычный")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Приоритет Обычный" })).toBeNull()
+    viewer.unmount()
+
+    installApiMock(draftRoutes("editor"))
+    renderApp(`/intents/${intentId}`)
+    await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
+    expect(
+      await screen.findByRole("button", { name: "Приоритет Обычный" }),
+    ).toBeInTheDocument()
   })
 
   it.each(STATUSES_WITHOUT_REWORK)("offers no rework while the intent is %s", async (status) => {

@@ -3,7 +3,9 @@ import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useCreateIntent } from "../api/queries"
-import { Button, Dialog, Input, Textarea } from "../ui/primitives"
+import type { IntentPriority } from "../api/types"
+import { Button, Dialog, Input, Listbox, Textarea } from "../ui/primitives"
+import { PRIORITY_LEVELS } from "../ui/status"
 
 const TITLE_MAX_LENGTH = 200
 
@@ -18,6 +20,7 @@ export const IntentCreateDialog = ({ projectKey, onClose }: IntentCreateDialogPr
   const apiErrorMessage = useApiErrorMessage()
   const [title, setTitle] = useState("")
   const [statement, setStatement] = useState("")
+  const [priority, setPriority] = useState<IntentPriority>("normal")
   const [error, setError] = useState<string | null>(null)
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -38,7 +41,7 @@ export const IntentCreateDialog = ({ projectKey, onClose }: IntentCreateDialogPr
     }
     setError(null)
     createIntent.mutate(
-      { title: trimmedTitle, statement: trimmedStatement, priority: "normal" },
+      { title: trimmedTitle, statement: trimmedStatement, priority },
       { onSuccess: onClose },
     )
   }
@@ -64,6 +67,18 @@ export const IntentCreateDialog = ({ projectKey, onClose }: IntentCreateDialogPr
           value={statement}
           onChange={(event) => setStatement(event.target.value)}
           rows={4}
+        />
+        <Listbox
+          label={t("intents.priority.label")}
+          value={priority}
+          onValueChange={(next) => {
+            const level = PRIORITY_LEVELS.find((value) => value === next)
+            if (level !== undefined) setPriority(level)
+          }}
+          options={PRIORITY_LEVELS.map((value) => ({
+            value,
+            label: t(`intents.priority.${value}`),
+          }))}
         />
         {error === null ? null : (
           <p className="p-field__error" role="alert">

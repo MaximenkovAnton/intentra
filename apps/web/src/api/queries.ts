@@ -5,6 +5,7 @@ import type {
   CreateProjectInput,
   IntentAnswerResult,
   IntentDetail,
+  IntentPriority,
   JobList,
   AnswerIntentInput,
   Me,
@@ -209,6 +210,25 @@ export const useCreateIntent = (projectKey: string) => {
         }),
       ),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+    },
+  })
+}
+
+export const useUpdateIntentPriority = (intentId: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (priority: IntentPriority) =>
+      unwrapResponse(
+        api.PATCH("/api/intents/{id}", {
+          params: { path: { id: intentId } },
+          body: { priority },
+        }),
+      ),
+    onSuccess: (intent) => {
+      queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), (current) =>
+        current === undefined ? current : { ...current, intent },
+      )
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
     },
   })

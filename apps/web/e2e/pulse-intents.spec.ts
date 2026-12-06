@@ -1,10 +1,14 @@
 import { expect, test } from "@playwright/test"
-import { collectConsoleErrors, expectNoConsoleErrors, installPulseApi, intentId } from "./support/pulse"
+import { collectConsoleErrors, expectNoConsoleErrors, installPulseApi, intentId, userId } from "./support/pulse"
+
+type Author = { userId: string; name: string; avatarUrl: string | null }
 
 type Item = {
   id?: string
   title?: string
   status?: string
+  priority?: string
+  author?: Author
   createdAt?: string
   acceptedAt?: string | null
   elapsedMs?: number
@@ -15,6 +19,8 @@ const item = (overrides: Item) => ({
   project: { key: "alpha", name: "Alpha" },
   title: "Хранить интенты",
   status: "planned",
+  priority: "normal",
+  author: { userId, name: "Ada Lovelace", avatarUrl: null },
   stage: { kind: "plan", status: "succeeded" },
   runner: null,
   activeSince: "2026-01-01T00:00:00.000Z",

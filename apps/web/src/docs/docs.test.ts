@@ -586,6 +586,31 @@ describe("repository documentation", () => {
     expect(existsSync(join(repoRoot, "docs/adr/2026-12-05-intent-priority-queue.md"))).toBe(true)
   })
 
+  it("records the intent index priority and author in the capability map and the ADR", () => {
+    const capability = readDoc("docs/capabilities/web-intent-workspace.md")
+    const adr = readDoc("docs/adr/2026-12-06-intent-index-priority-author.md")
+    const webUi = readDoc("docs/development/web-ui.md")
+    const changelog = readDoc("CHANGELOG.md")
+
+    for (const literal of [
+      "priority rank descending",
+      "?author=",
+      "apps/web/src/components/IntentCreateDialog.test.tsx",
+    ]) {
+      expect(capability).toContain(literal)
+    }
+    for (const literal of [
+      "# 2026-12-06: Intent index priority and author",
+      "Status: accepted",
+      "Supersedes: 2026-11-30-intent-index-list-model.md",
+      "## Rollback",
+    ]) {
+      expect(adr).toContain(literal)
+    }
+    expect(webUi).toContain("?author=")
+    expect(changelog).toContain("docs/adr/2026-12-06-intent-index-priority-author.md")
+  })
+
   it("keeps the relative links of the documented files intact", () => {
     const docs = [
       "docs/adr/2026-11-29-intentra-administrator-and-agent-team.md",
