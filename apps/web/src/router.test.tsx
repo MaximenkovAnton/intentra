@@ -481,6 +481,20 @@ describe("authenticated routes", () => {
       expect(legacy.router.state.location.search).toEqual({})
     })
     legacy.unmount()
+
+    installApiMock(appRoutes())
+    const mine = renderApp("/intents?author=me")
+    await waitFor(() => {
+      expect(mine.router.state.location.search).toEqual({})
+    })
+    mine.unmount()
+
+    installApiMock(appRoutes())
+    const all = renderApp("/intents?author=all")
+    await waitFor(() => {
+      expect(all.router.state.location.search).toEqual({ author: "all" })
+    })
+    all.unmount()
   })
 
   it("keeps every intent deep link on its own tab and selects exactly one tab", async () => {

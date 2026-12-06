@@ -282,8 +282,10 @@ export const en: typeof ru = {
       filterState: "State",
       filterProject: "Project",
       filterStage: "Stage",
+      filterAuthor: "Author",
       filterAll: "All",
-      filterNote: "Filters by project, state and stage. There is no people or date data yet.",
+      filterMine: "Mine",
+      filterNote: "Filters by project, state, stage and author.",
       filterReset: "Reset filters",
       reset: "Reset filters",
       groups: {
@@ -301,6 +303,14 @@ export const en: typeof ru = {
       timeCompleted: "Completed",
       timeUnknown: "Completion time is unknown",
       emptyAll: "No intents yet.",
+      emptyMineTitle: "You have no intents yet",
+    },
+    priority: {
+      label: "Priority",
+      low: "Low",
+      normal: "Normal",
+      high: "High",
+      urgent: "Urgent",
     },
     form: {
       title: "Title",

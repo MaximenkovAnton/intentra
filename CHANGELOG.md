@@ -15,6 +15,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `id` for equals) without preempting an offered or running job, and the intent summaries carry the
   priority and the author for the list filter. Decisions:
   [2026-12-05-intent-priority-queue.md](docs/adr/2026-12-05-intent-priority-queue.md).
+- Web intent index: the priority is chosen when an intent is created, shown on every row and in the
+  intent header, and changed from the header by an editor; the index filters by author and defaults
+  to the current user; the «В очереди» group orders by intent priority rank descending. Decisions:
+  [2026-12-06-intent-index-priority-author.md](docs/adr/2026-12-06-intent-index-priority-author.md).
 
 ## [0.5.0] - 2026-12-04
 
