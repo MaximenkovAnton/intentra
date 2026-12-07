@@ -767,10 +767,10 @@ const latestRoundFindings = async (
     .orderBy(findings.id);
 };
 
-// Every stage after build must know what the last verify found: the build continues from its
-// failures (or keeps a passing run green) and the next review re-checks it. The first verify runs
-// A task's verify runs on its own branch, so the task's report is its own; an intent built before
-// the per-task verify has only the intent-level report, which stays the fallback.
+// Every task stage after build must know what the last verify found: the build continues from its
+// failures and the next stage re-checks them. A task's verify runs on its own branch, so the
+// task's report is its own; an intent built before the per-task verify has only the intent-level
+// report, which stays the fallback.
 const taskVerifyContext = async (
   deps: OrchestratorDeps,
   intentId: string,
@@ -2247,7 +2247,13 @@ export async function onJobResult(
       if (task !== undefined) {
         // An agent failure or a merge conflict is still a failed verify of this task: rework it
         // instead of re-running the verify against the same bytes.
-        const lastReport = await previousTaskVerify(deps, intent.id, task.id);
+        const lastReport: VerifyContextView = {
+          gates: [],
+          claims: [],
+          dodRows: [],
+          passed: false,
+          note: error === undefined ? `the verify job ${status}` : `the verify job ${status}: ${error}`,
+        };
         await finishJob(deps, job, 'failed', undefined, (tx) =>
           finishTaskRun(tx, failedVerify.id, 'failed', deps.now()),
         );
