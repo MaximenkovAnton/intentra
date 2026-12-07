@@ -17,6 +17,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   A merge conflict fails the job without moving the intent branch. An escalation answer now reaches
   every running job of the intent, because with parallel tasks the latest started job is not
   necessarily the one that asked.
+- Per-task verify: a code task runs `build` and then `verify` on its own branch, and the runner
+  merges the branch only when the report has no failing gate, no contradicted claim and no failed
+  DoD row. A failed verify sends only that task back to `build` on the same branch
+  (`worktreeMode: "resume"`), while the other tasks keep their merged work; the earlier stages of
+  a task pipeline keep their branch unmerged (`mergeOnSuccess: false`). The intent-level `verify`
+  stage is gone and acceptance reads the latest verify report of every task.
+- Several reviewers per plan task: `reviewers` names up to five lenses, the review stage runs one
+  job per lens in its own subagent, and the task passes only when all of them approve.
 
 ## [0.6.1] - 2026-12-07
 
