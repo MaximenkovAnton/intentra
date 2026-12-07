@@ -144,6 +144,7 @@ async fn session(
             adapters: config.adapters.clone(),
             workspaces: config.workspaces.clone(),
             max_concurrent_jobs: Some(config.max_concurrent_jobs),
+            parallel_jobs: Some(true),
             cpu_cores: Some(telemetry::cpu_cores()),
         }),
     )

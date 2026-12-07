@@ -411,10 +411,14 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return registered.json<{ runnerId: string; token: string }>();
   };
 
-  const connectRunner = async (cookie: Record<string, string>, name?: string): Promise<MockRunner> => {
+  const connectRunner = async (
+    cookie: Record<string, string>,
+    name?: string,
+    hello: WsMessage = HELLO,
+  ): Promise<MockRunner> => {
     const runner = await registerRunner(cookie, name);
     const mock = await createMockRunner(runner.runnerId, runner.token);
-    mock.send(HELLO);
+    mock.send(hello);
     await expect
       .poll(async () => {
         const [row] = await harness.db.select().from(runners).where(eq(runners.id, runner.runnerId));
@@ -1308,6 +1312,118 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       });
       mock.send({ type: 'job.result', seq: 2, jobId: buildJob.id, status: 'succeeded', result: {} });
       await offerFor(mock, 'docs');
+    },
+    30_000,
+  );
+
+  it(
+    'offers every independent build task at once to a runner that isolates jobs',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      const mock = await connectRunner(cookie, 'dsh-parallel', {
+        ...HELLO,
+        parallelJobs: true,
+        maxConcurrentJobs: 2,
+      });
+      await harness.app.orchestrator.startBuild(intent);
+
+      const first = await mock.next();
+      const second = await mock.next();
+      expect(text(first, 'type')).toBe('job.offer');
+      expect(text(second, 'type')).toBe('job.offer');
+      expect(text(first, 'stage')).toBe('build');
+      expect(text(second, 'stage')).toBe('build');
+      expect(new Set([text(first, 'jobId'), text(second, 'jobId')]).size).toBe(2);
+      const payloads = [first.payload, second.payload].map((payload) => JobPayloadSchema.parse(payload));
+      expect(payloads.map((payload) => payload.isolation)).toEqual(['task', 'task']);
+      const sessions = harness.app.orchestrator.hub.sessions();
+      expect(sessions[0]?.capacity).toBe(2);
+      expect(sessions[0]?.activeJobs).toHaveLength(2);
+      // Both tasks are in flight, so the queue has nothing else to hand out.
+      await expect(mock.next(300)).rejects.toThrow(/timeout/);
+    },
+    30_000,
+  );
+
+  it(
+    'keeps a runner without the isolation capability to one job at a time',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      const mock = await connectRunner(cookie);
+      await harness.app.orchestrator.startBuild(intent);
+      const offer = await nextOffer(mock);
+      expect(offer.stage).toBe('build');
+
+      const sessions = harness.app.orchestrator.hub.sessions();
+      expect(sessions[0]?.capacity).toBe(1);
+      expect(sessions[0]?.activeJobs).toHaveLength(1);
+      const queued = await harness.db
+        .select({ job: jobs })
+        .from(jobs)
+        .innerJoin(stages, eq(jobs.stageId, stages.id))
+        .where(and(eq(stages.intentId, intent.id), eq(jobs.status, 'queued')));
+      expect(queued).toHaveLength(1);
+      await expect(mock.next(300)).rejects.toThrow(/timeout/);
+    },
+    30_000,
+  );
+
+  it(
+    'does not run a shared job and an isolated job of one intent at the same time',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      const mock = await connectRunner(cookie, 'dsh-parallel', {
+        ...HELLO,
+        parallelJobs: true,
+        maxConcurrentJobs: 2,
+      });
+      const [stage] = await harness.db
+        .insert(stages)
+        .values({ intentId: intent.id, kind: 'build', status: 'running', startedAt: new Date() })
+        .returning();
+      if (stage === undefined) throw new Error('build stage insert returned no row');
+      const base = {
+        intentId: intent.id,
+        stageId: stage.id,
+        runtime: 'test',
+        status: 'queued' as const,
+        payload: {
+          kind: 'build' as const,
+          prompt: 'test',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          dependsOn: [],
+          gateCriteria: [],
+        },
+      };
+      const [shared] = await harness.db
+        .insert(jobs)
+        .values({ ...base, createdAt: new Date(Date.now() - 2_000) })
+        .returning();
+      const [isolated] = await harness.db
+        .insert(jobs)
+        .values({
+          ...base,
+          payload: { ...base.payload, isolation: 'task' as const, taskLabel: 'orchestrator-flow' },
+        })
+        .returning();
+      if (shared === undefined || isolated === undefined) throw new Error('build jobs were not seeded');
+
+      await harness.app.orchestrator.dispatch();
+      const offer = await nextOffer(mock);
+      expect(offer.jobId).toBe(shared.id);
+      const sessions = harness.app.orchestrator.hub.sessions();
+      expect(sessions[0]?.activeJobs.map((active) => active.isolation)).toEqual(['shared']);
+      expect((await currentJob(isolated.id)).status).toBe('queued');
+      await expect(mock.next(300)).rejects.toThrow(/timeout/);
+
+      mock.send({ type: 'job.accept', jobId: shared.id });
+      mock.send({ type: 'job.result', seq: 1, jobId: shared.id, status: 'succeeded' });
+      const next = await nextOffer(mock);
+      expect(next.jobId).toBe(isolated.id);
     },
     30_000,
   );

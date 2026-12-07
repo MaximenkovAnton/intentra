@@ -21,6 +21,11 @@ pub struct Hello {
     pub workspaces: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_concurrent_jobs: Option<u32>,
+    /// The runner runs every job in its own worktree and branch and merges a finished job into
+    /// the intent branch. An older runner advertises no such capability and the centre keeps it
+    /// to one job at a time, because two jobs would share one branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parallel_jobs: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_cores: Option<u32>,
 }

@@ -2,11 +2,22 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::protocol::{DiffSummary, JobDiffEntry};
 use crate::util::{inside_roots, sha256_hex, strip_verbatim, tail, validate_job_id};
 
 pub const INTENTRA_DIR: &str = ".intentra";
+
+// Every job mutates the same repository: it adds a worktree, merges its branch and pushes. Two
+// runners in one process would otherwise run those git commands over the same index and refs, so
+// the mutations take this lock. The calls are blocking, like the git invocations themselves, and
+// the lock is never held across an await point.
+static GIT_LOCK: Mutex<()> = Mutex::new(());
+
+fn git_guard() -> MutexGuard<'static, ()> {
+    GIT_LOCK.lock().unwrap_or_else(|error| error.into_inner())
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -127,22 +138,8 @@ impl Repo {
         Err(GitError::Dirty(tail(&entries.join("\n"), 512)))
     }
 
-    pub fn worktree_add(
-        &self,
-        job_id: &str,
-        intent_short: &str,
-        task: &str,
-    ) -> Result<Worktree, GitError> {
-        if !validate_job_id(job_id) {
-            return Err(GitError::InvalidJobId(job_id.to_string()));
-        }
-        self.ensure_clean()?;
-        let branch = format!(
-            "intentra/{}-{}",
-            crate::util::slug(intent_short),
-            crate::util::slug(task)
-        );
-        let branch_exists = git_succeeds(
+    pub fn branch_exists(&self, branch: &str) -> Result<bool, GitError> {
+        git_succeeds(
             &self.root,
             &[
                 "show-ref",
@@ -150,50 +147,189 @@ impl Repo {
                 "--quiet",
                 &format!("refs/heads/{branch}"),
             ],
-        )?;
-        let base = self.head()?;
+        )
+    }
+
+    /// Create a worktree at the job's own path, on a branch that starts at `base`. `recreate`
+    /// resets an existing branch to `base`, which is what an isolated job wants: the previous
+    /// attempt of the same task was already merged into the intent branch.
+    pub fn worktree_add(
+        &self,
+        job_id: &str,
+        branch: &str,
+        base: &str,
+        recreate: bool,
+    ) -> Result<Worktree, GitError> {
+        let _guard = git_guard();
+        if !validate_job_id(job_id) {
+            return Err(GitError::InvalidJobId(job_id.to_string()));
+        }
+        self.ensure_clean()?;
+        let base_commit = resolve_base(&self.root, base)?;
+        let branch_exists = self.branch_exists(branch)?;
         let worktrees = self.root.join(INTENTRA_DIR).join("worktrees");
         std::fs::create_dir_all(&worktrees).map_err(|source| GitError::Io {
             path: worktrees.clone(),
             source,
         })?;
         let path = worktrees.join(job_id);
+        remove_worktree_path(&self.root, &path)?;
+        // A worktree kept from a failed attempt of the same task still holds the branch; remove it
+        // so the reset below can move the branch. Only an isolated job recreates its branch, and
+        // its branch belongs to one task, so no other job can be using it.
+        if recreate {
+            for stale in worktrees_on_branch(&self.root, branch)? {
+                remove_worktree_path(&self.root, &stale)?;
+            }
+        }
         let path_text = path.to_string_lossy().to_string();
         let result = if branch_exists {
+            if recreate {
+                git_ok(&self.root, &["branch", "-f", branch, &base_commit])?;
+            }
             git_ok(
                 &self.root,
-                &["worktree", "add", "--force", &path_text, &branch],
+                &["worktree", "add", "--force", &path_text, branch],
             )
         } else {
             git_ok(
                 &self.root,
-                &["worktree", "add", "-b", &branch, &path_text, "HEAD"],
+                &["worktree", "add", "-b", branch, &path_text, &base_commit],
             )
         };
         if let Err(error) = result {
             let _ = git(&self.root, &["worktree", "prune"]);
             return Err(error);
         }
-        Ok(Worktree { path, branch, base })
+        Ok(Worktree {
+            path,
+            branch: branch.to_string(),
+            base: base_commit,
+        })
+    }
+
+    /// Create the intent branch from HEAD when the first job of an intent asks for it.
+    pub fn ensure_branch(&self, branch: &str) -> Result<(), GitError> {
+        let _guard = git_guard();
+        if self.branch_exists(branch)? {
+            return Ok(());
+        }
+        let head = self.head()?;
+        git_ok(&self.root, &["branch", branch, &head])?;
+        Ok(())
+    }
+
+    /// Merge a finished job's branch into the intent branch and return the merge commit, or `None`
+    /// when the job left nothing to merge (a review, for example). The merge runs in a temporary
+    /// worktree of the intent branch, so a merge never disturbs a task worktree; a conflict aborts
+    /// the merge, removes the worktree and leaves the task branch intact for the retry.
+    pub fn integrate(
+        &self,
+        job_id: &str,
+        integration: &str,
+        task_branch: &str,
+        label: &str,
+    ) -> Result<Option<String>, GitError> {
+        let _guard = git_guard();
+        if !validate_job_id(job_id) {
+            return Err(GitError::InvalidJobId(job_id.to_string()));
+        }
+        let worktrees = self.root.join(INTENTRA_DIR).join("worktrees");
+        std::fs::create_dir_all(&worktrees).map_err(|source| GitError::Io {
+            path: worktrees.clone(),
+            source,
+        })?;
+        let path = worktrees.join(format!("merge-{job_id}"));
+        remove_worktree_path(&self.root, &path)?;
+        let path_text = path.to_string_lossy().to_string();
+        git_ok(&self.root, &["worktree", "add", &path_text, integration])?;
+        let before = git_ok(&path, &["rev-parse", "HEAD"])?;
+        let message = format!("intentra: merge {}", label.trim());
+        let merged = git(&path, &["merge", "--no-ff", "-m", &message, task_branch])?;
+        if merged.code != Some(0) {
+            let _ = git(&path, &["merge", "--abort"]);
+            remove_worktree_path(&self.root, &path)?;
+            return Err(GitError::Command {
+                cwd: path,
+                args: format!("merge --no-ff {task_branch}"),
+                message: tail(merged.stderr.trim(), 512),
+            });
+        }
+        let after = git_ok(&path, &["rev-parse", "HEAD"])?.trim().to_string();
+        remove_worktree_path(&self.root, &path)?;
+        Ok((after != before.trim()).then_some(after))
+    }
+
+    pub fn push_branch(&self, branch: &str) -> Result<Option<String>, GitError> {
+        let _guard = git_guard();
+        if !self.has_origin()? {
+            return Ok(None);
+        }
+        git_ok(
+            &self.root,
+            &[
+                "push",
+                "-q",
+                "origin",
+                &format!("refs/heads/{branch}:refs/heads/{branch}"),
+            ],
+        )?;
+        let remote = git_ok(&self.root, &["remote", "get-url", "origin"])?
+            .trim()
+            .to_string();
+        Ok(pr_link(&remote, branch))
+    }
+
+    fn has_origin(&self) -> Result<bool, GitError> {
+        git_succeeds(&self.root, &["remote", "get-url", "origin"])
     }
 
     pub fn worktree_remove(&self, worktree: &Worktree) -> Result<(), GitError> {
-        let path = worktree.path.to_string_lossy().to_string();
-        if worktree.path.starts_with(&self.root) {
-            let _ = git_ok(&self.root, &["worktree", "remove", "--force", &path]);
-        }
-        if worktree.path.exists() {
-            std::fs::remove_dir_all(&worktree.path).map_err(|source| GitError::Io {
-                path: worktree.path.clone(),
-                source,
-            })?;
-        }
-        let _ = git_ok(&self.root, &["worktree", "prune"]);
-        Ok(())
+        let _guard = git_guard();
+        remove_worktree_path(&self.root, &worktree.path)
     }
 }
 
+fn worktrees_on_branch(root: &Path, branch: &str) -> Result<Vec<PathBuf>, GitError> {
+    let listed = git_ok(root, &["worktree", "list", "--porcelain"])?;
+    let wanted = format!("branch refs/heads/{branch}");
+    let mut paths = Vec::new();
+    let mut path: Option<PathBuf> = None;
+    for line in listed.lines().chain(std::iter::once("")) {
+        if let Some(rest) = line.strip_prefix("worktree ") {
+            path = Some(PathBuf::from(rest));
+        } else if line == wanted
+            && let Some(current) = path.clone()
+            && current != root
+        {
+            paths.push(current);
+        }
+    }
+    Ok(paths)
+}
+
+fn remove_worktree_path(root: &Path, path: &Path) -> Result<(), GitError> {
+    if path.exists() {
+        let path_text = path.to_string_lossy().to_string();
+        let _ = git(root, &["worktree", "remove", "--force", &path_text]);
+        if path.exists() {
+            std::fs::remove_dir_all(path).map_err(|source| GitError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        }
+    }
+    let _ = git(root, &["worktree", "prune"]);
+    Ok(())
+}
+
 impl Worktree {
+    pub fn head(&self) -> Result<String, GitError> {
+        Ok(git_ok(&self.path, &["rev-parse", "HEAD"])?
+            .trim()
+            .to_string())
+    }
+
     pub fn commit_all(&self, task: &str) -> Result<Option<String>, GitError> {
         if status_entries(&self.path)?.is_empty() {
             return Ok(None);
@@ -213,6 +349,7 @@ impl Worktree {
     }
 
     pub fn push(&self) -> Result<Option<String>, GitError> {
+        let _guard = git_guard();
         if !self.has_origin()? {
             return Ok(None);
         }
@@ -499,7 +636,7 @@ mod tests {
         let repo = Repo::open(&repo.root, &roots).unwrap();
         repo.ensure_clean().unwrap();
         let worktree = repo
-            .worktree_add("job-1", "intent-one", "add-thing")
+            .worktree_add("job-1", "intentra/intent-one-add-thing", "HEAD", false)
             .unwrap();
         assert_eq!(worktree.branch, "intentra/intent-one-add-thing");
         assert!(worktree.path.is_dir());
@@ -531,7 +668,7 @@ mod tests {
         std::fs::write(dir.path().join("scratch.txt"), "notes\n").unwrap();
         repo.ensure_clean().unwrap();
         let worktree = repo
-            .worktree_add("job-1", "intent-one", "add-thing")
+            .worktree_add("job-1", "intentra/intent-one-add-thing", "HEAD", false)
             .unwrap();
         assert!(worktree.path.is_dir());
     }
@@ -548,7 +685,7 @@ mod tests {
             let error = repo.ensure_clean().unwrap_err();
             assert!(matches!(error, GitError::Dirty(_)), "{name}: {error}");
             let error = repo
-                .worktree_add("job-1", "intent-one", "add-thing")
+                .worktree_add("job-1", "intentra/intent-one-add-thing", "HEAD", false)
                 .unwrap_err();
             assert!(matches!(error, GitError::Dirty(_)), "{name}: {error}");
             assert!(
@@ -656,6 +793,200 @@ mod tests {
             .expect("diff summary waits on an untracked FIFO")
             .unwrap();
         assert!(entries.iter().any(|entry| entry.path == "pipe"));
+    }
+
+    #[test]
+    fn an_isolated_job_merges_into_the_intent_branch_and_the_next_job_starts_from_the_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        assert!(repo.branch_exists(integration).unwrap());
+
+        let first = repo
+            .worktree_add("job-1", "intentra/intent-one-task--api", integration, true)
+            .unwrap();
+        assert_eq!(first.branch, "intentra/intent-one-task--api");
+        assert!(first.path.is_dir());
+        std::fs::write(first.path.join("api.txt"), "api\n").unwrap();
+        let commit = first.commit_all("api-setup").unwrap().unwrap();
+        let merge = repo
+            .integrate("job-1", integration, &first.branch, "api-setup")
+            .unwrap()
+            .expect("the merge must produce a merge commit");
+        repo.worktree_remove(&first).unwrap();
+        assert!(!first.path.exists());
+        assert_eq!(
+            merge,
+            git_ok(&repo.root, &["rev-parse", integration])
+                .unwrap()
+                .trim()
+        );
+        assert_ne!(merge, commit, "the intent branch must carry a merge commit");
+
+        let second = repo
+            .worktree_add("job-2", "intentra/intent-one-task--web", integration, true)
+            .unwrap();
+        assert_eq!(second.base, merge);
+        assert!(
+            second.path.join("api.txt").exists(),
+            "a dependent job must see the merged work of its dependency"
+        );
+    }
+
+    #[test]
+    fn a_task_branch_is_recreated_from_the_intent_branch_on_a_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let first = repo
+            .worktree_add("job-1", "intentra/intent-one-task--api", integration, true)
+            .unwrap();
+        std::fs::write(first.path.join("api.txt"), "api\n").unwrap();
+        first.commit_all("api-setup").unwrap().unwrap();
+        repo.integrate("job-1", integration, &first.branch, "api-setup")
+            .unwrap();
+        repo.worktree_remove(&first).unwrap();
+
+        let retry = repo
+            .worktree_add("job-3", "intentra/intent-one-task--api", integration, true)
+            .unwrap();
+        assert_eq!(
+            retry.base,
+            git_ok(&repo.root, &["rev-parse", integration])
+                .unwrap()
+                .trim(),
+            "a retried task starts on the current intent branch"
+        );
+        assert!(retry.path.join("api.txt").exists());
+    }
+
+    #[test]
+    fn a_conflicting_merge_leaves_the_intent_branch_and_the_task_worktree_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let api = repo
+            .worktree_add("job-1", "intentra/intent-one-task--api", integration, true)
+            .unwrap();
+        let web = repo
+            .worktree_add("job-2", "intentra/intent-one-task--web", integration, true)
+            .unwrap();
+        std::fs::write(api.path.join("README.md"), "api\n").unwrap();
+        std::fs::write(web.path.join("README.md"), "web\n").unwrap();
+        api.commit_all("api").unwrap().unwrap();
+        let web_commit = web.commit_all("web").unwrap().unwrap();
+        repo.integrate("job-1", integration, &api.branch, "api")
+            .unwrap();
+        let merged = git_ok(&repo.root, &["rev-parse", integration])
+            .unwrap()
+            .trim()
+            .to_string();
+
+        let error = repo
+            .integrate("job-2", integration, &web.branch, "web")
+            .unwrap_err();
+        assert!(matches!(error, GitError::Command { .. }), "{error}");
+        assert_eq!(
+            git_ok(&repo.root, &["rev-parse", integration])
+                .unwrap()
+                .trim(),
+            merged,
+            "a conflict must not move the intent branch"
+        );
+        assert_eq!(
+            git_ok(&repo.root, &["rev-parse", &web.branch])
+                .unwrap()
+                .trim(),
+            web_commit,
+            "a conflict must leave the task branch untouched"
+        );
+        let listed = git_ok(&repo.root, &["worktree", "list"]).unwrap();
+        assert!(
+            !listed.contains("merge-job-2"),
+            "the merge worktree must be removed after a conflict"
+        );
+        assert!(web.path.join("README.md").exists());
+    }
+
+    #[test]
+    fn integrate_reports_no_merge_when_the_job_added_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let head = git_ok(&repo.root, &["rev-parse", integration])
+            .unwrap()
+            .trim()
+            .to_string();
+        let review = repo
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--review",
+                integration,
+                true,
+            )
+            .unwrap();
+        // A review writes nothing; the merge reports no commit and leaves the branch in place.
+        assert!(review.commit_all("review").unwrap().is_none());
+        assert!(
+            repo.integrate("job-1", integration, &review.branch, "review")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            git_ok(&repo.root, &["rev-parse", integration])
+                .unwrap()
+                .trim(),
+            head
+        );
+    }
+
+    #[test]
+    fn ensure_branch_creates_the_intent_branch_once_and_keeps_its_commits() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let head = git_ok(&repo.root, &["rev-parse", "HEAD"])
+            .unwrap()
+            .trim()
+            .to_string();
+        assert_eq!(
+            git_ok(&repo.root, &["rev-parse", integration])
+                .unwrap()
+                .trim(),
+            head
+        );
+        git_ok(&repo.root, &["checkout", "-q", integration]).unwrap();
+        std::fs::write(repo.root.join("later.txt"), "later\n").unwrap();
+        git_ok(&repo.root, &["add", "."]).unwrap();
+        git_ok(&repo.root, &["commit", "-q", "-m", "later"]).unwrap();
+        let later = git_ok(&repo.root, &["rev-parse", integration])
+            .unwrap()
+            .trim()
+            .to_string();
+        git_ok(&repo.root, &["checkout", "-q", "main"]).unwrap();
+        repo.ensure_branch(integration).unwrap();
+        assert_eq!(
+            git_ok(&repo.root, &["rev-parse", integration])
+                .unwrap()
+                .trim(),
+            later,
+            "ensure_branch must not reset an existing intent branch"
+        );
     }
 }
 

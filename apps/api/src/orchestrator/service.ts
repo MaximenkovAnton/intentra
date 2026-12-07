@@ -1,10 +1,11 @@
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type {
   AnswerIntentInput,
   DropIntentInput,
   IntentAnswerResult,
+  JobIsolation,
   ReworkIntentInput,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
@@ -84,25 +85,43 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
   let ticker: NodeJS.Timeout | null = null;
   let lastCleanupDay: string | null = null;
 
-  const offer = async (session: RunnerConnectionView): Promise<void> => {
-    if (session.activeJobId !== null || session.adapters.size === 0) return;
+  // The centre never hands out two jobs that would write to the same branch at once. An isolated
+  // job merges its own branch into the intent branch, and a shared job checks that branch out
+  // directly, so the two cannot overlap for one intent. Jobs of different intents are safe
+  // together: each has its own branch, and the runner serialises the git operations.
+  const canRunTogether = (session: RunnerConnectionView, intentId: string, isolation: JobIsolation): boolean => {
+    const sameIntent = session.activeJobs.filter((active) => active.intentId === intentId);
+    if (isolation === 'shared') return sameIntent.length === 0;
+    return sameIntent.every((active) => active.isolation === 'task');
+  };
+
+  const offer = async (session: RunnerConnectionView): Promise<boolean> => {
+    if (session.adapters.size === 0) return false;
+    if (session.activeJobs.length >= session.capacity) return false;
     const now = deps.now();
     const job = await nextQueuedJob(orchestratorDeps, session.projectIds, now);
-    if (!job) return;
+    if (!job) return false;
+    const payload = jobPayloadOf(job);
+    const isolation = payload.isolation ?? 'shared';
+    if (!canRunTogether(session, job.intentId, isolation)) return false;
     const runtime = runtimeOf(session.adapters);
     const claimed = await claimJob(orchestratorDeps, job, session.runnerId, runtime, now);
-    if (!claimed) return;
+    if (!claimed) return false;
     const projectKey = await projectKeyOf(claimed.intentId);
     const sent = hub.sendOffer(session.runnerId, {
       type: 'job.offer',
       jobId: claimed.id,
       intentId: claimed.intentId,
-      stage: jobPayloadOf(claimed).kind,
+      stage: payload.kind,
       runtime,
       payload: { ...claimed.payload, ...(projectKey === null ? {} : { projectKey }) },
       leaseUntil: new Date(now.getTime() + LEASE_MS).toISOString(),
-    });
-    if (!sent) await requeueJob(orchestratorDeps, claimed, now, 'runner disconnected');
+    }, isolation);
+    if (!sent) {
+      await requeueJob(orchestratorDeps, claimed, now, 'runner disconnected');
+      return false;
+    }
+    return true;
   };
 
   const projectKeyOf = async (intentId: string): Promise<string | null> => {
@@ -115,15 +134,30 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     return row?.key ?? null;
   };
 
-  const dispatch = async (): Promise<void> => {
-    for (const session of hub.sessions()) {
-      await offer(session);
+  // Offer passes are chained: a pass that ran while another was claiming a job could count the
+  // same free slot twice and oversell the runner. Each pass re-reads the sessions, because the hub
+  // marks a sent offer active immediately.
+  let dispatchTail: Promise<void> = Promise.resolve();
+
+  const runDispatch = async (): Promise<void> => {
+    for (let pass = 0; pass < 100; pass += 1) {
+      let offered = false;
+      for (const session of hub.sessions()) {
+        if (await offer(session)) offered = true;
+      }
+      if (!offered) return;
     }
+  };
+
+  const dispatch = (): Promise<void> => {
+    const run = dispatchTail.then(runDispatch, runDispatch);
+    dispatchTail = run.catch(() => undefined);
+    return run;
   };
 
   const activeSessions = (): { readonly runnerId: string; readonly jobId: string }[] =>
     hub.sessions().flatMap((session) =>
-      session.activeJobId === null ? [] : [{ runnerId: session.runnerId, jobId: session.activeJobId }],
+      session.activeJobs.map((active) => ({ runnerId: session.runnerId, jobId: active.jobId })),
     );
 
   /**
@@ -157,8 +191,8 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     onMessage: async (runnerId, message, control) => {
       try {
         await handleRunnerMessage(orchestratorDeps, runnerId, message, {
-          setActiveJob: (jobId) => {
-            control.setActiveJob(jobId);
+          setJobActive: (jobId, active) => {
+            control.setJobActive(jobId, active);
           },
           dispatch,
           answer: (answer) => {
@@ -202,14 +236,14 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
   const sweep = async (): Promise<number> => {
     const now = deps.now();
     await reconcileSessions();
-    const claims = new Map(activeSessions().map((session) => [session.runnerId, session.jobId] as const));
+    const claims = new Set(activeSessions().map((session) => `${session.runnerId}:${session.jobId}`));
     // A job whose lease ran out while its live connection still claims it is renewed, not
     // requeued: the heartbeat may simply have been late, and requeueing would discard the work
     // and leave the connection claimed by a job the queue has already taken back.
     const requeued = await requeueExpiredLeases(
       orchestratorDeps,
       now,
-      (job) => job.runnerId !== null && claims.get(job.runnerId) === job.id,
+      (job) => job.runnerId !== null && claims.has(`${job.runnerId}:${job.id}`),
     );
     await dispatch();
     const day = now.toISOString().slice(0, 10);
@@ -280,14 +314,15 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     accept: (actor, intent) => acceptIntent(orchestratorDeps, actor, intent),
     answerEscalation: async (actor, intent, input) => {
       const result = await answerEscalation(orchestratorDeps, actor, intent, input);
-      const [job] = await deps.db
+      // Several tasks of one intent can run at once, and the escalation row does not name the job
+      // that asked: hand the answer to every running job of the intent, and only the job waiting
+      // on that question consumes it.
+      const running = await deps.db
         .select({ id: jobs.id, runnerId: jobs.runnerId })
         .from(jobs)
-        .where(and(eq(jobs.intentId, intent.id), eq(jobs.status, 'running'), isNotNull(jobs.runnerId)))
-        .orderBy(desc(jobs.startedAt))
-        .limit(1);
+        .where(and(eq(jobs.intentId, intent.id), eq(jobs.status, 'running'), isNotNull(jobs.runnerId)));
       const answerOption = result.escalation.answerOption;
-      if (job !== undefined && job.runnerId !== null && answerOption !== null) {
+      if (answerOption !== null) {
         // The custom branch sends its sentinel plus the stored text (the decision carries it); a
         // ready option keeps sending the option id and its label.
         const label =
@@ -295,15 +330,18 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
             ? result.decision.answer
             : result.escalation.options.find((option) => option.id === answerOption)?.label ??
               answerOption;
-        hub.sendAnswer(job.runnerId, {
-          type: 'job.answer',
-          jobId: job.id,
-          answer: {
-            escalationId: result.escalation.id,
-            optionId: answerOption,
-            label,
-          },
-        });
+        for (const job of running) {
+          if (job.runnerId === null) continue;
+          hub.sendAnswer(job.runnerId, {
+            type: 'job.answer',
+            jobId: job.id,
+            answer: {
+              escalationId: result.escalation.id,
+              optionId: answerOption,
+              label,
+            },
+          });
+        }
       }
       return result;
     },

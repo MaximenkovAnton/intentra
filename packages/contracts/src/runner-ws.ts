@@ -23,6 +23,10 @@ export const RunnerHelloSchema = z.object({
   adapters: z.array(AdapterDescriptorSchema),
   workspaces: z.array(z.string()),
   maxConcurrentJobs: z.number().int().min(1).optional(),
+  // The runner isolates every job in its own worktree and branch and merges a finished job back
+  // into the intent branch. A runner without this capability still reports `maxConcurrentJobs`,
+  // but it shares one branch between jobs, so the centre offers it one job at a time.
+  parallelJobs: z.boolean().optional(),
   cpuCores: z.number().int().min(1).optional(),
 });
 export type RunnerHello = z.infer<typeof RunnerHelloSchema>;

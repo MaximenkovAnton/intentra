@@ -331,14 +331,10 @@ export async function claimJob(
       leaseUntil: new Date(now.getTime() + LEASE_MS),
       attempt: job.attempt + 1,
     })
-    .where(
-      and(
-        eq(jobs.id, job.id),
-        eq(jobs.status, 'queued'),
-        sql`not exists (select 1 from ${jobs} active where active.runner_id = ${runnerId} and active.status in ('offered', 'running'))`,
-      ),
-    )
+    .where(and(eq(jobs.id, job.id), eq(jobs.status, 'queued')))
     .returning();
+  // The dispatcher owns the runner's capacity and serialises its offer passes, so the claim only
+  // has to win the queued -> offered transition.
   if (!claimed) return null;
   const intent = await loadIntent(deps.db, claimed.intentId);
   if (intent) publishJob(deps, intent, claimed);

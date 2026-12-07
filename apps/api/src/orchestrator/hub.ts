@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import {
   RunnerToCenterMessageSchema,
   type JobAnswer,
+  type JobIsolation,
   type JobOffer,
   type RunnerToCenterMessage,
 } from '@intentra/contracts';
@@ -16,15 +17,27 @@ import { requeueRunnerJobs } from './jobs.js';
 
 export const RUNNER_WS_PATH = '/api/runners/ws';
 
+export interface ActiveJobView {
+  readonly jobId: string;
+  readonly intentId: string;
+  readonly isolation: JobIsolation;
+}
+
 export interface RunnerConnectionView {
   readonly runnerId: string;
-  readonly activeJobId: string | null;
+  readonly activeJobs: readonly ActiveJobView[];
+  /** How many jobs the centre may keep in flight on this connection at once. */
+  readonly capacity: number;
   readonly projectIds: ReadonlySet<string>;
   readonly adapters: ReadonlySet<string>;
 }
 
 export interface RunnerControl {
-  setActiveJob(jobId: string | null): void;
+  /**
+   * Free a job's slot when it reached a terminal state. Sending the offer already counted it, so
+   * `active: true` is only a no-op confirmation from the runner.
+   */
+  setJobActive(jobId: string, active: boolean): void;
 }
 
 export interface RunnerHubHandler {
@@ -37,7 +50,7 @@ export interface RunnerHub {
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   setHandler(handler: RunnerHubHandler): void;
   sessions(): RunnerConnectionView[];
-  sendOffer(runnerId: string, offer: JobOffer): boolean;
+  sendOffer(runnerId: string, offer: JobOffer, isolation: JobIsolation): boolean;
   /**
    * Tell the runner to stop a job the centre has requeued, expired or cancelled, and drop the
    * connection's claim when it still holds it. Returns false when the runner is not connected.
@@ -53,7 +66,8 @@ interface Connection {
   readonly ws: WebSocket;
   readonly projectIds: Set<string>;
   readonly adapters: Set<string>;
-  activeJobId: string | null;
+  readonly activeJobs: Map<string, ActiveJobView>;
+  capacity: number;
   hello: boolean;
   queue: Promise<void>;
 }
@@ -107,6 +121,9 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     if (message.type !== 'hello') return;
     for (const adapter of message.adapters) connection.adapters.add(adapter.id);
     connection.hello = true;
+    // Without the isolation capability two jobs would share one branch and race on commits, so an
+    // older runner keeps one job in flight however many it advertises.
+    connection.capacity = message.parallelJobs === true ? Math.max(1, message.maxConcurrentJobs ?? 1) : 1;
     const [runner] = await deps.db
       .update(runners)
       .set({
@@ -201,8 +218,11 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
       return;
     }
     const control: RunnerControl = {
-      setActiveJob: (jobId) => {
-        connection.activeJobId = jobId;
+      // Sending the offer already counts the job against the connection; the accept and the
+      // terminal report only have to free the slot. A runner that accepted a job the centre no
+      // longer tracks is covered by the runner's own capacity check, which declines the offer.
+      setJobActive: (jobId, active) => {
+        if (!active) connection.activeJobs.delete(jobId);
       },
     };
     if (handler) await handler.onMessage(connection.runnerId, message, control);
@@ -216,7 +236,8 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
       ws,
       projectIds,
       adapters: new Set(),
-      activeJobId: null,
+      activeJobs: new Map(),
+      capacity: 1,
       hello: false,
       queue: Promise.resolve(),
     };
@@ -272,18 +293,30 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     sessions: () =>
       [...connections.values()].map((connection) => ({
         runnerId: connection.runnerId,
-        activeJobId: connection.activeJobId,
+        activeJobs: [...connection.activeJobs.values()],
+        capacity: connection.capacity,
         projectIds: new Set(connection.projectIds),
         adapters: new Set(connection.adapters),
       })),
-    sendOffer: (runnerId, offer) => {
+    sendOffer: (runnerId, offer, isolation) => {
       const connection = connections.get(runnerId);
-      return connection !== undefined && send(connection.ws, offer);
+      if (connection === undefined) return false;
+      const sent = send(connection.ws, offer);
+      // An offer already counts against the connection's capacity: a second dispatch pass must
+      // not oversell the runner while the first offer travels to it.
+      if (sent && !connection.activeJobs.has(offer.jobId)) {
+        connection.activeJobs.set(offer.jobId, {
+          jobId: offer.jobId,
+          intentId: offer.intentId,
+          isolation,
+        });
+      }
+      return sent;
     },
     cancelJob: (runnerId, jobId, reason) => {
       const connection = connections.get(runnerId);
       if (connection === undefined) return false;
-      if (connection.activeJobId === jobId) connection.activeJobId = null;
+      connection.activeJobs.delete(jobId);
       send(connection.ws, { type: 'job.cancel', jobId, reason });
       return true;
     },

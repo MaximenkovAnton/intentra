@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Parallel intent tasks: the centre marks every stage job with `isolation: "task"`, and the runner
+  runs it in its own worktree on a branch cut from the intent branch, then merges it back and
+  pushes the intent branch. Independent tasks of one build and the lenses of one review pass now
+  run at the same time, bounded by the runner's `max_concurrent_jobs`; the runner advertises
+  `parallelJobs` in its hello, and a runner without the capability still gets one job at a time.
+  A merge conflict fails the job without moving the intent branch. An escalation answer now reaches
+  every running job of the intent, because with parallel tasks the latest started job is not
+  necessarily the one that asked.
+
 ## [0.6.1] - 2026-12-07
 
 ### Fixed

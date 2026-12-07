@@ -61,6 +61,7 @@ describe('runner WS protocol', () => {
     const hello = RunnerToCenterMessageSchema.parse(fixture('hello.json'));
     if (hello.type !== 'hello') throw new Error('hello.json must parse as hello');
     expect(hello.maxConcurrentJobs).toBe(4);
+    expect(hello.parallelJobs).toBe(true);
     expect(hello.cpuCores).toBe(8);
     const heartbeat = RunnerToCenterMessageSchema.parse(fixture('heartbeat.json'));
     if (heartbeat.type !== 'heartbeat') throw new Error('heartbeat.json must parse as heartbeat');
