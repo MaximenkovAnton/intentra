@@ -7,6 +7,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-07
+
+### Fixed
+
+- The runner's dsh adapter starts the job MCP server with the subcommand the invoked binary
+  accepts: `daemon mcp` when the daemon runs from `intentra`, `mcp` when it runs from the
+  `intentra-runner` alias. Since 0.5.0 it spawned `intentra mcp`, which exits with
+  `error: unrecognized subcommand 'mcp'`, so the agent had no `submit_*` tools and intake and spec
+  jobs finished without submitting their card or spec.
+
+### Changed
+
+- The workspace version is now `0.6.1`; `intentra --version`, `intentra-runner --version` and the
+  `hello` message report it.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added
@@ -161,7 +176,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace version is now `0.2.0`; `intentra-runner --version` and the `hello` message report it.
 
-[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.3.0...v0.4.0
