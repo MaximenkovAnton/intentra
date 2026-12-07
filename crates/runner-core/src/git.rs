@@ -928,6 +928,143 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_worktree_discards_an_unmerged_task_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let abandoned = repo
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(abandoned.path.join("draft.txt"), "draft\n").unwrap();
+        let draft_commit = abandoned.commit_all("draft").unwrap().unwrap();
+        repo.worktree_remove(&abandoned).unwrap();
+
+        let fresh = repo
+            .worktree_add(
+                "job-2",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        let integration_tip = git_ok(&repo.root, &["rev-parse", integration])
+            .unwrap()
+            .trim()
+            .to_string();
+        assert_eq!(
+            git_ok(&repo.root, &["rev-parse", &fresh.branch])
+                .unwrap()
+                .trim(),
+            integration_tip,
+            "a fresh job resets the task branch to the integration tip"
+        );
+        assert_ne!(fresh.head().unwrap(), draft_commit);
+        assert!(
+            !fresh.path.join("draft.txt").exists(),
+            "the reset kept the abandoned commit"
+        );
+        assert_eq!(fresh.base, integration_tip);
+    }
+
+    #[test]
+    fn a_resumed_worktree_keeps_the_task_commit_and_uses_the_merge_base_as_its_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let fork = git_ok(&repo.root, &["rev-parse", integration])
+            .unwrap()
+            .trim()
+            .to_string();
+
+        let build = repo
+            .worktree_add(
+                "job-build",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(build.path.join("api.txt"), "api\n").unwrap();
+        let build_commit = build.commit_all("build api").unwrap().unwrap();
+        // A sibling task merges first. The build worktree stays behind as a stale worktree on the
+        // branch, as it does when the build stage did not clean it up.
+        let sibling = repo
+            .worktree_add(
+                "job-review",
+                "intentra/intent-one-task--web",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(sibling.path.join("web.txt"), "web\n").unwrap();
+        sibling.commit_all("review web").unwrap().unwrap();
+        repo.integrate("job-review", integration, &sibling.branch, "review web")
+            .unwrap();
+        repo.worktree_remove(&sibling).unwrap();
+
+        let resumed = repo
+            .worktree_add(
+                "job-verify",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Resume,
+            )
+            .unwrap();
+        assert!(
+            !build.path.exists(),
+            "a stale worktree on the branch must be removed"
+        );
+        assert_eq!(
+            resumed.head().unwrap(),
+            build_commit,
+            "resume must keep the previous stage's commit"
+        );
+        assert!(resumed.path.join("api.txt").exists());
+        assert_eq!(
+            resumed.base, fork,
+            "the diff base is the merge-base before the sibling merge"
+        );
+        let summary = resumed.diff_summary(Some(&resumed.base)).unwrap();
+        assert_eq!(summary.files, 1, "{:?}", summary.entries);
+        assert_eq!(summary.entries[0].path, "api.txt");
+    }
+
+    #[test]
+    fn a_resume_without_a_branch_creates_it_from_the_integration_tip() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let resumed = repo
+            .worktree_add(
+                "job-verify",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Resume,
+            )
+            .unwrap();
+        let integration_tip = git_ok(&repo.root, &["rev-parse", integration])
+            .unwrap()
+            .trim()
+            .to_string();
+        assert_eq!(resumed.base, integration_tip);
+        assert_eq!(resumed.head().unwrap(), integration_tip);
+    }
+
+    #[test]
     fn a_conflicting_merge_leaves_the_intent_branch_and_the_task_worktree_alone() {
         let dir = tempfile::tempdir().unwrap();
         let repo = init_repo(dir.path());
