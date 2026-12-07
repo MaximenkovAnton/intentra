@@ -568,6 +568,7 @@ const resource = {
       dependsOn: "Зависимости",
       files: "Файлы",
       reviewLens: "Линза ревью",
+      reviewers: "Линзы ревью",
       noValue: "—",
     },
     findings: {
