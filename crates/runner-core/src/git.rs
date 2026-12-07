@@ -99,6 +99,20 @@ pub struct Worktree {
     pub base: String,
 }
 
+/// How `Repo::worktree_add` treats an existing branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorktreeMode {
+    /// Keep the branch as it is and record `base` as the diff base. A shared job uses this mode:
+    /// its branch accumulates every stage of one intent.
+    Keep,
+    /// Reset the branch to `base`, discarding its previous tip. A fresh isolated job starts on
+    /// the integration tip.
+    Fresh,
+    /// Keep the branch, which holds the committed work of the task's previous stage, and record
+    /// the merge-base with `base` as the diff base.
+    Resume,
+}
+
 impl Repo {
     pub fn open(path: &Path, roots: &[PathBuf]) -> Result<Repo, GitError> {
         let canonical = strip_verbatim(path.canonicalize().map_err(|source| GitError::Io {
@@ -150,15 +164,18 @@ impl Repo {
         )
     }
 
-    /// Create a worktree at the job's own path, on a branch that starts at `base`. `recreate`
-    /// resets an existing branch to `base`, which is what an isolated job wants: the previous
-    /// attempt of the same task was already merged into the intent branch.
+    /// Create a worktree at the job's own path, on `branch`, with its diff base recorded in
+    /// `Worktree::base`. A `Fresh` mode resets an existing branch to `base`, which is what an
+    /// isolated job wants: the previous attempt of the same task was already merged into the
+    /// intent branch. A `Resume` mode keeps the branch, which holds the task's previous stage,
+    /// and uses its merge-base with `base` as the diff base, so the diff never shows the
+    /// reversal of a sibling task's merge.
     pub fn worktree_add(
         &self,
         job_id: &str,
         branch: &str,
         base: &str,
-        recreate: bool,
+        mode: WorktreeMode,
     ) -> Result<Worktree, GitError> {
         let _guard = git_guard();
         if !validate_job_id(job_id) {
@@ -175,17 +192,26 @@ impl Repo {
         let path = worktrees.join(job_id);
         remove_worktree_path(&self.root, &path)?;
         // A worktree kept from a failed attempt of the same task still holds the branch; remove it
-        // so the reset below can move the branch. Only an isolated job recreates its branch, and
-        // its branch belongs to one task, so no other job can be using it.
-        if recreate {
+        // so the reset or the reattach below can move the branch. Only an isolated job resets or
+        // resumes its branch, and its branch belongs to one task, so no other job can be using it.
+        if mode != WorktreeMode::Keep {
             for stale in worktrees_on_branch(&self.root, branch)? {
                 remove_worktree_path(&self.root, &stale)?;
             }
         }
         let path_text = path.to_string_lossy().to_string();
+        let mut worktree_base = base_commit.clone();
         let result = if branch_exists {
-            if recreate {
-                git_ok(&self.root, &["branch", "-f", branch, &base_commit])?;
+            match mode {
+                WorktreeMode::Fresh => {
+                    git_ok(&self.root, &["branch", "-f", branch, &base_commit])?;
+                }
+                WorktreeMode::Resume => {
+                    worktree_base = git_ok(&self.root, &["merge-base", branch, &base_commit])?
+                        .trim()
+                        .to_string();
+                }
+                WorktreeMode::Keep => {}
             }
             git_ok(
                 &self.root,
@@ -204,7 +230,7 @@ impl Repo {
         Ok(Worktree {
             path,
             branch: branch.to_string(),
-            base: base_commit,
+            base: worktree_base,
         })
     }
 
@@ -636,7 +662,12 @@ mod tests {
         let repo = Repo::open(&repo.root, &roots).unwrap();
         repo.ensure_clean().unwrap();
         let worktree = repo
-            .worktree_add("job-1", "intentra/intent-one-add-thing", "HEAD", false)
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-add-thing",
+                "HEAD",
+                WorktreeMode::Keep,
+            )
             .unwrap();
         assert_eq!(worktree.branch, "intentra/intent-one-add-thing");
         assert!(worktree.path.is_dir());
@@ -668,7 +699,12 @@ mod tests {
         std::fs::write(dir.path().join("scratch.txt"), "notes\n").unwrap();
         repo.ensure_clean().unwrap();
         let worktree = repo
-            .worktree_add("job-1", "intentra/intent-one-add-thing", "HEAD", false)
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-add-thing",
+                "HEAD",
+                WorktreeMode::Keep,
+            )
             .unwrap();
         assert!(worktree.path.is_dir());
     }
@@ -685,7 +721,12 @@ mod tests {
             let error = repo.ensure_clean().unwrap_err();
             assert!(matches!(error, GitError::Dirty(_)), "{name}: {error}");
             let error = repo
-                .worktree_add("job-1", "intentra/intent-one-add-thing", "HEAD", false)
+                .worktree_add(
+                    "job-1",
+                    "intentra/intent-one-add-thing",
+                    "HEAD",
+                    WorktreeMode::Keep,
+                )
                 .unwrap_err();
             assert!(matches!(error, GitError::Dirty(_)), "{name}: {error}");
             assert!(
@@ -806,7 +847,12 @@ mod tests {
         assert!(repo.branch_exists(integration).unwrap());
 
         let first = repo
-            .worktree_add("job-1", "intentra/intent-one-task--api", integration, true)
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
             .unwrap();
         assert_eq!(first.branch, "intentra/intent-one-task--api");
         assert!(first.path.is_dir());
@@ -827,7 +873,12 @@ mod tests {
         assert_ne!(merge, commit, "the intent branch must carry a merge commit");
 
         let second = repo
-            .worktree_add("job-2", "intentra/intent-one-task--web", integration, true)
+            .worktree_add(
+                "job-2",
+                "intentra/intent-one-task--web",
+                integration,
+                WorktreeMode::Fresh,
+            )
             .unwrap();
         assert_eq!(second.base, merge);
         assert!(
@@ -845,7 +896,12 @@ mod tests {
         let integration = "intentra/intent-one-task";
         repo.ensure_branch(integration).unwrap();
         let first = repo
-            .worktree_add("job-1", "intentra/intent-one-task--api", integration, true)
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
             .unwrap();
         std::fs::write(first.path.join("api.txt"), "api\n").unwrap();
         first.commit_all("api-setup").unwrap().unwrap();
@@ -854,7 +910,12 @@ mod tests {
         repo.worktree_remove(&first).unwrap();
 
         let retry = repo
-            .worktree_add("job-3", "intentra/intent-one-task--api", integration, true)
+            .worktree_add(
+                "job-3",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
             .unwrap();
         assert_eq!(
             retry.base,
@@ -875,10 +936,20 @@ mod tests {
         let integration = "intentra/intent-one-task";
         repo.ensure_branch(integration).unwrap();
         let api = repo
-            .worktree_add("job-1", "intentra/intent-one-task--api", integration, true)
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
             .unwrap();
         let web = repo
-            .worktree_add("job-2", "intentra/intent-one-task--web", integration, true)
+            .worktree_add(
+                "job-2",
+                "intentra/intent-one-task--web",
+                integration,
+                WorktreeMode::Fresh,
+            )
             .unwrap();
         std::fs::write(api.path.join("README.md"), "api\n").unwrap();
         std::fs::write(web.path.join("README.md"), "web\n").unwrap();
@@ -934,7 +1005,7 @@ mod tests {
                 "job-1",
                 "intentra/intent-one-task--review",
                 integration,
-                true,
+                WorktreeMode::Fresh,
             )
             .unwrap();
         // A review writes nothing; the merge reports no commit and leaves the branch in place.

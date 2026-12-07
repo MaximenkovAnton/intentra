@@ -14,7 +14,7 @@ use crate::daemon::{
     JobTools, MAX_SKILL_BODY_CHARS, MAX_SKILL_BODY_TOTAL_CHARS, MAX_SKILL_DESCRIPTION_CHARS,
     MAX_SKILL_TITLE_CHARS, MAX_SKILLS, McpServer, SkillMaterial,
 };
-use crate::git::{GitError, Repo, Worktree};
+use crate::git::{GitError, Repo, Worktree, WorktreeMode};
 use crate::protocol::{
     JobDiffEntry, JobDiffSummary, JobLink, JobOffer, JobResult, JobResultStatus, JobStatus,
     JobStatusMessage, RunnerMessage,
@@ -129,6 +129,43 @@ impl Isolation {
     }
 }
 
+/// How an isolated job's branch is prepared. `fresh` resets the task branch to the integration
+/// tip; `resume` attaches to the branch that holds the task's previous stage.
+fn parse_worktree_mode(value: Option<&Value>) -> Result<WorktreeMode, String> {
+    match value.and_then(Value::as_str) {
+        None | Some("fresh") => Ok(WorktreeMode::Fresh),
+        Some("resume") => Ok(WorktreeMode::Resume),
+        Some(other) => Err(format!("unknown job worktree mode {other}")),
+    }
+}
+
+/// A report passes when it contains no failing gate, no contradicted claim and no failing DoD
+/// row. Other statuses, such as a skipped gate or a stale claim, do not block a merge.
+fn report_passes(report: &Value) -> bool {
+    let has_status = |field: &str, status: &str| {
+        report
+            .get(field)
+            .and_then(Value::as_array)
+            .is_some_and(|entries| {
+                entries
+                    .iter()
+                    .any(|entry| entry.get("status").and_then(Value::as_str) == Some(status))
+            })
+    };
+    !has_status("gates", "fail")
+        && !has_status("claims", "contradicted")
+        && !has_status("dodRows", "fail")
+}
+
+/// The merge gate of an isolated job: a verify job must submit a passing report, and any report
+/// that was submitted must pass. Another stage merges as before when it submits no report.
+fn merge_allowed(kind: Option<&str>, report: Option<&Value>) -> bool {
+    match report {
+        Some(report) => report_passes(report),
+        None => kind != Some("verify"),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ExecutorConfig {
     pub roots: Vec<PathBuf>,
@@ -158,6 +195,8 @@ pub struct AcceptedOffer {
     pub task: String,
     pub intent_short: String,
     pub isolation: Isolation,
+    pub worktree_mode: WorktreeMode,
+    pub merge_on_success: bool,
     pub work_branch: String,
     pub integration_branch: Option<String>,
     pub prompt: String,
@@ -176,6 +215,8 @@ impl std::fmt::Debug for AcceptedOffer {
             .field("task", &self.task)
             .field("intent_short", &self.intent_short)
             .field("isolation", &self.isolation)
+            .field("worktree_mode", &self.worktree_mode)
+            .field("merge_on_success", &self.merge_on_success)
             .field("work_branch", &self.work_branch)
             .field("timeout_seconds", &self.timeout_seconds)
             .field("rework", &self.rework)
@@ -294,6 +335,11 @@ impl JobManager {
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| slug(&offer.intent_id));
         let isolation = Isolation::parse(payload.get("isolation"))?;
+        let worktree_mode = parse_worktree_mode(payload.get("worktreeMode"))?;
+        let merge_on_success = payload
+            .get("mergeOnSuccess")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         // The intent branch keeps the name the first job of the intent created; the task label
         // names the task branch and the commit, so two tasks of one build never share a branch.
         let label = payload
@@ -353,6 +399,8 @@ impl JobManager {
             task,
             intent_short,
             isolation,
+            worktree_mode,
+            merge_on_success,
             work_branch,
             integration_branch,
             prompt,
@@ -421,13 +469,16 @@ impl JobManager {
                         &offer.job_id,
                         &accepted.work_branch,
                         integration,
-                        true,
+                        accepted.worktree_mode,
                     )
                 })
             }
-            _ => accepted
-                .repo
-                .worktree_add(&offer.job_id, &accepted.work_branch, "HEAD", false),
+            _ => accepted.repo.worktree_add(
+                &offer.job_id,
+                &accepted.work_branch,
+                "HEAD",
+                WorktreeMode::Keep,
+            ),
         };
         let worktree = match created {
             Ok(worktree) => worktree,
@@ -576,23 +627,32 @@ impl JobManager {
         let head = worktree.head()?;
         let diff = worktree.diff_summary(Some(&worktree.base))?;
         let tree_hash = worktree.tree_hash()?;
+        let report = self.mcp.registry.take_report(&offer.job_id);
+        let kind = offer.payload.get("kind").and_then(Value::as_str);
+        let submitted = report.report.as_ref().filter(|value| value.is_object());
         // An isolated job republishes the intent branch with its work merged in; the merge commit
         // is what the centre records as the job's commit. A shared job keeps pushing its own
-        // branch, which is the only branch it ever wrote to.
+        // branch, which is the only branch it ever wrote to. An isolated job that must keep its
+        // branch, or whose report fails the merge gate, reports its own tip instead, so the
+        // centre can rework this task alone.
         let (branch, published, link) = match (agent.status, accepted.integration_branch.as_deref())
         {
             (JobResultStatus::Succeeded, Some(integration)) => {
-                match accepted.repo.integrate(
-                    &offer.job_id,
-                    integration,
-                    &worktree.branch,
-                    &accepted.task,
-                )? {
-                    Some(merge) => {
-                        let link = accepted.repo.push_branch(integration)?;
-                        (integration.to_string(), Some(merge), link)
+                if !accepted.merge_on_success || !merge_allowed(kind, submitted) {
+                    (worktree.branch.clone(), Some(head), None)
+                } else {
+                    match accepted.repo.integrate(
+                        &offer.job_id,
+                        integration,
+                        &worktree.branch,
+                        &accepted.task,
+                    )? {
+                        Some(merge) => {
+                            let link = accepted.repo.push_branch(integration)?;
+                            (integration.to_string(), Some(merge), link)
+                        }
+                        None => (integration.to_string(), None, None),
                     }
-                    None => (integration.to_string(), None, None),
                 }
             }
             (JobResultStatus::Succeeded, None) => {
@@ -627,7 +687,6 @@ impl JobManager {
                 pr_url: Some(url.clone()),
             }));
         }
-        let report = self.mcp.registry.take_report(&offer.job_id);
         let mut result = json!({
             "summary": agent.summary,
             "branch": branch,
@@ -947,6 +1006,8 @@ mod tests {
         );
         let accepted = jobs.accept(&offer).unwrap();
         assert_eq!(accepted.isolation, Isolation::Task);
+        assert_eq!(accepted.worktree_mode, WorktreeMode::Fresh);
+        assert!(accepted.merge_on_success);
         assert_eq!(accepted.work_branch, "intentra/intent-1-task--api");
         assert_eq!(
             accepted.integration_branch.as_deref(),
