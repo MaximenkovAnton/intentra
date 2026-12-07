@@ -7,7 +7,10 @@ export const INTENT_TRANSITIONS = {
   specified: ['critiqued', 'planned', 'cancelled', 'dropped'],
   critiqued: ['planned', 'specified', 'cancelled', 'dropped'],
   planned: ['building', 'cancelled', 'dropped'],
-  building: ['verifying', 'cancelled', 'dropped'],
+  // A workflow without an intent-level verify (the verify now runs inside each task pipeline)
+  // reaches acceptance from building; `verifying` stays for an intent whose old workflow still
+  // had that stage when it started.
+  building: ['verifying', 'awaiting_acceptance', 'cancelled', 'dropped'],
   verifying: ['awaiting_acceptance', 'building', 'cancelled', 'dropped'],
   awaiting_acceptance: ['accepted', 'building', 'planned', 'clarifying', 'cancelled', 'dropped'],
   accepted: [],

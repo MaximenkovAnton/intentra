@@ -53,7 +53,6 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'plan',
     'build',
     'review',
-    'verify',
     'accept',
   ]),
   workflow('quick-fix', 'Quick fix', 'intent', [
@@ -62,7 +61,6 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'plan',
     'build',
     'review',
-    'verify',
     'accept',
   ]),
   workflow('bugfix', 'Bugfix', 'intent', [
@@ -72,7 +70,6 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'plan',
     'build',
     'review',
-    'verify',
     'accept',
   ]),
   workflow('project-setup', 'Project setup', 'intent', [
@@ -82,17 +79,16 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'plan',
     'build',
     'review',
-    'verify',
     'accept',
   ]),
   workflow('research', 'Research', 'intent', ['intake', 'research', 'review', 'accept']),
 ];
 
 export const TASK_WORKFLOWS: readonly Workflow[] = [
-  workflow('feature-delivery', 'Feature delivery', 'task', ['build']),
-  workflow('quick-fix', 'Quick fix', 'task', ['build']),
-  workflow('bugfix', 'Bugfix', 'task', ['reproduce', 'build']),
-  workflow('test-authoring', 'Test authoring', 'task', ['tests']),
+  workflow('feature-delivery', 'Feature delivery', 'task', ['build', 'verify']),
+  workflow('quick-fix', 'Quick fix', 'task', ['build', 'verify']),
+  workflow('bugfix', 'Bugfix', 'task', ['reproduce', 'build', 'verify']),
+  workflow('test-authoring', 'Test authoring', 'task', ['tests', 'verify']),
   workflow('research', 'Research', 'task', ['research']),
   workflow('docs', 'Docs', 'task', ['docs']),
 ];

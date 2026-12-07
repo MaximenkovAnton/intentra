@@ -513,4 +513,74 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     expect(reworkedList.statusCode).toBe(200);
     expect(reworkedList.json<NotificationList>().unreadCount).toBe(0);
   });
+
+  it('blocks acceptance until every task verify report passes', async () => {
+    const { owner, project, headers } = await setup();
+    const awaiting = await seedSpec({
+      projectId: project.id,
+      ownerId: owner.id,
+      title: 'Task verify',
+      status: 'awaiting_acceptance',
+      requirements: [{ acId: 'AC-1', status: 'open', dodStatuses: ['pending'] }],
+    });
+    await seedPlan(awaiting.intent.id);
+    const verifyJob = first(
+      await harness.db
+        .insert(jobs)
+        .values({
+          intentId: awaiting.intent.id,
+          runtime: 'test',
+          status: 'succeeded',
+          attempt: 1,
+          startedAt: harness.now(),
+          finishedAt: harness.now(),
+          payload: {
+            kind: 'verify',
+            prompt: 'verify the task',
+            context: '',
+            limits: { timeoutSeconds: 3600 },
+            taskId: 'task-1',
+            dependsOn: [],
+            gateCriteria: ['tests'],
+          },
+          result: {
+            report: {
+              gates: [{ criterion: 'tests', status: 'fail', durationMs: 5 }],
+              claims: [],
+              dodRows: [],
+            },
+          },
+        })
+        .returning(),
+      'task verify job',
+    );
+
+    const blocked = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json<{ message: string }>().message).toContain('failed task verify');
+
+    await harness.db
+      .update(jobs)
+      .set({
+        result: {
+          report: {
+            gates: [{ criterion: 'tests', status: 'pass', durationMs: 5 }],
+            claims: [],
+            dodRows: [],
+          },
+        },
+      })
+      .where(eq(jobs.id, verifyJob.id));
+
+    const accepted = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(accepted.statusCode).toBe(200);
+  });
 });

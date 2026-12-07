@@ -84,6 +84,7 @@ export const IntentTaskPage = ({ intentId, taskId }: { intentId: string; taskId:
   const detail = intent.data
   const task = plan.data.tasks.find((entry) => entry.id === taskId)
   if (task === undefined) return notFoundState
+  const reviewers = task.reviewers ?? []
 
   const jobs = evidence.data.jobs
   const workflow = taskWorkflowOf(task, workflows.data)
@@ -235,8 +236,8 @@ export const IntentTaskPage = ({ intentId, taskId }: { intentId: string; taskId:
                 </span>
               )}
             </dd>
-            <dt>{t("intent.task.reviewLens")}</dt>
-            <dd>{task.reviewLens}</dd>
+            <dt>{t(reviewers.length > 1 ? "intent.task.reviewers" : "intent.task.reviewLens")}</dt>
+            <dd>{reviewers.length > 0 ? reviewers.join(", ") : task.reviewLens}</dd>
           </dl>
         </section>
         <section className="p-intent-block" aria-labelledby="intent-task-criteria">

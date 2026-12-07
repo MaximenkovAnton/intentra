@@ -13,7 +13,9 @@ describe('workflow navigation', () => {
     const delivery = workflowById('delivery', 'intent');
     expect(nextStageOf(delivery, null)?.kind).toBe('intake');
     expect(nextStageOf(delivery, 'intake')?.kind).toBe('spec');
-    expect(nextStageOf(delivery, 'verify')?.kind).toBe('accept');
+    // Verify runs inside each task pipeline now; the review is the last stage before acceptance.
+    expect(nextStageOf(delivery, 'review')?.kind).toBe('accept');
+    expect(hasStage(delivery, 'verify')).toBe(false);
     expect(nextStageOf(delivery, 'accept')).toBeNull();
   });
 

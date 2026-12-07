@@ -14,7 +14,7 @@ use crate::daemon::{
     JobTools, MAX_SKILL_BODY_CHARS, MAX_SKILL_BODY_TOTAL_CHARS, MAX_SKILL_DESCRIPTION_CHARS,
     MAX_SKILL_TITLE_CHARS, MAX_SKILLS, McpServer, SkillMaterial,
 };
-use crate::git::{GitError, Repo, Worktree};
+use crate::git::{GitError, Repo, Worktree, WorktreeMode};
 use crate::protocol::{
     JobDiffEntry, JobDiffSummary, JobLink, JobOffer, JobResult, JobResultStatus, JobStatus,
     JobStatusMessage, RunnerMessage,
@@ -129,6 +129,43 @@ impl Isolation {
     }
 }
 
+/// How an isolated job's branch is prepared. `fresh` resets the task branch to the integration
+/// tip; `resume` attaches to the branch that holds the task's previous stage.
+fn parse_worktree_mode(value: Option<&Value>) -> Result<WorktreeMode, String> {
+    match value.and_then(Value::as_str) {
+        None | Some("fresh") => Ok(WorktreeMode::Fresh),
+        Some("resume") => Ok(WorktreeMode::Resume),
+        Some(other) => Err(format!("unknown job worktree mode {other}")),
+    }
+}
+
+/// A report passes when it contains no failing gate, no contradicted claim and no failing DoD
+/// row. Other statuses, such as a skipped gate or a stale claim, do not block a merge.
+fn report_passes(report: &Value) -> bool {
+    let has_status = |field: &str, status: &str| {
+        report
+            .get(field)
+            .and_then(Value::as_array)
+            .is_some_and(|entries| {
+                entries
+                    .iter()
+                    .any(|entry| entry.get("status").and_then(Value::as_str) == Some(status))
+            })
+    };
+    !has_status("gates", "fail")
+        && !has_status("claims", "contradicted")
+        && !has_status("dodRows", "fail")
+}
+
+/// The merge gate of an isolated job: a verify job must submit a passing report, and any report
+/// that was submitted must pass. Another stage merges as before when it submits no report.
+fn merge_allowed(kind: Option<&str>, report: Option<&Value>) -> bool {
+    match report {
+        Some(report) => report_passes(report),
+        None => kind != Some("verify"),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ExecutorConfig {
     pub roots: Vec<PathBuf>,
@@ -158,6 +195,8 @@ pub struct AcceptedOffer {
     pub task: String,
     pub intent_short: String,
     pub isolation: Isolation,
+    pub worktree_mode: WorktreeMode,
+    pub merge_on_success: bool,
     pub work_branch: String,
     pub integration_branch: Option<String>,
     pub prompt: String,
@@ -176,6 +215,8 @@ impl std::fmt::Debug for AcceptedOffer {
             .field("task", &self.task)
             .field("intent_short", &self.intent_short)
             .field("isolation", &self.isolation)
+            .field("worktree_mode", &self.worktree_mode)
+            .field("merge_on_success", &self.merge_on_success)
             .field("work_branch", &self.work_branch)
             .field("timeout_seconds", &self.timeout_seconds)
             .field("rework", &self.rework)
@@ -294,6 +335,11 @@ impl JobManager {
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| slug(&offer.intent_id));
         let isolation = Isolation::parse(payload.get("isolation"))?;
+        let worktree_mode = parse_worktree_mode(payload.get("worktreeMode"))?;
+        let merge_on_success = payload
+            .get("mergeOnSuccess")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         // The intent branch keeps the name the first job of the intent created; the task label
         // names the task branch and the commit, so two tasks of one build never share a branch.
         let label = payload
@@ -353,6 +399,8 @@ impl JobManager {
             task,
             intent_short,
             isolation,
+            worktree_mode,
+            merge_on_success,
             work_branch,
             integration_branch,
             prompt,
@@ -421,13 +469,16 @@ impl JobManager {
                         &offer.job_id,
                         &accepted.work_branch,
                         integration,
-                        true,
+                        accepted.worktree_mode,
                     )
                 })
             }
-            _ => accepted
-                .repo
-                .worktree_add(&offer.job_id, &accepted.work_branch, "HEAD", false),
+            _ => accepted.repo.worktree_add(
+                &offer.job_id,
+                &accepted.work_branch,
+                "HEAD",
+                WorktreeMode::Keep,
+            ),
         };
         let worktree = match created {
             Ok(worktree) => worktree,
@@ -576,23 +627,32 @@ impl JobManager {
         let head = worktree.head()?;
         let diff = worktree.diff_summary(Some(&worktree.base))?;
         let tree_hash = worktree.tree_hash()?;
+        let report = self.mcp.registry.take_report(&offer.job_id);
+        let kind = offer.payload.get("kind").and_then(Value::as_str);
+        let submitted = report.report.as_ref().filter(|value| value.is_object());
         // An isolated job republishes the intent branch with its work merged in; the merge commit
         // is what the centre records as the job's commit. A shared job keeps pushing its own
-        // branch, which is the only branch it ever wrote to.
+        // branch, which is the only branch it ever wrote to. An isolated job that must keep its
+        // branch, or whose report fails the merge gate, reports its own tip instead, so the
+        // centre can rework this task alone.
         let (branch, published, link) = match (agent.status, accepted.integration_branch.as_deref())
         {
             (JobResultStatus::Succeeded, Some(integration)) => {
-                match accepted.repo.integrate(
-                    &offer.job_id,
-                    integration,
-                    &worktree.branch,
-                    &accepted.task,
-                )? {
-                    Some(merge) => {
-                        let link = accepted.repo.push_branch(integration)?;
-                        (integration.to_string(), Some(merge), link)
+                if !accepted.merge_on_success || !merge_allowed(kind, submitted) {
+                    (worktree.branch.clone(), Some(head), None)
+                } else {
+                    match accepted.repo.integrate(
+                        &offer.job_id,
+                        integration,
+                        &worktree.branch,
+                        &accepted.task,
+                    )? {
+                        Some(merge) => {
+                            let link = accepted.repo.push_branch(integration)?;
+                            (integration.to_string(), Some(merge), link)
+                        }
+                        None => (integration.to_string(), None, None),
                     }
-                    None => (integration.to_string(), None, None),
                 }
             }
             (JobResultStatus::Succeeded, None) => {
@@ -627,7 +687,6 @@ impl JobManager {
                 pr_url: Some(url.clone()),
             }));
         }
-        let report = self.mcp.registry.take_report(&offer.job_id);
         let mut result = json!({
             "summary": agent.summary,
             "branch": branch,
@@ -936,6 +995,42 @@ mod tests {
         messages
     }
 
+    async fn run_accepted(
+        jobs: &Arc<JobManager>,
+        offer: JobOffer,
+        accepted: AcceptedOffer,
+    ) -> Vec<Value> {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(64);
+        jobs.mcp.registry.set_outbox(sender);
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        jobs.run_job(offer, accepted, cancel_rx).await;
+        messages_of(&mut receiver)
+    }
+
+    /// Store the report the adapter would submit through the MCP `submit_report` tool.
+    fn submit_report(jobs: &Arc<JobManager>, job_id: &str, report: Value) {
+        jobs.mcp
+            .registry
+            .update_report(job_id, |entry| entry.report = Some(report));
+    }
+
+    fn job_result(messages: &[Value]) -> &Value {
+        messages
+            .iter()
+            .find(|message| message["type"] == "job.result")
+            .expect("the job emitted no result")
+    }
+
+    fn tree_files(root: &std::path::Path, branch: &str) -> String {
+        git_output(root, &["ls-tree", "--name-only", branch])
+    }
+
+    fn head_of(root: &std::path::Path, reference: &str) -> String {
+        git_output(root, &["rev-parse", reference])
+            .trim()
+            .to_string()
+    }
+
     #[tokio::test]
     async fn an_isolated_job_merges_its_branch_into_the_intent_branch() {
         let (_dir, jobs) = manager(2).await;
@@ -947,6 +1042,8 @@ mod tests {
         );
         let accepted = jobs.accept(&offer).unwrap();
         assert_eq!(accepted.isolation, Isolation::Task);
+        assert_eq!(accepted.worktree_mode, WorktreeMode::Fresh);
+        assert!(accepted.merge_on_success);
         assert_eq!(accepted.work_branch, "intentra/intent-1-task--api");
         assert_eq!(
             accepted.integration_branch.as_deref(),
@@ -973,6 +1070,277 @@ mod tests {
         assert!(merged.contains("intent-1"), "{merged}");
         let listed = git_output(&accepted.repo.root, &["worktree", "list"]);
         assert!(!listed.contains("job-1"), "the job worktree was kept");
+    }
+
+    #[tokio::test]
+    async fn merge_on_success_false_keeps_the_task_branch_and_leaves_the_integration_branch_alone()
+    {
+        let (_dir, jobs) = manager(2).await;
+        let offer = offer(
+            "job-1",
+            "mock",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "mergeOnSuccess": false,
+            }),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        assert!(!accepted.merge_on_success);
+        let root = accepted.repo.root.clone();
+        let integration = accepted.integration_branch.clone().unwrap();
+        let main_head = head_of(&root, "HEAD");
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], "intentra/intent-1-task--api");
+        let commit = result["result"]["commit"]
+            .as_str()
+            .expect("the result names no task commit");
+        assert_eq!(commit, head_of(&root, "intentra/intent-1-task--api"));
+        assert!(result["result"]["link"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            main_head,
+            "the integration branch moved"
+        );
+        assert!(
+            !tree_files(&root, &integration).contains("agent-output.txt"),
+            "the task work reached the integration branch"
+        );
+        let listed = git_output(&root, &["worktree", "list"]);
+        assert!(!listed.contains("job-1"), "the job worktree was kept");
+    }
+
+    #[tokio::test]
+    async fn verify_reports_with_failures_are_not_merged() {
+        let cases = [
+            (
+                "failing gate",
+                json!({
+                    "gates": [{"criterion": "tests", "status": "fail"}],
+                    "claims": [],
+                    "dodRows": [],
+                }),
+            ),
+            (
+                "contradicted claim",
+                json!({
+                    "gates": [{"criterion": "tests", "status": "pass"}],
+                    "claims": [{"statement": "the parser rejects it", "status": "contradicted"}],
+                    "dodRows": [],
+                }),
+            ),
+            (
+                "failing DoD row",
+                json!({
+                    "gates": [],
+                    "claims": [],
+                    "dodRows": [{"dodRowId": "d1", "status": "fail"}],
+                }),
+            ),
+        ];
+        for (name, report) in cases {
+            let (_dir, jobs) = manager(2).await;
+            let mut offer = offer(
+                "job-1",
+                "mock",
+                json!({
+                    "projectKey": "p",
+                    "isolation": "task",
+                    "taskLabel": "api",
+                    "kind": "verify",
+                }),
+                &lease(),
+            );
+            offer.stage = "verify".to_string();
+            let accepted = jobs.accept(&offer).unwrap();
+            let root = accepted.repo.root.clone();
+            let main_head = head_of(&root, "HEAD");
+            submit_report(&jobs, "job-1", report.clone());
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "succeeded", "{name}: {result}");
+            assert_eq!(
+                result["result"]["branch"], "intentra/intent-1-task--api",
+                "{name}: {result}"
+            );
+            assert_eq!(
+                head_of(&root, "intentra/intent-1-task"),
+                main_head,
+                "{name}: the failing report was merged"
+            );
+            assert!(
+                !tree_files(&root, "intentra/intent-1-task").contains("agent-output.txt"),
+                "{name}: the failing report was merged"
+            );
+            assert_eq!(result["result"]["report"], report, "{name}: {result}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_passing_verify_report_is_merged_into_the_integration_branch() {
+        let (_dir, jobs) = manager(2).await;
+        let mut offer = offer(
+            "job-1",
+            "mock",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        let root = accepted.repo.root.clone();
+        submit_report(
+            &jobs,
+            "job-1",
+            json!({
+                "gates": [{"criterion": "tests", "status": "pass"}],
+                "claims": [{"statement": "the suite passes", "status": "fresh"}],
+                "dodRows": [{"dodRowId": "d1", "status": "pass"}],
+            }),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], "intentra/intent-1-task");
+        assert_eq!(
+            result["result"]["commit"].as_str().unwrap(),
+            head_of(&root, "intentra/intent-1-task"),
+            "the result must name the merge commit"
+        );
+        let merged = git_output(&root, &["show", "intentra/intent-1-task:agent-output.txt"]);
+        assert!(merged.contains("intent-1"), "{merged}");
+    }
+
+    #[tokio::test]
+    async fn a_verify_job_without_a_report_is_not_merged() {
+        let (_dir, jobs) = manager(2).await;
+        let mut offer = offer(
+            "job-1",
+            "mock",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        let root = accepted.repo.root.clone();
+        let main_head = head_of(&root, "HEAD");
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], "intentra/intent-1-task--api");
+        assert!(result["result"]["report"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, "intentra/intent-1-task"),
+            main_head,
+            "the integration branch moved without a report"
+        );
+        assert!(!tree_files(&root, "intentra/intent-1-task").contains("agent-output.txt"));
+    }
+
+    #[tokio::test]
+    async fn accept_declines_an_unknown_worktree_mode() {
+        let (_dir, jobs) = manager(2).await;
+        let error = jobs
+            .accept(&offer(
+                "job-1",
+                "mock",
+                json!({"projectKey": "p", "worktreeMode": "reuse"}),
+                &lease(),
+            ))
+            .unwrap_err();
+        assert!(error.contains("unknown job worktree mode"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_resumed_verify_job_keeps_the_build_commit_and_merges_after_a_sibling() {
+        let (_dir, jobs) = manager(4).await;
+        let build_offer = offer(
+            "job-build",
+            "mock",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "build",
+            }),
+            &lease(),
+        );
+        let build_accepted = jobs.accept(&build_offer).unwrap();
+        let root = build_accepted.repo.root.clone();
+        let integration = build_accepted.integration_branch.clone().unwrap();
+        let build_messages = run_accepted(&jobs, build_offer, build_accepted.clone()).await;
+        let build_result = job_result(&build_messages);
+        assert_eq!(build_result["status"], "succeeded", "{build_result}");
+        let build_commit = head_of(&root, "intentra/intent-1-task--api");
+
+        // A sibling task merges between the build and the verify stage of this task.
+        let sibling = build_accepted
+            .repo
+            .worktree_add(
+                "job-sibling",
+                "intentra/intent-1-task--web",
+                &integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(sibling.path.join("web.txt"), "web\n").unwrap();
+        sibling.commit_all("web task").unwrap().unwrap();
+        build_accepted
+            .repo
+            .integrate("job-sibling", &integration, &sibling.branch, "web task")
+            .unwrap();
+        build_accepted.repo.worktree_remove(&sibling).unwrap();
+        let sibling_head = head_of(&root, &integration);
+
+        let mut verify_offer = offer(
+            "job-verify",
+            "mock",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+                "worktreeMode": "resume",
+            }),
+            &lease(),
+        );
+        verify_offer.stage = "verify".to_string();
+        let verify_accepted = jobs.accept(&verify_offer).unwrap();
+        assert_eq!(verify_accepted.worktree_mode, WorktreeMode::Resume);
+        submit_report(
+            &jobs,
+            "job-verify",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, verify_offer, verify_accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], "intentra/intent-1-task");
+        assert_ne!(head_of(&root, &integration), sibling_head);
+        assert_eq!(
+            head_of(&root, "intentra/intent-1-task--api^"),
+            build_commit,
+            "resume reset the branch instead of keeping the build commit"
+        );
+        assert!(
+            tree_files(&root, &integration).contains("web.txt"),
+            "the verify merge reverted the sibling task"
+        );
+        let logged = git_output(&root, &["show", &format!("{integration}:agent-output.txt")]);
+        assert!(logged.contains("stage: verify"), "{logged}");
     }
 
     #[tokio::test]

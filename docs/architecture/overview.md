@@ -95,32 +95,43 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `kind` selects the intent workflow by a static table: `feature` to `delivery`, `bugfix` to
    `bugfix`, `quick-fix` to `quick-fix`, `research` to `research`, `project-setup` to
    `project-setup`, and a missing kind means `feature`. `delivery` runs intake, spec, spec_critic,
-   plan, build, review, verify and accept; `quick-fix` omits `spec_critic`; `bugfix` runs
+   plan, build, review and accept; `quick-fix` omits `spec_critic`; `bugfix` runs
    `reproduce` before spec; `project-setup` runs `research` before spec; the `research` pipeline
    runs intake, research, review and human acceptance, writes the dated report
    `docs/research/YYYY-MM-DD-<slug>.md` on the branch and keeps only its summary, changed files and
    link as `Evidence.research`, and its review stage runs one document-review job on the report.
    The orchestrator takes each next stage from the workflow
    (`apps/api/src/workflows/navigation.ts`), and the human never picks a pipeline.
-   Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build), `bugfix`
-   (reproduce then build), `test-authoring` (tests), `research` (research) or `docs` (docs).
-   `validatePlan` rejects an unknown id, and a task without one reads as `feature-delivery`. The
-   build stage runs the pre-review stages of each task workflow in order, honours `dependsOn` and
-   journals each task stage in a `task_runs` row per build attempt. The review stage runs one job
-   per task with the code, document or test review variant of its workflow; a changes pass carries
-   its findings, reopens the task workflow of every task whose acceptance covers them and
-   re-reviews only those tasks. Verify runs once after review.
+   Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build then verify),
+   `bugfix` (reproduce, build, verify), `test-authoring` (tests, verify), `research` (research) or
+   `docs` (docs). `validatePlan` rejects an unknown id, and a task without one reads as
+   `feature-delivery`. The build stage runs the stages of each task workflow in order, honours
+   `dependsOn` and journals each task stage in a `task_runs` row per build attempt. The verify
+   stage of a task runs the full suite, e2e and architecture tests on the task's own branch and
+   reports only the DoD rows its acceptance covers; the runner lands the branch on the intent
+   branch only when that report passes, and a failing report sends only that task back to build on
+   the same branch. The review stage runs one job per task and reviewer lens (`reviewers`, with
+   `reviewLens` as the single-lens fallback) with the code, document or test review variant of its
+   workflow; a task passes only when every lens approves, and a changes pass carries its findings,
+   reopens the task workflow of every task whose acceptance covers them and re-reviews only those
+   tasks. Acceptance reads the latest verify report of every task whose workflow has a verify
+   stage.
    Every stage job is isolated: the runner checks out the intent branch `intentra/<intent>-task`,
    creates a job branch `intentra/<intent>-task--<task or stage>` from it in its own worktree, and
    when the job succeeds merges that branch back into the intent branch and pushes it. The merge
    commit is the job's commit, and a dependent task starts from the intent branch tip that already
    contains the merges of its dependencies, so independent tasks of one build run at the same
-   time. A merge conflict fails the job without moving the intent branch and keeps the job
-   worktree for the retry. A runner that does not advertise `parallelJobs` keeps working on the
-   intent branch directly and still gets one job at a time.
+   time. A task pipeline merges only at its last stage: the earlier jobs run with
+   `mergeOnSuccess: false`, keep their branch and hand it to the next job, which reattaches it
+   with `worktreeMode: "resume"` and uses the merge-base with the intent branch as its diff base.
+   A verify that fails to merge (or a merge conflict) reworks that task on its branch. A runner
+   that does not advertise `parallelJobs` keeps working on the intent branch directly and still
+   gets one job at a time.
    Intent status stays coarse and follows the artifact that moved it: the intake card sets
    `clarifying`, the spec `specified`, the critic `critiqued`, the plan `planned`, the build
-   `building`, verify `verifying`, and the stage before acceptance `awaiting_acceptance`.
+   `building`, verify `verifying` (kept for an intent whose old workflow still carried the
+   intent-level verify) and the stage before acceptance `awaiting_acceptance`; a review pass that
+   approves moves from `building` straight to `awaiting_acceptance`.
    `dropped` is a new terminal status next to `accepted`, `rejected` and `cancelled`, and the web
    lists it under the finished intents.
    An intent carries a priority `low`, `normal`, `high` or `urgent` (default `normal`), set at
@@ -140,22 +151,22 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    re-checks the findings of the rejected round, the
    planner revises its rejected plan with the plan findings, build sees the review findings, the
    previous verify report, its previous attempt and a human rework reason, review re-checks its
-   carried findings and the previous verify, verify sees the changed files, review verdicts and its
-   previous report, and a requeued job carries the reason it was requeued. The plan prompt names
+   carried findings and the previous verify, the verify of a task sees the changed files, the
+   build links and its previous report, and a requeued job carries the reason it was requeued. The plan prompt names
    the project expectations, not only the tasks: the gates green at accept, the documents the
    delivery owes, the architecture test that holds each boundary and the isolated environment the
-   tests need. Build, review and verify keep one proof per worktree (verify runs the full suite
-   once), send a command that prints a long log to a subagent that returns the exit code and the
+   tests need. Build, review and verify keep one proof per worktree (the verify of a task runs the
+   full suite once on its branch), send a command that prints a long log to a subagent that returns the exit code and the
    proving lines, and check the architecture test and the documents the change owes.
    When a job is created, the orchestrator selects an agent from the global catalogue by stage — a
-   build task also by its plan `stack`, review by an optional `reviewLens` — except a build task
+   build task also by its plan `stack`, review by a reviewer lens — except a build task
    whose plan entry has no `stack`, which runs with no agent section and the unchanged stage
    prompt. A matching agent
    section is prepended to the stage prompt and the agent's skill catalogue goes into the payload;
    the runner exposes the catalogue through the MCP tools `skills_list` and `skill_load`, and the
    agent loads the skills the task needs. Dev agents verify their change with the linters and the
    unit/integration tests it touches; the full unit/integration suite, e2e and architecture tests
-   run once at `verify`.
+   run once at the `verify` stage of a task.
    A `draft` intent whose intake
    failed or expired is restarted through `POST /api/intents/{id}/retry`, which enqueues a fresh
    intake stage and job. A job carries a 90 s lease that the runner renews with its heartbeat;
@@ -171,8 +182,7 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `review`: `build` for an intent with a build stage, only for the tasks whose plan acceptance
    covers the findings (the other tasks already landed on the branch), and `research` for a research
    intent, so the report is rewritten with those findings. A pass with no blocking finding closes
-   the findings and starts the next stage of the workflow: `verify` for an intent with a build
-   stage and `accept` for a research intent. When `spec_critic` or `review` reaches its round
+   the findings and starts acceptance. When `spec_critic` or `review` reaches its round
    limit the stage becomes `blocked` and the human decides:
    `POST /api/intents/{id}/stages/resume` gives the stage its next real input — the grill when the
    card still has open questions, otherwise the writer with the open findings; a blocked review

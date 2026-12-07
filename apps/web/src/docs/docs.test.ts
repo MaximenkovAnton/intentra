@@ -760,7 +760,7 @@ describe("repository documentation", () => {
     for (const pattern of [
       /reopens the stage before\s+`review`: `build` for an intent with a build stage/,
       /`research` for a research\s+intent, so the report is rewritten/,
-      /`verify` for an intent with a build\s+stage and `accept` for a research intent/,
+      /closes\s+the findings and starts acceptance/,
       /carries its findings and reopens the stage before `review` with them, `build` or `research`/,
     ]) {
       expect(overview, `overview must state ${pattern}`).toMatch(pattern)

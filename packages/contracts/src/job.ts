@@ -79,6 +79,13 @@ export type SkillCatalogue = z.infer<typeof SkillCatalogueSchema>;
 export const JobIsolationSchema = z.enum(['shared', 'task']);
 export type JobIsolation = z.infer<typeof JobIsolationSchema>;
 
+// How an isolated job builds its worktree. `fresh` resets the task branch to the intent branch
+// tip, which is what the first stage of a task pipeline wants. `resume` keeps the branch the
+// previous stage committed to and attaches the worktree to it, so a build continues into its
+// verify without losing the unmerged work.
+export const JobWorktreeModeSchema = z.enum(['fresh', 'resume']);
+export type JobWorktreeMode = z.infer<typeof JobWorktreeModeSchema>;
+
 export const JobPayloadSchema = z.object({
   kind: StageKindSchema,
   prompt: z.string().min(1),
@@ -87,6 +94,10 @@ export const JobPayloadSchema = z.object({
   taskId: z.string().min(1).max(64).optional(),
   taskLabel: z.string().min(1).max(64).optional(),
   isolation: JobIsolationSchema.optional(),
+  // `false` keeps the job's branch unmerged for the next stage of its task pipeline; the default
+  // is `true`, so an old centre keeps the merge-on-success behaviour.
+  mergeOnSuccess: z.boolean().optional(),
+  worktreeMode: JobWorktreeModeSchema.optional(),
   dependsOn: z.array(z.string().min(1).max(64)).default([]),
   gateCriteria: z.array(z.string().min(1).max(100)).default([]),
   agent: AgentRefSchema.optional(),

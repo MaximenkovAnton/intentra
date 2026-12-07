@@ -4156,6 +4156,14 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "reviewers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "maxItems": 5
+                },
                 "stack": {
                   "type": "string",
                   "minLength": 1,
@@ -4224,6 +4232,14 @@
           "reviewLens": {
             "type": "string",
             "minLength": 1
+          },
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 5
           },
           "stack": {
             "type": "string",
@@ -23622,6 +23638,14 @@
                           "reviewLens": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "reviewers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "maxItems": 5
                           },
                           "stack": {
                             "type": "string",

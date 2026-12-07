@@ -31,6 +31,7 @@ import {
   type JobRow,
   type FindingRow,
   type StageRow,
+  type TaskRunRow,
 } from '../db/schema.js';
 import { applyVerifyReport } from '../intents/acceptance.js';
 import { readArtifactMeta, writeArtifact } from '../intents/artifacts.js';
@@ -70,6 +71,7 @@ import {
   reviewPrompt,
   taskReproducePrompt,
   taskResearchPrompt,
+  taskReviewers,
   testAuthoringPrompt,
   verifyPrompt,
   type BuildLinkView,
@@ -80,7 +82,7 @@ import {
   type ReviewVerdictView,
   type VerifyContextView,
 } from './prompts.js';
-import { latestVerifyJob } from './verify.js';
+import { latestVerifyJob, type VerifyJob } from './verify.js';
 import {
   hasStage,
   intentWorkflowFor,
@@ -110,6 +112,7 @@ import {
   insertStageRow,
   insertTaskRun,
   jobPayloadOf,
+  latestTaskRuns,
   loadIntent,
   loadStage,
   MAX_JOB_ATTEMPTS,
@@ -526,7 +529,21 @@ export async function startNext(
   options: BuildKickoffOptions = {},
 ): Promise<void> {
   const intent = await reload(deps, intentId);
-  const next = nextStageOf(intentWorkflowFor(intent), after);
+  const workflow = intentWorkflowFor(intent);
+  if (!hasStage(workflow, after)) {
+    // The intent-level verify left the catalog when verify moved into each task pipeline. An
+    // intent that still had that stage when it started finishes here, at acceptance.
+    const awaiting = await advance(deps, intent, 'awaiting_acceptance');
+    await notifyVerifyOutcome(deps, {
+      intentId: awaiting.id,
+      projectId: awaiting.projectId,
+      title: awaiting.title,
+      outcome: 'awaiting_acceptance',
+      ...(jobId === undefined ? {} : { jobId }),
+    });
+    return;
+  }
+  const next = nextStageOf(workflow, after);
   if (next === null) return;
   if (next.kind === 'accept') {
     const awaiting = await advance(deps, intent, 'awaiting_acceptance');
@@ -750,16 +767,29 @@ const latestRoundFindings = async (
     .orderBy(findings.id);
 };
 
-// Every stage after build must know what the last verify found: the build continues from its
-// failures (or keeps a passing run green) and the next review re-checks it. The first verify runs
-// with no previous report.
-const previousVerify = async (
+// Every task stage after build must know what the last verify found: the build continues from its
+// failures and the next stage re-checks them. A task's verify runs on its own branch, so the
+// task's report is its own; an intent built before the per-task verify has only the intent-level
+// report, which stays the fallback.
+const taskVerifyContext = async (
   deps: OrchestratorDeps,
   intentId: string,
-): Promise<VerifyContextView | null> => {
-  const latest = await latestVerifyJob(deps.db, intentId);
-  if (latest === null) return null;
-  const report = latest.report;
+  taskId: string,
+): Promise<VerifyContextView | null> =>
+  (await previousTaskVerify(deps, intentId, taskId)) ?? (await previousVerify(deps, intentId));
+
+// A review job needs its own branch label: two lenses of one task run at the same time, and the
+// runner keeps one worktree per label.
+const reviewTaskLabel = (taskId: string, lens: string): string =>
+  `${taskId}--${lens}`.slice(0, 64);
+
+// The verify context a build or review reads: the gates, claims and DoD rows of the last report
+// and whether it passed. The first verify runs with no previous report.
+const verifyContextOf = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+  report: VerifyReport | null,
+): Promise<VerifyContextView> => {
   if (report === null) {
     return {
       gates: [],
@@ -792,6 +822,48 @@ const previousVerify = async (
     })),
     passed: !failed,
   };
+};
+
+const previousVerify = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+): Promise<VerifyContextView | null> => {
+  const latest = await latestVerifyJob(deps.db, intentId);
+  return latest === null ? null : verifyContextOf(deps, intentId, latest.report);
+};
+
+// A task pipeline keeps its verify on the task's own branch, so its report lives on the verify job
+// of that task, not on an intent-level verify stage.
+const latestTaskVerifyJob = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+  taskId: string,
+): Promise<VerifyJob | null> => {
+  const [row] = await deps.db
+    .select({ job: jobs })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.intentId, intentId),
+        sql`${jobs.payload}->>'kind' = 'verify'`,
+        sql`${jobs.payload}->>'taskId' = ${taskId}`,
+      ),
+    )
+    .orderBy(desc(jobs.createdAt), desc(jobs.id))
+    .limit(1);
+  if (row === undefined) return null;
+  const candidate = row.job.result === null ? undefined : (row.job.result.report ?? row.job.result);
+  const parsed = VerifyReportSchema.safeParse(candidate);
+  return { job: row.job, report: parsed.success ? parsed.data : null };
+};
+
+const previousTaskVerify = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+  taskId: string,
+): Promise<VerifyContextView | null> => {
+  const latest = await latestTaskVerifyJob(deps, intentId, taskId);
+  return latest === null ? null : verifyContextOf(deps, intentId, latest.report);
 };
 
 // One verdict per build task: the latest round, so a later pass replaces an earlier rejection.
@@ -892,8 +964,22 @@ const taskStagePrompt = (
   }
 };
 
+// A task pipeline keeps its work off the intent branch until its last stage succeeds: an earlier
+// stage hands its branch to the next one (`resume`), and the final stage, which is verify for a
+// code task, is the one that lands the task on the intent branch.
+const stagePosition = (
+  workflowId: string,
+  kind: StageKind,
+): { readonly index: number; readonly last: boolean } => {
+  const stages = taskWorkflowStages(workflowId);
+  const index = stages.indexOf(kind);
+  if (index < 0) throw new Error(`task workflow ${workflowId} has no ${kind} stage`);
+  return { index, last: index === stages.length - 1 };
+};
+
 const taskStagePayload = async (
   deps: OrchestratorDeps,
+  intentId: string,
   task: PlanTask,
   kind: StageKind,
   specMd: string,
@@ -901,14 +987,49 @@ const taskStagePayload = async (
   context: TaskStageContext,
 ): Promise<JobPayload> => {
   const workflow = workflowForTaskId(task.workflow);
+  const position = stagePosition(workflow.id, kind);
   const agent = await resolveTaskStageAgent(deps, task, kind);
+  const placement = {
+    mergeOnSuccess: position.last,
+    worktreeMode: position.index === 0 ? ('fresh' as const) : ('resume' as const),
+  };
+  const base = { taskId: task.id, taskLabel: task.id, dependsOn: [...dependsOn], ...placement };
+  if (kind === 'verify') {
+    // The verify stage of a task reports only the DoD rows its acceptance covers, so a failed row
+    // names the task that reworks instead of the whole plan.
+    const bundle = await loadSpecBundle(deps.db, intentId);
+    const acByRequirement = new Map(
+      (bundle?.requirements ?? []).map((requirement) => [requirement.id, requirement.acId]),
+    );
+    const accepted = new Set(task.acceptance.map((acId) => acId.toUpperCase()));
+    const dodRows = (bundle?.dodRows ?? [])
+      .filter((row) => accepted.has((acByRequirement.get(row.requirementId) ?? '').toUpperCase()))
+      .map((row) => ({
+        dodRowId: row.id,
+        acId: acByRequirement.get(row.requirementId) ?? '',
+        testRef: row.testRef,
+        probe: row.probe,
+      }));
+    return payloadOf(
+      'verify',
+      verifyPrompt(DEFAULT_GATE_CRITERIA, dodRows, {
+        agentSection: agent.agentSection,
+        task: { id: task.id, title: task.title },
+        changedFiles: context.previousWork?.files ?? [],
+        links: context.previousWork?.link === undefined ? [] : [context.previousWork.link],
+        findings: context.findings,
+        previous: context.verify,
+      }),
+      { ...base, gateCriteria: [...DEFAULT_GATE_CRITERIA], ...agent.payload },
+    );
+  }
   return payloadOf(
     kind,
     taskStagePrompt(task, kind, specMd, workflow.id, {
       ...context,
       agentSection: agent.agentSection,
     }),
-    { taskId: task.id, taskLabel: task.id, dependsOn: [...dependsOn], ...agent.payload },
+    { ...base, ...agent.payload },
   );
 };
 
@@ -934,9 +1055,8 @@ export async function startBuild(
   const runTaskIds = new Set(runTasks.map((task) => task.id));
   const current = await advance(deps, intent, 'building');
   const specMd = (await latestSpecMd(deps, current.id)) ?? '';
-  const [reviewFindings, verify, work] = await Promise.all([
+  const [reviewFindings, work] = await Promise.all([
     openFindings(deps, current.id, REVIEW_ROLE),
-    previousVerify(deps, current.id),
     buildWork(deps, current.id),
   ]);
   const prepared: PreparedTaskStage[] = [];
@@ -950,13 +1070,14 @@ export async function startBuild(
       stageKind: first,
       payload: await taskStagePayload(
         deps,
+        current.id,
         task,
         first,
         specMd,
         task.dependsOn.filter((dependsOn) => runTaskIds.has(dependsOn)),
         {
           findings: reviewFindings,
-          verify,
+          verify: await taskVerifyContext(deps, current.id, task.id),
           previousWork: work.get(task.id) ?? null,
           ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
         },
@@ -1010,10 +1131,9 @@ const reviewPayloads = async (
   options: BuildKickoffOptions = {},
 ): Promise<readonly JobPayload[]> => {
   const workflow = intentWorkflowFor(intent);
-  const [files, previousFindings, verify, links] = await Promise.all([
+  const [files, previousFindings, links] = await Promise.all([
     changedFiles(deps, intent.id),
     openFindings(deps, intent.id, REVIEW_ROLE),
-    previousVerify(deps, intent.id),
     buildLinks(deps, intent.id),
   ]);
   if (!hasStage(workflow, 'build')) {
@@ -1044,26 +1164,34 @@ const reviewPayloads = async (
   const scoped = options.taskIds === undefined ? null : new Set(options.taskIds);
   const reviewTasks =
     scoped === null ? plan.tasks : plan.tasks.filter((task) => scoped.has(task.id));
-  return Promise.all(
-    reviewTasks.map(async (task) => {
-      const agent = await resolveJobAgent(deps, { stage: 'review', lens: task.reviewLens });
-      return payloadOf(
-        'review',
-        reviewPrompt(task, specMd, files, {
-          agentSection: agent.agentSection,
-          findings: previousFindings,
-          verify,
-          links,
-          variant: taskReviewVariant(task.workflow),
-        }),
-        {
-          taskId: task.id,
-          taskLabel: task.id,
-          ...agent.payload,
-        },
-      );
-    }),
-  );
+  return (
+    await Promise.all(
+      reviewTasks.map(async (task) => {
+        const verify = await taskVerifyContext(deps, intent.id, task.id);
+        return Promise.all(
+          taskReviewers(task).map(async (lens) => {
+            const agent = await resolveJobAgent(deps, { stage: 'review', lens });
+            return payloadOf(
+              'review',
+              reviewPrompt(task, specMd, files, {
+                agentSection: agent.agentSection,
+                lens,
+                findings: previousFindings,
+                verify,
+                links,
+                variant: taskReviewVariant(task.workflow),
+              }),
+              {
+                taskId: task.id,
+                taskLabel: reviewTaskLabel(task.id, lens),
+                ...agent.payload,
+              },
+            );
+          }),
+        );
+      }),
+    )
+  ).flat();
 };
 
 export async function startReview(
@@ -1419,9 +1547,20 @@ const verifyFinding = (report: VerifyReport): string[] => {
   return [...gates, ...claims];
 };
 
+// A failed task verify is not a failed stage: the task goes back to build on the same branch while
+// the other tasks keep their progress. The stage is done when the latest run of every task
+// succeeded; an earlier failed attempt of a task is history.
+const verifyReportProblems = (report: VerifyReport): string[] => [
+  ...verifyFinding(report),
+  ...report.dodRows
+    .filter((row) => row.status === 'fail')
+    .map((row) => `DoD row ${row.dodRowId} failed`),
+];
+
 const buildStageDone = async (deps: OrchestratorDeps, stageId: string): Promise<boolean> => {
   const runs = await taskRunsOfStage(deps.db, stageId);
-  return runs.length > 0 && runs.every((run) => run.status === 'succeeded');
+  if (runs.length === 0) return false;
+  return [...latestTaskRuns(runs).values()].every((run) => run.status === 'succeeded');
 };
 
 const legacyStageDone = async (deps: OrchestratorDeps, stage: StageRow): Promise<boolean> => {
@@ -1710,6 +1849,10 @@ async function onTaskStageResult(
     await failStageForJob(deps, job, `the plan no longer contains task ${payload.taskId ?? '(none)'}`);
     return;
   }
+  if (payload.kind === 'verify') {
+    await onTaskVerifyResult(deps, job, stage, intent, task, run, result);
+    return;
+  }
   const rejection = await taskStageRejection(deps, intent.id, payload, payload.taskId, result);
   if (rejection !== null) {
     if (job.attempt < MAX_JOB_ATTEMPTS) {
@@ -1726,10 +1869,10 @@ async function onTaskStageResult(
   if (nextKind !== undefined) {
     const [findings, verify, work] = await Promise.all([
       openFindings(deps, intent.id, REVIEW_ROLE),
-      previousVerify(deps, intent.id),
+      taskVerifyContext(deps, intent.id, task.id),
       buildWork(deps, intent.id),
     ]);
-    nextPayload = await taskStagePayload(deps, task, nextKind, specMd, task.dependsOn, {
+    nextPayload = await taskStagePayload(deps, intent.id, task, nextKind, specMd, task.dependsOn, {
       findings,
       verify,
       previousWork: work.get(task.id) ?? null,
@@ -1765,6 +1908,98 @@ async function onTaskStageResult(
   await startNext(deps, intent.id, 'build', job.id, {
     taskIds: [...new Set(runs.map((row) => row.taskId))],
   });
+}
+
+// The verify stage of a task is the gate that lands the task: a passing report merges the task
+// branch through the runner and finishes the task pipeline, a failing one sends only this task
+// back to build on the same branch. The stage stays open while its other tasks keep working.
+async function onTaskVerifyResult(
+  deps: OrchestratorDeps,
+  job: JobRow,
+  stage: StageRow,
+  intent: IntentRow,
+  task: PlanTask,
+  run: TaskRunRow,
+  result: Record<string, unknown> | undefined,
+): Promise<void> {
+  const report = reportOf(result);
+  if (report === null) {
+    await retryOrBlock(deps, job, 'the verify result has no report');
+    return;
+  }
+  const problems = verifyReportProblems(report);
+  const finished = await finishJob(deps, job, 'succeeded', result, (tx) =>
+    applyVerifyReport(tx, intent.id, report),
+  );
+  if (finished === null) return;
+  const now = deps.now();
+  if (problems.length === 0) {
+    await finishTaskRun(deps.db, run.id, 'succeeded', now);
+    if (!(await buildStageDone(deps, stage.id))) return;
+    if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
+    const runs = await taskRunsOfStage(deps.db, stage.id);
+    await startNext(deps, intent.id, 'build', job.id, {
+      taskIds: [...new Set(runs.map((row) => row.taskId))],
+    });
+    return;
+  }
+  await finishTaskRun(deps.db, run.id, 'failed', now);
+  const reason = `verify of task ${task.id} failed: ${problems.join('; ')}`;
+  if (run.attempt + 1 >= MAX_JOB_ATTEMPTS) {
+    await finishStageRow(deps, intent, stage, 'failed', reason);
+    await cancelStageJobs(deps, intent, stage.id);
+    return;
+  }
+  await reworkTaskAfterVerify(deps, stage, intent, task, run, await verifyContextOf(deps, intent.id, report));
+}
+
+// A task whose verify did not land goes back to build on its own branch: every other task of the
+// stage already merged, and a new round of verifies over the whole plan is exactly what the
+// per-task verify replaced. `resume` keeps the branch the verify judged, so the build sees the
+// failed bytes instead of starting over from the intent branch.
+async function reworkTaskAfterVerify(
+  deps: OrchestratorDeps,
+  stage: StageRow,
+  intent: IntentRow,
+  task: PlanTask,
+  run: TaskRunRow,
+  verify: VerifyContextView | null,
+): Promise<void> {
+  const workflow = workflowForTaskId(task.workflow);
+  const buildKind: StageKind = 'build';
+  const [findings, work, specMd] = await Promise.all([
+    openFindings(deps, intent.id, REVIEW_ROLE),
+    buildWork(deps, intent.id),
+    latestSpecMd(deps, intent.id),
+  ]);
+  const payload = await taskStagePayload(
+    deps,
+    intent.id,
+    task,
+    buildKind,
+    specMd ?? '',
+    task.dependsOn,
+    { findings, verify, previousWork: work.get(task.id) ?? null },
+  );
+  const now = deps.now();
+  const retry = await deps.db.transaction(async (tx) => {
+    const inserted = await insertJob(tx, intent, stage, { ...payload, worktreeMode: 'resume' }, now);
+    await insertTaskRun(
+      tx,
+      intent.id,
+      {
+        taskId: task.id,
+        workflowId: workflow.id,
+        stageKind: buildKind,
+        ordinal: taskWorkflowStages(task.workflow).indexOf(buildKind),
+        attempt: run.attempt + 1,
+        jobId: inserted.id,
+      },
+      now,
+    );
+    return inserted;
+  });
+  publishJob(deps, intent, retry);
 }
 
 async function onReviewResult(
@@ -2002,6 +2237,40 @@ export async function onJobResult(
   const stage = await loadStage(deps.db, job.stageId);
   if (!stage || (stage.status !== 'pending' && stage.status !== 'running')) return;
   if (status !== 'succeeded') {
+    const failedVerify =
+      stage.kind === 'build' && payload.kind === 'verify' && payload.taskId !== undefined
+        ? await taskRunOfJob(deps.db, job.id)
+        : null;
+    if (failedVerify !== null && payload.taskId !== undefined) {
+      const plan = await readPlan(deps.db, intent.id);
+      const task = plan?.tasks.find((item) => item.id === payload.taskId);
+      if (task !== undefined) {
+        // An agent failure or a merge conflict is still a failed verify of this task: rework it
+        // instead of re-running the verify against the same bytes.
+        const lastReport: VerifyContextView = {
+          gates: [],
+          claims: [],
+          dodRows: [],
+          passed: false,
+          note: error === undefined ? `the verify job ${status}` : `the verify job ${status}: ${error}`,
+        };
+        await finishJob(deps, job, 'failed', undefined, (tx) =>
+          finishTaskRun(tx, failedVerify.id, 'failed', deps.now()),
+        );
+        const current = await reload(deps, intent.id);
+        const activeStage = await loadStage(deps.db, stage.id);
+        if (activeStage === null || (activeStage.status !== 'running' && activeStage.status !== 'pending')) {
+          return;
+        }
+        if (failedVerify.attempt + 1 >= MAX_JOB_ATTEMPTS) {
+          await finishStageRow(deps, current, activeStage, 'failed', error ?? `the verify job ${status}`);
+          await cancelStageJobs(deps, current, activeStage.id);
+          return;
+        }
+        await reworkTaskAfterVerify(deps, activeStage, current, task, failedVerify, lastReport);
+        return;
+      }
+    }
     await retryOrBlock(deps, job, error ?? `job ${status}`);
     return;
   }

@@ -8,7 +8,10 @@ export const PlanTaskSchema = z.object({
   dependsOn: z.array(z.string().min(1)).default([]),
   paths: z.array(z.string().min(1)).default([]),
   acceptance: z.array(z.string().min(1)).min(1),
+  // The single-lens form the first plans used. `reviewers` generalises it to several lenses, each
+  // reviewing the task in its own job; an empty list falls back to `reviewLens`.
   reviewLens: z.string().min(1),
+  reviewers: z.array(z.string().min(1)).max(5).optional(),
   stack: z.string().min(1).max(32).optional(),
   workflow: WorkflowIdSchema.optional(),
 });

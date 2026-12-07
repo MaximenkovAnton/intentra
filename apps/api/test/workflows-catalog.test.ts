@@ -40,7 +40,6 @@ describe('workflow catalog', () => {
       'plan',
       'build',
       'review',
-      'verify',
       'accept',
     ]);
     expect(kinds('quick-fix', 'intent')).toEqual([
@@ -49,7 +48,6 @@ describe('workflow catalog', () => {
       'plan',
       'build',
       'review',
-      'verify',
       'accept',
     ]);
     expect(kinds('bugfix', 'intent')).toEqual([
@@ -59,7 +57,6 @@ describe('workflow catalog', () => {
       'plan',
       'build',
       'review',
-      'verify',
       'accept',
     ]);
     expect(kinds('project-setup', 'intent')).toEqual([
@@ -69,7 +66,6 @@ describe('workflow catalog', () => {
       'plan',
       'build',
       'review',
-      'verify',
       'accept',
     ]);
     expect(kinds('research', 'intent')).toEqual(['intake', 'research', 'review', 'accept']);
@@ -84,10 +80,10 @@ describe('workflow catalog', () => {
       'research',
       'docs',
     ]);
-    expect(kinds('feature-delivery', 'task')).toEqual(['build']);
-    expect(kinds('quick-fix', 'task')).toEqual(['build']);
-    expect(kinds('bugfix', 'task')).toEqual(['reproduce', 'build']);
-    expect(kinds('test-authoring', 'task')).toEqual(['tests']);
+    expect(kinds('feature-delivery', 'task')).toEqual(['build', 'verify']);
+    expect(kinds('quick-fix', 'task')).toEqual(['build', 'verify']);
+    expect(kinds('bugfix', 'task')).toEqual(['reproduce', 'build', 'verify']);
+    expect(kinds('test-authoring', 'task')).toEqual(['tests', 'verify']);
     expect(kinds('research', 'task')).toEqual(['research']);
     expect(kinds('docs', 'task')).toEqual(['docs']);
   });
@@ -122,9 +118,9 @@ describe('workflow catalog', () => {
   });
 
   it('returns the stage kinds of a task workflow', () => {
-    expect(taskWorkflowStages('bugfix')).toEqual(['reproduce', 'build']);
-    expect(taskWorkflowStages('test-authoring')).toEqual(['tests']);
-    expect(taskWorkflowStages(undefined)).toEqual(['build']);
+    expect(taskWorkflowStages('bugfix')).toEqual(['reproduce', 'build', 'verify']);
+    expect(taskWorkflowStages('test-authoring')).toEqual(['tests', 'verify']);
+    expect(taskWorkflowStages(undefined)).toEqual(['build', 'verify']);
   });
 
   it('maps each task workflow to its review variant', () => {
@@ -154,7 +150,7 @@ describe('workflow catalog', () => {
       parsed.items
         .find((item) => item.id === 'delivery' && item.scope === 'intent')
         ?.stages.map((stage) => stage.id),
-    ).toEqual(['intake', 'spec', 'spec_critic', 'plan', 'build', 'review', 'verify', 'accept']);
+    ).toEqual(['intake', 'spec', 'spec_critic', 'plan', 'build', 'review', 'accept']);
     for (const item of parsed.items) {
       for (const stage of item.stages) expect(stage.id).toBe(stage.kind);
     }

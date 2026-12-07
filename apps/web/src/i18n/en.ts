@@ -570,6 +570,7 @@ export const en: typeof ru = {
       dependsOn: "Depends on",
       files: "Files",
       reviewLens: "Review lens",
+      reviewers: "Review lenses",
       noValue: "—",
     },
     findings: {
