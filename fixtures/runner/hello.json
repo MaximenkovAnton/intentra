@@ -7,5 +7,6 @@
   "adapters": [{ "id": "dsh", "label": "DSH" }],
   "workspaces": ["/home/intentra/code"],
   "maxConcurrentJobs": 4,
+  "parallelJobs": true,
   "cpuCores": 8
 }

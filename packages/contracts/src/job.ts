@@ -71,12 +71,22 @@ export const SkillCatalogueSchema = z
   );
 export type SkillCatalogue = z.infer<typeof SkillCatalogueSchema>;
 
+// A job with `shared` isolation works directly on the intent branch, as every job did before
+// parallel build tasks existed. `task` isolation gives the job its own branch and worktree off
+// the intent branch and merges it back when the job succeeds; the centre marks it on every stage
+// job it creates, and the runner falls back to `shared` when the field is absent so an old centre
+// keeps working with a new runner.
+export const JobIsolationSchema = z.enum(['shared', 'task']);
+export type JobIsolation = z.infer<typeof JobIsolationSchema>;
+
 export const JobPayloadSchema = z.object({
   kind: StageKindSchema,
   prompt: z.string().min(1),
   context: z.string().default(''),
   limits: JobLimitsSchema.default({ timeoutSeconds: 3600 }),
   taskId: z.string().min(1).max(64).optional(),
+  taskLabel: z.string().min(1).max(64).optional(),
+  isolation: JobIsolationSchema.optional(),
   dependsOn: z.array(z.string().min(1).max(64)).default([]),
   gateCriteria: z.array(z.string().min(1).max(100)).default([]),
   agent: AgentRefSchema.optional(),

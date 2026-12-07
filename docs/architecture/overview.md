@@ -110,6 +110,14 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    per task with the code, document or test review variant of its workflow; a changes pass carries
    its findings, reopens the task workflow of every task whose acceptance covers them and
    re-reviews only those tasks. Verify runs once after review.
+   Every stage job is isolated: the runner checks out the intent branch `intentra/<intent>-task`,
+   creates a job branch `intentra/<intent>-task--<task or stage>` from it in its own worktree, and
+   when the job succeeds merges that branch back into the intent branch and pushes it. The merge
+   commit is the job's commit, and a dependent task starts from the intent branch tip that already
+   contains the merges of its dependencies, so independent tasks of one build run at the same
+   time. A merge conflict fails the job without moving the intent branch and keeps the job
+   worktree for the retry. A runner that does not advertise `parallelJobs` keeps working on the
+   intent branch directly and still gets one job at a time.
    Intent status stays coarse and follows the artifact that moved it: the intake card sets
    `clarifying`, the spec `specified`, the critic `critiqued`, the plan `planned`, the build
    `building`, verify `verifying`, and the stage before acceptance `awaiting_acceptance`.
@@ -120,6 +128,11 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    intent priority first and breaks ties by `createdAt` then `id`, never preempting an offered or
    running job, and the `GET /api/intents` and `GET /api/today` summaries carry the priority and
    the author.
+   The dispatcher keeps up to `maxConcurrentJobs` jobs in flight on one runner connection, but
+   only for a runner that advertises `parallelJobs`: every older runner shares one branch between
+   jobs and stays at one. It never runs two jobs of one intent at the same time when one of them
+   works on the intent branch directly, because that branch can only be checked out once; jobs of
+   different intents have separate branches and run together.
 5. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
    context pack as it is at that stage, and every stage prompt carries the results of the stages
    before it: the writer revises the previous spec against the current findings and may change only

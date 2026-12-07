@@ -110,6 +110,25 @@ fn contract_status(status: &str) -> &str {
     }
 }
 
+/// How a job uses the intent branch. A `Shared` job checks the branch out directly, which is what
+/// every runner did before parallel jobs. A `Task` job gets its own branch and worktree off the
+/// intent branch and merges back when it succeeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Isolation {
+    Shared,
+    Task,
+}
+
+impl Isolation {
+    fn parse(value: Option<&Value>) -> Result<Isolation, String> {
+        match value.and_then(Value::as_str) {
+            None | Some("shared") => Ok(Isolation::Shared),
+            Some("task") => Ok(Isolation::Task),
+            Some(other) => Err(format!("unknown job isolation {other}")),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ExecutorConfig {
     pub roots: Vec<PathBuf>,
@@ -138,6 +157,9 @@ pub struct AcceptedOffer {
     pub workspace: PathBuf,
     pub task: String,
     pub intent_short: String,
+    pub isolation: Isolation,
+    pub work_branch: String,
+    pub integration_branch: Option<String>,
     pub prompt: String,
     pub timeout_seconds: u64,
     pub rework: bool,
@@ -153,6 +175,8 @@ impl std::fmt::Debug for AcceptedOffer {
             .field("workspace", &self.workspace)
             .field("task", &self.task)
             .field("intent_short", &self.intent_short)
+            .field("isolation", &self.isolation)
+            .field("work_branch", &self.work_branch)
             .field("timeout_seconds", &self.timeout_seconds)
             .field("rework", &self.rework)
             .field("skills", &self.skills.len())
@@ -269,6 +293,26 @@ impl JobManager {
             .map(slug)
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| slug(&offer.intent_id));
+        let isolation = Isolation::parse(payload.get("isolation"))?;
+        // The intent branch keeps the name the first job of the intent created; the task label
+        // names the task branch and the commit, so two tasks of one build never share a branch.
+        let label = payload
+            .get("taskLabel")
+            .and_then(Value::as_str)
+            .map(slug)
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| slug(&offer.stage));
+        let (task, work_branch, integration_branch) = match isolation {
+            Isolation::Shared => {
+                let branch = format!("intentra/{}-{}", slug(&intent_short), slug(&task));
+                (task, branch, None)
+            }
+            Isolation::Task => {
+                let integration = format!("intentra/{}-task", slug(&intent_short));
+                let branch = format!("{integration}--{label}");
+                (label, branch, Some(integration))
+            }
+        };
         let prompt = payload
             .get("prompt")
             .and_then(Value::as_str)
@@ -308,6 +352,9 @@ impl JobManager {
             workspace: PathBuf::from(workspace),
             task,
             intent_short,
+            isolation,
+            work_branch,
+            integration_branch,
             prompt,
             timeout_seconds,
             rework,
@@ -367,24 +414,35 @@ impl JobManager {
             status: JobStatus::Running,
             detail: None,
         }));
-        let worktree =
-            match accepted
+        let created = match (accepted.isolation, accepted.integration_branch.as_deref()) {
+            (Isolation::Task, Some(integration)) => {
+                accepted.repo.ensure_branch(integration).and_then(|()| {
+                    accepted.repo.worktree_add(
+                        &offer.job_id,
+                        &accepted.work_branch,
+                        integration,
+                        true,
+                    )
+                })
+            }
+            _ => accepted
                 .repo
-                .worktree_add(&offer.job_id, &accepted.intent_short, &accepted.task)
-            {
-                Ok(worktree) => worktree,
-                Err(error) => {
-                    tracing::warn!(job = %offer.job_id, error = %error, "worktree failed");
-                    emit(RunnerMessage::JobResult(JobResult {
-                        job_id: offer.job_id.clone(),
-                        seq: None,
-                        status: JobResultStatus::Failed,
-                        result: None,
-                        error: Some(error.to_string()),
-                    }));
-                    return;
-                }
-            };
+                .worktree_add(&offer.job_id, &accepted.work_branch, "HEAD", false),
+        };
+        let worktree = match created {
+            Ok(worktree) => worktree,
+            Err(error) => {
+                tracing::warn!(job = %offer.job_id, error = %error, "worktree failed");
+                emit(RunnerMessage::JobResult(JobResult {
+                    job_id: offer.job_id.clone(),
+                    seq: None,
+                    status: JobResultStatus::Failed,
+                    result: None,
+                    error: Some(error.to_string()),
+                }));
+                return;
+            }
+        };
         let evidence_dir = match verify::evidence_dir(&accepted.repo.root, &offer.job_id) {
             Ok(dir) => dir,
             Err(error) => {
@@ -512,13 +570,36 @@ impl JobManager {
         let Some(agent) = result else {
             return Ok(None);
         };
-        let commit = worktree.commit_all(&accepted.task)?;
+        // The agent may commit its own work, so the branch tip, not the result of this call, is
+        // what the job produced.
+        worktree.commit_all(&accepted.task)?;
+        let head = worktree.head()?;
         let diff = worktree.diff_summary(Some(&worktree.base))?;
         let tree_hash = worktree.tree_hash()?;
-        let link = if agent.status == JobResultStatus::Succeeded {
-            worktree.push()?
-        } else {
-            None
+        // An isolated job republishes the intent branch with its work merged in; the merge commit
+        // is what the centre records as the job's commit. A shared job keeps pushing its own
+        // branch, which is the only branch it ever wrote to.
+        let (branch, published, link) = match (agent.status, accepted.integration_branch.as_deref())
+        {
+            (JobResultStatus::Succeeded, Some(integration)) => {
+                match accepted.repo.integrate(
+                    &offer.job_id,
+                    integration,
+                    &worktree.branch,
+                    &accepted.task,
+                )? {
+                    Some(merge) => {
+                        let link = accepted.repo.push_branch(integration)?;
+                        (integration.to_string(), Some(merge), link)
+                    }
+                    None => (integration.to_string(), None, None),
+                }
+            }
+            (JobResultStatus::Succeeded, None) => {
+                let link = worktree.push()?;
+                (worktree.branch.clone(), Some(head), link)
+            }
+            _ => (worktree.branch.clone(), Some(head), None),
         };
         self.mcp
             .registry
@@ -541,16 +622,16 @@ impl JobManager {
             self.mcp.registry.emit(RunnerMessage::JobLink(JobLink {
                 job_id: offer.job_id.clone(),
                 seq: None,
-                branch: Some(worktree.branch.clone()),
-                commit: commit.clone(),
+                branch: Some(branch.clone()),
+                commit: published.clone(),
                 pr_url: Some(url.clone()),
             }));
         }
         let report = self.mcp.registry.take_report(&offer.job_id);
         let mut result = json!({
             "summary": agent.summary,
-            "branch": worktree.branch,
-            "commit": commit,
+            "branch": branch,
+            "commit": published,
             "treeHash": tree_hash,
             "diffSummary": diff,
             "link": link,
@@ -831,6 +912,126 @@ mod tests {
             worktree.join("agent-output.txt").is_file(),
             "the agent's work was deleted"
         );
+    }
+
+    fn git_output(root: &std::path::Path, args: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).to_string()
+    }
+
+    fn messages_of(receiver: &mut tokio::sync::mpsc::Receiver<RunnerMessage>) -> Vec<Value> {
+        let mut messages = Vec::new();
+        while let Ok(message) = receiver.try_recv() {
+            messages.push(serde_json::to_value(message).unwrap());
+        }
+        messages
+    }
+
+    #[tokio::test]
+    async fn an_isolated_job_merges_its_branch_into_the_intent_branch() {
+        let (_dir, jobs) = manager(2).await;
+        let offer = offer(
+            "job-1",
+            "mock",
+            json!({"projectKey": "p", "isolation": "task", "taskLabel": "api"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        assert_eq!(accepted.isolation, Isolation::Task);
+        assert_eq!(accepted.work_branch, "intentra/intent-1-task--api");
+        assert_eq!(
+            accepted.integration_branch.as_deref(),
+            Some("intentra/intent-1-task")
+        );
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(64);
+        jobs.mcp.registry.set_outbox(sender);
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        jobs.run_job(offer, accepted.clone(), cancel_rx).await;
+
+        let messages = messages_of(&mut receiver);
+        let result = messages
+            .iter()
+            .find(|message| message["type"] == "job.result")
+            .unwrap();
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], "intentra/intent-1-task");
+        assert!(result["result"]["commit"].as_str().is_some(), "{result}");
+
+        let merged = git_output(
+            &accepted.repo.root,
+            &["show", "intentra/intent-1-task:agent-output.txt"],
+        );
+        assert!(merged.contains("intent-1"), "{merged}");
+        let listed = git_output(&accepted.repo.root, &["worktree", "list"]);
+        assert!(!listed.contains("job-1"), "the job worktree was kept");
+    }
+
+    #[tokio::test]
+    async fn a_shared_job_keeps_the_legacy_branch() {
+        let (_dir, jobs) = manager(2).await;
+        let accepted = jobs
+            .accept(&offer(
+                "job-1",
+                "mock",
+                json!({"projectKey": "p"}),
+                &lease(),
+            ))
+            .unwrap();
+        assert_eq!(accepted.isolation, Isolation::Shared);
+        assert_eq!(accepted.work_branch, "intentra/intent-1-task");
+        assert!(accepted.integration_branch.is_none());
+    }
+
+    #[tokio::test]
+    async fn isolated_jobs_of_different_intents_run_together_and_merge() {
+        let (_dir, jobs) = manager(2).await;
+        let offer_for = |job_id: &str, intent_id: &str, task: &str| JobOffer {
+            job_id: job_id.to_string(),
+            intent_id: intent_id.to_string(),
+            stage: "build".to_string(),
+            runtime: "mock".to_string(),
+            payload: json!({"projectKey": "p", "isolation": "task", "taskLabel": task}),
+            lease_until: lease(),
+        };
+        let first = offer_for("job-a", "intent-a", "api");
+        let second = offer_for("job-b", "intent-b", "web");
+        let first_accepted = jobs.accept(&first).unwrap();
+        let second_accepted = jobs.accept(&second).unwrap();
+        jobs.spawn(first, first_accepted.clone());
+        jobs.spawn(second, second_accepted.clone());
+
+        for _ in 0..300 {
+            if jobs.active_jobs() == 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(jobs.active_jobs(), 0, "the jobs did not finish");
+
+        for (repo, branch, marker) in [
+            (
+                &first_accepted.repo.root,
+                "intentra/intent-a-task",
+                "intent-a",
+            ),
+            (
+                &second_accepted.repo.root,
+                "intentra/intent-b-task",
+                "intent-b",
+            ),
+        ] {
+            let merged = git_output(repo, &["show", &format!("{branch}:agent-output.txt")]);
+            assert!(merged.contains(marker), "{branch}: {merged}");
+        }
     }
 
     fn catalogue() -> Vec<SkillMaterial> {

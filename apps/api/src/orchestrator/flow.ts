@@ -130,11 +130,14 @@ const ORCHESTRATOR: Actor = { kind: 'system', id: 'orchestrator' };
 // that the stage blocks and a human resume reopens the grill with the same questions.
 const INTAKE_QUESTION_ATTEMPTS = 3;
 
+// Every stage job gets its own worktree and branch off the intent branch, and the runner merges a
+// successful job back; two tasks of one build then run at the same time without sharing a branch.
 const payloadOf = (kind: StageKind, prompt: string, extra: Partial<JobPayload> = {}): JobPayload => ({
   kind,
   prompt,
   context: '',
   limits: { timeoutSeconds: 3600 },
+  isolation: 'task',
   dependsOn: [],
   gateCriteria: [],
   ...extra,
@@ -905,7 +908,7 @@ const taskStagePayload = async (
       ...context,
       agentSection: agent.agentSection,
     }),
-    { taskId: task.id, dependsOn: [...dependsOn], ...agent.payload },
+    { taskId: task.id, taskLabel: task.id, dependsOn: [...dependsOn], ...agent.payload },
   );
 };
 
@@ -1055,6 +1058,7 @@ const reviewPayloads = async (
         }),
         {
           taskId: task.id,
+          taskLabel: task.id,
           ...agent.payload,
         },
       );

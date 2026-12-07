@@ -26,7 +26,7 @@ import { onBuildDiff, onJobResult, onJobSpec } from './flow.js';
 import { REVIEW_ROLE } from './stages.js';
 
 export interface IngestControl {
-  setActiveJob(jobId: string | null): void;
+  setJobActive(jobId: string, active: boolean): void;
   dispatch(): Promise<void>;
   answer(answer: JobAnswer): void;
 }
@@ -90,7 +90,7 @@ export async function handleRunnerMessage(
     case 'job.accept': {
       const job = await loadJob(deps.db, message.jobId, runnerId);
       const running = await markJobRunning(deps, job.id, runnerId, deps.now());
-      if (running) control.setActiveJob(running.id);
+      if (running) control.setJobActive(running.id, true);
       return;
     }
     case 'job.heartbeat': {
@@ -103,14 +103,14 @@ export async function handleRunnerMessage(
       if (message.usage) await mergeJobUsage(deps, job.id, message.usage);
       if (message.status === 'running') {
         const running = await markJobRunning(deps, job.id, runnerId, deps.now());
-        if (running) control.setActiveJob(running.id);
+        if (running) control.setJobActive(running.id, true);
         await finishSeq(deps, job, message.seq);
         return;
       }
       // The runner reported a terminal status, so it owns no running job any more: free the
       // connection before the flow possibly requeues the job, or a retry would find the session
       // busy and the job would wait forever.
-      control.setActiveJob(null);
+      control.setJobActive(job.id, false);
       await onJobResult(deps, job, message.status, undefined, message.detail);
       await finishSeq(deps, job, message.seq);
       await control.dispatch();
@@ -216,7 +216,7 @@ export async function handleRunnerMessage(
       const status: JobResultStatus = message.status;
       // Free the connection first for the same reason as `job.status`: a requeued result must
       // not leave the session claimed by a job that no longer runs.
-      control.setActiveJob(null);
+      control.setJobActive(job.id, false);
       await onJobResult(deps, job, status, message.result, message.error);
       await finishSeq(deps, job, seq);
       await control.dispatch();

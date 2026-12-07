@@ -166,6 +166,11 @@ provider = "deepseek-official"
 model = "deepseek-flash"
 ```
 
+`max_concurrent_jobs` bounds how many jobs the runner works on at once. The centre fills it up to
+that number when the runner advertises the isolation capability, and every job runs in its own
+worktree and branch, so independent build tasks and review lenses overlap. Keep it at 1 when the
+machine cannot host several agent sessions at the same time.
+
 The model credential stays on the runner. Two routes work:
 
 - `provider = "deepseek-official"` with `INTENTRA_MODEL_API_KEY` exported in the

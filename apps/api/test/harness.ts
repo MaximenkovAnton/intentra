@@ -139,10 +139,39 @@ export async function createHarness(
   };
 }
 
+const RESET_ATTEMPTS = 6;
+
+// A background flow, for example a notification delivery, can still run when the next test
+// truncates the tables. Postgres then reports a deadlock, a lock timeout or a statement timeout.
+// Retry the reset: the previous test already finished, and failing the next one hides the real
+// result.
+const transientReset = (error: unknown): boolean => {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current !== null && typeof current === 'object'; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (code === '40P01' || code === '55P03' || code === '57014') return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+};
+
 export async function resetDatabase(db: Database): Promise<void> {
-  await db.execute(
-    sql`DO $$ DECLARE r record; BEGIN FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP EXECUTE 'TRUNCATE TABLE ' || quote_ident(r.tablename) || ' RESTART IDENTITY CASCADE'; END LOOP; END $$;`,
-  );
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await db.transaction(async (tx) => {
+        // A lock wait past two seconds means a background transaction still holds a table; give
+        // up on this attempt instead of spending the whole statement timeout on it.
+        await tx.execute(sql`set local lock_timeout = '2s'`);
+        await tx.execute(
+          sql`DO $$ DECLARE r record; BEGIN FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP EXECUTE 'TRUNCATE TABLE ' || quote_ident(r.tablename) || ' RESTART IDENTITY CASCADE'; END LOOP; END $$;`,
+        );
+      });
+      return;
+    } catch (error) {
+      if (attempt >= RESET_ATTEMPTS || !transientReset(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+    }
+  }
 }
 
 export async function waitForLockWaiters(client: PoolClient, expected: number): Promise<void> {
