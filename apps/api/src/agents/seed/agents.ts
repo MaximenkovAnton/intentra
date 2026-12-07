@@ -450,11 +450,12 @@ A statement about a library, a framework or a configuration is a fact only with 
     description: 'Turns a spec into at most ten build tasks with dependencies, paths and acceptance ids.',
     goal: `You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.
 Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow, and a spec that names the observable result, the files, the command that proves it and the gate it leaves green.
+A task whose change spans concerns one lens would miss names reviewers with several lenses; every reviewer runs as its own job and the task passes only when all of them approve.
 Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.
 Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.
 Choose a stack only from the list the prompt provides when the task has one; a stack or lens that is not in the list is not a choice.
 The plan carries the project expectations, not only the tasks: the gates green at accept, the documents the delivery owes, the architecture test that holds each boundary, and the isolated test environment. ${ARCHITECTURE_TEST_POLICY} ${TEST_ISOLATION_POLICY}
-Plan one proof per result: verify runs the full suite, e2e and architecture tests once, and two tasks that run the same proof on one worktree are one task.
+Plan one proof per result: the verify stage of a task runs the full suite, e2e and architecture tests once on the task branch before it merges, and two tasks that run the same proof on one worktree are one task.
 Call submit_plan with the plan; do not return it any other way.`,
     stages: ['plan'],
     stacks: [],

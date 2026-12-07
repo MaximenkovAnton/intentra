@@ -272,18 +272,30 @@ export async function enqueueJob(
   return job;
 }
 
+// A stage journals every attempt of a task pipeline: build, verify, a failed verify and its build
+// retry. The latest run per task is the state of that task now, and an earlier failed attempt is
+// history rather than a reason to keep the stage open or to hold a dependent task back.
+export function latestTaskRuns(runs: readonly TaskRunRow[]): Map<string, TaskRunRow> {
+  const latest = new Map<string, TaskRunRow>();
+  for (const run of runs) {
+    const previous = latest.get(run.taskId);
+    if (
+      previous === undefined ||
+      previous.createdAt < run.createdAt ||
+      (previous.createdAt.getTime() === run.createdAt.getTime() && previous.id < run.id)
+    ) {
+      latest.set(run.taskId, run);
+    }
+  }
+  return latest;
+}
+
 async function isTaskReady(deps: OrchestratorDeps, job: JobRow, payload: JobPayload): Promise<boolean> {
   if (payload.taskId === undefined || payload.dependsOn.length === 0 || job.stageId === null) return true;
-  const runs = await taskRunsOfStage(deps.db, job.stageId);
-  const byTask = new Map<string, TaskRunRow[]>();
-  for (const run of runs) {
-    const group = byTask.get(run.taskId);
-    if (group === undefined) byTask.set(run.taskId, [run]);
-    else group.push(run);
-  }
+  const latest = latestTaskRuns(await taskRunsOfStage(deps.db, job.stageId));
   return payload.dependsOn.every((taskId) => {
-    const group = byTask.get(taskId);
-    return group === undefined || group.every((run) => run.status === 'succeeded');
+    const run = latest.get(taskId);
+    return run === undefined || run.status === 'succeeded';
   });
 }
 

@@ -203,6 +203,18 @@ describe('plan validation', () => {
       plan: planOf(task({ id: 'api', acceptance: ['AC-1', 'AC-2', 'AC-7'] })),
       expected: { class: 'contradiction' as const, requirement: /unknown criterion "AC-7"/, acId: 'AC-7' },
     },
+    {
+      name: 'a repeated reviewer lens',
+      plan: planOf(
+        task({ id: 'api', acceptance: ['AC-1', 'AC-2'], reviewers: ['code-reviewer', 'code-reviewer'] }),
+      ),
+      expected: { class: 'contradiction' as const, requirement: /names the same reviewer lens twice/ },
+    },
+    {
+      name: 'an empty reviewer lens',
+      plan: planOf(task({ id: 'api', acceptance: ['AC-1', 'AC-2'], reviewers: [''] })),
+      expected: { class: 'ambiguous' as const, requirement: /names an empty reviewer lens/ },
+    },
   ])('reports $name', ({ plan, expected }) => {
     expect(planFindings(plan)).toEqual(
       expect.arrayContaining([
@@ -220,6 +232,17 @@ describe('plan validation', () => {
     const plan = planOf(
       task({ id: 'api', acceptance: ['AC-1'] }),
       task({ id: 'fix', acceptance: ['AC-2'], workflow: 'bugfix' }),
+    );
+    expect(planFindings(plan)).toEqual([]);
+  });
+
+  it('accepts several reviewer lenses on one task', () => {
+    const plan = planOf(
+      task({
+        id: 'api',
+        acceptance: ['AC-1', 'AC-2'],
+        reviewers: ['code-reviewer', 'test-reviewer'],
+      }),
     );
     expect(planFindings(plan)).toEqual([]);
   });

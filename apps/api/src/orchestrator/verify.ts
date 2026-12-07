@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   VerifyReportSchema,
   type DropIntentInput,
@@ -19,11 +19,12 @@ import {
 import { HttpError } from '../errors.js';
 import { resolveDecision } from '../intents/decisions.js';
 import { resetAcceptance } from '../intents/acceptance.js';
-import { transitionIntent, type Actor } from '../intents/service.js';
+import { readPlan, transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
 import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
+import { taskWorkflowStages } from '../workflows/catalog.js';
 import {
   cancelActiveWork,
   carryOpenFindings,
@@ -64,6 +65,50 @@ export async function openBlockingFindings(db: Database, intentId: string): Prom
   return rows.map((row) => row.id);
 }
 
+export interface TaskVerifyEntry {
+  readonly job: JobRow;
+  readonly report: VerifyReport | null;
+}
+
+// The verify stage runs inside each task pipeline, so every task carries its own report on the
+// verify job of that task; the latest job per task is the one that decided its merge.
+export async function latestTaskVerifyReports(
+  db: Database,
+  intentId: string,
+): Promise<Map<string, TaskVerifyEntry>> {
+  const rows = await db
+    .select({ job: jobs })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.intentId, intentId),
+        sql`${jobs.payload}->>'kind' = 'verify'`,
+        sql`${jobs.payload}->>'taskId' IS NOT NULL`,
+      ),
+    )
+    .orderBy(desc(jobs.createdAt), desc(jobs.id));
+  const byTask = new Map<string, TaskVerifyEntry>();
+  for (const row of rows) {
+    const taskId = typeof row.job.payload.taskId === 'string' ? row.job.payload.taskId : null;
+    if (taskId === null || byTask.has(taskId)) continue;
+    const candidate = row.job.result === null ? undefined : (row.job.result.report ?? row.job.result);
+    const parsed = VerifyReportSchema.safeParse(candidate);
+    byTask.set(taskId, { job: row.job, report: parsed.success ? parsed.data : null });
+  }
+  return byTask;
+}
+
+const verifyReportProblems = (report: VerifyReport): string[] => [
+  ...report.gates.filter((gate) => gate.status === 'fail').map((gate) => `gate ${gate.criterion} failed`),
+  ...report.claims
+    .filter((claim) => claim.status === 'contradicted')
+    .map((claim) => `claim contradicted: ${claim.statement}`),
+  ...report.dodRows.filter((row) => row.status === 'fail').map((row) => `DoD row ${row.dodRowId} failed`),
+];
+
+// An intent whose plan tasks have a verify stage is acceptable only when every one of those tasks
+// has a passing verify report. An intent built before the per-task verify has no such jobs, so the
+// single intent-level verify stays the fallback for it.
 export async function assertAcceptable(
   db: Database,
   intent: IntentRow,
@@ -74,6 +119,40 @@ export async function assertAcceptable(
   const blocking = await openBlockingFindings(db, intent.id);
   if (blocking.length > 0) {
     throw new HttpError('CONFLICT', 'Accept is blocked by open blocking findings', { findingIds: blocking });
+  }
+  const plan = await readPlan(db, intent.id);
+  const required = (plan?.tasks ?? []).filter((task) =>
+    taskWorkflowStages(task.workflow).includes('verify'),
+  );
+  const taskVerifies = await latestTaskVerifyReports(db, intent.id);
+  if (required.length > 0 && taskVerifies.size > 0) {
+    const failures: { readonly taskId: string; readonly problems: readonly string[] }[] = [];
+    for (const task of required) {
+      const entry = taskVerifies.get(task.id);
+      if (entry === undefined) {
+        failures.push({ taskId: task.id, problems: ['no verify report'] });
+        continue;
+      }
+      if (entry.report === null) {
+        failures.push({ taskId: task.id, problems: ['the verify returned no report'] });
+        continue;
+      }
+      const problems = verifyReportProblems(entry.report);
+      if (problems.length > 0) {
+        failures.push({ taskId: task.id, problems });
+      } else if (entry.job.status !== 'succeeded') {
+        failures.push({ taskId: task.id, problems: [`the verify job is ${entry.job.status}`] });
+      }
+    }
+    if (failures.length > 0) {
+      throw new HttpError('CONFLICT', 'Accept is blocked by a failed task verify', {
+        tasks: failures.map((failure) => failure.taskId),
+        problems: failures.map((failure) => ({ taskId: failure.taskId, problems: failure.problems })),
+      });
+    }
+    const entries = [...taskVerifies.values()];
+    const latest = entries.reduce((left, right) => (left.job.createdAt > right.job.createdAt ? left : right));
+    return { job: latest.job };
   }
   const verify = await latestVerifyJob(db, intent.id);
   if (!verify) return { job: null };

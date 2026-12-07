@@ -278,7 +278,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
       'Choose stack only from this list: infra, java, kotlin, node, react, rust, typescript.',
     );
     expect(prompt).toContain(
-      'Choose reviewLens only from this list: code-reviewer, concurrency-reviewer, qa-expert, security-auditor, test-reviewer.',
+      'Choose reviewLens and reviewers only from this list: code-reviewer, concurrency-reviewer, qa-expert, security-auditor, test-reviewer.',
     );
     expect(prompt).toContain('"stack":"react"');
     expect(PlanSchema.safeParse({ tasks: [{ ...REACT_TASK, stack: 'angular' }] }).success).toBe(true);

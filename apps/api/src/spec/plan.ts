@@ -81,6 +81,21 @@ export function validatePlan(plan: Plan, acIds: ReadonlySet<string>): readonly F
         }),
       );
     }
+    const reviewers = task.reviewers ?? [];
+    if (new Set(reviewers).size !== reviewers.length) {
+      findings.push(
+        finding('contradiction', `Plan task "${task.id}" names the same reviewer lens twice`, {
+          requiredChange: 'Name every reviewer lens once',
+        }),
+      );
+    }
+    if (reviewers.some((lens) => lens.trim() === '')) {
+      findings.push(
+        finding('ambiguous', `Plan task "${task.id}" names an empty reviewer lens`, {
+          requiredChange: 'Name a review lens from the catalogue or drop the entry',
+        }),
+      );
+    }
     if (task.workflow !== undefined) {
       try {
         workflowForTaskId(task.workflow);

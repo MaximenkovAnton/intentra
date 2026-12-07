@@ -10,7 +10,7 @@ import { cardLines } from '../prompts/templates.js';
 import { TASK_WORKFLOWS } from '../workflows/catalog.js';
 
 export const BUILD_VERIFICATION_POLICY = [
-  'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: they run once at the verify stage. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.',
+  'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: the verify stage of this task runs them on its branch before it merges. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.',
   LONG_OUTPUT_POLICY,
   ONE_PROOF_POLICY,
   TEST_ISOLATION_POLICY,
@@ -99,6 +99,7 @@ export type ReviewVariant = 'code' | 'document' | 'test';
 
 export interface ReviewPromptOptions {
   readonly agentSection?: string;
+  readonly lens?: string;
   readonly findings?: readonly FindingView[];
   readonly verify?: VerifyContextView | null;
   readonly links?: readonly BuildLinkView[];
@@ -107,6 +108,7 @@ export interface ReviewPromptOptions {
 
 export interface VerifyPromptOptions {
   readonly agentSection?: string;
+  readonly task?: { readonly id: string; readonly title: string };
   readonly changedFiles?: readonly ChangedFileView[];
   readonly links?: readonly BuildLinkView[];
   readonly verdicts?: readonly ReviewVerdictView[];
@@ -139,6 +141,13 @@ export interface DocumentReviewPromptOptions {
 
 const choiceList = (values: readonly string[], fallback: string): string =>
   values.length === 0 ? fallback : values.join(', ');
+
+// A task may name several review lenses; each reviews the task in its own job. The single-lens
+// form is what plans written before reviewers used, and an empty list falls back to it.
+export const taskReviewers = (task: PlanTask): readonly string[] => {
+  const lenses = [...new Set((task.reviewers ?? []).filter((lens) => lens !== ''))];
+  return lenses.length === 0 ? [task.reviewLens] : lenses;
+};
 
 const findingLine = (finding: FindingView): string => {
   const ac = finding.acId === undefined || finding.acId === null ? '' : `${finding.acId}: `;
@@ -196,16 +205,17 @@ export function planPrompt(
   const lines = [
     'You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.',
     'Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow, and a spec that states the observable result, the files it may touch, the command that proves it and the gate it must leave green.',
+    'A task whose change spans concerns one lens would miss names `reviewers` with several lenses; every reviewer runs as its own job and the task passes only when all of them approve. `reviewLens` still holds the first lens.',
     `Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.`,
     'Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.',
     `Choose stack only from this list: ${choiceList(options.stacks ?? [], '(none — omit stack)')}.`,
-    `Choose reviewLens only from this list: ${choiceList(options.lenses ?? [], '(none — use general-purpose)')}.`,
+    `Choose reviewLens and reviewers only from this list: ${choiceList(options.lenses ?? [], '(none — use general-purpose)')}.`,
     '',
     '## Project expectations',
     'The plan carries the project expectations, not only the tasks: the gates that must be green at accept (build, tests, lint, format and the architecture tests), the documents the delivery owes (a date-named ADR, docs/architecture/, docs/capabilities/, AGENTS.md), the architecture test that holds each boundary the change touches, and the isolated environment the tests need.',
     'Every task spec names the part it owns: the observable result, the files it may touch, the command that proves it, the gate it must leave green, the documents it updates, and how its tests isolate themselves. A task without that is not executable.',
     'Route a document the delivering task can ship inside that task; plan a separate docs task only when the documents need their own diff or their own reviewer.',
-    'Plan one proof per result: the verify stage runs the full suite, e2e and architecture tests once, and a build task runs only the linter and the tests its change touches. Two tasks that run the same proof on the same worktree are one task.',
+    'Plan one proof per result: the verify stage of a task runs the full suite, e2e and architecture tests once on the task branch before it merges, and a build task runs only the linter and the tests its change touches. Two tasks that run the same proof on the same worktree are one task.',
     '',
     `## Acceptance criteria\n${acIds.map((acId) => `- ${acId}`).join('\n')}`,
   ];
@@ -234,7 +244,7 @@ export function planPrompt(
     '',
     'Call submit_plan with the plan; do not return it any other way.',
     '',
-    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer","workflow":"feature-delivery"}]}}',
+    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer","reviewers":["code-reviewer","test-reviewer"],"workflow":"feature-delivery"}]}}',
   );
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
@@ -259,7 +269,7 @@ export function buildPrompt(
     '',
     `## Acceptance criteria\n${task.acceptance.map((acId) => `- ${acId}`).join('\n')}`,
     '',
-    `## Review lens\n${task.reviewLens}`,
+    `## Review lenses\n${taskReviewers(task).map((lens) => `- ${lens}`).join('\n')}`,
   ];
   if ((options.findings ?? []).length > 0) {
     lines.push(
@@ -310,8 +320,9 @@ export function reviewPrompt(
       : options.variant === 'test'
         ? 'Review the committed tests against the task and its AC.'
         : 'Review the change against the task and its AC.';
+  const lens = options.lens ?? task.reviewLens;
   const lines = [
-    `You are the review lens "${task.reviewLens}" for Intentra. ${opening}`,
+    `You are the review lens "${lens}" for Intentra. ${opening}`,
     'The build stage runs only the linter and the tests its change touches: do not re-run the full suite here, it runs once at the verify stage.',
     LONG_OUTPUT_POLICY,
     'Judge the project expectations: a change that adds a module, a port, an adapter or a dependency direction without the architecture test that fails on the wrong import is a blocking finding, and so is an ADR, architecture document or capability row the task spec named that the diff does not carry.',
@@ -450,6 +461,13 @@ export function verifyPrompt(
   options: VerifyPromptOptions = {},
 ): string {
   const lines = [
+    ...(options.task === undefined
+      ? []
+      : [
+          `Verify build task ${options.task.id} ("${options.task.title}") on its own branch. The branch holds only this task's work; the intent branch does not have it until this verify passes.`,
+          'A failed gate, claim or DoD row sends this task alone back to build; the other tasks of the intent keep their merged work.',
+          '',
+        ]),
     'Run the project gates, the full unit and integration suite, e2e and architecture tests in the worktree, then call submit_report with:',
     '{"gates":[{"criterion":"build","status":"pass","durationMs":0,"exitCode":0}],"claims":[{"statement":"...","status":"fresh"}],"dodRows":[{"dodRowId":"...","status":"pass"}]}',
     'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
