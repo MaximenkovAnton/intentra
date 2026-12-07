@@ -5003,6 +5003,7 @@ export interface paths {
                                 paths: string[];
                                 acceptance: string[];
                                 reviewLens: string;
+                                reviewers?: string[];
                                 stack?: string;
                                 workflow?: string;
                             }[];
@@ -9117,6 +9118,7 @@ export interface components {
                 paths: string[];
                 acceptance: string[];
                 reviewLens: string;
+                reviewers?: string[];
                 stack?: string;
                 workflow?: string;
             }[];
@@ -9131,6 +9133,7 @@ export interface components {
             paths: string[];
             acceptance: string[];
             reviewLens: string;
+            reviewers?: string[];
             stack?: string;
             workflow?: string;
         };
