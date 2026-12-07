@@ -90,6 +90,16 @@ impl Drop for Profile {
     }
 }
 
+// The `intentra` binary keeps the daemon commands under `daemon`; the `intentra-runner` alias
+// inserts that word itself, so the MCP subcommand path depends on the invoked binary name.
+fn runner_program(runner_binary: &Path) -> &str {
+    runner_binary
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(|name| name.strip_suffix(".exe").unwrap_or(name))
+        .unwrap_or_default()
+}
+
 fn write_profile(
     config: &DshConfig,
     spec: &JobSpec,
@@ -110,7 +120,18 @@ fn write_profile(
     let provider = json!(config.provider).to_string();
     let model = json!(config.model).to_string();
     let command = json!(runner_binary.display().to_string()).to_string();
-    let args = json!(["mcp", "--job", spec.id, "--socket", spec.tools.socket]).to_string();
+    let mut argv: Vec<&str> = Vec::new();
+    if runner_program(runner_binary) == "intentra" {
+        argv.push("daemon");
+    }
+    argv.extend([
+        "mcp",
+        "--job",
+        spec.id.as_str(),
+        "--socket",
+        spec.tools.socket.as_str(),
+    ]);
+    let args = json!(argv).to_string();
     let patch = [
         "- id: llm-deepseek".to_string(),
         "  config:".to_string(),
@@ -927,13 +948,30 @@ mod tests {
         );
         assert!(patch.contains("provider: \"deepseek-official\""), "{patch}");
         assert!(patch.contains("model: \"deepseek-flash\""), "{patch}");
-        assert!(patch.contains(r#""mcp","--job","job-1""#), "{patch}");
+        assert!(
+            patch.contains(r#"args: ["mcp","--job","job-1","--socket","127.0.0.1:4555"]"#),
+            "{patch}"
+        );
         assert!(!patch.contains("job-token-value"), "{patch}");
         let package = std::fs::read_to_string(profile.dir.join("package.json")).unwrap();
         assert!(package.contains("@deepseek-ai/dsh-sdk-app"), "{package}");
         assert_eq!(
             std::fs::read_to_string(profile.dir.join("cordis.yml")).unwrap(),
             "[]\n"
+        );
+    }
+
+    #[test]
+    fn the_intentra_binary_gets_the_daemon_mcp_subcommand() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let config = config(home.path(), PathBuf::from("dsh"));
+        let spec = spec(work.path().to_path_buf());
+        let profile = write_profile(&config, &spec, Path::new("/usr/local/bin/intentra")).unwrap();
+        let patch = std::fs::read_to_string(profile.dir.join("cordis.patch.yml")).unwrap();
+        assert!(
+            patch.contains(r#"args: ["daemon","mcp","--job","job-1","--socket","127.0.0.1:4555"]"#),
+            "{patch}"
         );
     }
 
