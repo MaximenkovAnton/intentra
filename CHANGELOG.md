@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
 ### Added
 
 - Parallel intent tasks: the centre marks every stage job with `isolation: "task"`, and the runner
@@ -195,7 +197,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace version is now `0.2.0`; `intentra-runner --version` and the `hello` message report it.
 
-[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.4.0...v0.5.0
