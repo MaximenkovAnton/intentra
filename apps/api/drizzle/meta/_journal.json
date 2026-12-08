@@ -99,6 +99,13 @@
       "when": 1796505239913,
       "tag": "0013_third_lightspeed",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796717180175,
+      "tag": "0014_glorious_grandmaster",
+      "breakpoints": true
     }
   ]
 }

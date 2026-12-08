@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const READ_MODELS = join(REPO_ROOT, 'apps/api/src/read-models');
+const STUDY = join(REPO_ROOT, 'apps/api/src/study');
 const NOTIFICATIONS = join(REPO_ROOT, 'apps/api/src/notifications');
 const CHANNELS = join(REPO_ROOT, 'apps/api/src/channels');
 const CONTRACTS = join(REPO_ROOT, 'packages/contracts/src');
@@ -61,6 +62,20 @@ describe('module boundaries', () => {
       (source) => source.text.includes('@intentra/api') || source.text.includes('../../../apps'),
     );
     expect(appImports.map((source) => source.path)).toEqual([]);
+  });
+
+  it('keeps Fastify and routes out of the study module and contracts independent of apps', async () => {
+    const study = await readSources(STUDY);
+    const contracts = await readSources(CONTRACTS);
+    // A scan over zero files would pass vacuously, so pin the module sets.
+    expect(study.length).toBeGreaterThanOrEqual(1);
+    expect(contracts.length).toBeGreaterThan(10);
+
+    const offenders = study.filter(
+      (source) => source.text.includes("from 'fastify'") || source.text.includes('routes/'),
+    );
+    expect(offenders.map((source) => source.path)).toEqual([]);
+    expect(findAppImports(contracts)).toEqual([]);
   });
 
   it('keeps Fastify out of the notification services', async () => {
