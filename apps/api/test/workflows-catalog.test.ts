@@ -25,13 +25,14 @@ const codeOf = (run: () => unknown): string => {
 };
 
 describe('workflow catalog', () => {
-  it('lists the five intent workflows and their stages', () => {
+  it('lists the six intent workflows and their stages', () => {
     expect(INTENT_WORKFLOWS.map((item) => item.id)).toEqual([
       'delivery',
       'quick-fix',
       'bugfix',
       'project-setup',
       'research',
+      'study',
     ]);
     expect(kinds('delivery', 'intent')).toEqual([
       'intake',
@@ -69,6 +70,7 @@ describe('workflow catalog', () => {
       'accept',
     ]);
     expect(kinds('research', 'intent')).toEqual(['intake', 'research', 'review', 'accept']);
+    expect(kinds('study', 'intent')).toEqual(['research', 'review', 'accept']);
   });
 
   it('lists the six task workflows and their stages', () => {
@@ -90,6 +92,7 @@ describe('workflow catalog', () => {
 
   it('returns a workflow by id and scope and rejects the other scope', () => {
     expect(workflowById('delivery', 'intent').id).toBe('delivery');
+    expect(workflowById('study', 'intent').id).toBe('study');
     expect(workflowById('feature-delivery', 'task').id).toBe('feature-delivery');
     expect(workflowById('quick-fix', 'intent').stages.map((stage) => stage.kind)).not.toEqual(
       workflowById('quick-fix', 'task').stages.map((stage) => stage.kind),
@@ -105,6 +108,12 @@ describe('workflow catalog', () => {
     expect(workflowForIntentKind('bugfix').id).toBe('bugfix');
     expect(workflowForIntentKind('quick-fix').id).toBe('quick-fix');
     expect(workflowForIntentKind('research').id).toBe('research');
+    expect(workflowForIntentKind('research').stages.map((stage) => stage.kind)).toEqual([
+      'intake',
+      'research',
+      'review',
+      'accept',
+    ]);
     expect(workflowForIntentKind('project-setup').id).toBe('project-setup');
     expect(codeOf(() => workflowForIntentKind('epic'))).toBe('WORKFLOW_NOT_FOUND');
   });
@@ -145,7 +154,7 @@ describe('workflow catalog', () => {
 
   it('parses every catalog workflow through the wire schema', () => {
     const parsed = WorkflowListSchema.parse({ items: WORKFLOWS });
-    expect(parsed.items).toHaveLength(11);
+    expect(parsed.items).toHaveLength(12);
     expect(
       parsed.items
         .find((item) => item.id === 'delivery' && item.scope === 'intent')

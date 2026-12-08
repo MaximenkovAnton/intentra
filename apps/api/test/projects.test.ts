@@ -144,6 +144,61 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     expect(response.json()).toMatchObject({ code: 'VALIDATION' });
   });
 
+  it('stores the project source set and resolves it for the memory page', async () => {
+    const { cookie } = await sessionFor();
+    const created = await harness.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: cookie,
+      payload: { key: 'acme', name: 'Acme', repoUrl: 'https://example.com/acme.git' },
+    });
+    expect(created.statusCode).toBe(201);
+
+    const whole = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/memory/sources',
+      headers: cookie,
+    });
+    expect(whole.statusCode).toBe(200);
+    expect(whole.json()).toEqual({ mode: 'whole', paths: [] });
+
+    const saved = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/memory/sources',
+      headers: cookie,
+      payload: { paths: ['src', 'docs/'] },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ mode: 'paths', paths: ['docs', 'src'] });
+
+    const [row] = await harness.db.select().from(projects).where(eq(projects.key, 'acme'));
+    expect(row?.sourcePaths).toEqual(['docs', 'src']);
+
+    const reread = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/memory/sources',
+      headers: cookie,
+    });
+    expect(reread.json()).toEqual({ mode: 'paths', paths: ['docs', 'src'] });
+
+    const reset = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/memory/sources',
+      headers: cookie,
+      payload: { paths: null },
+    });
+    expect(reset.json()).toEqual({ mode: 'whole', paths: [] });
+
+    const invalid = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/memory/sources',
+      headers: cookie,
+      payload: { paths: ['/etc'] },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({ code: 'VALIDATION' });
+  });
+
   it('archives instead of deleting and hides the project from the list', async () => {
     const { cookie } = await sessionFor();
     await harness.app.inject({

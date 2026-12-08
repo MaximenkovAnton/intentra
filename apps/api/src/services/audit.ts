@@ -8,6 +8,7 @@ export type AuditAction =
   | 'auth.login_failed'
   | 'project.create'
   | 'project.update'
+  | 'project.sources.update'
   | 'project.archive'
   | 'member.add'
   | 'member.remove'

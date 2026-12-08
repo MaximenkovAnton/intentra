@@ -7,8 +7,11 @@ owner: pulse-memory
 
 The memory surface: project memory and intent memory — hybrid search over claims, specs, ACs,
 decisions, escalations and episodes, the claim list with freshness/source/conflict, the bounded
-claim graph with node focus, and the intent memory block on the workspace Context tab. The surface
-names a degraded service, keeps cached claims while offline, and reports viewer read-only.
+claim graph with node focus, the project source set, and the intent memory block on the workspace
+Context tab. The project detail shows the resolved source set (whole repository, selected paths or
+an empty set), and an editor or owner can add and remove repository paths there; a viewer reads the
+set without controls. The surface names a degraded service, keeps cached claims while offline, and
+reports viewer read-only.
 
 ## Entry points
 
@@ -38,5 +41,7 @@ tests:
 `GET /api/projects/:key/memory/search` and `GET /api/projects/:key/memory/graph` are the derived
 reads; `GET /api/projects/:key/memory/bundle` and `GET /api/intents/:id/memory` read the Postgres
 truth (claims plus the newest decisions); `GET /api/memory/health` reports the per-service degraded
-state. Claims are written only through the internal runner API, and `memory.updated` invalidates
-the open memory queries.
+state. `GET /api/projects/:key/memory/sources` returns the resolved source set and
+`PUT /api/projects/:key/memory/sources` replaces it for an editor or owner, with `null` restoring
+the whole repository. Claims are written only through the internal runner API, and `memory.updated`
+invalidates the open memory queries.
