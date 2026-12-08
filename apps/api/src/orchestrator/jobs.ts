@@ -253,12 +253,16 @@ export async function activeBuildStage(
   return row ?? null;
 }
 
-export async function countBuildStages(executor: QueryExecutor, intentId: string): Promise<number> {
+// A new build pass numbers its task runs above every attempt already journaled for the intent.
+// A task whose failed verify sent it back to build inside an earlier pass owns the next attempt
+// number on that task, and the unique index is per (task, stage kind, attempt): deriving the pass
+// number from the stage count would hand the retried pass an attempt the journal already uses.
+export async function nextBuildAttempt(executor: QueryExecutor, intentId: string): Promise<number> {
   const [row] = await executor
-    .select({ value: sql<number>`count(*)` })
-    .from(stages)
-    .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'build')));
-  return Number(row?.value ?? 0);
+    .select({ value: sql<number>`coalesce(max(${taskRuns.attempt}), -1)` })
+    .from(taskRuns)
+    .where(eq(taskRuns.intentId, intentId));
+  return Number(row?.value ?? -1) + 1;
 }
 
 export async function enqueueJob(
