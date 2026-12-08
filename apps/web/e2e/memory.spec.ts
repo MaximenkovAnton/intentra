@@ -79,6 +79,9 @@ const installApi = async (page: Page): Promise<void> => {
   await page.route("**/api/projects/alpha/memory/bundle", (route) =>
     json(route, { claims: [claim], decisions: [] }),
   )
+  await page.route("**/api/projects/alpha/memory/sources", (route) =>
+    json(route, { mode: "empty", paths: [] }),
+  )
   await page.route("**/api/projects/alpha/memory/graph", (route) =>
     json(route, { nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
   )
