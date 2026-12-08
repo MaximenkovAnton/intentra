@@ -108,3 +108,23 @@ test("opens a task from the execution tree and returns with Back", async ({ page
 
   expectNoConsoleErrors(consoleErrors)
 })
+
+test("pauses and continues a running intent from the header", async ({ page }) => {
+  const consoleErrors = collectConsoleErrors(page)
+  await installPulseApi(page, { role: "editor", signedIn: true })
+
+  await page.goto(`/intents/${intentId}`)
+  await expect(page.getByRole("heading", { name: intent.title, level: 1 })).toBeVisible()
+
+  await page.getByRole("button", { name: "Пауза" }).click()
+  await expect(page.getByText("На паузе")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Продолжить" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Пауза" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Отменить интент" })).toBeVisible()
+
+  await page.getByRole("button", { name: "Продолжить" }).click()
+  await expect(page.getByText("На паузе")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Пауза" })).toBeVisible()
+
+  expectNoConsoleErrors(consoleErrors)
+})

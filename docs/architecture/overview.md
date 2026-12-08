@@ -173,10 +173,14 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    agent loads the skills the task needs. Dev agents verify their change with the linters and the
    unit/integration tests it touches; the full unit/integration suite, e2e and architecture tests
    run once at the `verify` stage of a task.
-   A `draft` intent whose intake
-   failed or expired is restarted through `POST /api/intents/{id}/retry`, which enqueues a fresh
-   intake stage and job. A job carries a 90 s lease that the runner renews with its heartbeat;
-   the centre renews the lease while the runner's live connection still claims the job instead
+   A failed stage has no automated exit: `POST /api/intents/{id}/retry` restarts the latest stage
+   when its status is `failed`, creating a new stage of the same kind and its job(s) under the
+   intent row lock, and a `draft` intent with no stage at all is retried into its intake stage. A
+   `blocked` stage is not retried — the failure block resumes it. The retry writes an `intent.retry`
+   audit entry, which resets the round budget of the stage kinds that count rounds (`spec_critic`,
+   `review`) exactly like a human resume. A job carries a 90 s lease that the runner renews with
+   its heartbeat; the centre renews the lease while the runner's live connection still claims the
+   job instead
    of requeueing it, and every job it requeues, expires or cancels is also cancelled on the
    runner. A late heartbeat therefore cannot discard finished work or leave the connection
    claimed by a job the queue has taken back, which would stall every following stage. A spec
@@ -197,6 +201,14 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    resume audit, so the round budget counts
    the new work. `POST /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open
    spec findings as `waived` and continues to the plan.
+   A human may also pause a non-terminal intent without cancelling anything:
+   `POST /api/intents/{id}/pause` sets the nullable `pausedAt` timestamp, which does not change the
+   intent status, and `POST /api/intents/{id}/resume` clears it. While an intent is paused the
+   dispatcher offers none of its queued jobs — `nextQueuedJob` skips the intent and the `claimJob`
+   update re-checks the pause so an offer cannot overtake it — and every job that was already
+   running keeps running and reports as usual. Both actions need the editor role and write an
+   `intent.pause`/`intent.resume` audit entry; the intent payloads carry `pausedAt` so the client
+   shows the paused state.
 6. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.

@@ -278,6 +278,7 @@ export const intents = pgTable(
       .references(() => users.id, { onDelete: 'restrict' }),
     createdAt: createdAt(),
     acceptedAt: at('accepted_at'),
+    pausedAt: at('paused_at'),
   },
   (table) => [
     index('intents_project_status_created_idx').on(table.projectId, table.status, table.createdAt),

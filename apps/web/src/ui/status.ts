@@ -74,6 +74,9 @@ export const intentTone = (status: string): Tone => {
   }
 }
 
+/** A soft pause is not a status: the intent keeps its state and only the dispatcher stops. */
+export const pausedTone = (pausedAt: string | null): Tone => (pausedAt === null ? "neutral" : "warning")
+
 export const runnerDisplayStatus = (runner: Pick<Runner, "status" | "revokedAt">): Runner["status"] =>
   runner.revokedAt === null ? runner.status : "revoked"
 

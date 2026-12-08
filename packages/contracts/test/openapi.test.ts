@@ -424,7 +424,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(71);
+    expect(sessionOperations).toHaveLength(73);
     expect(document.paths?.['/api/intents/{id}']?.patch).toBeDefined();
     expect(document.components?.schemas?.IntentPriority).toBeDefined();
     expect(document.components?.schemas?.UpdateIntentInput).toBeDefined();

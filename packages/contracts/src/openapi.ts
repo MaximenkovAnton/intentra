@@ -917,13 +917,43 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/intents/{id}/retry',
     tags: ['intents'],
     security: sessionAuth,
-    summary: 'Restart intake for a draft intent whose intake failed',
+    summary: 'Retry the latest failed stage of an intent',
+    description:
+      'Restarts the latest stage of the same kind when it failed and no job is active. A blocked stage is resumed instead, and a terminal intent cannot be retried.',
     request: { params: IntentParams },
     responses: {
-      200: { description: 'Intent with a new intake stage and job', content: { 'application/json': { schema: IntentSchema } } },
+      200: { description: 'Intent with a new stage of the same kind and its queued job(s)', content: { 'application/json': { schema: IntentSchema } } },
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
-      409: errorResponse('The intent is not a draft or an intake stage or job is active'),
+      409: errorResponse('The latest stage is not failed, is blocked, or a job or stage is active'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/pause',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Pause the intent: stop offering its queued jobs and let the running job finish',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Paused intent with pausedAt set', content: { 'application/json': { schema: IntentSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The intent is already paused or terminal'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/resume',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Continue a paused intent and offer its queued jobs again',
+    request: { params: IntentParams },
+    responses: {
+      200: { description: 'Resumed intent with pausedAt null', content: { 'application/json': { schema: IntentSchema } } },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The intent is not paused or is terminal'),
     },
   });
   registry.registerPath({

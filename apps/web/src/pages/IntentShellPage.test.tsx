@@ -306,7 +306,7 @@ describe("IntentShellPage", () => {
     const fetchesBeforeRetry = evidenceFetches
     expect(screen.getByRole("alert")).toHaveTextContent(intakeFailure)
 
-    await userEventApi.click(screen.getByRole("button", { name: "Повторить запуск" }))
+    await userEventApi.click(screen.getByRole("button", { name: "Повторить стадию" }))
 
     await waitFor(() => {
       expect(
@@ -375,7 +375,7 @@ describe("IntentShellPage", () => {
 
     await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
     expect(await screen.findByRole("button", { name: "Отменить интент" })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Повторить запуск" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Повторить стадию" })).toBeNull()
   })
 
   it("hides the retry action from a viewer", async () => {
@@ -385,7 +385,7 @@ describe("IntentShellPage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(intakeFailure)
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Повторить запуск" })).toBeNull(),
+      expect(screen.queryByRole("button", { name: "Повторить стадию" })).toBeNull(),
     )
   })
 
@@ -402,5 +402,118 @@ describe("IntentShellPage", () => {
       await screen.findByRole("heading", { name: "Хранить интенты", level: 1 }),
     ).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("pauses a running intent and offers continue while it is paused", async () => {
+    await i18n.changeLanguage("ru")
+    let paused = false
+    let pauseCalls = 0
+    const pausedAt = "2026-01-02T00:00:00.000Z"
+    installApiMock({
+      ...routes("building"),
+      [`GET /api/intents/${intentId}`]: () =>
+        jsonResponse({
+          ...intentDetail,
+          intent: { ...intentDetail.intent, status: "building", pausedAt: paused ? pausedAt : null },
+        }),
+      [`POST /api/intents/${intentId}/pause`]: () => {
+        pauseCalls += 1
+        paused = true
+        return jsonResponse({ ...intentDetail.intent, status: "building", pausedAt })
+      },
+    })
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}`)
+
+    const pauseButton = await screen.findByRole("button", { name: "Пауза" })
+    expect(screen.getByRole("button", { name: "Отменить интент" })).toBeInTheDocument()
+    expect(screen.queryByText("На паузе")).toBeNull()
+
+    await userEventApi.click(pauseButton)
+
+    await waitFor(() => expect(pauseCalls).toBe(1))
+    expect(await screen.findByText("На паузе")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Пауза" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Продолжить" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Отменить интент" })).toBeInTheDocument()
+  })
+
+  it("continues a paused intent and clears the paused badge", async () => {
+    await i18n.changeLanguage("ru")
+    let paused = true
+    let resumeCalls = 0
+    const pausedAt = "2026-01-02T00:00:00.000Z"
+    installApiMock({
+      ...routes("building"),
+      [`GET /api/intents/${intentId}`]: () =>
+        jsonResponse({
+          ...intentDetail,
+          intent: { ...intentDetail.intent, status: "building", pausedAt: paused ? pausedAt : null },
+        }),
+      [`POST /api/intents/${intentId}/resume`]: () => {
+        resumeCalls += 1
+        paused = false
+        return jsonResponse({ ...intentDetail.intent, status: "building", pausedAt: null })
+      },
+    })
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}`)
+
+    expect(await screen.findByText("На паузе")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Пауза" })).toBeNull()
+    await userEventApi.click(await screen.findByRole("button", { name: "Продолжить" }))
+
+    await waitFor(() => expect(resumeCalls).toBe(1))
+    await waitFor(() => expect(screen.queryByText("На паузе")).toBeNull())
+    expect(await screen.findByRole("button", { name: "Пауза" })).toBeInTheDocument()
+  })
+
+  it("offers the stage retry for a failed latest stage outside a draft", async () => {
+    await i18n.changeLanguage("ru")
+    let retryCalls = 0
+    installApiMock({
+      ...routes("building"),
+      [`GET /api/intents/${intentId}/evidence`]: () =>
+        jsonResponse({
+          ...buildEvidence,
+          stages: [{ ...failedIntakeStage, kind: "build" }],
+        }),
+      [`POST /api/intents/${intentId}/retry`]: () => {
+        retryCalls += 1
+        return jsonResponse({ ...intentDetail.intent, status: "building" })
+      },
+    })
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}`)
+
+    const retry = await screen.findByRole("button", { name: "Повторить стадию" })
+    expect(screen.getByRole("button", { name: "Отменить интент" })).toBeInTheDocument()
+    await userEventApi.click(retry)
+    await waitFor(() => expect(retryCalls).toBe(1))
+  })
+
+  it("shows the paused state to a viewer but none of the three mutations", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...draftRoutes("viewer"),
+      [`GET /api/intents/${intentId}`]: () =>
+        jsonResponse({
+          ...intentDetail,
+          intent: {
+            ...intentDetail.intent,
+            status: "building",
+            pausedAt: "2026-01-02T00:00:00.000Z",
+          },
+        }),
+    })
+    renderApp(`/intents/${intentId}`)
+
+    expect(await screen.findByText("На паузе")).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Пауза" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Продолжить" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Повторить стадию" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Отменить интент" })).toBeNull()
+    })
   })
 })

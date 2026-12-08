@@ -438,7 +438,10 @@ const resource = {
         build: "Исполнение",
         plan: "План",
       },
-      retry: "Повторить запуск",
+      retry: "Повторить стадию",
+      pause: "Пауза",
+      resume: "Продолжить",
+      paused: "На паузе",
       resumeStage: "Продолжить стадию",
       acceptSpec: "Принять спеку и продолжить",
       resumeHint:

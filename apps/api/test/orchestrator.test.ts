@@ -47,7 +47,12 @@ import { type DecisionRecord, type EpisodeRecord } from '../src/memory/episodes.
 import type { MemoryApi } from '../src/memory/index.js';
 import { notifyRunnerOffline } from '../src/notifications/service.js';
 import { onJobResult, startBuild } from '../src/orchestrator/flow.js';
-import { jobPayloadOf, type OrchestratorDeps } from '../src/orchestrator/jobs.js';
+import {
+  claimJob,
+  jobPayloadOf,
+  nextQueuedJob,
+  type OrchestratorDeps,
+} from '../src/orchestrator/jobs.js';
 import type { Database } from '../src/db/client.js';
 import { createLogger } from '../src/logger.js';
 
@@ -5132,5 +5137,284 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       },
       20_000,
     );
+  });
+
+  describe('intent pause and retry', () => {
+    const at = (seconds: number): Date => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds));
+
+    const queueDeps = (): OrchestratorDeps => ({
+      db: harness.db,
+      events: harness.events,
+      memory: harness.memory,
+      now: () => at(10),
+      logger: createLogger('silent'),
+    });
+
+    it('offers no queued job of a paused intent and claims none, then offers it after continue', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const runner = await registerRunner(cookie, 'dsh-claim');
+      const [intent] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title: 'Paused work',
+          statement: 'A pause brakes the dispatcher',
+          priority: 'normal',
+          createdBy: owner.id,
+          pausedAt: at(0),
+        })
+        .returning();
+      if (intent === undefined) throw new Error('intent insert returned no row');
+      const [job] = await harness.db
+        .insert(jobs)
+        .values({
+          intentId: intent.id,
+          stageId: null,
+          runtime: 'test',
+          status: 'queued',
+          payload: { kind: 'build', prompt: 'Do the task', dependsOn: [] },
+          nextAttemptAt: at(0),
+          createdAt: at(0),
+        })
+        .returning();
+      if (job === undefined) throw new Error('job insert returned no row');
+      const projectIds = new Set([project.id]);
+
+      expect(await nextQueuedJob(queueDeps(), projectIds, at(10))).toBeNull();
+      expect(await claimJob(queueDeps(), job, runner.runnerId, 'dsh', at(10))).toBeNull();
+      expect((await currentJob(job.id)).status).toBe('queued');
+
+      await harness.db.update(intents).set({ pausedAt: null }).where(eq(intents.id, intent.id));
+      expect((await nextQueuedJob(queueDeps(), projectIds, at(10)))?.id).toBe(job.id);
+      const claimed = await claimJob(queueDeps(), job, runner.runnerId, 'dsh', at(10));
+      expect(claimed?.id).toBe(job.id);
+      expect(claimed?.status).toBe('offered');
+    });
+
+    it('pauses and continues an intent through the API without cancelling its queued job', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const [intent] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title: 'Running intake',
+          statement: 'A stage keeps running while the queue waits',
+          status: 'clarifying',
+          createdBy: owner.id,
+        })
+        .returning();
+      if (intent === undefined) throw new Error('intent insert returned no row');
+      await harness.db
+        .insert(stages)
+        .values({ intentId: intent.id, kind: 'intake', status: 'running', startedAt: new Date() });
+      const [queued] = await harness.db
+        .insert(jobs)
+        .values({
+          intentId: intent.id,
+          stageId: null,
+          runtime: 'test',
+          status: 'queued',
+          payload: { kind: 'intake', prompt: 'Continue the grill', dependsOn: [] },
+          nextAttemptAt: at(0),
+        })
+        .returning();
+      if (queued === undefined) throw new Error('job insert returned no row');
+
+      const paused = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/pause`,
+        headers: cookie,
+      });
+      expect(paused.statusCode).toBe(200);
+      expect(paused.json<{ pausedAt: string | null }>().pausedAt).not.toBeNull();
+      // The pause leaves the queue alone: the job waits, unoffered.
+      expect((await currentJob(queued.id)).status).toBe('queued');
+
+      const resumed = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/resume`,
+        headers: cookie,
+      });
+      expect(resumed.statusCode).toBe(200);
+      expect(resumed.json<{ pausedAt: string | null }>().pausedAt).toBeNull();
+    });
+
+    it('offers the waiting job once a paused intent is continued', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const [intent] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title: 'Paused then continued',
+          statement: 'The queue waits for the human',
+          priority: 'normal',
+          createdBy: owner.id,
+          pausedAt: at(0),
+        })
+        .returning();
+      if (intent === undefined) throw new Error('intent insert returned no row');
+      const [job] = await harness.db
+        .insert(jobs)
+        .values({
+          intentId: intent.id,
+          stageId: null,
+          runtime: 'test',
+          status: 'queued',
+          payload: { kind: 'build', prompt: 'Do the task', dependsOn: [] },
+          nextAttemptAt: at(0),
+        })
+        .returning();
+      if (job === undefined) throw new Error('job insert returned no row');
+
+      const resumed = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/resume`,
+        headers: cookie,
+      });
+      expect(resumed.statusCode).toBe(200);
+
+      const offer = await nextOffer(mock);
+      expect(offer.jobId).toBe(job.id);
+      expect(offer.stage).toBe('build');
+    }, 20_000);
+
+    it('retries the latest failed stage and gives it a fresh round budget', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const mock = await connectRunner(cookie);
+      const intent = await seedAwaitingIntent(project, owner.id);
+      await harness.db.update(intents).set({ status: 'specified' }).where(eq(intents.id, intent.id));
+      await seedSpecRow(intent.id);
+      await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: INTENT_CARD });
+      const now = Date.now();
+      await harness.db.insert(stages).values([
+        {
+          intentId: intent.id,
+          kind: 'spec_critic',
+          status: 'failed',
+          startedAt: new Date(now - 240_000),
+          finishedAt: new Date(now - 239_000),
+          error: 'spec_critic requested changes',
+        },
+        {
+          intentId: intent.id,
+          kind: 'spec_critic',
+          status: 'failed',
+          startedAt: new Date(now - 120_000),
+          finishedAt: new Date(now - 119_000),
+          error: 'spec_critic requested changes',
+        },
+      ]);
+
+      const retried = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(retried.statusCode).toBe(200);
+
+      const critic = await offerFor(mock, 'spec_critic');
+      const criticJob = await currentJob(critic);
+      mock.send({ type: 'job.verdict', seq: 1, jobId: criticJob.id, role: 'spec-critic', decision: 'changes' });
+      mock.send({ type: 'job.result', seq: 2, jobId: criticJob.id, status: 'succeeded' });
+
+      // Two failed rounds already exist. Without the retry reset the third round would hit the cap
+      // and block; a fresh budget sends the finding back to the spec writer instead.
+      const spec = await offerFor(mock, 'spec');
+      expect(spec).toBeTruthy();
+      const stageRows = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'spec_critic')));
+      const newest = stageRows
+        .slice()
+        .sort((left, right) => (right.startedAt?.getTime() ?? 0) - (left.startedAt?.getTime() ?? 0))[0];
+      expect(newest?.status).toBe('failed');
+      expect(stageRows.some((row) => row.status === 'blocked')).toBe(false);
+    }, 20_000);
+
+    it('retries a failed build stage as a new build pass and audits it once', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, PLAN);
+      const now = Date.now();
+      const [failed] = await harness.db
+        .insert(stages)
+        .values({
+          intentId: intent.id,
+          kind: 'build',
+          status: 'failed',
+          startedAt: new Date(now - 60_000),
+          finishedAt: new Date(now - 59_000),
+          error: 'the verify job failed',
+        })
+        .returning();
+      if (failed === undefined) throw new Error('stage insert returned no row');
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json<{ status: string }>().status).toBe('building');
+
+      const stageRows = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+      expect(stageRows.filter((row) => row.status === 'failed')).toHaveLength(1);
+      const running = stageRows.filter((row) => row.status === 'running');
+      expect(running).toHaveLength(1);
+      const queued = await harness.db
+        .select()
+        .from(jobs)
+        .where(and(eq(jobs.intentId, intent.id), eq(jobs.status, 'queued')));
+      expect(queued).toHaveLength(PLAN.tasks.length);
+      expect(queued.every((job) => job.stageId === running[0]?.id)).toBe(true);
+
+      const audits = await harness.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.action, 'intent.retry'), eq(auditLog.target, intent.id)));
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ meta: { stageId: failed.id, kind: 'build' } });
+    }, 20_000);
+
+    it('writes no retry audit when a failed build stage cannot restart', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const [intent] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title: 'Broken build',
+          statement: 'A failed build whose plan is gone',
+          status: 'planned',
+          createdBy: owner.id,
+        })
+        .returning();
+      if (intent === undefined) throw new Error('intent insert returned no row');
+      await harness.db.insert(stages).values({
+        intentId: intent.id,
+        kind: 'build',
+        status: 'failed',
+        startedAt: new Date(Date.now() - 60_000),
+        finishedAt: new Date(Date.now() - 59_000),
+        error: 'the verify job failed',
+      });
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(response.statusCode).toBe(409);
+      const audits = await harness.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.action, 'intent.retry'), eq(auditLog.target, intent.id)));
+      expect(audits).toHaveLength(0);
+      const [row] = await harness.db.select().from(intents).where(eq(intents.id, intent.id));
+      expect(row?.status).toBe('planned');
+    }, 20_000);
   });
 });

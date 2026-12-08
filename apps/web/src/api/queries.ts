@@ -290,7 +290,40 @@ export const useRetryIntent = (intentId: string) => {
   return useMutation({
     mutationFn: () =>
       unwrapResponse(api.POST("/api/intents/{id}/retry", { params: { path: { id: intentId } } })),
-    onSuccess: () => {
+    onSuccess: (intent) => {
+      queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), (current) =>
+        current === undefined ? current : { ...current, intent },
+      )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+    },
+  })
+}
+
+/** A soft pause stops new offers; the running job finishes and nothing is cancelled. */
+export const usePauseIntent = (intentId: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrapResponse(api.POST("/api/intents/{id}/pause", { params: { path: { id: intentId } } })),
+    onSuccess: (intent) => {
+      queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), (current) =>
+        current === undefined ? current : { ...current, intent },
+      )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+    },
+  })
+}
+
+/** Continue clears the pause and the dispatcher offers the intent's waiting job again. */
+export const useResumeIntent = (intentId: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrapResponse(api.POST("/api/intents/{id}/resume", { params: { path: { id: intentId } } })),
+    onSuccess: (intent) => {
+      queryClient.setQueryData<IntentDetail>(queryKeys.intent(intentId), (current) =>
+        current === undefined ? current : { ...current, intent },
+      )
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
     },
   })

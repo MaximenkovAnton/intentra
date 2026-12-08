@@ -1,5 +1,5 @@
 import type { Channels } from '../channels/service.js';
-import { and, asc, desc, eq, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, notExists, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import {
   JobPayloadSchema,
@@ -315,6 +315,8 @@ export async function nextQueuedJob(
         eq(jobs.status, 'queued'),
         lte(jobs.nextAttemptAt, now),
         inArray(intents.projectId, [...projectIds]),
+        // A soft pause keeps the queued jobs unoffered until a human continues the intent.
+        isNull(intents.pausedAt),
       ),
     )
     .orderBy(desc(priorityRank), asc(jobs.createdAt), asc(jobs.id))
@@ -343,7 +345,20 @@ export async function claimJob(
       leaseUntil: new Date(now.getTime() + LEASE_MS),
       attempt: job.attempt + 1,
     })
-    .where(and(eq(jobs.id, job.id), eq(jobs.status, 'queued')))
+    .where(
+      and(
+        eq(jobs.id, job.id),
+        eq(jobs.status, 'queued'),
+        // `nextQueuedJob` already skipped a paused intent, but a pause can land between that read
+        // and this update; the same gate here keeps the dispatcher from overtaking the human.
+        notExists(
+          deps.db
+            .select({ one: sql`1` })
+            .from(intents)
+            .where(and(eq(intents.id, jobs.intentId), isNotNull(intents.pausedAt))),
+        ),
+      ),
+    )
     .returning();
   // The dispatcher owns the runner's capacity and serialises its offer passes, so the claim only
   // has to win the queued -> offered transition.

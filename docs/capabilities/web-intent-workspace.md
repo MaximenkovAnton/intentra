@@ -105,7 +105,8 @@ never a fifth dot. `PlanTask.workflow` names the task's catalog workflow; an abs
 finding. Acceptance reads `evidence.acceptance` and `evidence.research` and remains truthful:
 without an acceptance block the DoD table is hidden, and without a research block no research
 result renders. `canManage` plus `awaiting_acceptance` gates «Принять» on «Приёмка» only; retry,
-cancel, resume, start, drop and answer stay on the shell and the Front Office page under `canEdit`.
+pause, resume, cancel, resume-stage, start, drop and answer stay on the shell and the Front Office
+page under `canEdit`.
 The shell treats all four terminal statuses (`accepted`, `rejected`, `cancelled`, `dropped`) alike:
 it hides the cancel action and the failure block and shows the finished-time title. The legacy
 seven-tab case file, its six tab pages and the `AcceptanceCard` are deleted in the same change; the
@@ -165,6 +166,19 @@ answered inline through the existing sheet and intents awaiting acceptance as na
 job, offline, revoked) and «Последние результаты» (the three newest accepted by `acceptedAt`). It
 calls `GET /api/today` once plus `GET /api/intents?status=accepted&limit=50` and invents no metric;
 the group and dots rules stay in `intentList.ts`.
+
+## Intent controls
+
+The workspace header carries the intent state: the status badge, the priority badge, a «На паузе» /
+«Paused» badge while the intent's `pausedAt` is not `null`, and the editor actions next to
+«Отменить интент». A soft pause is a dispatcher brake, not a status: `POST /api/intents/:id/pause`
+sets `pausedAt` and the running job finishes while nothing new is offered;
+`POST /api/intents/:id/resume` clears it and the next dispatch offers the waiting job. The two
+buttons replace each other by state, and «Повторить стадию» / «Retry stage» appears when the latest
+stage is `failed` (a `blocked` stage is resumed by the failure block instead). A viewer sees the
+paused badge but none of the three mutations; the API enforces the same editor rule. The header
+takes the pause state from `Intent.pausedAt`; a pause does not change `Intent.status`, so the state
+badge, the dots and the time in state keep describing the pipeline.
 
 ## Front Office page
 

@@ -172,6 +172,7 @@ const intent = {
   createdBy: USER_ID,
   createdAt: '2026-11-22T22:30:00.000Z',
   acceptedAt: null,
+  pausedAt: null,
 };
 
 const stage = {

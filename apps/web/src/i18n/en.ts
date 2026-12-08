@@ -440,7 +440,10 @@ export const en: typeof ru = {
         build: "Build",
         plan: "Plan",
       },
-      retry: "Retry launch",
+      retry: "Retry stage",
+      pause: "Pause",
+      resume: "Continue",
+      paused: "Paused",
       resumeStage: "Resume stage",
       acceptSpec: "Accept spec and continue",
       resumeHint:
