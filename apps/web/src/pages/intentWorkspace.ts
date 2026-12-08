@@ -47,6 +47,11 @@ export type TimeInState = {
 
 export type TaskState = "queued" | "live" | "failed" | "regressed" | "done"
 
+export type VerifyProblem =
+  | { kind: "claim"; statement: string }
+  | { kind: "dodRow"; dodRowId: string }
+  | { kind: "gate"; criterion: string }
+
 const TERMINAL_STATUSES = new Set<IntentStatus>([
   "accepted",
   "rejected",
@@ -203,6 +208,52 @@ export const jobTimeInState = (job: Job, now: number, locale: string): TimeInSta
 
 const failedJob = (job: Job | null): boolean =>
   job?.status === "failed" || job?.status === "expired" || job?.status === "cancelled"
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const readText = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() !== "" ? value : null
+
+const VERIFY_REPORT_ARRAYS = ["gates", "claims", "dodRows"] as const
+
+const verifyReportOf = (result: Record<string, unknown> | null): Record<string, unknown> | null => {
+  if (result === null) return null
+  const report = result.report
+  if (!isRecord(report)) return null
+  return VERIFY_REPORT_ARRAYS.every((key) => Array.isArray(report[key])) ? report : null
+}
+
+const reportRecords = (
+  report: Record<string, unknown>,
+  key: (typeof VERIFY_REPORT_ARRAYS)[number],
+): Record<string, unknown>[] => (report[key] as readonly unknown[]).filter(isRecord)
+
+const verifyProblemsOf = (report: Record<string, unknown>): VerifyProblem[] => {
+  const claims = reportRecords(report, "claims").flatMap((claim): VerifyProblem[] => {
+    const statement = claim.status === "contradicted" ? readText(claim.statement) : null
+    return statement === null ? [] : [{ kind: "claim", statement }]
+  })
+  const dodRows = reportRecords(report, "dodRows").flatMap((row): VerifyProblem[] => {
+    const dodRowId = row.status === "fail" ? readText(row.dodRowId) : null
+    return dodRowId === null ? [] : [{ kind: "dodRow", dodRowId }]
+  })
+  const gates = reportRecords(report, "gates").flatMap((gate): VerifyProblem[] => {
+    const criterion = gate.status === "fail" ? readText(gate.criterion) : null
+    return criterion === null ? [] : [{ kind: "gate", criterion }]
+  })
+  return [...claims, ...dodRows, ...gates]
+}
+
+export const verifyFailureReasons = (
+  taskId: string,
+  jobs: readonly Job[],
+): readonly VerifyProblem[] => {
+  const verify = latestJobOfKind(taskJobsOf(taskId, jobs), "verify")
+  if (verify === null || !failedJob(verify)) return []
+  const report = verifyReportOf(verify.result)
+  return report === null ? [] : verifyProblemsOf(report)
+}
 
 export const taskState = (
   task: PlanTask,

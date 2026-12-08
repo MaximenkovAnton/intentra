@@ -546,10 +546,17 @@ const resource = {
         cancelled: "Отменён",
         expired: "Истёк",
       },
+      verifyReasonsLabel: "Причины сбоя проверки",
+      verifyReasons: {
+        claim: "Противоречие: {{statement}}",
+        dodRow: "Строка DoD {{dodRowId}} не выполнена",
+        gate: "Гейт «{{criterion}}» не пройден",
+      },
     },
     workflowSteps: {
       build: "Сборка",
       review: "Ревью",
+      verify: "Проверка",
       reproduce: "Воспроизведение",
       tests: "Тесты",
       research: "Исследование",

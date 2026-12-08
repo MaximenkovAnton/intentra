@@ -18,6 +18,7 @@ import {
   taskDots,
   taskState,
   taskTimeInState,
+  verifyFailureReasons,
 } from "./intentWorkspace"
 
 export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
@@ -155,6 +156,19 @@ export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
               workflow === null
                 ? workflowSlug
                 : t(workflowTitleKey(workflow.id), { defaultValue: workflow.title })
+            const verifyReasonLines = verifyFailureReasons(task.id, jobs).map((problem) => {
+              switch (problem.kind) {
+                case "claim":
+                  return t("intent.execution.verifyReasons.claim", {
+                    statement: problem.statement,
+                  })
+                case "dodRow":
+                  return t("intent.execution.verifyReasons.dodRow", { dodRowId: problem.dodRowId })
+                case "gate":
+                  return t("intent.execution.verifyReasons.gate", { criterion: problem.criterion })
+              }
+            })
+            const hasDetails = steps.length > 0 || verifyReasonLines.length > 0
             return (
               <IntentRow
                 key={task.id}
@@ -176,7 +190,7 @@ export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
                 toggleLabel={isCollapsed ? t("intent.row.expand") : t("intent.row.collapse")}
                 expanded={!isCollapsed}
                 onToggle={() => toggleTask(task.id)}
-                hasChildren={steps.length > 0}
+                hasChildren={hasDetails}
                 subtitle={
                   <span className="badge-row">
                     <span className="badge">
@@ -191,9 +205,19 @@ export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
                   </span>
                 }
               >
-                {isCollapsed || steps.length === 0
-                  ? undefined
-                  : steps.map((step) => {
+                {isCollapsed || !hasDetails ? undefined : (
+                  <>
+                    {verifyReasonLines.length === 0 ? null : (
+                      <ul
+                        className="list list--plain"
+                        aria-label={t("intent.execution.verifyReasonsLabel")}
+                      >
+                        {verifyReasonLines.map((line, index) => (
+                          <li key={`${line}-${String(index)}`}>{line}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {steps.map((step) => {
                       const when = jobTimeInState(step.job, now, locale)
                       const label = t(`intent.workflowSteps.${step.kind}`, {
                         defaultValue: step.kind,
@@ -216,6 +240,8 @@ export const IntentExecutionTab = ({ intentId }: { intentId: string }) => {
                         />
                       )
                     })}
+                  </>
+                )}
               </IntentRow>
             )
           })}
