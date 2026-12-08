@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
-import type { Job, Plan, PlanTask, Stage, Verdict } from "../api/types"
+import type { Job, Plan, PlanTask, Stage, Verdict, Workflow } from "../api/types"
 import { intentId } from "../test/fixtures"
-import { intentDots, intentTimeInState, taskDots, taskState } from "./intentWorkspace"
+import {
+  intentDots,
+  intentTimeInState,
+  taskDots,
+  taskState,
+  verifyFailureReasons,
+} from "./intentWorkspace"
 
 const NOW = 1_000_000
 
@@ -43,6 +49,39 @@ const review: Job = {
   status: "running",
   payload: { kind: "review", taskId: "web-ui" },
   finishedAt: null,
+}
+
+const verify: Job = {
+  ...build,
+  id: "job-verify",
+  status: "failed",
+  payload: { kind: "verify", taskId: "web-ui" },
+  result: {
+    report: {
+      gates: [{ criterion: "build", status: "fail", durationMs: 5, exitCode: 1 }],
+      claims: [
+        { statement: "Интент хранится", status: "contradicted" },
+        { statement: "Тесты зелёные", status: "fresh" },
+      ],
+      dodRows: [
+        { dodRowId: "dod-1", status: "fail" },
+        { dodRowId: "dod-2", status: "pass" },
+      ],
+    },
+  },
+  createdAt: "2026-01-01T00:02:00.000Z",
+  startedAt: "2026-01-01T00:02:00.000Z",
+  finishedAt: "2026-01-01T00:03:00.000Z",
+}
+
+const taskWorkflow: Workflow = {
+  id: "feature-delivery",
+  title: "Feature delivery",
+  scope: "task",
+  stages: [
+    { id: "build", kind: "build", title: "Build" },
+    { id: "verify", kind: "verify", title: "Verify" },
+  ],
 }
 
 describe("intentWorkspace time and dots", () => {
@@ -393,5 +432,78 @@ describe("intentWorkspace time and dots", () => {
       "queued",
       "queued",
     ])
+  })
+
+  it("fails a task whose latest verify failed and keeps a clean verify done", () => {
+    expect(taskState(task, [build, verify], [], taskWorkflow)).toBe("failed")
+
+    const clean: Job = {
+      ...verify,
+      id: "job-verify-clean",
+      status: "succeeded",
+      result: { report: { gates: [], claims: [], dodRows: [] } },
+    }
+    expect(taskState(task, [build, clean], [], taskWorkflow)).toBe("done")
+  })
+})
+
+describe("verify failure reasons", () => {
+  it("maps every failed claim, DoD row and gate of the latest verify report", () => {
+    expect(verifyFailureReasons("web-ui", [build, verify])).toEqual([
+      { kind: "claim", statement: "Интент хранится" },
+      { kind: "dodRow", dodRowId: "dod-1" },
+      { kind: "gate", criterion: "build" },
+    ])
+  })
+
+  const malformed: ReadonlyArray<[string, Record<string, unknown> | null]> = [
+    ["a clean report", { report: { gates: [], claims: [], dodRows: [] } }],
+    ["a missing report", {}],
+    ["a non-object report", { report: "ok" }],
+    ["a report without every array", { report: { gates: [] } }],
+    ["a report with a non-array claims field", { report: { claims: "none", gates: [] } }],
+    [
+      "entries without the reason fields",
+      {
+        report: {
+          gates: [{ status: "fail" }],
+          claims: [{ status: "contradicted" }, { statement: "Тесты зелёные", status: "fresh" }],
+          dodRows: [{ status: "fail" }, null],
+        },
+      },
+    ],
+    ["a null result", null],
+  ]
+
+  it.each(malformed)("ignores %s instead of failing the screen", (_label, result) => {
+    expect(verifyFailureReasons("web-ui", [{ ...verify, result }])).toEqual([])
+  })
+
+  it("ignores a contradicted claim when the verify did not fail", () => {
+    const succeeded: Job = {
+      ...verify,
+      status: "succeeded",
+      result: {
+        report: {
+          gates: [],
+          claims: [{ statement: "Интент хранится", status: "contradicted" }],
+          dodRows: [],
+        },
+      },
+    }
+    expect(verifyFailureReasons("web-ui", [succeeded])).toEqual([])
+  })
+
+  it("reads only the latest verify job", () => {
+    const clean: Job = {
+      ...verify,
+      id: "job-verify-clean",
+      status: "succeeded",
+      result: { report: { gates: [], claims: [], dodRows: [] } },
+      createdAt: "2026-01-01T00:04:00.000Z",
+      finishedAt: "2026-01-01T00:05:00.000Z",
+    }
+    expect(verifyFailureReasons("web-ui", [verify, clean])).toEqual([])
+    expect(verifyFailureReasons("web-ui", [build])).toEqual([])
   })
 })
