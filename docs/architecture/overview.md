@@ -110,7 +110,13 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    stage of a task runs the full suite, e2e and architecture tests on the task's own branch and
    reports only the DoD rows its acceptance covers; the runner lands the branch on the intent
    branch only when that report passes, and a failing report sends only that task back to build on
-   the same branch. The review stage runs one job per task and reviewer lens (`reviewers`, with
+   the same branch. The verify job status is the verdict of that verify, not a transport status: a
+   report with no failing gate, no contradicted claim and no failed DoD row closes the job
+   `succeeded` and the task run `succeeded`; a report with any of them closes the job `failed`,
+   keeps the report in `jobs.result`, marks the task run `failed` and passes the report to the
+   rework build as its verify context. A verify job that fails without a report (an agent error or
+   a merge conflict) still fails the job and the task run, and reworks the task with the error as
+   the note. The review stage runs one job per task and reviewer lens (`reviewers`, with
    `reviewLens` as the single-lens fallback) with the code, document or test review variant of its
    workflow; a task passes only when every lens approves, and a changes pass carries its findings,
    reopens the task workflow of every task whose acceptance covers them and re-reviews only those

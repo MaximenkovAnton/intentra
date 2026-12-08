@@ -19,6 +19,7 @@ import {
   artifacts,
   auditLog,
   decisions,
+  dodRows,
   escalations,
   findings,
   intentMessages,
@@ -27,6 +28,7 @@ import {
   notifications,
   projectMembers,
   projects,
+  requirements,
   runners,
   specs,
   stages,
@@ -1017,7 +1019,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       expect(evidence.statusCode).toBe(200);
       const pack = evidence.json<{
         stages: { kind: string }[];
-        jobs: { status: string }[];
+        jobs: { id: string; status: string; payload: { kind: string } }[];
         gates: { status: string }[];
         metrics: { attempts: number; gates: { pass: number } };
       }>();
@@ -1032,6 +1034,9 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       expect(pack.gates.length).toBeGreaterThanOrEqual(2);
       expect(pack.metrics.gates.pass).toBeGreaterThanOrEqual(2);
       expect(pack.jobs.some((job) => job.status === 'succeeded')).toBe(true);
+      // A clean verify is the verdict of the task: the job succeeds and no rework build follows.
+      expect(pack.jobs.find((job) => job.id === verifyJob)?.status).toBe('succeeded');
+      expect(pack.jobs.filter((job) => job.payload.kind === 'build')).toHaveLength(1);
 
       const intakeEvents = seen
         .filter((event) => event.type === 'job.updated' && event.data?.id === intakeJob)
@@ -1441,6 +1446,142 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       ]);
       const otherRuns = runs.filter((run) => run.taskId !== failedTask);
       expect(otherRuns.every((run) => run.attempt === 0 && run.status === 'succeeded')).toBe(true);
+    },
+    40_000,
+  );
+
+  it(
+    'fails the verify job when the report has a problem',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, PLAN);
+      const [spec] = await harness.db.select().from(specs).where(eq(specs.intentId, intent.id));
+      if (spec === undefined) throw new Error('intent has no spec');
+      const [requirement] = await harness.db
+        .insert(requirements)
+        .values({
+          specId: spec.id,
+          acId: 'AC-1',
+          text: 'The verify job status is the verdict',
+          kind: 'functional',
+          status: 'met',
+        })
+        .returning();
+      if (requirement === undefined) throw new Error('requirement insert returned no row');
+      const [dodRow] = await harness.db
+        .insert(dodRows)
+        .values({
+          requirementId: requirement.id,
+          testRef: 'apps/api/test/orchestrator.test.ts::fails the verify job when the report has a problem',
+          probe: null,
+          status: 'pass',
+        })
+        .returning();
+      if (dodRow === undefined) throw new Error('dod row insert returned no row');
+      const claim = 'the verify job status is the verdict';
+
+      const mock = await connectRunner(cookie);
+      await harness.app.orchestrator.startBuild(intent);
+      const buildJob = await offerFor(mock, 'build');
+      mock.send({
+        type: 'job.diff_summary',
+        seq: 1,
+        jobId: buildJob,
+        files: [{ path: 'apps/api/src/orchestrator/flow.ts', status: 'modified', additions: 6, deletions: 2 }],
+      });
+      mock.send({ type: 'job.result', seq: 2, jobId: buildJob, status: 'succeeded', result: {} });
+
+      const verifyJob = await offerFor(mock, 'verify');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: verifyJob,
+        status: 'succeeded',
+        result: {
+          report: {
+            gates: [{ criterion: 'build', status: 'pass', durationMs: 5, exitCode: 0 }],
+            claims: [{ statement: claim, status: 'contradicted' }],
+            dodRows: [{ dodRowId: dodRow.id, status: 'fail' }],
+          },
+        },
+      });
+
+      const reworkBuild = await offerFor(mock, 'build');
+      const reworkPayload = jobPayloadOf(await currentJob(reworkBuild));
+      expect(reworkPayload.prompt).toContain(`claim contradicted: ${claim}`);
+      expect(reworkPayload.prompt).toContain(`DoD ${dodRow.id}`);
+
+      const [verifyRow] = await harness.db.select().from(jobs).where(eq(jobs.id, verifyJob));
+      expect(verifyRow?.status).toBe('failed');
+      const verifyRuns = await harness.db
+        .select()
+        .from(taskRuns)
+        .where(and(eq(taskRuns.intentId, intent.id), eq(taskRuns.stageKind, 'verify')));
+      expect(verifyRuns.map((run) => `${run.taskId}:${run.status}`)).toEqual(['orchestrator-api:failed']);
+
+      const [failedDod] = await harness.db.select().from(dodRows).where(eq(dodRows.id, dodRow.id));
+      expect(failedDod?.status).toBe('fail');
+      const [openedRequirement] = await harness.db
+        .select()
+        .from(requirements)
+        .where(eq(requirements.id, requirement.id));
+      expect(openedRequirement?.status).toBe('open');
+
+      const evidence = await harness.app.inject({
+        method: 'GET',
+        url: `/api/intents/${intent.id}/evidence`,
+        headers: cookie,
+      });
+      expect(evidence.statusCode).toBe(200);
+      const pack = evidence.json<{
+        jobs: {
+          id: string;
+          status: string;
+          result: { report?: { claims?: { statement: string; status: string }[] } } | null;
+        }[];
+      }>();
+      const failedVerify = pack.jobs.find((job) => job.id === verifyJob);
+      expect(failedVerify?.status).toBe('failed');
+      expect(failedVerify?.result?.report?.claims).toEqual(
+        expect.arrayContaining([expect.objectContaining({ statement: claim, status: 'contradicted' })]),
+      );
+    },
+    40_000,
+  );
+
+  it(
+    'reworks the task when the verify job fails without a report',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, PLAN);
+      const mock = await connectRunner(cookie);
+      await harness.app.orchestrator.startBuild(intent);
+
+      const buildJob = await offerFor(mock, 'build');
+      mock.send({
+        type: 'job.diff_summary',
+        seq: 1,
+        jobId: buildJob,
+        files: [{ path: 'apps/api/src/orchestrator/flow.ts', status: 'modified', additions: 4, deletions: 1 }],
+      });
+      mock.send({ type: 'job.result', seq: 2, jobId: buildJob, status: 'succeeded', result: {} });
+
+      const verifyJob = await offerFor(mock, 'verify');
+      mock.send({ type: 'job.result', seq: 1, jobId: verifyJob, status: 'failed', error: 'agent crashed' });
+
+      const reworkBuild = await offerFor(mock, 'build');
+      const reworkPayload = jobPayloadOf(await currentJob(reworkBuild));
+      expect(reworkPayload.taskId).toBe('orchestrator-api');
+      expect(reworkPayload.worktreeMode).toBe('resume');
+      expect(reworkPayload.prompt).toContain('the verify job failed: agent crashed');
+
+      const [verifyRow] = await harness.db.select().from(jobs).where(eq(jobs.id, verifyJob));
+      expect(verifyRow?.status).toBe('failed');
+      const verifyRuns = await harness.db
+        .select()
+        .from(taskRuns)
+        .where(and(eq(taskRuns.intentId, intent.id), eq(taskRuns.jobId, verifyJob)));
+      expect(verifyRuns.map((run) => run.status)).toEqual(['failed']);
     },
     40_000,
   );

@@ -13,7 +13,8 @@ now, next, attention) and a compact stage rail rendered from the intent workflow
 bounds, clarifications, decisions, memory and the derived participants with no fabricated values;
 «Исполнение» renders one data-driven hierarchy — intent root → plan tasks → each task's workflow
 steps — through the shared `IntentRow`, with each task's catalog workflow title and its steps in
-that workflow's order; «Приёмка» is the acceptance surface: DoD rows ordered time/duration-first
+that workflow's order; a task whose latest verify job failed shows a «Сбой» badge and one line per
+problem from the verify report (a contradicted claim, a failed DoD row, a failed gate); «Приёмка» is the acceptance surface: DoD rows ordered time/duration-first
 with one status column at the right, gates, verdicts, the spec version with its sha256 prefix chip,
 metrics and findings behind disclosures, the research result block when `Evidence.research` is
 present, and the only «Принять» action; the DoD table is hidden when `Evidence.acceptance` is

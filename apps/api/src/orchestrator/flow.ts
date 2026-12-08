@@ -2086,9 +2086,11 @@ async function onTaskStageResult(
   });
 }
 
-// The verify stage of a task is the gate that lands the task: a passing report merges the task
-// branch through the runner and finishes the task pipeline, a failing one sends only this task
-// back to build on the same branch. The stage stays open while its other tasks keep working.
+// The verify job status is the verdict of the task verify: a clean report closes it `succeeded`,
+// merges the task branch through the runner and finishes the task pipeline; a failed gate, a
+// contradicted claim or a failed DoD row closes it `failed` with the report kept on the job and
+// sends only this task back to build on the same branch. The stage stays open while its other
+// tasks keep working.
 async function onTaskVerifyResult(
   deps: OrchestratorDeps,
   job: JobRow,
@@ -2104,8 +2106,12 @@ async function onTaskVerifyResult(
     return;
   }
   const problems = verifyReportProblems(report);
-  const finished = await finishJob(deps, job, 'succeeded', result, (tx) =>
-    applyVerifyReport(tx, intent.id, report),
+  const finished = await finishJob(
+    deps,
+    job,
+    problems.length === 0 ? 'succeeded' : 'failed',
+    result,
+    (tx) => applyVerifyReport(tx, intent.id, report),
   );
   if (finished === null) return;
   const now = deps.now();
@@ -2421,16 +2427,21 @@ export async function onJobResult(
       const plan = await readPlan(deps.db, intent.id);
       const task = plan?.tasks.find((item) => item.id === payload.taskId);
       if (task !== undefined) {
-        // An agent failure or a merge conflict is still a failed verify of this task: rework it
-        // instead of re-running the verify against the same bytes.
-        const lastReport: VerifyContextView = {
-          gates: [],
-          claims: [],
-          dodRows: [],
-          passed: false,
-          note: error === undefined ? `the verify job ${status}` : `the verify job ${status}: ${error}`,
-        };
-        await finishJob(deps, job, 'failed', undefined, (tx) =>
+        // An agent failure or a merge conflict is still a failed verify of this task: the failed
+        // job keeps the report it submitted, and the report is the context of the rework instead
+        // of re-running the verify against the same bytes. Without a report the error is the note.
+        const report = reportOf(result);
+        const lastReport: VerifyContextView =
+          report === null
+            ? {
+                gates: [],
+                claims: [],
+                dodRows: [],
+                passed: false,
+                note: error === undefined ? `the verify job ${status}` : `the verify job ${status}: ${error}`,
+              }
+            : await verifyContextOf(deps, intent.id, report);
+        await finishJob(deps, job, 'failed', result, (tx) =>
           finishTaskRun(tx, failedVerify.id, 'failed', deps.now()),
         );
         const current = await reload(deps, intent.id);
