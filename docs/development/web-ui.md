@@ -57,7 +57,7 @@ These are the routes registered in `src/router.tsx`:
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
 | `/runners` (`?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners` (summary with `ownerName` and telemetry), `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
-| `/memory` (`?project=`) | memory entry: project rows through the shared `IntentRow`, then per-project search, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail | `GET /api/projects`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search` |
+| `/memory` (`?project=`) | memory entry: project rows through the shared `IntentRow`, then per-project search, the source set with whole-repository, selected-path and empty states plus editor controls, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail | `GET /api/projects`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search`, `GET/PUT /api/projects/:key/memory/sources` |
 | `/settings` | profile, the IANA time zone, language, theme, the animation preference and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 | `/settings/notifications` | notification settings: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
 | `/agents` | instance-admin agent team catalogue: Agents/Skills tabs of shared `IntentRow` rows with an expandable detail (slug, stages, skills, description, goal or body) and a row enable switch, CRUD sheets and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
@@ -127,6 +127,8 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `PATCH /api/notifications/{id}/read` | mark one owned row read; idempotent, a non-owner or hidden row is `404` |
 | `POST /api/notifications/read-all` | mark every unread unresolved owned row read and return `updated` |
 | `GET /api/projects/:key/memory/bundle` | the project claims (newest first, `?status=`/`?intent=` narrow) and the newest decisions |
+| `GET /api/projects/:key/memory/sources` | the resolved source set: whole repository, selected paths or empty |
+| `PUT /api/projects/:key/memory/sources` | replaces the source set for an editor or owner; `paths: null` restores the whole repository |
 | `GET /api/intents/:id/memory` | the claims and decisions attached to one intent |
 | `GET /api/memory/health` | per-service `falkordb`/`qdrant`/`ollama` state behind `degraded` |
 
@@ -167,7 +169,9 @@ The OS `prefers-reduced-motion` rules take precedence over the preference.
 ## Memory
 
 `/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
-filter), the claim list from `GET /api/projects/:key/memory/bundle` as shared `IntentRow`s (freshness,
+filter), the resolved project source set from `GET /api/projects/:key/memory/sources` with add and
+remove controls for an editor or owner and a save through `PUT /api/projects/:key/memory/sources`,
+the claim list from `GET /api/projects/:key/memory/bundle` as shared `IntentRow`s (freshness,
 source and conflict in the row, a «Почему так» detail sheet with the probe, expected result, verifier,
 commit and code reference), and the bounded graph from `GET /api/projects/:key/memory/graph` with node
 focus, a semantic list and the snapshot cap. The project list and the project detail use the same rows;

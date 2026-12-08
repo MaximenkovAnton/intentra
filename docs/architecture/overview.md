@@ -103,11 +103,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    The `study` workflow runs research, review and acceptance with no intake. Project creation
    selects it directly rather than through a card kind, so `workflowForIntentKind('research')`
    keeps the `research` workflow with intake.
-   A project source set is stored in `projects.source_paths`. A project without a repository
-   resolves to an empty set, a project with a repository and no stored set resolves to the whole
-   repository, an empty stored array resolves to an empty set, and a non-empty array resolves to
-   those sorted paths. A repository file belongs to the set when its path equals a selected file
-   path or lies under a selected directory path.
+   A project source set is stored in `projects.source_paths` and edited on the project memory
+   page through `GET` and `PUT /api/projects/{key}/memory/sources`. A project without a
+   repository resolves to an empty set, a project with a repository and no stored set resolves
+   to the whole repository, an empty stored array resolves to an empty set, and a non-empty
+   array resolves to those sorted paths. A repository file belongs to the set when its path
+   equals a selected file path or lies under a selected directory path.
    The orchestrator takes each next stage from the workflow
    (`apps/api/src/workflows/navigation.ts`), and the human never picks a pipeline.
    Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build then verify),

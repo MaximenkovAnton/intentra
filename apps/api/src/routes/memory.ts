@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { eq } from 'drizzle-orm';
 import {
   ApiErrorSchema,
   ClaimListSchema,
@@ -17,15 +18,20 @@ import {
   MemoryHealthSchema,
   MemorySearchQuerySchema,
   MemorySearchResultSchema,
+  ProjectSourcesSchema,
+  UpdateProjectSourcesInputSchema,
   ValidateClaimInputSchema,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
-import { currentIntent, currentProject } from '../auth/rbac.js';
+import { currentIntent, currentProject, currentUser } from '../auth/rbac.js';
 import { HttpError } from '../errors.js';
+import { projects } from '../db/schema.js';
 import { postgresGraphSnapshot, toMemoryGraphEdge, toMemoryGraphNode } from '../memory/graph.js';
 import { MemoryUnavailableError } from '../memory/types.js';
 import { recentDecisions } from '../read-models/memory.js';
+import { recordAudit } from '../services/audit.js';
+import { normalizeSourcePaths, resolveProjectSources } from '../study/sources.js';
 
 const ClaimListQuerySchema = z.object({
   projectId: IdSchema,
@@ -156,6 +162,59 @@ export function registerMemoryRoutes(app: FastifyInstance, deps: AppDeps, guards
         }),
       ]);
       return { claims: [...claims], decisions: [...decisions] };
+    },
+  );
+
+  typed.get(
+    '/api/projects/:key/memory/sources',
+    {
+      preHandler: [guards.requireUser, guards.projectAccess('viewer')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        response: {
+          200: ProjectSourcesSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => resolveProjectSources(currentProject(request)),
+  );
+
+  typed.put(
+    '/api/projects/:key/memory/sources',
+    {
+      preHandler: [guards.requireUser, guards.projectAccess('editor')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        body: UpdateProjectSourcesInputSchema,
+        response: {
+          200: ProjectSourcesSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const project = currentProject(request);
+      const [updated] = await deps.db
+        .update(projects)
+        .set({ sourcePaths: normalizeSourcePaths(request.body.paths) })
+        .where(eq(projects.id, project.id))
+        .returning();
+      if (!updated) throw new HttpError('NOT_FOUND', 'Project not found');
+      const sources = resolveProjectSources(updated);
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: currentUser(request).id,
+        action: 'project.sources.update',
+        target: project.key,
+        meta: { mode: sources.mode },
+      });
+      return sources;
     },
   );
 

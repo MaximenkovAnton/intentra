@@ -20,6 +20,7 @@ export const queryKeys = {
   me: ["me"] as const,
   projects: ["projects"] as const,
   project: (key: string) => ["projects", "detail", key] as const,
+  projectSources: (key: string) => ["projects", "sources", key] as const,
   members: (key: string) => ["projects", "members", key] as const,
   runners: ["runners"] as const,
   intents: ["intents"] as const,
@@ -83,6 +84,32 @@ export const useProject = (key: string) =>
     queryKey: queryKeys.project(key),
     queryFn: () => unwrapResponse(api.GET("/api/projects/{key}", { params: { path: { key } } })),
   })
+
+export const useProjectSources = (key: string) =>
+  useQuery({
+    queryKey: queryKeys.projectSources(key),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/projects/{key}/memory/sources", { params: { path: { key } } }),
+      ),
+    enabled: key.length > 0,
+  })
+
+export const useUpdateProjectSources = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ key, paths }: { key: string; paths: string[] | null }) =>
+      unwrapResponse(
+        api.PUT("/api/projects/{key}/memory/sources", {
+          params: { path: { key } },
+          body: { paths },
+        }),
+      ),
+    onSuccess: (sources, variables) => {
+      queryClient.setQueryData(queryKeys.projectSources(variables.key), sources)
+    },
+  })
+}
 
 export const useMembers = (key: string, enabled = true) =>
   useQuery({

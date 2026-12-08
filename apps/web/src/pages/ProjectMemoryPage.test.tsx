@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
@@ -30,6 +31,7 @@ const routes = {
   "GET /api/projects/alpha/members": () =>
     jsonResponse({ items: [member("editor")], nextCursor: null }),
   "GET /api/projects/alpha/memory/bundle": () => jsonResponse({ claims: [claim], decisions: [] }),
+  "GET /api/projects/alpha/memory/sources": () => jsonResponse({ mode: "empty", paths: [] }),
   "GET /api/projects/alpha/memory/graph": () =>
     jsonResponse({ nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
   "GET /api/memory/health": () =>
@@ -76,5 +78,41 @@ describe("ProjectMemoryPage", () => {
     await waitFor(() => expect(document.querySelector(".p-memory-graph")).not.toBeNull())
     expect(screen.getAllByRole("heading", { name: "Граф связей" })).toHaveLength(1)
     expect(screen.getByRole("region", { name: "Граф связей" })).toBeInTheDocument()
+  })
+
+  it("saves a narrowed source set across a reload and defaults an older project to the whole repository", async () => {
+    const userInteraction = userEvent.setup()
+    type Sources = { mode: "whole" | "paths" | "empty"; paths: string[] }
+    let saved: Sources = { mode: "whole", paths: [] }
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha": () =>
+        jsonResponse({ ...project, repoUrl: "https://example.com/acme/alpha.git" }),
+      "GET /api/projects/alpha/memory/sources": () => jsonResponse(saved),
+      "PUT /api/projects/alpha/memory/sources": async (request) => {
+        const body = (await request.json()) as { paths: string[] | null }
+        saved =
+          body.paths === null
+            ? { mode: "whole", paths: [] }
+            : { mode: body.paths.length === 0 ? "empty" : "paths", paths: body.paths }
+        return jsonResponse(saved)
+      },
+    })
+
+    const first = renderApp("/projects/alpha/memory")
+    expect(await screen.findByText("Весь репозиторий")).toBeInTheDocument()
+
+    await userInteraction.type(screen.getByLabelText("Путь в репозитории"), "docs")
+    await userInteraction.click(screen.getByRole("button", { name: "Добавить" }))
+    expect(screen.getByText("docs")).toBeInTheDocument()
+    await userInteraction.click(screen.getByRole("button", { name: "Сохранить источники" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Сохранить источники" })).toBeDisabled(),
+    )
+    first.unmount()
+
+    renderApp("/projects/alpha/memory")
+    expect(await screen.findByText("docs")).toBeInTheDocument()
+    expect(screen.getByText("Выбранные пути: 1")).toBeInTheDocument()
   })
 })
