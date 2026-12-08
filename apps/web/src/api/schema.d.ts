@@ -2859,6 +2859,8 @@ export interface paths {
                                 createdAt: string;
                                 /** Format: date-time */
                                 acceptedAt: string | null;
+                                /** Format: date-time */
+                                pausedAt: string | null;
                             }[];
                             nextCursor: string | null;
                         };
@@ -2943,6 +2945,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -3175,6 +3179,8 @@ export interface paths {
                                 createdAt: string;
                                 /** Format: date-time */
                                 acceptedAt: string | null;
+                                /** Format: date-time */
+                                pausedAt: string | null;
                             };
                             card: {
                                 /**
@@ -3317,6 +3323,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -3410,6 +3418,8 @@ export interface paths {
                                 createdAt: string;
                                 /** Format: date-time */
                                 acceptedAt: string | null;
+                                /** Format: date-time */
+                                pausedAt: string | null;
                             };
                             project: {
                                 key: string;
@@ -3905,6 +3915,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -4014,6 +4026,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -4126,6 +4140,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -4188,7 +4204,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restart intake for a draft intent whose intake failed */
+        /**
+         * Retry the latest failed stage of an intent
+         * @description Restarts the latest stage of the same kind when it failed and no job is active. A blocked stage is resumed instead, and a terminal intent cannot be retried.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4200,7 +4219,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Intent with a new intake stage and job */
+                /** @description Intent with a new stage of the same kind and its queued job(s) */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -4224,6 +4243,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -4255,7 +4276,207 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The intent is not a draft or an intake stage or job is active */
+                /** @description The latest stage is not failed, is blocked, or a job or stage is active */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/intents/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause the intent: stop offering its queued jobs and let the running job finish */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Paused intent with pausedAt set */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            title: string;
+                            statement: string;
+                            /** @enum {string} */
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
+                            workflowId: string | null;
+                            /** Format: uuid */
+                            createdBy: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The intent is already paused or terminal */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/intents/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Continue a paused intent and offer its queued jobs again */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Resumed intent with pausedAt null */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            projectId: string;
+                            title: string;
+                            statement: string;
+                            /** @enum {string} */
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
+                            workflowId: string | null;
+                            /** Format: uuid */
+                            createdBy: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The intent is not paused or is terminal */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4322,6 +4543,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -4426,6 +4649,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -4541,6 +4766,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -4642,6 +4869,8 @@ export interface paths {
                             createdAt: string;
                             /** Format: date-time */
                             acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
                         };
                     };
                 };
@@ -8795,6 +9024,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             acceptedAt: string | null;
+            /** Format: date-time */
+            pausedAt: string | null;
         };
         IntentList: {
             items: {
@@ -8815,6 +9046,8 @@ export interface components {
                 createdAt: string;
                 /** Format: date-time */
                 acceptedAt: string | null;
+                /** Format: date-time */
+                pausedAt: string | null;
             }[];
             nextCursor: string | null;
         };
@@ -8837,6 +9070,8 @@ export interface components {
                 createdAt: string;
                 /** Format: date-time */
                 acceptedAt: string | null;
+                /** Format: date-time */
+                pausedAt: string | null;
             };
             card: {
                 /**
@@ -10244,6 +10479,8 @@ export interface components {
                 createdAt: string;
                 /** Format: date-time */
                 acceptedAt: string | null;
+                /** Format: date-time */
+                pausedAt: string | null;
             };
             project: {
                 key: string;

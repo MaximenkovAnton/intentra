@@ -138,6 +138,7 @@ describe('intent priority contract', () => {
     createdBy: id,
     createdAt: '2026-01-01T00:00:00.000Z',
     acceptedAt: null,
+    pausedAt: null,
   };
 
   it('accepts the four priority levels and rejects an unknown priority', () => {
@@ -164,6 +165,33 @@ describe('intent priority contract', () => {
   });
 });
 
+describe('intent pause contract', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const intent = {
+    id,
+    projectId: id,
+    title: 'Хранить интенты',
+    statement: 'Нужно хранить интенты.',
+    status: 'building',
+    priority: 'normal',
+    workflowId: 'delivery',
+    createdBy: id,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    acceptedAt: null,
+    pausedAt: null,
+  };
+
+  it('carries a nullable pause timestamp on every intent', () => {
+    expect(IntentSchema.parse(intent).pausedAt).toBeNull();
+    expect(IntentSchema.parse({ ...intent, pausedAt: '2026-12-08T10:00:00.000Z' }).pausedAt).toBe(
+      '2026-12-08T10:00:00.000Z',
+    );
+    // The pause is a field of the intent, not an optional extra: a payload without it is invalid.
+    expect(IntentSchema.safeParse({ ...intent, pausedAt: undefined }).success).toBe(false);
+    expect(IntentSchema.safeParse({ ...intent, pausedAt: 'yesterday' }).success).toBe(false);
+  });
+});
+
 describe('intent status contract', () => {
   it('keeps the documented states and rejects unknown ones', () => {
     expect(IntentStatusSchema.options).toContain('awaiting_acceptance');
@@ -185,6 +213,7 @@ describe('front office contracts', () => {
     createdBy: id,
     createdAt: '2026-01-01T00:00:00.000Z',
     acceptedAt: null,
+    pausedAt: null,
   };
 
   it('carries the message author, the intent participants and the custom answer', () => {

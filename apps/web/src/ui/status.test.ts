@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { runnerUpdateStatus } from "./status"
+import { pausedTone, runnerUpdateStatus } from "./status"
 import type { RunnerUpdateStatus } from "./status"
 
 type UpdateEvent = {
@@ -37,5 +37,12 @@ const cases: Array<{
 describe("runner update status", () => {
   it.each(cases)("$name", ({ updateAvailable, lastUpdate: event, expected }) => {
     expect(runnerUpdateStatus({ updateAvailable, lastUpdate: event })).toBe(expected)
+  })
+})
+
+describe("intent pause tone", () => {
+  it("marks only a paused intent and leaves a running one neutral", () => {
+    expect(pausedTone(null)).toBe("neutral")
+    expect(pausedTone("2026-12-08T10:00:00.000Z")).toBe("warning")
   })
 })

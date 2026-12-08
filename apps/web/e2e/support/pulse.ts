@@ -53,6 +53,7 @@ export const intent = {
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   acceptedAt: null,
+  pausedAt: null,
 }
 
 export const escalation = {
@@ -637,6 +638,7 @@ export const installPulseApi = async (
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )
+  let pausedAt: string | null = null
   let channelSettings = initialChannelSettings()
   await page.route("**/api/channels", (route) => {
     if (route.request().method() !== "PATCH") return json(route, channelSettings)
@@ -761,6 +763,14 @@ export const installPulseApi = async (
     state.intentStatus = "dropped"
     return json(route, { ...intent, status: "dropped" })
   })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/pause$/, (route) => {
+    pausedAt = "2026-01-01T03:00:00.000Z"
+    return json(route, { ...intent, status: state.intentStatus, pausedAt })
+  })
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/resume$/, (route) => {
+    pausedAt = null
+    return json(route, { ...intent, status: state.intentStatus, pausedAt })
+  })
   await page.route(/\/api\/intents\/[0-9a-f-]+\/accept$/, (route) => {
     state.acceptCalls += 1
     state.intentStatus = "accepted"
@@ -865,7 +875,7 @@ export const installPulseApi = async (
   await page.route(/\/api\/intents\/[0-9a-f-]+\/plan$/, (route) => json(route, plan))
   await page.route(/\/api\/intents\/[0-9a-f-]+\/overview$/, (route) =>
     json(route, {
-      intent: { ...intent, status: state.intentStatus },
+      intent: { ...intent, status: state.intentStatus, pausedAt },
       project: { key: "alpha", name: "Alpha" },
       stages:
         options.officeFlow === true && !state.started
@@ -882,7 +892,7 @@ export const installPulseApi = async (
   )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/?$/, (route) =>
     json(route, {
-      intent: { ...intent, status: state.intentStatus },
+      intent: { ...intent, status: state.intentStatus, pausedAt },
       card: null,
       participants: [
         { userId, name: user.name, avatarUrl: user.avatarUrl, role: "owner" },

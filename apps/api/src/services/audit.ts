@@ -40,6 +40,8 @@ export type AuditAction =
   | 'intent.start'
   | 'intent.drop'
   | 'intent.stage.resume'
+  | 'intent.pause'
+  | 'intent.resume'
   | 'intent.spec.accept'
   | 'agent.create'
   | 'agent.update'

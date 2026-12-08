@@ -45,6 +45,9 @@ export const IntentSchema = z.object({
   createdBy: IdSchema,
   createdAt: IsoDateSchema,
   acceptedAt: IsoDateSchema.nullable(),
+  // A soft pause: the running job finishes, the dispatcher offers nothing new, and `null` means
+  // the intent is not paused.
+  pausedAt: IsoDateSchema.nullable(),
 });
 export type Intent = z.infer<typeof IntentSchema>;
 

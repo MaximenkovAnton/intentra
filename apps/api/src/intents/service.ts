@@ -91,7 +91,11 @@ const hash = (value: string): string => createHash('sha256').update(value, 'utf8
 const auditActorKind = (actor: Actor): 'user' | 'runner' | 'system' =>
   actor.kind === 'user' ? 'user' : actor.kind === 'agent' ? 'runner' : 'system';
 
-const publishIntent = (deps: IntentDeps, intent: IntentRow, status: IntentStatus = intent.status): void => {
+export const publishIntent = (
+  deps: IntentDeps,
+  intent: IntentRow,
+  status: IntentStatus = intent.status,
+): void => {
   deps.events.publish({
     type: 'intent.updated',
     projectId: intent.projectId,
@@ -113,6 +117,9 @@ export async function transitionIntent(
     .set({
       status: to,
       ...(to === 'accepted' ? { acceptedAt: deps.now() } : {}),
+      // A terminal intent cannot be paused: the dispatcher has nothing left to brake, and the
+      // shell must not show «На паузе» next to a finished state.
+      ...(isTerminalStatus(to) ? { pausedAt: null } : {}),
       ...(patch.workflowId === undefined ? {} : { workflowId: patch.workflowId }),
     })
     .where(eq(intents.id, intent.id))

@@ -15,6 +15,8 @@ import {
   type Harness,
 } from './harness.js';
 import { frontOfficePrompt } from '../src/prompts/templates.js';
+import { writeArtifact } from '../src/intents/artifacts.js';
+import { INTENT_CARD } from './fixtures.js';
 import { auditLog, intents, jobs, projectMembers, projects, stages } from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
 import { createIntent, transitionIntent, type Actor, type IntentDeps } from '../src/intents/service.js';
@@ -145,7 +147,11 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
       .from(auditLog)
       .where(and(eq(auditLog.action, 'intent.retry'), eq(auditLog.target, intent.id)));
     expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({ actorKind: 'user', actorId: editor.user.id, meta: {} });
+    expect(audits[0]).toMatchObject({
+      actorKind: 'user',
+      actorId: editor.user.id,
+      meta: { stageId: failedStage.id, kind: 'intake' },
+    });
 
     expect(seen).toEqual(expect.arrayContaining(['stage.updated', 'job.updated']));
   });
@@ -262,5 +268,130 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
     expect(await countStages(archived.id)).toBe(0);
     const [foreignRow] = await harness.db.select().from(intents).where(eq(intents.id, foreign.id));
     expect(foreignRow).toMatchObject({ status: 'draft' });
+  });
+
+  it('retries the latest failed stage of the same kind outside a draft intake', async () => {
+    const { editor, project } = await setupProject();
+    const intent = await draft(project.id, actorOf(editor.user));
+    await transitionIntent(deps(), actorOf(editor.user), intent, 'clarifying');
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'intent_card', meta: INTENT_CARD });
+    const [failedStage] = await harness.db
+      .insert(stages)
+      .values({
+        intentId: intent.id,
+        kind: 'spec',
+        status: 'failed',
+        startedAt: new Date(Date.now() - 60_000),
+        finishedAt: new Date(Date.now() - 59_000),
+        error: 'dsh turn failed',
+      })
+      .returning();
+    if (failedStage === undefined) throw new Error('stage seed returned no row');
+
+    const response = await call(editor.headers, `/api/intents/${intent.id}/retry`);
+    expect(response.statusCode).toBe(200);
+
+    const stageRows = await harness.db.select().from(stages).where(eq(stages.intentId, intent.id));
+    // The failed stage stays as history; the retry opens its own stage of the same kind.
+    expect(stageRows.filter((row) => row.status === 'failed')).toHaveLength(1);
+    const running = stageRows.filter((row) => row.status === 'running');
+    expect(running).toHaveLength(1);
+    expect(running[0]).toMatchObject({ kind: 'spec' });
+
+    const queued = await harness.db
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.intentId, intent.id), eq(jobs.status, 'queued')));
+    expect(queued).toHaveLength(1);
+    expect(queued[0]?.stageId).toBe(running[0]?.id);
+    expect(JobPayloadSchema.parse(queued[0]?.payload).kind).toBe('spec');
+
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'intent.retry'), eq(auditLog.target, intent.id)));
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ meta: { stageId: failedStage.id, kind: 'spec' } });
+  });
+
+  const retryConflicts: readonly {
+    readonly name: string;
+    readonly arrange: (intent: IntentRow, actor: Actor) => Promise<void>;
+  }[] = [
+    {
+      name: 'a blocked latest stage',
+      arrange: async (intent) => {
+        await harness.db.insert(stages).values({
+          intentId: intent.id,
+          kind: 'spec_critic',
+          status: 'blocked',
+          startedAt: new Date(Date.now() - 60_000),
+          finishedAt: new Date(Date.now() - 59_000),
+          error: 'spec_critic round limit reached',
+        });
+      },
+    },
+    {
+      name: 'a succeeded latest stage',
+      arrange: async (intent) => {
+        await harness.db.insert(stages).values({
+          intentId: intent.id,
+          kind: 'spec',
+          status: 'succeeded',
+          startedAt: new Date(Date.now() - 60_000),
+          finishedAt: new Date(Date.now() - 59_000),
+        });
+      },
+    },
+    {
+      name: 'an active job beside the failed stage',
+      arrange: async (intent) => {
+        const [failedStage] = await harness.db
+          .insert(stages)
+          .values({
+            intentId: intent.id,
+            kind: 'spec',
+            status: 'failed',
+            startedAt: new Date(Date.now() - 60_000),
+            finishedAt: new Date(Date.now() - 59_000),
+          })
+          .returning();
+        if (failedStage === undefined) throw new Error('stage seed returned no row');
+        await harness.db
+          .insert(jobs)
+          .values({ intentId: intent.id, stageId: failedStage.id, runtime: 'dsh', status: 'running' });
+      },
+    },
+    {
+      name: 'a terminal intent',
+      arrange: async (intent, actor) => {
+        await harness.db.insert(stages).values({
+          intentId: intent.id,
+          kind: 'intake',
+          status: 'failed',
+          startedAt: new Date(Date.now() - 60_000),
+          finishedAt: new Date(Date.now() - 59_000),
+        });
+        await transitionIntent(deps(), actor, intent, 'cancelled');
+      },
+    },
+  ];
+
+  it.each(retryConflicts)('answers 409 for $name and creates no records', async ({ arrange }) => {
+    const { editor, project } = await setupProject();
+    const intent = await draft(project.id, actorOf(editor.user));
+    await arrange(intent, actorOf(editor.user));
+    const before = { stages: await countStages(intent.id), jobs: await countJobs(intent.id) };
+
+    const response = await call(editor.headers, `/api/intents/${intent.id}/retry`);
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: 'CONFLICT' });
+    expect(await countStages(intent.id)).toBe(before.stages);
+    expect(await countJobs(intent.id)).toBe(before.jobs);
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'intent.retry'), eq(auditLog.target, intent.id)));
+    expect(audits).toHaveLength(0);
   });
 });

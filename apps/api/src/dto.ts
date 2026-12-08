@@ -124,6 +124,7 @@ export function toIntentDto(intent: IntentRow): Intent {
     createdBy: intent.createdBy,
     createdAt: iso(intent.createdAt),
     acceptedAt: isoOrNull(intent.acceptedAt),
+    pausedAt: isoOrNull(intent.pausedAt),
   };
 }
 

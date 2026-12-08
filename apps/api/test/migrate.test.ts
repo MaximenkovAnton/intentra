@@ -1070,3 +1070,93 @@ describe.skipIf(!hasDatabase)('intent priority migration', () => {
     }
   });
 });
+
+const pauseMigrationTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0014_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0014_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const pauseUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${pauseMigrationTag()}.sql`), 'utf8');
+
+const pauseDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0014_intent_pause.down.sql'), 'utf8');
+
+const pausedAtColumn = async (
+  pool: MigrationPool,
+): Promise<{ udt_name: string; is_nullable: string; column_default: string | null } | undefined> => {
+  const result = await pool.query<{ udt_name: string; is_nullable: string; column_default: string | null }>(
+    `select udt_name, is_nullable, column_default
+       from information_schema.columns
+      where table_schema = 'public' and table_name = 'intents' and column_name = 'paused_at'`,
+  );
+  return result.rows[0];
+};
+
+describe.skipIf(!hasDatabase)('intent pause migration', () => {
+  it('adds the nullable intent paused_at column and rehearses the rollback', async () => {
+    const upSql = pauseUpSql();
+    expect(upStatements(upSql)[0]).toBe("SET lock_timeout = '10s';");
+    expect(upSql).toContain('ALTER TABLE "intents" ADD COLUMN "paused_at" timestamp with time zone;');
+    const downSql = pauseDownSql();
+    expect(downStatements(downSql)[0]).toBe("SET lock_timeout = '10s';");
+    expect(downSql).toContain('ALTER TABLE "intents" DROP COLUMN IF EXISTS "paused_at";');
+
+    const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+      entries: { tag: string }[];
+    };
+    expect(journal.entries.some((entry) => /^0014_/.test(entry.tag))).toBe(true);
+    expect(existsSync(join(drizzleDir, 'meta', '0014_snapshot.json'))).toBe(true);
+
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      const column = await pausedAtColumn(pool);
+      expect(column?.udt_name).toBe('timestamptz');
+      expect(column?.is_nullable).toBe('YES');
+      expect(column?.column_default).toBeNull();
+
+      for (const statement of downStatements(downSql)) await pool.query(statement);
+      expect(await pausedAtColumn(pool)).toBeUndefined();
+
+      for (const statement of upStatements(upSql)) await pool.query(statement);
+      expect((await pausedAtColumn(pool))?.udt_name).toBe('timestamptz');
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('keeps an existing intent readable after the column is added and dropped', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      for (const statement of downStatements(pauseDownSql())) await pool.query(statement);
+      const userId = await firstId(
+        pool,
+        `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
+        [`subject-${randomUUID()}`, `${randomUUID()}@example.com`, 'Pause backfill'],
+      );
+      const projectId = await firstId(
+        pool,
+        `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
+        [`key-${randomUUID().slice(0, 8)}`, 'Pause project', userId],
+      );
+      const intentId = await firstId(
+        pool,
+        `insert into intents (project_id, title, statement, created_by) values ($1, $2, $3, $4) returning id`,
+        [projectId, 'Pre-change intent', 'The row predates the pause column', userId],
+      );
+
+      for (const statement of upStatements(pauseUpSql())) await pool.query(statement);
+      const row = await pool.query<{ paused_at: string | null }>(
+        `select paused_at from intents where id = $1`,
+        [intentId],
+      );
+      expect(row.rows[0]?.paused_at).toBeNull();
+    } finally {
+      await pool.end();
+    }
+  });
+});

@@ -2699,6 +2699,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "pausedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -2711,7 +2718,8 @@
           "workflowId",
           "createdBy",
           "createdAt",
-          "acceptedAt"
+          "acceptedAt",
+          "pausedAt"
         ]
       },
       "IntentList": {
@@ -2783,6 +2791,13 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "pausedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
                 }
               },
               "required": [
@@ -2795,7 +2810,8 @@
                 "workflowId",
                 "createdBy",
                 "createdAt",
-                "acceptedAt"
+                "acceptedAt",
+                "pausedAt"
               ]
             }
           },
@@ -2878,6 +2894,13 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "pausedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
               }
             },
             "required": [
@@ -2890,7 +2913,8 @@
               "workflowId",
               "createdBy",
               "createdAt",
-              "acceptedAt"
+              "acceptedAt",
+              "pausedAt"
             ]
           },
           "card": {
@@ -9318,6 +9342,13 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "pausedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
               }
             },
             "required": [
@@ -9330,7 +9361,8 @@
               "workflowId",
               "createdBy",
               "createdAt",
-              "acceptedAt"
+              "acceptedAt",
+              "pausedAt"
             ]
           },
           "project": {
@@ -18021,6 +18053,13 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "pausedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
                           }
                         },
                         "required": [
@@ -18033,7 +18072,8 @@
                           "workflowId",
                           "createdBy",
                           "createdAt",
-                          "acceptedAt"
+                          "acceptedAt",
+                          "pausedAt"
                         ]
                       }
                     },
@@ -18254,6 +18294,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -18266,7 +18313,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -18941,6 +18989,13 @@
                             "null"
                           ],
                           "format": "date-time"
+                        },
+                        "pausedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         }
                       },
                       "required": [
@@ -18953,7 +19008,8 @@
                         "workflowId",
                         "createdBy",
                         "createdAt",
-                        "acceptedAt"
+                        "acceptedAt",
+                        "pausedAt"
                       ]
                     },
                     "card": {
@@ -19469,6 +19525,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -19481,7 +19544,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -19695,6 +19759,13 @@
                             "null"
                           ],
                           "format": "date-time"
+                        },
+                        "pausedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         }
                       },
                       "required": [
@@ -19707,7 +19778,8 @@
                         "workflowId",
                         "createdBy",
                         "createdAt",
-                        "acceptedAt"
+                        "acceptedAt",
+                        "pausedAt"
                       ]
                     },
                     "project": {
@@ -21091,6 +21163,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -21103,7 +21182,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -21341,6 +21421,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -21353,7 +21440,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -21600,6 +21688,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -21612,7 +21707,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -21742,7 +21838,8 @@
             "bearerSession": []
           }
         ],
-        "summary": "Restart intake for a draft intent whose intake failed",
+        "summary": "Retry the latest failed stage of an intent",
+        "description": "Restarts the latest stage of the same kind when it failed and no job is active. A blocked stage is resumed instead, and a terminal intent cannot be retried.",
         "parameters": [
           {
             "schema": {
@@ -21756,7 +21853,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Intent with a new intake stage and job",
+            "description": "Intent with a new stage of the same kind and its queued job(s)",
             "content": {
               "application/json": {
                 "schema": {
@@ -21823,6 +21920,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -21835,7 +21939,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -21914,7 +22019,469 @@
             }
           },
           "409": {
-            "description": "The intent is not a draft or an intake stage or job is active",
+            "description": "The latest stage is not failed, is blocked, or a job or stage is active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intents/{id}/pause": {
+      "post": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Pause the intent: stop offering its queued jobs and let the running job finish",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paused intent with pausedAt set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "statement": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "clarifying",
+                        "specified",
+                        "critiqued",
+                        "planned",
+                        "building",
+                        "verifying",
+                        "awaiting_acceptance",
+                        "accepted",
+                        "rejected",
+                        "cancelled",
+                        "dropped"
+                      ]
+                    },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "createdBy": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "acceptedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "projectId",
+                    "title",
+                    "statement",
+                    "status",
+                    "priority",
+                    "workflowId",
+                    "createdBy",
+                    "createdAt",
+                    "acceptedAt",
+                    "pausedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The intent is already paused or terminal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intents/{id}/resume": {
+      "post": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Continue a paused intent and offer its queued jobs again",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resumed intent with pausedAt null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "statement": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "clarifying",
+                        "specified",
+                        "critiqued",
+                        "planned",
+                        "building",
+                        "verifying",
+                        "awaiting_acceptance",
+                        "accepted",
+                        "rejected",
+                        "cancelled",
+                        "dropped"
+                      ]
+                    },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "createdBy": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "acceptedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "projectId",
+                    "title",
+                    "statement",
+                    "status",
+                    "priority",
+                    "workflowId",
+                    "createdBy",
+                    "createdAt",
+                    "acceptedAt",
+                    "pausedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The intent is not paused or is terminal",
             "content": {
               "application/json": {
                 "schema": {
@@ -22046,6 +22613,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -22058,7 +22632,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -22288,6 +22863,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -22300,7 +22882,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -22548,6 +23131,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -22560,7 +23150,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }
@@ -22772,6 +23363,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -22784,7 +23382,8 @@
                     "workflowId",
                     "createdBy",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 }
               }

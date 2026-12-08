@@ -8,7 +8,9 @@ import {
   useCancelIntent,
   useEvidence,
   useIntent,
+  usePauseIntent,
   usePlan,
+  useResumeIntent,
   useResumeStage,
   useRetryIntent,
   useReworkIntent,
@@ -28,7 +30,7 @@ import { Dialog } from "../ui/primitives/Dialog"
 import { Textarea } from "../ui/primitives/Field"
 import { Listbox } from "../ui/primitives/Listbox"
 import { ProgressDots } from "../ui/primitives/ProgressDots"
-import { intentTone, PRIORITY_LEVELS, priorityTone } from "../ui/status"
+import { intentTone, pausedTone, PRIORITY_LEVELS, priorityTone } from "../ui/status"
 
 const TERMINAL = new Set(["accepted", "rejected", "cancelled", "dropped"])
 
@@ -132,6 +134,8 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const context = useMeContext()
   const evidence = useEvidence(intentId)
   const retry = useRetryIntent(intentId)
+  const pause = usePauseIntent(intentId)
+  const resume = useResumeIntent(intentId)
   const resumeStage = useResumeStage(intentId)
   const acceptSpec = useAcceptSpec(intentId)
   const updatePriority = useUpdateIntentPriority(intentId)
@@ -244,6 +248,9 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
               label={t(`intents.priority.${data.intent.priority}`)}
               tone={priorityTone(data.intent.priority)}
             />
+            {data.intent.pausedAt === null ? null : (
+              <StatusBadge label={t("intent.actions.paused")} tone={pausedTone(data.intent.pausedAt)} />
+            )}
             <time title={t(timeInState.titleKey)}>{timeInState.text}</time>
             <ProgressDots
               states={dots}
@@ -295,13 +302,23 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
               {t("intent.actions.rework")}
             </Button>
           ) : null}
-          {edit && data.intent.status === "draft" && latestStage?.status === "failed" ? (
+          {edit && !terminal && latestStage?.status === "failed" ? (
             <Button
               variant="primary"
               loading={retry.isPending}
               onClick={() => retry.mutate()}
             >
               {t("intent.actions.retry")}
+            </Button>
+          ) : null}
+          {edit && !terminal && data.intent.pausedAt === null ? (
+            <Button variant="secondary" loading={pause.isPending} onClick={() => pause.mutate()}>
+              {t("intent.actions.pause")}
+            </Button>
+          ) : null}
+          {edit && !terminal && data.intent.pausedAt !== null ? (
+            <Button variant="secondary" loading={resume.isPending} onClick={() => resume.mutate()}>
+              {t("intent.actions.resume")}
             </Button>
           ) : null}
           {edit && !terminal ? (
@@ -353,6 +370,11 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
       {retry.isError ? (
         <p className="field__error" role="alert">
           {apiErrorMessage(retry.error)}
+        </p>
+      ) : null}
+      {pause.isError || resume.isError ? (
+        <p className="field__error" role="alert">
+          {apiErrorMessage(pause.isError ? pause.error : resume.error)}
         </p>
       ) : null}
       {isReworking ? (

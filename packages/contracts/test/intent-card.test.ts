@@ -49,6 +49,7 @@ describe('intent card contracts', () => {
       createdBy: '8f1b3a52-9b52-4a9d-8f2e-1a2b3c4d5e6f',
       createdAt: '2026-12-04T00:00:00.000Z',
       acceptedAt: null,
+      pausedAt: null,
     };
     expect(IntentSchema.parse({ ...intent, workflowId: null }).workflowId).toBeNull();
     expect(IntentSchema.parse({ ...intent, workflowId: 'delivery' }).workflowId).toBe('delivery');

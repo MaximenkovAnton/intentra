@@ -25,8 +25,10 @@ import { createRunnerHub, type RunnerConnectionView, type RunnerHub } from './hu
 import { handleRunnerMessage } from './ingest.js';
 import {
   acceptBlockedSpec,
+  pauseIntent,
   resumeBlockedStage,
-  retryIntake,
+  resumeIntent,
+  retryLatestStage,
   startBuild,
   startIntent,
   startPlan,
@@ -55,6 +57,8 @@ export interface Orchestrator {
   discuss(intent: IntentRow): Promise<void>;
   dropIntent(actor: Actor, intent: IntentRow, input: DropIntentInput): Promise<IntentRow>;
   retry(actor: Actor, intent: IntentRow): Promise<IntentRow>;
+  pause(actor: Actor, intent: IntentRow): Promise<IntentRow>;
+  resume(actor: Actor, intent: IntentRow): Promise<IntentRow>;
   resumeStage(actor: Actor, intent: IntentRow): Promise<IntentRow>;
   acceptSpec(actor: Actor, intent: IntentRow): Promise<IntentRow>;
   startPlan(intent: IntentRow): Promise<void>;
@@ -286,9 +290,15 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     },
     dropIntent: (actor, intent, input) => dropIntent(orchestratorDeps, actor, intent, input),
     retry: async (actor, intent) => {
-      const retried = await retryIntake(orchestratorDeps, actor, intent);
+      const retried = await retryLatestStage(orchestratorDeps, actor, intent);
       await dispatch();
       return retried;
+    },
+    pause: async (actor, intent) => pauseIntent(orchestratorDeps, actor, intent),
+    resume: async (actor, intent) => {
+      const resumed = await resumeIntent(orchestratorDeps, actor, intent);
+      await dispatch();
+      return resumed;
     },
     resumeStage: async (actor, intent) => {
       const resumed = await resumeBlockedStage(orchestratorDeps, actor, intent);

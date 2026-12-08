@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
 import {
   IntentCardSchema,
   PlanSchema,
@@ -40,6 +40,7 @@ import {
   SPEC_CRITIC_ROLE,
   latestSpecRow,
   loadSpecBundle,
+  publishIntent,
   readPlan,
   submitIntentCard,
   submitPlan,
@@ -250,49 +251,199 @@ const intakePrompt = async (
   });
 };
 
+const intakePayload = async (
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  options: IntakePromptOptions = {},
+): Promise<JobPayload> => {
+  const agent = await resolveJobAgent(deps, { stage: 'intake' });
+  return payloadOf('intake', await intakePrompt(deps, intent, agent.agentSection, options), agent.payload);
+};
+
 export async function startIntake(
   deps: OrchestratorDeps,
   intent: IntentRow,
   options: IntakePromptOptions = {},
 ): Promise<void> {
+  const payload = await intakePayload(deps, intent, options);
   const stage = await startStageRow(deps, intent, 'intake');
-  const agent = await resolveJobAgent(deps, { stage: 'intake' });
-  await enqueueJob(
-    deps,
-    intent,
-    stage,
-    payloadOf('intake', await intakePrompt(deps, intent, agent.agentSection, options), agent.payload),
-  );
+  await enqueueJob(deps, intent, stage, payload);
 }
 
 const ACTIVE_STAGE_STATUSES = ['pending', 'running'] as const;
 const ACTIVE_JOB_STATUSES = ['queued', 'offered', 'running'] as const;
 
-export async function retryIntake(
+// A soft pause: the running job finishes, the dispatcher offers nothing new for this intent, and
+// no job is cancelled. Continue clears the pause and the queue offers the waiting job again.
+export async function pauseIntent(
   deps: OrchestratorDeps,
   actor: Actor,
   intent: IntentRow,
 ): Promise<IntentRow> {
+  const current = await reload(deps, intent.id);
+  if (isTerminalStatus(current.status)) throw new HttpError('CONFLICT', `Intent is ${current.status}`);
+  if (current.pausedAt !== null) throw new HttpError('CONFLICT', 'Intent is already paused');
+  const [updated] = await deps.db
+    .update(intents)
+    .set({ pausedAt: deps.now() })
+    .where(and(eq(intents.id, current.id), isNull(intents.pausedAt)))
+    .returning();
+  // A concurrent pause won the update: report the same conflict instead of a second audit.
+  if (!updated) throw new HttpError('CONFLICT', 'Intent is already paused');
+  publishIntent(deps, updated);
+  await recordAudit(deps.db, {
+    actorKind: 'user',
+    actorId: actor.id,
+    action: 'intent.pause',
+    target: current.id,
+    meta: {},
+  });
+  return updated;
+}
+
+export async function resumeIntent(
+  deps: OrchestratorDeps,
+  actor: Actor,
+  intent: IntentRow,
+): Promise<IntentRow> {
+  const current = await reload(deps, intent.id);
+  if (isTerminalStatus(current.status)) throw new HttpError('CONFLICT', `Intent is ${current.status}`);
+  if (current.pausedAt === null) throw new HttpError('CONFLICT', 'Intent is not paused');
+  const [updated] = await deps.db
+    .update(intents)
+    .set({ pausedAt: null })
+    .where(and(eq(intents.id, current.id), isNotNull(intents.pausedAt)))
+    .returning();
+  if (!updated) throw new HttpError('CONFLICT', 'Intent is not paused');
+  publishIntent(deps, updated);
+  await recordAudit(deps.db, {
+    actorKind: 'user',
+    actorId: actor.id,
+    action: 'intent.resume',
+    target: current.id,
+    meta: { pausedAt: current.pausedAt.toISOString() },
+  });
+  return updated;
+}
+
+type RetryableKind = Exclude<StageKind, 'build' | 'accept' | 'discuss' | 'tests' | 'docs'>;
+
+const retryableKind = (kind: StageKind): RetryableKind => {
+  switch (kind) {
+    case 'intake':
+    case 'spec':
+    case 'spec_critic':
+    case 'plan':
+    case 'review':
+    case 'verify':
+    case 'research':
+    case 'reproduce':
+      return kind;
+    case 'build':
+      // A build pass restarts as a new pass: its jobs also carry the task runs.
+      throw new HttpError('CONFLICT', 'The build stage restarts as a new build pass');
+    case 'accept':
+    case 'discuss':
+    case 'tests':
+    case 'docs':
+      throw new HttpError('CONFLICT', `Stage ${kind} cannot be retried`);
+  }
+};
+
+// The payloads one stage kind enqueues, shared by its kickoff helper and by the human retry, so a
+// retried stage gets exactly the jobs a fresh stage gets. A build stage is not here: its jobs also
+// carry the task runs of a new pass.
+const stagePayloads = async (
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  kind: RetryableKind,
+): Promise<readonly JobPayload[]> => {
+  switch (kind) {
+    case 'intake':
+      return [await intakePayload(deps, intent)];
+    case 'spec':
+      return [await specPayload(deps, intent)];
+    case 'spec_critic':
+      return [await specCriticPayload(deps, intent)];
+    case 'plan':
+      return [await planPayload(deps, intent)];
+    case 'review':
+      return reviewPayloads(deps, intent);
+    case 'verify':
+      return [await verifyPayload(deps, intent)];
+    case 'research':
+      return [await researchPayload(deps, intent)];
+    case 'reproduce':
+      return [await reproducePayload(deps, intent)];
+  }
+};
+
+// Retry restarts the latest failed stage of the same kind: a failed stage has no automated exit,
+// and the two human exits differ. A `blocked` stage is resumed (it kept its context), a `failed`
+// stage is retried from the top. The intent row lock keeps a double click from creating two stages.
+export async function retryLatestStage(
+  deps: OrchestratorDeps,
+  actor: Actor,
+  intent: IntentRow,
+): Promise<IntentRow> {
+  const current = await reload(deps, intent.id);
+  if (isTerminalStatus(current.status)) throw new HttpError('CONFLICT', `Intent is ${current.status}`);
+  const latest = await latestStageRow(deps, current.id);
+  if (latest?.status === 'blocked') {
+    throw new HttpError('CONFLICT', 'The latest stage is blocked; resume it instead of retrying it', {
+      stageId: latest.id,
+    });
+  }
+  if (latest !== null && latest.status !== 'failed') {
+    throw new HttpError('CONFLICT', 'The latest stage has not failed', {
+      stageId: latest.id,
+      status: latest.status,
+    });
+  }
+  // A draft intent that never ran has no stage to retry: the retry is its start, exactly like the
+  // intake retry that followed a failed card. Every other status needs a failed latest stage.
+  if (latest === null && current.status !== 'draft') {
+    throw new HttpError('CONFLICT', `The ${current.status} intent has no failed stage to retry`);
+  }
+  await assertNoActiveJob(deps, current.id);
+  if (latest?.kind === 'build') {
+    // A build pass creates its stage, task runs and jobs in one transaction and adopts a pass that
+    // already runs, so it is already serialized by the intent row lock. The audit comes after the
+    // pass exists: a failed restart must not leave a retry entry that resets the round budget.
+    await startBuild(deps, current);
+    const retried = await reload(deps, current.id);
+    await recordAudit(deps.db, {
+      actorKind: 'user',
+      actorId: actor.id,
+      action: 'intent.retry',
+      target: current.id,
+      meta: { stageId: latest.id, kind: latest.kind },
+    });
+    return retried;
+  }
+  const kind = retryableKind(latest?.kind ?? 'intake');
+  // A review pass carries the open findings before its payload, exactly like `startReview`, so the
+  // retried reviewers see the same carried round a fresh pass would show them.
+  if (kind === 'review') await carryOpenFindings(deps, current.id, REVIEW_ROLE);
+  // The payloads read only committed rows, so they are built before the transaction.
+  const payloads = await stagePayloads(deps, current, kind);
+  const verifying = kind === 'verify' ? await advance(deps, current, 'verifying') : current;
   const now = deps.now();
-  const agent = await resolveJobAgent(deps, { stage: 'intake' });
-  const payload = payloadOf(
-    'intake',
-    await intakePrompt(deps, intent, agent.agentSection),
-    agent.payload,
-  );
   const created = await deps.db.transaction(async (tx) => {
-    const [current] = await tx.select().from(intents).where(eq(intents.id, intent.id)).for('update');
-    if (!current) throw new HttpError('NOT_FOUND', 'Intent not found');
-    if (current.status !== 'draft') {
-      throw new HttpError('CONFLICT', `Intent cannot be retried while ${current.status}`);
-    }
+    const [locked] = await tx
+      .select()
+      .from(intents)
+      .where(eq(intents.id, verifying.id))
+      .for('update');
+    if (!locked) throw new HttpError('NOT_FOUND', 'Intent not found');
+    if (isTerminalStatus(locked.status)) throw new HttpError('CONFLICT', `Intent is ${locked.status}`);
     const [activeStage] = await tx
       .select({ id: stages.id, status: stages.status })
       .from(stages)
-      .where(and(eq(stages.intentId, current.id), inArray(stages.status, [...ACTIVE_STAGE_STATUSES])))
+      .where(and(eq(stages.intentId, locked.id), inArray(stages.status, [...ACTIVE_STAGE_STATUSES])))
       .limit(1);
     if (activeStage !== undefined) {
-      throw new HttpError('CONFLICT', 'Intent cannot be retried while an intake stage is active', {
+      throw new HttpError('CONFLICT', 'Intent cannot be retried while a stage is active', {
         stageId: activeStage.id,
         status: activeStage.status,
       });
@@ -300,7 +451,7 @@ export async function retryIntake(
     const [activeJob] = await tx
       .select({ id: jobs.id, status: jobs.status })
       .from(jobs)
-      .where(and(eq(jobs.intentId, current.id), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])))
+      .where(and(eq(jobs.intentId, locked.id), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])))
       .limit(1);
     if (activeJob !== undefined) {
       throw new HttpError('CONFLICT', 'Intent cannot be retried while a job is active', {
@@ -308,18 +459,19 @@ export async function retryIntake(
         status: activeJob.status,
       });
     }
-    const stage = await insertStageRow(tx, current, 'intake', now);
-    const job = await insertJob(tx, current, stage, payload, now);
-    return { intent: current, stage, job };
+    const stage = await insertStageRow(tx, locked, kind, now);
+    const jobRows: JobRow[] = [];
+    for (const payload of payloads) jobRows.push(await insertJob(tx, locked, stage, payload, now));
+    return { intent: locked, stage, jobs: jobRows };
   });
   publishStage(deps, created.intent, created.stage);
-  publishJob(deps, created.intent, created.job);
+  for (const job of created.jobs) publishJob(deps, created.intent, job);
   await recordAudit(deps.db, {
     actorKind: 'user',
     actorId: actor.id,
     action: 'intent.retry',
-    target: intent.id,
-    meta: {},
+    target: current.id,
+    meta: latest === null ? { kind } : { stageId: latest.id, kind },
   });
   return created.intent;
 }
@@ -381,7 +533,7 @@ export async function startIntent(
   return created.intent;
 }
 
-export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
+const specPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise<JobPayload> => {
   const card = await loadCard(deps, intent.id);
   if (card === null) throw new HttpError('CONFLICT', 'Intent card is required before the spec stage');
   const previous = await deps.db
@@ -398,7 +550,6 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
       and(eq(findings.intentId, intent.id), eq(findings.role, SPEC_CRITIC_ROLE), eq(findings.status, 'open')),
     );
   const agent = await resolveJobAgent(deps, { stage: 'spec' });
-  const stage = await startStageRow(deps, intent, 'spec');
   const previousSpec = await latestSpecRow(deps.db, intent.id);
   const investigation = await latestInvestigation(deps, intent.id);
   const prompt = await assembleSpecWriterPrompt(deps.memory, {
@@ -418,14 +569,20 @@ export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Prom
       ...(row.requiredChange === null ? {} : { requiredChange: row.requiredChange }),
     })),
   });
-  await enqueueJob(deps, intent, stage, payloadOf('spec', prompt, agent.payload));
+  return payloadOf('spec', prompt, agent.payload);
+};
+
+export async function startSpec(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
+  const payload = await specPayload(deps, intent);
+  const stage = await startStageRow(deps, intent, 'spec');
+  await enqueueJob(deps, intent, stage, payload);
 }
 
-export async function startResearch(
+const researchPayload = async (
   deps: OrchestratorDeps,
   intent: IntentRow,
   options: StageKickoffOptions = {},
-): Promise<void> {
+): Promise<JobPayload> => {
   const card = await loadCard(deps, intent.id);
   if (card === null) throw new HttpError('CONFLICT', 'Intent card is required before the research stage');
   const followUp = nextStageOf(intentWorkflowFor(intent), 'research')?.kind === 'spec' ? 'spec' : 'review';
@@ -433,50 +590,58 @@ export async function startResearch(
     openFindings(deps, intent.id, REVIEW_ROLE),
     resolveJobAgent(deps, { stage: 'research' }),
   ]);
-  const stage = await startStageRow(deps, intent, 'research');
-  await enqueueJob(
-    deps,
-    intent,
-    stage,
-    payloadOf(
-      'research',
-      researchPrompt(card, {
-        followUp,
-        findings,
-        ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
-        agentSection: agent.agentSection,
-      }),
-      agent.payload,
-    ),
+  return payloadOf(
+    'research',
+    researchPrompt(card, {
+      followUp,
+      findings,
+      ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
+      agentSection: agent.agentSection,
+    }),
+    agent.payload,
   );
-}
+};
 
-export async function startReproduce(
+export async function startResearch(
   deps: OrchestratorDeps,
   intent: IntentRow,
   options: StageKickoffOptions = {},
 ): Promise<void> {
+  const payload = await researchPayload(deps, intent, options);
+  const stage = await startStageRow(deps, intent, 'research');
+  await enqueueJob(deps, intent, stage, payload);
+}
+
+const reproducePayload = async (
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  options: StageKickoffOptions = {},
+): Promise<JobPayload> => {
   const card = await loadCard(deps, intent.id);
   if (card === null) throw new HttpError('CONFLICT', 'Intent card is required before the reproduce stage');
   const [findings, agent] = await Promise.all([
     openFindings(deps, intent.id, REVIEW_ROLE),
     resolveJobAgent(deps, { stage: 'reproduce' }),
   ]);
-  const stage = await startStageRow(deps, intent, 'reproduce');
-  await enqueueJob(
-    deps,
-    intent,
-    stage,
-    payloadOf(
-      'reproduce',
-      reproducePrompt(card, {
-        findings,
-        ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
-        agentSection: agent.agentSection,
-      }),
-      agent.payload,
-    ),
+  return payloadOf(
+    'reproduce',
+    reproducePrompt(card, {
+      findings,
+      ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
+      agentSection: agent.agentSection,
+    }),
+    agent.payload,
   );
+};
+
+export async function startReproduce(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  options: StageKickoffOptions = {},
+): Promise<void> {
+  const payload = await reproducePayload(deps, intent, options);
+  const stage = await startStageRow(deps, intent, 'reproduce');
+  await enqueueJob(deps, intent, stage, payload);
 }
 
 export async function startStage(
@@ -595,11 +760,11 @@ export interface StageKickoffOptions {
   readonly reworkReason?: string;
 }
 
-export async function startPlan(
+const planPayload = async (
   deps: OrchestratorDeps,
   intent: IntentRow,
   options: StageKickoffOptions = {},
-): Promise<void> {
+): Promise<JobPayload> => {
   const specMd = await latestSpecMd(deps, intent.id);
   if (specMd === null) throw new HttpError('CONFLICT', 'A spec is required before the plan');
   const [choices, agent, previousPlan, previousFindings] = await Promise.all([
@@ -608,24 +773,28 @@ export async function startPlan(
     readPlan(deps.db, intent.id),
     openFindings(deps, intent.id, PLAN_CRITIC_ROLE),
   ]);
-  const stage = await startStageRow(deps, intent, 'plan');
-  await enqueueJob(
-    deps,
-    intent,
-    stage,
-    payloadOf(
-      'plan',
-      planPrompt(specMd, await acIdsOf(deps, intent.id), {
-        stacks: choices.stacks,
-        lenses: choices.lenses,
-        agentSection: agent.agentSection,
-        previousPlan,
-        findings: previousFindings,
-        ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
-      }),
-      agent.payload,
-    ),
+  return payloadOf(
+    'plan',
+    planPrompt(specMd, await acIdsOf(deps, intent.id), {
+      stacks: choices.stacks,
+      lenses: choices.lenses,
+      agentSection: agent.agentSection,
+      previousPlan,
+      findings: previousFindings,
+      ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
+    }),
+    agent.payload,
   );
+};
+
+export async function startPlan(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  options: StageKickoffOptions = {},
+): Promise<void> {
+  const payload = await planPayload(deps, intent, options);
+  const stage = await startStageRow(deps, intent, 'plan');
+  await enqueueJob(deps, intent, stage, payload);
 }
 
 const parseChangedFiles = (meta: Record<string, unknown> | null): ChangedFileView[] => {
@@ -1209,8 +1378,13 @@ export async function startReview(
 
 export async function startVerify(deps: OrchestratorDeps, intent: IntentRow): Promise<void> {
   const current = await advance(deps, intent, 'verifying');
+  const payload = await verifyPayload(deps, current);
   const stage = await startStageRow(deps, current, 'verify');
-  const bundle = await loadSpecBundle(deps.db, current.id);
+  await enqueueJob(deps, current, stage, payload);
+}
+
+const verifyPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise<JobPayload> => {
+  const bundle = await loadSpecBundle(deps.db, intent.id);
   const acIdByRequirement = new Map(
     (bundle?.requirements ?? []).map((requirement) => [requirement.id, requirement.acId]),
   );
@@ -1222,33 +1396,28 @@ export async function startVerify(deps: OrchestratorDeps, intent: IntentRow): Pr
   }));
   const agent = await resolveJobAgent(deps, { stage: 'verify' });
   const [files, links, verdicts, reviewFindings, previous] = await Promise.all([
-    changedFiles(deps, current.id),
-    buildLinks(deps, current.id),
-    reviewVerdicts(deps, current.id),
-    findingsOfRole(deps, current.id, REVIEW_ROLE),
-    previousVerify(deps, current.id),
+    changedFiles(deps, intent.id),
+    buildLinks(deps, intent.id),
+    reviewVerdicts(deps, intent.id),
+    findingsOfRole(deps, intent.id, REVIEW_ROLE),
+    previousVerify(deps, intent.id),
   ]);
-  await enqueueJob(
-    deps,
-    current,
-    stage,
-    payloadOf(
-      'verify',
-      verifyPrompt(DEFAULT_GATE_CRITERIA, dodRows, {
-        agentSection: agent.agentSection,
-        changedFiles: files,
-        links,
-        verdicts,
-        findings: reviewFindings,
-        previous,
-      }),
-      {
-        gateCriteria: [...DEFAULT_GATE_CRITERIA],
-        ...agent.payload,
-      },
-    ),
+  return payloadOf(
+    'verify',
+    verifyPrompt(DEFAULT_GATE_CRITERIA, dodRows, {
+      agentSection: agent.agentSection,
+      changedFiles: files,
+      links,
+      verdicts,
+      findings: reviewFindings,
+      previous,
+    }),
+    {
+      gateCriteria: [...DEFAULT_GATE_CRITERIA],
+      ...agent.payload,
+    },
   );
-}
+};
 
 const latestStageRow = async (deps: OrchestratorDeps, intentId: string): Promise<StageRow | null> => {
   const [row] = await deps.db
@@ -1505,7 +1674,14 @@ const lastStageResume = async (deps: OrchestratorDeps, intentId: string): Promis
   const [row] = await deps.db
     .select({ at: auditLog.at })
     .from(auditLog)
-    .where(and(eq(auditLog.action, 'intent.stage.resume'), eq(auditLog.target, intentId)))
+    .where(
+      and(
+        // A human retry restarts a crashed stage from the top, so it resets the same round budget a
+        // resume does; without it a stage that hits its cap could never be retried.
+        inArray(auditLog.action, ['intent.stage.resume', 'intent.retry']),
+        eq(auditLog.target, intentId),
+      ),
+    )
     .orderBy(desc(auditLog.at))
     .limit(1);
   return row?.at ?? null;

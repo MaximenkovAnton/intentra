@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Plan } from '@intentra/contracts';
 import {
   authCookie,
@@ -949,5 +949,79 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect(
       await harness.db.select().from(auditLog).where(eq(auditLog.action, 'intent.drop')),
     ).toHaveLength(0);
+  });
+
+  it('pauses and continues an intent without touching its queue', async () => {
+    const { editor, viewer } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers, 'Pausable');
+    const [stage] = await harness.db
+      .insert(stages)
+      .values({ intentId: intent.id, kind: 'intake', status: 'running', startedAt: new Date() })
+      .returning();
+    if (stage === undefined) throw new Error('stage insert returned no row');
+    const [job] = await harness.db
+      .insert(jobs)
+      .values({ intentId: intent.id, stageId: stage.id, runtime: 'test', status: 'queued' })
+      .returning();
+    if (job === undefined) throw new Error('job insert returned no row');
+
+    const seen: string[] = [];
+    harness.events.subscribe((event) => {
+      if (event.type === 'intent.updated') seen.push(event.type);
+    });
+
+    const paused = await call(editor.headers, 'POST', `/api/intents/${intent.id}/pause`);
+    expect(paused.statusCode).toBe(200);
+    const pausedAt = paused.json<{ pausedAt: string | null }>().pausedAt;
+    expect(pausedAt).not.toBeNull();
+    expect(seen).toContain('intent.updated');
+
+    const detail = await call(viewer.headers, 'GET', `/api/intents/${intent.id}`);
+    expect(detail.json<{ intent: { pausedAt: string | null } }>().intent.pausedAt).toBe(pausedAt);
+
+    // A pause offers nothing new and cancels nothing: the queued job is still queued.
+    const [waiting] = await harness.db.select().from(jobs).where(eq(jobs.id, job.id));
+    expect(waiting?.status).toBe('queued');
+
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/pause`)).statusCode).toBe(409);
+    expect((await call(viewer.headers, 'POST', `/api/intents/${intent.id}/pause`)).statusCode).toBe(403);
+    expect((await call(viewer.headers, 'POST', `/api/intents/${intent.id}/resume`)).statusCode).toBe(403);
+
+    const resumed = await call(editor.headers, 'POST', `/api/intents/${intent.id}/resume`);
+    expect(resumed.statusCode).toBe(200);
+    expect(resumed.json<{ pausedAt: string | null }>().pausedAt).toBeNull();
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/resume`)).statusCode).toBe(409);
+
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.target, intent.id), eq(auditLog.actorId, editor.user.id)));
+    expect(audits.filter((row) => row.action === 'intent.pause')).toHaveLength(1);
+    expect(audits.filter((row) => row.action === 'intent.resume')).toHaveLength(1);
+  });
+
+  it('refuses to pause a terminal intent', async () => {
+    const { editor } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers, 'Cancelled before pause');
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/cancel`)).statusCode).toBe(200);
+
+    const paused = await call(editor.headers, 'POST', `/api/intents/${intent.id}/pause`);
+    expect(paused.statusCode).toBe(409);
+    const resumed = await call(editor.headers, 'POST', `/api/intents/${intent.id}/resume`);
+    expect(resumed.statusCode).toBe(409);
+  });
+
+  it('clears the pause when a paused intent becomes terminal', async () => {
+    const { editor, viewer } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers, 'Cancelled while paused');
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/pause`)).statusCode).toBe(200);
+
+    const cancelled = await call(editor.headers, 'POST', `/api/intents/${intent.id}/cancel`);
+    expect(cancelled.statusCode).toBe(200);
+    // A terminal intent cannot be paused: the shell must not show «На паузе» next to «Отменено»,
+    // and no resume is left dangling.
+    expect(cancelled.json<{ pausedAt: string | null }>().pausedAt).toBeNull();
+    const detail = await call(viewer.headers, 'GET', `/api/intents/${intent.id}`);
+    expect(detail.json<{ intent: { pausedAt: string | null } }>().intent.pausedAt).toBeNull();
   });
 });
