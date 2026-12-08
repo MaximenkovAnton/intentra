@@ -5380,6 +5380,50 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       expect(audits[0]).toMatchObject({ meta: { stageId: failed.id, kind: 'build' } });
     }, 20_000);
 
+    it('retries a failed build stage above the task run attempts of the failed pass', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, PLAN);
+      const task = PLAN.tasks[0];
+      if (task === undefined) throw new Error('PLAN has no task');
+      await harness.db.insert(stages).values({
+        intentId: intent.id,
+        kind: 'build',
+        status: 'failed',
+        startedAt: new Date(Date.now() - 60_000),
+        finishedAt: new Date(Date.now() - 59_000),
+        error: 'the verify job failed',
+      });
+      // The failed pass reworked this task after a failed verify: its journal already owns attempt 1
+      // of the same task and stage kind, and the unique index is per (task, kind, attempt).
+      await harness.db.insert(taskRuns).values({
+        intentId: intent.id,
+        taskId: task.id,
+        workflowId: 'feature-delivery',
+        stageKind: 'build',
+        ordinal: 0,
+        attempt: 1,
+        status: 'succeeded',
+      });
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(response.statusCode).toBe(200);
+
+      const runs = await harness.db
+        .select()
+        .from(taskRuns)
+        .where(and(eq(taskRuns.intentId, intent.id), eq(taskRuns.taskId, task.id)));
+      const buildAttempts = runs
+        .filter((run) => run.stageKind === 'build')
+        .map((run) => run.attempt)
+        .sort((left, right) => left - right);
+      // The new pass takes the next free number instead of reusing attempt 1.
+      expect(buildAttempts).toEqual([1, 2]);
+    }, 20_000);
+
     it('writes no retry audit when a failed build stage cannot restart', async () => {
       const { owner, project, cookie } = await setupProject();
       const [intent] = await harness.db

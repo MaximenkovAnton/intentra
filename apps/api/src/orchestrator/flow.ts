@@ -103,7 +103,7 @@ import {
   carryOpenFindings,
   closeCarriedFindings,
   closeFindings,
-  countBuildStages,
+  nextBuildAttempt,
   enqueueJob,
   failStageForJob,
   finishJob,
@@ -1265,7 +1265,7 @@ export async function startBuild(
     if (locked === undefined) throw new HttpError('NOT_FOUND', 'Intent not found');
     const existing = await activeBuildStage(tx, current.id);
     if (existing !== null) return { stage: existing, jobs: [] as JobRow[] };
-    const attempt = await countBuildStages(tx, current.id);
+    const attempt = await nextBuildAttempt(tx, current.id);
     const stage = await insertStageRow(tx, current, 'build', now);
     const jobs: JobRow[] = [];
     for (const item of prepared) {
