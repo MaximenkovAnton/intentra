@@ -3,10 +3,40 @@ import {
   ProjectSourcesSchema,
   SourcePathSchema,
   StudyClaimDraftSchema,
+  StudyOverviewSchema,
+  StudyRefreshResultSchema,
   StudyResultSchema,
+  StudyRunSchema,
+  StudyRunStateSchema,
   UpdateProjectSourcesInputSchema,
 } from '../src/index.js';
 
+const intent = {
+  id: '00000000-0000-4000-8000-000000000001',
+  projectId: '00000000-0000-4000-8000-000000000002',
+  title: 'Study the repository',
+  statement: 'Read the repository and record source-linked claims.',
+  status: 'building',
+  priority: 'normal',
+  workflowId: 'study',
+  createdBy: '00000000-0000-4000-8000-000000000003',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  acceptedAt: null,
+};
+const overview = {
+  run: {
+    intentId: null,
+    intentStatus: null,
+    state: 'none',
+    stage: null,
+    reason: null,
+    updatedAt: null,
+  },
+  sources: { mode: 'whole', paths: [] },
+  runnerOnline: false,
+  canRefresh: false,
+  refreshBlockedBy: [],
+};
 const codeRef = { path: 'src/study/sources.ts', symbol: 'sourceContains', blobSha: 'a'.repeat(40) };
 const probe = { type: 'file-exists', spec: 'src/study/sources.ts' };
 const claim = {
@@ -61,6 +91,40 @@ describe('project sources contract', () => {
       UpdateProjectSourcesInputSchema.safeParse({ paths: Array.from({ length: 201 }, () => 'docs') }).success,
     ).toBe(false);
     expect(UpdateProjectSourcesInputSchema.safeParse({ paths: ['/docs'] }).success).toBe(false);
+  });
+});
+
+describe('study run contract', () => {
+  it('parses every run state', () => {
+    for (const state of StudyRunStateSchema.options) {
+      expect(StudyRunStateSchema.parse(state)).toBe(state);
+    }
+    expect(StudyRunStateSchema.safeParse('running').success).toBe(false);
+  });
+
+  it('parses an idle run and a run waiting for acceptance', () => {
+    expect(StudyRunSchema.parse(overview.run)).toEqual(overview.run);
+    const awaiting = {
+      intentId: intent.id,
+      intentStatus: 'awaiting_acceptance',
+      state: 'awaiting_acceptance',
+      stage: { kind: 'accept', status: 'running' },
+      reason: 'The repository had no readable file.',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    expect(StudyRunSchema.parse(awaiting)).toEqual(awaiting);
+    expect(StudyRunSchema.safeParse({ ...awaiting, stage: { kind: 'accept' } }).success).toBe(false);
+    expect(StudyRunSchema.safeParse({ ...awaiting, state: 'done' }).success).toBe(false);
+  });
+
+  it('parses the overview with every blocker and a refresh result', () => {
+    const blocked = { ...overview, refreshBlockedBy: ['no_runner', 'no_source', 'study_running'] };
+    expect(StudyOverviewSchema.parse(blocked)).toEqual(blocked);
+    expect(StudyOverviewSchema.safeParse({ ...overview, refreshBlockedBy: ['offline'] }).success).toBe(
+      false,
+    );
+    expect(StudyRefreshResultSchema.parse({ intent, overview })).toEqual({ intent, overview });
+    expect(StudyRefreshResultSchema.safeParse({ overview }).success).toBe(false);
   });
 });
 
