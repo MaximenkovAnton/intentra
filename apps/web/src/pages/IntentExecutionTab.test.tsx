@@ -41,6 +41,17 @@ const rowAt = (depth: number): HTMLElement => {
   return row
 }
 
+const verifyCatalog = {
+  items: workflowList.items.map((workflow) =>
+    workflow.scope === "task" && workflow.id === "feature-delivery"
+      ? {
+          ...workflow,
+          stages: [...workflow.stages, { id: "verify", kind: "verify", title: "Verify" }],
+        }
+      : workflow,
+  ),
+}
+
 const expectThreeRows = async (): Promise<void> => {
   await waitFor(() => {
     expect(document.querySelectorAll(".p-intent-row")).toHaveLength(3)
@@ -234,6 +245,108 @@ describe("IntentExecutionTab", () => {
     if (reviewRow === undefined) throw new Error("review step row is missing")
     expect(within(reviewRow).getByText("Ревью")).toBeInTheDocument()
     expect(within(reviewRow).getByText("Истёк")).toBeInTheDocument()
+  })
+
+  it("shows a failed verify with one reason line per problem", async () => {
+    await i18n.changeLanguage("ru")
+    const job = buildEvidence.jobs[0]
+    if (job === undefined) throw new Error("build evidence fixture is missing its job")
+    const jobs = [
+      job,
+      {
+        ...job,
+        id: "job-verify-failed",
+        status: "failed" as const,
+        payload: { kind: "verify", taskId: "web-ui" },
+        result: {
+          report: {
+            gates: [{ criterion: "build", status: "fail", durationMs: 5, exitCode: 1 }],
+            claims: [{ statement: "AC-7 не закрыт", status: "contradicted" }],
+            dodRows: [{ dodRowId: "dod-1", status: "fail" }],
+          },
+        },
+        createdAt: "2026-01-01T00:03:00.000Z",
+        startedAt: "2026-01-01T00:03:00.000Z",
+        finishedAt: "2026-01-01T00:04:00.000Z",
+      },
+    ]
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse({ ...buildEvidence, jobs }),
+        "GET /api/workflows": () => jsonResponse(verifyCatalog),
+      }),
+    )
+    renderApp(`/intents/${intentId}/execution`)
+
+    await waitFor(() => {
+      expect(document.querySelectorAll(".p-intent-row")).toHaveLength(4)
+    })
+    expect(within(rowAt(1)).getByText("Сбой")).toBeInTheDocument()
+    const reasons = screen.getByRole("list", { name: "Причины сбоя проверки" })
+    expect(within(reasons).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Противоречие: AC-7 не закрыт",
+      "Строка DoD dod-1 не выполнена",
+      "Гейт «build» не пройден",
+    ])
+    expect(screen.getByText("Проверка")).toBeInTheDocument()
+  })
+
+  it("shows a clean verify as done without reasons", async () => {
+    await i18n.changeLanguage("ru")
+    const job = buildEvidence.jobs[0]
+    if (job === undefined) throw new Error("build evidence fixture is missing its job")
+    const jobs = [
+      job,
+      {
+        ...job,
+        id: "job-verify-clean",
+        payload: { kind: "verify", taskId: "web-ui" },
+        result: {
+          report: {
+            gates: [{ criterion: "tests", status: "pass", durationMs: 5, exitCode: 0 }],
+            claims: [],
+            dodRows: [],
+          },
+        },
+        createdAt: "2026-01-01T00:03:00.000Z",
+        startedAt: "2026-01-01T00:03:00.000Z",
+        finishedAt: "2026-01-01T00:04:00.000Z",
+      },
+    ]
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse({ ...buildEvidence, jobs }),
+        "GET /api/workflows": () => jsonResponse(verifyCatalog),
+      }),
+    )
+    renderApp(`/intents/${intentId}/execution`)
+
+    await waitFor(() => {
+      expect(document.querySelectorAll(".p-intent-row")).toHaveLength(4)
+    })
+    const taskRow = rowAt(1)
+    expect(within(taskRow).queryByText("Сбой")).toBeNull()
+    expect(within(taskRow).getByRole("img", { name: "Прогресс 10 из 10" })).toBeInTheDocument()
+    expect(screen.queryByRole("list", { name: "Причины сбоя проверки" })).toBeNull()
+    expect(screen.getByText("Проверка")).toBeInTheDocument()
+  })
+
+  it("renders no children container for a task without steps or reasons", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      baseRoutes({
+        [`GET /api/intents/${intentId}/evidence`]: () =>
+          jsonResponse({ ...buildEvidence, jobs: [] }),
+      }),
+    )
+    renderApp(`/intents/${intentId}/execution`)
+
+    await waitFor(() => {
+      expect(document.querySelectorAll(".p-intent-row")).toHaveLength(2)
+    })
+    expect(document.querySelectorAll('.p-intent-row__children[data-depth="2"]')).toHaveLength(0)
   })
 
   it("shows each task's catalog workflow title", async () => {

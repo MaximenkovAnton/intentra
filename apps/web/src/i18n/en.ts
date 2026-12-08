@@ -548,10 +548,17 @@ export const en: typeof ru = {
         cancelled: "Cancelled",
         expired: "Expired",
       },
+      verifyReasonsLabel: "Verify failure reasons",
+      verifyReasons: {
+        claim: "Contradicted claim: {{statement}}",
+        dodRow: "DoD row {{dodRowId}} failed",
+        gate: "Gate {{criterion}} failed",
+      },
     },
     workflowSteps: {
       build: "Build",
       review: "Review",
+      verify: "Verify",
       reproduce: "Reproduce",
       tests: "Tests",
       research: "Research",
