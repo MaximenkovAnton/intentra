@@ -40,6 +40,9 @@ export interface OrchestratorDeps {
 }
 
 export const MAX_JOB_ATTEMPTS = 3;
+// A failed verify sends one task back to build. This counts the verify rounds of one task inside
+// one build stage; `MAX_JOB_ATTEMPTS` stays the runner retry budget of a single job.
+export const MAX_VERIFY_ROUNDS = 3;
 // The runner renews a running job's lease every heartbeat (`DEFAULT_HEARTBEAT_SECONDS` = 30 s
 // in `crates/runner-core/src/transport.rs`). Keep the centre's lease at three heartbeats so one
 // late or queued heartbeat cannot requeue a job the runner is still working on.
@@ -228,6 +231,15 @@ export async function taskRunsOfStage(
     .innerJoin(jobs, eq(jobs.id, taskRuns.jobId))
     .where(eq(jobs.stageId, stageId));
   return rows.map((row) => row.run);
+}
+
+export async function verifyRoundsInStage(
+  executor: QueryExecutor,
+  stageId: string,
+  taskId: string,
+): Promise<number> {
+  const runs = await taskRunsOfStage(executor, stageId);
+  return runs.filter((run) => run.stageKind === 'verify' && run.taskId === taskId).length;
 }
 
 export async function taskRunOfJob(executor: QueryExecutor, jobId: string): Promise<TaskRunRow | null> {

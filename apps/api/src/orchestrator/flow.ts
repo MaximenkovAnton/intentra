@@ -117,6 +117,7 @@ import {
   loadIntent,
   loadStage,
   MAX_JOB_ATTEMPTS,
+  MAX_VERIFY_ROUNDS,
   publishJob,
   publishStage,
   retryOrBlock,
@@ -124,6 +125,7 @@ import {
   taskRunOfJob,
   taskRunsOfStage,
   updateJobPayload,
+  verifyRoundsInStage,
   type OrchestratorDeps,
 } from './jobs.js';
 import { escalationAnswers, loadCard, onDiscussResult } from './discussion.js';
@@ -2089,8 +2091,10 @@ async function onTaskStageResult(
 // The verify job status is the verdict of the task verify: a clean report closes it `succeeded`,
 // merges the task branch through the runner and finishes the task pipeline; a failed gate, a
 // contradicted claim or a failed DoD row closes it `failed` with the report kept on the job and
-// sends only this task back to build on the same branch. The stage stays open while its other
-// tasks keep working.
+// sends only this task back to build on the same branch. The rework budget counts the verify
+// rounds of this task inside the current build stage, not the journal attempt: a human retry
+// starts a fresh build stage and a fresh budget, so a verify from an earlier pass never counts.
+// The stage stays open while its other tasks keep working.
 async function onTaskVerifyResult(
   deps: OrchestratorDeps,
   job: JobRow,
@@ -2127,7 +2131,7 @@ async function onTaskVerifyResult(
   }
   await finishTaskRun(deps.db, run.id, 'failed', now);
   const reason = `verify of task ${task.id} failed: ${problems.join('; ')}`;
-  if (run.attempt + 1 >= MAX_JOB_ATTEMPTS) {
+  if ((await verifyRoundsInStage(deps.db, stage.id, task.id)) >= MAX_VERIFY_ROUNDS) {
     await finishStageRow(deps, intent, stage, 'failed', reason);
     await cancelStageJobs(deps, intent, stage.id);
     return;
@@ -2449,7 +2453,7 @@ export async function onJobResult(
         if (activeStage === null || (activeStage.status !== 'running' && activeStage.status !== 'pending')) {
           return;
         }
-        if (failedVerify.attempt + 1 >= MAX_JOB_ATTEMPTS) {
+        if ((await verifyRoundsInStage(deps.db, activeStage.id, task.id)) >= MAX_VERIFY_ROUNDS) {
           await finishStageRow(deps, current, activeStage, 'failed', error ?? `the verify job ${status}`);
           await cancelStageJobs(deps, current, activeStage.id);
           return;
