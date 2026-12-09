@@ -43,8 +43,8 @@ identity stays Pulse; the UX and the information architecture change.
    Платформа` with the project count. A second line names the active project filter.
 2. Create composer: label "Что нужно сделать?" with the workspace line "Пространство «Платформа» ·
    задачи распределятся по проектам". Controls: a project-scope chip ("Все проекты (4)" or
-   "Ассистент определит"), a priority icon control, and "Создать". No native selects, no full
-   priority words. The composer is one calm block, not a floating broken panel.
+   "Ассистент определит"), a priority chip with the glyph and the word, and "Создать". No native
+   selects, no four-segment row. The composer is one calm block, not a floating broken panel.
 3. "Требует вас": one card per decision, naming the workspace and the project(s).
 4. The intent list rows show the project chips (the scope) and the priority icon. The project
    filter is a chip row under the segments; "Все проекты" is the default.
@@ -52,8 +52,8 @@ identity stays Pulse; the UX and the information architecture change.
 
 ## 4. Intent: scope and distribution
 
-- Header: workspace breadcrumb, title, state, priority icon, project chips ("backend", "api", "web";
-  "весь workspace" when all), participants, actions.
+- Header: workspace breadcrumb, title, state, priority chip (glyph and word), project chips
+  ("backend", "api", "web"; "весь workspace" when all), participants, actions.
 - The assistant asks one material scope question when the statement does not identify the projects:
   "Какие проекты затронуть?" with the detected options (backend + api + web recommended) and a free
   text. The answer is part of the single question batch; it becomes a decision the plan follows.
@@ -74,18 +74,7 @@ identity stays Pulse; the UX and the information architecture change.
 - Runners: grouped by project; each runner card names its project; capacity and the reserved
   interactive share are shown per project and summed for the workspace.
 
-## 6. Priority icon
-
-- Priority is shown as an icon, not a full word: a four-bar glyph with 1–4 filled bars (low, normal,
-  high, urgent), coloured low `text-faint`, normal `text-muted`, high `warning`, urgent `danger`.
-- In rows, cards and the intent header the icon is compact; the full word appears in the tooltip,
-  the accessible name and the details. The control is four icon segments with a selected ring and
-  a tooltip per segment; the composer uses the same control. On phone each segment is at least
-  44 px.
-- Accessibility: the icon is not the only encoding of the level (the bar count encodes it), the word
-  is in `aria-label`/tooltip, and a change is announced "Приоритет: Высокий".
-
-## 7. Logo and visual assets
+## 6. Logo and visual assets
 
 - Use the ready product assets, not a generated logo: `apps/web/public/brand/intentra-lockup-dark.png`
   and `-light.png` for the wide sidebar and the public header; `intentra-mark-dark.png` and
@@ -94,7 +83,7 @@ identity stays Pulse; the UX and the information architecture change.
   beside the logo.
 - The rest of the Pulse visual identity stays.
 
-## 8. Layout audit
+## 7. Layout audit
 
 - The current mock has blocks that sit too close or collide. Audit every surface at 1440, 1280,
   1024, 768 and 390 and at 200% zoom: no overlapping interactive elements, at least 8 px between
@@ -102,10 +91,10 @@ identity stays Pulse; the UX and the information architecture change.
   and system-health rows have clear gaps, the intent header meta does not collide with the actions,
   and the bottom bar/toast never covers a control.
 - Fix the "Что нужно сделать?" composer specifically: it must read as one block with a label, a
-  context line, a scope chip, a priority icon control and a button; it must not look like a broken
+  context line, a scope chip, a priority chip and a button; it must not look like a broken
   floating panel or two stacked UIs.
 
-## 9. Transitions and state
+## 8. Transitions and state
 
 - Route change: 160 ms opacity/translateY 4 px, respecting reduced motion; the shell stays; no
   full-page flash.
@@ -120,17 +109,17 @@ identity stays Pulse; the UX and the information architecture change.
   row is already gone from the bell.
 - Reduced motion: all of the above become instant; scroll and focus still move correctly.
 
-## 10. Mock demo data
+## 9. Mock demo data
 
 - Workspaces: "Платформа" (projects backend, api, web, infra) and "Дизайн-система" (projects
   tokens, components, docs). The switcher changes the Work list.
 - One waiting intent spans backend + api + web: "Выгрузка интентов в Markdown". The plan card has
   three project groups; the header shows the three chips; the scope question appears in the batch.
 - One intent is scoped to a single project; one project has no runner and shows "Нужен раннер".
-- The priority icon replaces every priority word in Work and the intent header; the tooltip carries
-  the word.
+- The intent header and the composer show the priority chip with the glyph and the word; Work rows
+  show the glyph only, with the word in the tooltip.
 
-## 11. Implementation dependencies added by this delta
+## 10. Implementation dependencies added by this delta
 
 1. A workspace entity with name, key and membership; projects belong to a workspace; the migration
    groups existing projects into a default workspace per installation.

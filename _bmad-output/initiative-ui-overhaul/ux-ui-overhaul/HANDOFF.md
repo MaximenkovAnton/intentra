@@ -16,6 +16,8 @@ owns the code. Written in English per the repository rule for disk artifacts.
 - `mockups/tests/` - the automated check: `screens.mjs` is the source of truth for the catalog and
   the test, `build-catalog.mjs` regenerates the catalog, `run.mjs` opens every case in headless
   Chrome.
+- `docs/adr/` - the decision records that close the contract decisions:
+  [`docs/adr/`](../../../docs/adr/).
 
 The three independent reviews are `.working/review-ux-final.md`,
 `.working/review-a11y-final.md` and `.working/review-feasibility-final.md`. Their blocking findings
@@ -79,10 +81,11 @@ highlights it; there is no runner sheet.
 The ten slices follow the feasibility review and are ordered by what unblocks the rest. Each slice
 updates its row in `docs/capabilities/` and the affected e2e tests in the same diff.
 
-1. **Contract decisions and ADRs.** Record D1-D10 as ADRs, update the delta and remove the superseded
-   four-bar priority section. Acceptance: no blocking finding lacks a decision; no TBD remains.
+1. **Contract decisions and ADRs.** Record D1-D10 as ADRs, update the delta and remove the
+   superseded four-bar priority section. Acceptance: no blocking finding lacks a decision; no TBD
+   remains.
    Files: `_bmad-output/.../EXPERIENCE.md`, `DESIGN.md`, `.working/workspace-model-delta.md`,
-   `docs/adr/2026-12-10-*.md`.
+   `docs/adr/2026-12-09-*.md`.
 2. **Workspace model, RBAC and migration.** Add `workspaces`, `workspace_members`,
    `projects.workspace_id`, `users.active_workspace_id`; run the role mapping; add workspace guards
    and `/api/workspaces`. Acceptance: the migration maps every user by D1, no access outside the

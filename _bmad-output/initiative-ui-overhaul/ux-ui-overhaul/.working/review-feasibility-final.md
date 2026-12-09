@@ -98,7 +98,7 @@ Ten slices, ordered by what unblocks the rest. Each slice updates its capability
 ### Slice 1. Resolve the contract decisions
 
 - Scope: close F1 to F9 and the naming nits in text. Add the ADRs and update the contract and the delta.
-- Files: `_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/EXPERIENCE.md`, `DESIGN.md`, `.working/workspace-model-delta.md`, `docs/adr/2026-12-10-workspace-membership.md`, `docs/adr/2026-12-10-intent-scope-and-batching.md`, `docs/adr/2026-12-10-queue-and-interactive-lane.md`, `docs/adr/2026-12-10-notifications-and-journal.md`.
+- Files: `_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/EXPERIENCE.md`, `DESIGN.md`, `.working/workspace-model-delta.md`, `docs/adr/2026-12-09-workspace-membership.md`, `docs/adr/2026-12-09-intent-scope-and-batching.md`, `docs/adr/2026-12-09-queue-and-interactive-lane.md`, `docs/adr/2026-12-09-notifications-and-journal.md`.
 - Depends on: nothing.
 - Acceptance: each blocking finding has a recorded decision, no TBD remains, and a reader can name the project key rule, the role mapping, the notification model, the batch wire and the lane formula.
 - Risk: the decisions need the human. Delay here blocks every later slice.
