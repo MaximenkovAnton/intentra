@@ -116,7 +116,9 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    keeps the report in `jobs.result`, marks the task run `failed` and passes the report to the
    rework build as its verify context. A verify job that fails without a report (an agent error or
    a merge conflict) still fails the job and the task run, and reworks the task with the error as
-   the note. The review stage runs one job per task and reviewer lens (`reviewers`, with
+   the note. The rework budget counts the verify rounds of one task inside the current build stage:
+   a task is reworked until that stage has seen three failed verifies of it, and a human retry
+   starts a fresh build stage with a fresh budget, so a verify of an earlier stage never counts. The review stage runs one job per task and reviewer lens (`reviewers`, with
    `reviewLens` as the single-lens fallback) with the code, document or test review variant of its
    workflow; a task passes only when every lens approves, and a changes pass carries its findings,
    reopens the task workflow of every task whose acceptance covers them and re-reviews only those
