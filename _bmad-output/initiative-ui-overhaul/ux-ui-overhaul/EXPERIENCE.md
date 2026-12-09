@@ -1,589 +1,702 @@
 ---
 name: Intentra
-status: final
+description: 'The behaviour contract for Intentra: a workspace groups projects, runners and members; one intent spans one or more projects; Work is the workspace home; questions are batched; notifications are pointers; the interactive lane keeps answers out of the batch queue. English on disk; the product UI is RU/EN.'
+status: draft
+updated: '2026-12-09'
 sources:
+  - .working/target-model.md
+  - .working/workspace-model-delta.md
   - .memlog.md
-  - .working/finalize-brief.md
-  - .working/directions-brief.md
-  - mockups/pulse-desktop.html
-  - mockups/pulse-mobile.html
-  - mockups/pulse-dashboard.png
-  - mockups/pulse-mobile-today.png
-  - mockups/pulse-mobile-intent.png
-  - mockups/pulse-mobile-escalation.png
-  - ../../../docs/architecture/overview.md
+  - .working/current-state-audit.md
+  - .working/patterns-research.md
+  - mockups/ux-overhaul.html
+  - mockups/ux-overhaul.css
+  - mockups/ux-overhaul.js
+  - DESIGN.md
   - ../../../docs/development/web-ui.md
+  - ../../../docs/capabilities/index.md
+  - ../../../docs/capabilities/web-*.md
+  - ../../../docs/architecture/overview.md
   - ../../../AGENTS.md
-  - ../../../.agile/spec.md
-# Все источники workspace-local: `.agile/spec.md` в `.gitignore` и прочитан на коммите f5006b9;
-# `.working/*` — черновики; `_bmad-output/` не отслеживается git.
-updated: '2026-11-27'
 ---
 
 # Intentra — Experience Spine
 
-Контракт поведения продукта Intentra в направлении Pulse: информационная архитектура, состояния, взаимодействия, доступность и сценарии. Визуальная идентичность живёт в `DESIGN.md`; здесь только поведение и ссылки на токены вида `{colors.accent}`, `{rounded.md}`, `{typography.body-sm.fontSize}`.
+This is the behaviour contract for Intentra after the 2026-12-09 UX rethink and the workspace delta. It defines information architecture, states, interactions, accessibility and the key flows. Visual values live in `DESIGN.md`; this document references them as `{colors.accent}`, `{components.priority-icon.*}`, `{spacing.dialog-md}`. The contract is English on disk per the repository language rule; the product UI is RU with an EN mirror.
 
-Форм-фактор: адаптивный веб + PWA, три breakpoint-класса — десктоп (≥1200), планшет (768–1199), телефон (<768, эталон 390×844). Телефон — первоклассная поверхность с полным паритетом, не режим просмотра (решение человека 2026-11-27; см. «Суперсессия» в Foundation). Нативного приложения в этой фазе нет.
+Form factor: responsive web plus PWA, three breakpoint classes: desktop ≥1200, tablet 768–1199, phone <768 (reference 390×844). Every screen ships with capability parity across the three classes; the phone is not a viewer. There is no native app in this phase.
 
-Композиционные референсы: `mockups/pulse-desktop.html` (кадры 01–03) и `mockups/pulse-mobile.html` (кадры 01–06). Приоритет при расхождении — по правилу `DESIGN.md` (спайны выше моков); моки показывают намерение, спайны — контракт.
+The clickable mock is [mockups/ux-overhaul.html](mockups/ux-overhaul.html) with its CSS and JS: 1440, 1024 and 390 frames, both themes, demo data, no network. The mock shows intent; this document and `DESIGN.md` are the contract when they disagree. The mock may still change; the surfaces and states named here stay the source of truth.
 
 ## Foundation
 
-Intentra превращает намерение в проверенный код: человек формулирует, что нужно, фронт-офис уточняет, спека получает критерии приёмки (AC) и Definition of Done, механический критик проверяет спеку, план разбивает работу, локальный раннер исполняет и проверяет, человек принимает результат. Спека §5.1–5.7 определяет поток; UI показывает его человеческим языком и не заставляет читать внутренние документы.
+Intentra turns an intent into reviewed, verified work. A human states what is needed, an agent team works on a local runner, the system asks only the material questions, and the human accepts evidence. The control plane never receives code, diffs, logs, test output, transcripts or keys: the runner reports statuses, findings, metadata and a content-free diff summary. Privacy is restated at the point of doubt, next to acceptance, changed files and runners, not only on the landing.
 
-**Суперсессия.** Этот контракт снимает ограничение v1: решение человека от 2026-11-27 (`.memlog.md`) делает мобильный веб + PWA первоклассной поверхностью. Строки `AGENTS.md:56–57` («do not add a mobile UI») и `.agile/spec.md` §10 («мобильный — read-only») устарели и должны быть исправлены в первом инкременте реализации — до кода мобильного шелла. Никакая другая часть мобильного контракта не считается опережающей спеку.
+**The entities.** A **workspace** ("Пространство") is the active product/team context. It groups projects, runners and members, has a name, a key, the viewer's role and a project count, and scopes every product surface. A **project** ("Проект") is one repository with its own runner binding, branch policy and settings. An **intent** belongs to one workspace and has a **scope**: one or more of that workspace's projects. A **runner** is bound to one or more projects. **Membership** is workspace-level (owner / editor / viewer); projects inherit access. The **instance admin** is a separate flag and gets no project access without workspace membership.
 
-**Источники.** Все источники workspace-local: `.agile/spec.md` лежит в `.gitignore` (`.gitignore:6`) и прочитан на коммите `f5006b9`; `.working/*` — черновики, `_bmad-output/` не отслеживается git. Ссылки на § цитируют этот снимок; при расхождении с живой спекой исправляется спека, а не контракт.
+**The 2026-12-09 decisions (including the workspace delta).** Work is the active workspace's home: it merges the overview, the intent list and active notifications. The workspace switcher is the primary context control; the project filter is secondary inside Work. An intent is one route with a conversation timeline and a "Сейчас" aside; artifacts are panels, not tabs; the standalone Front Office page is removed. Questions are asked in one batch and answered in one pass; the assistant determines the intent's projects and confirms the scope in that batch. A notification is a pointer to a decision and leaves the active surfaces when the decision is answered or accepted. Phone root surfaces keep the bottom bar; detail surfaces use a back row and a sticky primary action; tablet uses the left icon rail. Terms are simplified: Front Office becomes "Обсуждение" and its actor "Ассистент"; gate becomes "проверка"; stage becomes "этап"; AC and DoD become plain words; "раннер" stays technical with a one-line explanation. Priority is a four-bar icon, not a word. Notification history is a separate Journal. The brand uses the ready PNG lockup and mark, not a generated logo and not "PULSE" text. The mockups are clickable HTML for every surface, and the landing is in scope as one screen. `AGENTS.md` already makes the mobile web and PWA first-class; this contract adds full capability parity.
 
-**Граница приватности видна в интерфейсе.** Центр не получает код, диффы, логи, вывод тестов, транскрипты и ключи; раннер отдаёт статусы, находки, метаданные и diff summary без содержимого. Это правило не только текст на лендинге: оно повторяется в момент сомнения — рядом с изменёнными файлами, в шторке фронт-офиса, на экране раннеров (спека §3.3, §8.6).
+**The four jobs and the secondary jobs.** Primary: create an intent; see where intents stand; open a notification and answer; find what failed and recover. Secondary: switch workspace and project; browse, filter and sort intents; discuss an idea and decide whether to start it; manage workspace membership; check runners and their load. Every primary job starts on Work and ends on one intent screen. A notification is never a second inbox.
 
-**Роли и права — часть поверхности.** Один интерфейс, разные доступные действия; UI скрывает недоступное, но никогда не полагается на скрытие как на авторизацию (API проверяет те же правила).
+**The ten principles.**
 
-| Роль | Видит | Может |
-|---|---|---|
-| admin (организация) | всё в организации | управлять проектами, раннерами и ролями проектов; управление пользователями и организацией делегировано Pocket ID — отдельной поверхности в продукте нет |
-| owner (проект) | всё в проекте | то же, что редактор, плюс приёмка, доработка (rework), участники, настройки проекта, токены регистрации раннеров |
-| editor | всё в проекте | создавать интенты, отвечать на эскалации, писать фронт-офису, отменять интент, запускать работу |
-| viewer | всё в проекте | только чтение: без кнопок ответа, приёмки, создания, отправки сообщений |
+1. One object, one place. The workspace is context, the intent is the object; an intent has one URL and one screen, and its questions, plans, failures and acceptance live in it.
+2. Plan before work. The human starts explicitly; the scope is confirmed in the batch; build starts only after a visible plan. A draft intent runs no stages and only discusses.
+3. Ask in one batch, answer in one pass, in place. The scope control is part of the batch; there is no interrogation and no per-question submit.
+4. Human first, depth behind "Детали" and panels. Plain words by default; ids, sha, events and stage ids on demand.
+5. Show the state machine honestly. Current stage, what happens now, what is next, what waits and the queue position; unknown is a value, not a spinner.
+6. Evidence ends the task. Acceptance shows the content-free summary and the checks; code stays on the runner.
+7. Interrupt only for decisions. Durable attention lives in Work and in the intent; a notification resolves with the item, not with a dismiss.
+8. Interactive beats batch. The human's answer has a reserved lane; the UI promises it and shows capacity honestly.
+9. Capability parity, not layout parity. Desktop, tablet and phone expose the same functions and analogous paths; the phone is not a compressed desktop.
+10. One block, one focus. A calm composer, 8 px between neighbours, no overlapping hit areas; colour and motion mean state, and reduced motion keeps every meaning.
 
-**Действие × роль.** Матрица ниже — контракт скрытия контролов; API проверяет те же правила. Раннером распоряжается его владелец (пользователь, привязавший машину) или admin, даже если владелец проекта — другой человек.
+**Roles.** Membership is workspace-level; project access is inherited. The UI hides unavailable controls but never relies on hiding for authorisation; the API checks the same rules. The instance admin is not a workspace role and gets no project access without membership. A runner is managed by its owner.
 
-| Действие | viewer | editor | owner | admin | Владелец раннера |
-|---|---|---|---|---|---|
-| Создать интент, ответить на эскалацию, писать фронт-офису, отменить, запустить | — | ✓ | ✓ | ✓ | — |
-| Принять результат / вернуть в работу (accept / rework) | — | — | ✓ | ✓ | — |
-| Участники и настройки проекта | — | — | ✓ | ✓ | — |
-| Токен регистрации раннеров проекта | — | — | ✓ | ✓ | — |
-| Переименовать / удалить раннер | — | — | — | ✓ | ✓ |
-| Ротировать / отозвать токен раннера | — | — | — | ✓ | ✓ |
-| Пользователи и организация | — | — | — | через Pocket ID | — |
+| Action | Viewer | Editor | Workspace owner | Instance admin |
+|---|---|---|---|---|
+| Read the workspace, its projects, intents, timeline, panels, memory, runners | ✓ | ✓ | ✓ | only with workspace membership |
+| Create, discuss, start, answer, send, pause/continue, retry, cancel/drop an intent | — | ✓ | ✓ | — |
+| Confirm or adjust the intent scope | — | ✓ | ✓ | — |
+| Accept, rework, create a project, edit project settings, manage workspace members and settings, registration token | — | — | ✓ | — |
+| Rename, rotate or revoke a runner, pause its batch lane | — | — | — | runner owner only |
+| Agent and skill catalogue | — | — | — | instance admin only |
 
-**UI-система.** Собственная система Pulse на CSS-токенах; визуальные значения и компоненты — в `DESIGN.md`. Поведенческие дельты описаны здесь. Тема: тёмная по умолчанию, светлая — равноправный режим, обе проходят AA; переключатель «Тема» в настройках, в «Ещё» на телефоне и в меню пользователя, выбор «Системная» доступен. Язык: RU основной, EN зеркальный (`react-i18next`), переключатель в шапке/настройках, форматирование дат и чисел через `Intl`; `document.documentElement.lang` следует за активной локалью.
+**Interface system.** The Pulse token layer in `DESIGN.md` is the only source of visual values. Dark is the default; light is an equal mode; "Системная" follows the OS. Language is RU primary and EN mirror through `react-i18next`; dates and numbers use `Intl`; `document.documentElement.lang` follows the active locale. PWA install, offline read, push for decisions, reduced motion and WCAG 2.2 AA are part of the contract, not add-ons. The brand uses the ready assets in `apps/web/public/brand`: the lockup for the wide sidebar and public header, the mark for the rail and phone top bar, no generated mark and no "PULSE" text.
 
-**Прогрессивная глубина.** По умолчанию — человеческие формулировки и крупные шаги. Инженерная глубина (стадии API, джобы, diff summary, sha, id) открывается по запросу: «Детали», вкладки, командная палитра. Не technical-first по умолчанию и не «упрощённый режим» для не-разработчиков: одна поверхность, два уровня чтения.
-
-**Характер.** «Живая система»: спокойные статусы, движение только как значение (идёт, прогресс, пришло). Никаких роботов, мозгов, искр, эмодзи в качестве иконок, неона ради неона и дашбордных клише. Анимация отключается `prefers-reduced-motion` и переключателем «Анимация» в настройках; лендинг показывает статичные данные, а его орб и пульс оживают только при включённой анимации.
-
-**Технические рамки, влияющие на поведение.** React 19 SPA, TanStack Router/Query, SSE `/api/events` (heartbeat 20 с, reconnect с `Last-Event-ID`, backoff 1–30 с), Web Push, OIDC Pocket ID без паролей. Мутации — оптимистичные там, где это безопасно (ответ на эскалацию, отметка уведомления), и подтверждаемые там, где необратимы (приёмка, отмена, удаление).
+**Technical frame that shapes behaviour.** React 19 SPA, TanStack Router/Query, one SSE stream at `/api/events` (heartbeat 20 s, reconnect with `Last-Event-ID`, backoff 1–30 s), Web Push, OIDC Pocket ID without passwords. The active workspace and project are carried in the URL and the user profile. Mutations are optimistic where safe (an answer, a priority change, a mark-seen) and pending-then-confirmed where irreversible (acceptance, cancel, delete). The centre and runner split is the privacy boundary.
 
 ## Information Architecture
 
-Обозначения breakpoint: **Д** — ≥1200, **П** — 768–1199, **М** — <768. В колонке видимости: **●** — полноценная поверхность, **◐** — та же поверхность, но на уровень глубже (через «Ещё», шторку или вложенный раздел). Ни одна поверхность не является desktop-only: паритет обязателен.
+Every surface is available at every breakpoint class. The phone column says whether the surface is a root (bottom bar) or a detail (back row + sticky action).
 
 ### Surface map
 
-| # | Поверхность | Маршрут | Назначение | Откуда попадают | Главное действие | Д | П | М |
-|---|---|---|---|---|---|---|---|---|
-| 1 | Лендинг | `/` | Публичное объяснение продукта и вход | Прямой заход, ссылки | «Войти через Pocket ID» | ● | ● | ● |
-| 2 | Вход | `/login` | Редирект в Pocket ID, объяснение входа без пароля | Лендинг, истёкшая сессия | «Войти через Pocket ID» | ● | ● | ● |
-| 3 | Ошибка входа | `/auth/error` | Человеческое объяснение сбоя OIDC и повтор | Callback IdP | «Повторить» | ● | ● | ● |
-| 4 | Сегодня | `/today` | Решения дня и всё, что движется | После входа, нижний бар/сайдбар, пункт «Сегодня» | Ответить на эскалацию; открыть приёмку | ● | ● | ● |
-| 5 | Интенты | `/intents` | Список интентов активного проекта, фильтры по стадии/статусу | Сайдбар/рейл, нижний бар, «Все интенты» | Открыть интент; создать новый | ● | ● | ● |
-| 6 | Интент — обзор | `/intents/:id` | Кейс-файл: намерение, путь, «Сейчас», «Требует вас», выжимка спеки, память, «Дальше» | Строка интента, уведомление, deep link | Ответить; при готовности — «Принять» | ● | ● | ● |
-| 7 | Спека | `/intents/:id/spec` | Спека человеческим языком: AC, DoD, версия, sha | Вкладки интента, «Открыть спеку» | Читать; при находках — вернуть в работу (owner) | ● | ● | ● |
-| 8 | Критик | `/intents/:id/critic` | Находки по классам, вердикт, раунды | Вкладки, карточка критика | Понять, что улучшено; вернуть в работу (owner) | ● | ● | ● |
-| 9 | План | `/intents/:id/plan` | Доска build-задач с зависимостями и статусами | Вкладки, рельс стадий | Смотреть ход; открыть задачу | ● | ● | ● |
-| 10 | Исполнение | `/intents/:id/build` | Стадии и джобы, live-статусы, находки, изменённые файлы, ссылки | Вкладки, «Детали сборки», рельс | Смотреть прогресс; открыть причину падения гейта | ● | ● | ● |
-| 11 | Память интента | `/intents/:id/memory` | Что поднялось из памяти, свежесть claims, связанные решения | Вкладки, блок «Из памяти» | Открыть источник; проверить свежесть | ● | ● | ● |
-| 12 | Доказательства | `/intents/:id/evidence` | Вердикты, гейты, ссылки, стоимость, приёмка | Вкладки, приёмка | Принять или вернуть в работу (owner) | ● | ● | ● |
-| 13 | Проекты | `/projects` | Список проектов и создание | Сайдбар/рейл, «Ещё», палитра | Открыть проект; создать проект (owner/admin) | ● | ● | ◐ |
-| 14 | Проект | `/projects/:key` | Обзор проекта: активность, участники, раннеры, настройки | Переключатель проекта, «Проекты» | Перейти в раздел проекта | ● | ● | ◐ |
-| 15 | Участники | `/projects/:key/members` | Состав, роли, приглашения | Вкладки проекта | Пригласить/изменить роль (owner/admin) | ● | ● | ◐ |
-| 16 | Настройки проекта | `/projects/:key/settings` | Имя, ключ, описание, гейты, память, уведомления проекта | Вкладки проекта, «Ещё» | Сохранить изменение (owner) | ● | ● | ◐ |
-| 17 | Раннеры проекта | `/projects/:key/runners` | Раннеры проекта и привязки | Вкладки проекта, «Добавить раннер» | Подключить раннер; управлять токеном | ● | ● | ◐ |
-| 18 | Раннеры | `/runners` | Все раннеры пользователя: онлайн, heartbeat, задачи | Нижний бар/сайдбар, уведомление об офлайне | Добавить раннер; открыть действия | ● | ● | ● |
-| 19 | Память | `/memory` | Поиск по памяти проекта, свежесть claims, граф | Нижний бар/сайдбар, палитра | Искать; открыть источник | ● | ● | ● |
-| 20 | Уведомления | `/notifications` | Инбокс: эскалации, приёмки, гейты, раннеры | Колокол, «Ещё», палитра | Открыть событие; отметить прочитанным | ● | ● | ● |
-| 21 | Настройки | `/settings` | Профиль, язык, тема, анимация, горячие клавиши, уведомления, устройства push, PWA, доступное обновление | Меню пользователя, «Ещё» | Сохранить настройку | ● | ● | ◐ |
-| 22 | Командная палитра | оверлей, `⌘K` / `Ctrl+K` | Переход, поиск, действия | Клавиша, триггер в шапке, «Поиск» в «Ещё» | Найти и перейти/выполнить | ● | ● | ◐ (шит поиска) |
-| 23 | Фронт-офис | оверлей-шторка, `?office=1` | Диалог с фронт-офисом в контексте интента или проекта | Кнопка «Открыть фронт-офис» (орб + текст), превью чата, палитра | Отправить сообщение | ● | ● | ● |
-| 24 | Колокол | поповер в шапке (оверлей) | Последние 5 непрочитанных, быстрый переход | Шапка на Д/П; шапка «Сегодня» на М ведёт в `/notifications` | Открыть уведомление | ● | ● | ◐ |
-| 25 | «Ещё» | нижний лист, <768 | Проекты, уведомления, настройки, поиск, проект, язык и тема, выход | Нижний бар, 5-й слот | Перейти в раздел | — | — | ● |
-| 26 | Подтверждение | диалог, оверлей | Необратимые действия | Удаление, отмена, отзыв токена, приёмка | Подтвердить/отменить | ● | ● | ● |
-| 27 | Тосты | оверлей | Короткая обратная связь | Любое действие | Прочитать; закрыть | ● | ● | ● |
+| Surface | Route | Purpose | Primary action | Phone |
+|---|---|---|---|---|
+| Work | `/work?workspace=<key>&project=<key>` | The active workspace's home: what needs the human, what is in motion, what is queued, what finished; create an intent | Answer an open question; open an intent; create | root |
+| Intent | `/intents/:id` | The whole case: workspace, project scope, conversation, questions, state, plan, checks, acceptance | Answer, start, pause, retry, accept | detail |
+| Intent task | `/intents/:id/tasks/:taskId` | Deep link into one plan task inside the same intent screen | Back to the intent | detail |
+| Projects | `/projects`, `/projects/:key` | The active workspace's repositories; a project's settings and runner binding | Open a project; create a project (workspace owner) | root; project section detail |
+| Workspace settings | `/workspace` | Workspace name, key, members and roles, project list, default runner policy, reserved interactive share | Invite, change role, configure | detail |
+| Runners | `/runners?workspace=<key>&project=<key>` | Capacity by project, the queue, the reserved interactive lane and the workspace total | Connect, pause batch, inspect a job | root |
+| Memory | `/memory?workspace=<key>&project=<key>` | Claims and decisions; search; freshness; scoped to the workspace and optionally one project | Search, open a source | root |
+| Settings | `/settings`, `/settings/notifications` | User profile, language, theme, motion, time zone, channels, PWA | Change a preference | detail |
+| Agents | `/agents` | Instance-admin catalogue of agents and skills | Enable, edit | root |
+| Journal | `/notifications?workspace=<key>` | The workspace's history of resolved and read notifications; no actions | Open an old item | root |
+| Public | `/`, `/login`, `/register`, `/auth/error` | Explain, enter, recover | Sign in | public |
 
-Публичные поверхности 1–3 не требуют сессии. `/` для вошедшего пользователя редиректит на `/today`; `/login` для вошедшего — на `/today`. Все остальные маршруты закрыты auth-guard: 401 → `/login?returnTo=<path>`, после входа возврат на исходный путь.
+### Redirects and old routes
 
-### Navigation model by breakpoint
-
-**Десктоп, ≥1200: 240 px сайдбар + верхняя панель 56 px.**
-Сайдбар сверху вниз: вордмарк `intentra`, переключатель проекта, кнопка «Новый интент», разделы «Сегодня», «Интенты», «Проекты», «Раннеры», «Память», «Настройки»; внизу — версия/статус. Счётчики у разделов: «Сегодня» — число решений, ожидающих человека; «Интенты» — число интентов в движении; «Раннеры» — число офлайн-раннеров (только если >0). Один кап для счётчиков навигации и колокола — «99+», ширина по контенту; доступное имя включает видимое значение и состояние («Сегодня, есть новые эскалации», «Ещё, 2 непрочитанных»), изменения объявляются через live-регион.
-Верхняя панель: триггер палитры «Поиск или команда» с `⌘K`, дата, разделитель, колокол, аватар с меню профиля («Настройки», «Язык», «Тема», «Выйти»).
-
-**Планшет, 768–1199: 72 px иконочный рельс + верхняя панель.**
-Рельс: логотип, аватар проекта (открывает переключатель проектов), иконки разделов. Подпись раздела появляется как tooltip на hover/focus и дублируется в `aria-label`; активный раздел — фон `{colors.surface-muted}`, подпись `{colors.text}`, иконка `{colors.accent-strong}` и левая полоска 2 px `{colors.accent-strong}` (без полупрозрачной мятной заливки). Верхняя панель: палитра, колокол, аватар (меню пользователя).
-
-**Телефон, <768: нижний бар из 5 слотов + «Ещё».**
-Слоты: «Сегодня», «Интенты», «Раннеры», «Память», «Ещё». Высота 64 px + `env(safe-area-inset-bottom)` (84 px всего на iPhone с home-indicator 20 px), каждый слот ≥44×44. Активный слот: иконка `{colors.accent-strong}` в подложке `{colors.surface-muted}`, подпись `{typography.label.fontSize}` без uppercase, `aria-current="page"`. Повторный тап по активному слоту прокручивает поверхность наверх. Новые эскалации на «Сегодня» и непрочитанные на «Ещё» не передаются только цветной точкой: доступное имя слота включает состояние («Сегодня, есть новые эскалации», «Ещё, 2 непрочитанных»), изменение объявляется через live-регион; числовой счётчик на слоте допустим.
-Детальные экраны (интент и его вкладки, проект и его разделы, уведомления, настройки) заменяют нижний бар на строку «назад»: кнопка «Назад» 44×44, хлебные крошки, меню действий. Жест «назад» системы и кнопка браузера возвращают на предыдущую поверхность; нижний бар возвращается вместе с корневой вкладкой.
-«Ещё» — нижний лист со списком: «Проекты», «Уведомления» (с числом непрочитанных), «Настройки», «Поиск», текущий проект (участники, настройки, раннеры), «Язык», «Тема», «Установить приложение» (если доступно), «Выйти». Высота листа — по контенту, максимум 85vh, прокрутка внутри.
-
-**Общие правила каркаса.** Модальные слои не вкладываются глубже одного уровня: диалог поверх шторки запрещён, вместо этого шторка закрывается. Хлебные крошки есть на всех поверхностях глубже первого уровня и на десктопе дублируют путь в шапке. Заголовок вкладки браузера = «{Поверхность} — Intentra»; при живом интенте — «{Название} — Исполнение — Intentra». Липкие верхняя и нижняя панели непрозрачны (`{colors.surface}` / `{colors.bg-elevated}`); стекло — только поверх `{colors.bg}` или градиента и никогда поверх `{colors.surface}` / `{colors.surface-muted}`.
-
-### Project switcher
-
-Показывает аватар-инициал, имя проекта и мета-строку «N участников · N раннеров». Триггер имеет `aria-haspopup`, `aria-expanded` и `aria-controls`; открывает лист/поповер: поиск по проектам (появляется при >8 проектах), список с ролями, «Создать проект» (owner/admin), «Все проекты →».
-Поведение: выбор проекта меняет активный контекст и перерисовывает проект-зависимые поверхности. Если текущая поверхность принадлежит проекту (`/projects/:key/...`), переход ведёт на `/today` выбранного проекта; если поверхность глобальная (`/today`, `/intents`, `/runners`, `/memory`, `/notifications`), она остаётся на месте и перечитывает данные выбранного проекта. Активный проект хранится в профиле и в `?project=` на списочных маршрутах, чтобы ссылка была воспроизводимой.
-Клавиатура: `↑/↓` по списку, `Enter` — выбрать, `Esc` — закрыть и вернуть фокус триггеру, ввод в поиске фильтрует. На телефоне — лист снизу (с кнопкой «Закрыть» 44×44); на десктопе — поповер 320 px у сайдбара. Смена проекта закрывает лист и один раз показывает тост «Проект: {имя}» без восклицаний.
-
-### Command palette
-
-Единая точка входа для перехода, поиска и действий. Открывается `⌘K` / `Ctrl+K` из любого места, кроме случая, когда открыт модальный слой (тогда палитра не перехватывает клавишу), и триггером в верхней панели. На телефоне — полноэкранный шит «Поиск».
-Содержимое: группы «Действия», «Перейти», «Интенты», «Проекты», «Раннеры», «Память». Действия: «Новый интент», «Открыть фронт-офис», «Уведомления», «Тема: тёмная/светлая», «Язык: RU/EN», «Установить приложение», «Показать горячие клавиши». Поиск по сущностям — серверный, `[ASSUMPTION]`: debounce 150 мс и лимит 50 результатов (значения не заданы контрактом); при недоступном поиске остаются команды и локальные переходы, сверху строка «Поиск недоступен — доступны команды».
-Поведение: ввод фильтрует, `↑/↓` двигают подсветку, `Enter` открывает, `⌘/Ctrl+Enter` открывает в новой вкладке, `Esc` закрывает и возвращает фокус триггеру. `Tab`/`Shift+Tab` остаются внутри палитры (фокус-трап): переключают поле ввода и действия футера и никогда не закрывают палитру. Нет совпадений: «Ничего не нашлось. Попробуйте название интента, проекта или действие.» и 4 частых действия. Результаты объявляются через `aria-live="polite"` («N результатов»), подсветка — `aria-activedescendant`. Токены: панель `{colors.surface}`, `{rounded.lg}`, оверлей `{colors.overlay}`.
-
-### Front office
-
-Глобальная шторка справа: 420 px на ≥768, полноэкранный лист на <768. Контекст темы зависит от маршрута: внутри интента — переписка этого интента (заголовок «Фронт-офис · {название интента}»), вне интента — сводка проекта и последняя активная тема (заголовок «Фронт-офис · {проект}»). Deep link: `/intents/:id?office=1` и `/?office=1` для сводки.
-Содержимое: история сообщений, карточка «Интент» (намерение, стадия), открытые эскалации (те же карточки, что на обзоре), поле ввода, статус присутствия «на связи» и «обновлено N с назад». Орб присутствия — декоративный (`aria-hidden`) и всегда сопровождается текстом; открывает шторку отдельная кнопка «Открыть фронт-офис» (`aria-label`, зона 44×44), орб может быть её частью. Шторка не перекрывает контекст полностью на десктопе: видна часть страницы, scrim `{colors.overlay}`.
-Поведение: `Esc` закрывает; фокус-трап; фокус возвращается на элемент, открывший шторку; при открытой шторке палитра не открывается. На телефоне в шапке шторки есть кнопка «Закрыть» 44×44 с `aria-label` — жест не единственный способ закрыть. `Enter` отправляет сообщение, `Shift+Enter` — перенос строки; отправка оптимистичная (пузырь «отправляется» → «отправлено» / «не отправлено» с повтором). Лимит сообщения — 20 000 символов (как `SubmitMessageInput`), счётчик показывается при приближении к лимиту. Viewer видит переписку, но поле ввода заменено строкой «Наблюдатель видит переписку, но не может писать». История, которой нет в API, помечается «Показаны сообщения этой сессии» (см. «Decisions & gaps»).
-Токены: фон шторки `{colors.bg-elevated}`, граница `{colors.border}`, скругление верхних углов `{rounded.xl}`, пузырь пользователя — сплошной `{colors.accent}` с текстом `{colors.accent-contrast}` (5.72:1 свет / 13.27:1 тьма), без прозрачности.
-
-### Bell and inbox
-
-Колокол в шапке (Д/П) и в шапке «Сегодня» (М). Бейдж с числом — один кап «99+» и ширина по контенту; доступное имя содержит видимое значение и состояние: «Уведомления, 2 новых», «Ещё, 2 непрочитанных». Клик на Д/П открывает поповер 360 px: 5 последних (непрочитанные первыми), «Отметить всё прочитанным», «Все уведомления →». На М колокол ведёт сразу на `/notifications`.
-Поповер: `Esc` закрывает и возвращает фокус триггеру, фокус-трап, клик вне закрывает, `↑/↓` перемещают по строкам, `Enter` открывает; триггер несёт `aria-expanded` и `aria-controls`. Отметка прочитанным — оптимистичная, с откатом и тостом при ошибке. `/notifications` — полный инбокс с фильтром «Все / Непрочитанные» и группировкой по дате; открытие строки помечает её прочитанной и ведёт по deep link на интент или раннер.
-Токены: бейдж-счётчик `{components.notification-bell.badge-height}`, точка непрочитанного `{colors.accent}` плюс жирный заголовок — статус никогда не только цветом; внутри тинтованной карточки — нейтральный текст `{colors.text-muted}` и смысловая точка.
-
-### Old → new: intent tabs
-
-Семь существующих вкладок сохраняют deep links; меняется только точка входа для «Офиса» и роль базового маршрута.
-
-| Старая вкладка | Старый маршрут | Новый маршрут | Куда переехало содержимое |
-|---|---|---|---|
-| Офис | `/intents/:id` | `/intents/:id` (обзор) + `/intents/:id?office=1` (шторка) | Чат → шторка фронт-офиса; intent card и намерение → блок «Намерение» на обзоре; эскалации → «Требует вас»; решения и допущения → память и вкладка «Память» |
-| Спека | `/intents/:id/spec` | `/intents/:id/spec` | Без изменений: markdown, AC/DoD, версия, sha; добавлен человеческий summary сверху |
-| Критик | `/intents/:id/critic` | `/intents/:id/critic` | Без изменений: находки по классам, вердикт, раунды; добавлена формулировка «что улучшили» |
-| План | `/intents/:id/plan` | `/intents/:id/plan` | Без изменений: доска build-задач, зависимости, статусы, раннер |
-| Исполнение | `/intents/:id/build` | `/intents/:id/build` | Без изменений: джобы, live-статусы, находки, diff summary, ссылки |
-| Память | `/intents/:id/memory` | `/intents/:id/memory` | Без изменений: что поднялось, свежесть claims, связанные решения |
-| Доказательства | `/intents/:id/evidence` | `/intents/:id/evidence` | Без изменений: вердикты, гейты, ссылки, стоимость; приёмка перенесена в явную карточку действия |
-
-Базовый `/intents/:id` больше не является вкладкой «Офис»: это обзор-кейс-файл, и он остаётся точкой входа по любым ссылкам на интент. Ссылки вида `/intents/:id` из старых уведомлений и закладок открывают обзор и не ломаются.
-
-### Old → new: other routes
-
-| Старый маршрут | Новый маршрут | Правило |
+| Old route | New target | Rule |
 |---|---|---|
-| `/` (список проектов) | `/` (лендинг) | Вошедший пользователь редиректится на `/today`; список проектов — `/projects` |
-| `/projects/:key/intents` | `/intents?project=:key` | Проектный список интентов стал глобальной поверхностью с проектом в `?project=`; редирект сохраняет проект |
-| `/projects/:key/memory` | `/memory?project=:key` | Память стала глобальной поверхностью с проектным фильтром |
-| `/projects/:key` (вкладки overview/members/settings/runners) | те же пути | Без изменений |
-| `/runners`, `/memory`, `/settings`, `/auth/error` | те же пути | Без изменений |
-| — | `/today`, `/intents`, `/notifications` | Новые поверхности |
+| `/overview`, `/today`, `/intents` | `/work` | Keep `?workspace=` and `?project=` when present |
+| `/intents/:id/office` | `/intents/:id` | The standalone office page is removed |
+| `/intents/:id/spec` | `/intents/:id?panel=spec` | Spec panel |
+| `/intents/:id/critic` | `/intents/:id?panel=spec` | The spec panel opens on its "Проверка спецификации" section |
+| `/intents/:id/plan` | `/intents/:id?panel=plan` | Plan panel, grouped by project |
+| `/intents/:id/build`, `/intents/:id/execution` | `/intents/:id?panel=execution` | Execution panel, grouped by project |
+| `/intents/:id/acceptance` | `/intents/:id?panel=acceptance` | Acceptance panel, per-project checks |
+| `/intents/:id/evidence` | `/intents/:id?panel=acceptance` | Checks and evidence are summarised in acceptance |
+| `/intents/:id/context`, `/intents/:id/memory` | `/intents/:id?panel=spec` | Decisions, claims and bounds live in the spec panel |
+| `/projects/:key/intents` | `/work?project=:key` | Project-scoped Work; the workspace resolves from the project |
+| `/projects/:key/memory` | `/memory?project=:key` | Project-scoped memory; the workspace resolves from the project |
+| — | `/workspace` | New: workspace settings and members |
+
+Redirects use `replace: true` and run before render. An unknown route is the public 404, not an empty shell.
+
+### Navigation
+
+| Range | Shell | Contents and rules |
+|---|---|---|
+| ≥1200, D | 240 px sidebar + 56 px top bar | Sidebar: workspace switcher at the top (primary), create button, Work, Projects, Runners, Memory, Settings; Agents for an instance admin. Top bar: search/palette trigger, bell, avatar. |
+| 768–1199, T | 72 px icon rail on the left + top bar | The workspace mark or avatar at the top of the rail, the create action, the same sections; icon tooltips on hover/focus and the same names in `aria-label`. The rail occupies the left grid area at every tablet width; it never renders at the bottom right. No bottom bar. |
+| <768, P | 5-slot bottom bar: Work, Projects, Runners, Memory, More | Root surfaces keep the bar. Detail surfaces (intent, project section, workspace settings, settings section) replace it with a back row and a sticky primary action. The composer sits above the safe area and the keyboard. |
+
+Shell rules: the workspace switcher is the primary context control at every width; the active workspace is visible in its chip and in the top bar. The project filter is a secondary control inside Work, never the primary switcher. The command palette is an accelerator, never the only path. The bell is a shortcut to active attention; its "Все" link opens the Journal. Counts update by SSE without reload; zero is hidden. The active section follows the route. The back row contains a 44 px back button, breadcrumbs and one overflow action menu. The sticky action repeats the primary action of the current state and a "Детали" button.
+
+### Workspace switcher, project filter, palette, bell, More
+
+**Workspace switcher.** The primary context control. It shows the workspace avatar, name, key, the viewer's role and "N проектов"; the list is searchable and lists the workspaces the user belongs to. The trigger has `aria-haspopup`, `aria-expanded` and `aria-controls`. Choosing a workspace crossfades the Work content, persists the active workspace, updates `?workspace=`, closes the layer and returns focus to the trigger. It is not the project filter and never lists projects.
+
+**Project filter.** Secondary and local to Work. A chip row under the segments: "Все проекты (4)" by default, then one chip per project, with the selected chip using an accent border and tint. It scopes the list, the counts and the queue strip; it updates `?project=` and never changes the workspace. The composer default follows it: "Все проекты (N)", a chosen project, or "Ассистент определит". No native select.
+
+**Command palette.** `⌘K`/`Ctrl+K` everywhere except inside an open modal layer; a top-bar trigger; a full-screen search sheet on phone. Groups: Actions, Go, Intents, Projects, Runners, Memory. The workspace is the context; the palette can switch it, but it never silently changes the workspace. Search is server-side with 150 ms debounce and 50 results; when search is unavailable, commands and local navigation remain with the line "Поиск недоступен — доступны команды". `↑/↓` move, `Enter` opens, `⌘/Ctrl+Enter` opens a new tab, `Esc` closes and returns focus. `Tab` stays inside the palette.
+
+**Bell.** Shows active, unseen notifications in the active workspace: open questions, acceptance ready, failed check, runner offline or a project without a runner. Opening an item marks it seen and removes it from the bell and the badge; Work keeps the active card until the decision resolves. The badge is the unseen count, capped "99+"; the accessible name includes the visible number ("Уведомления, 2 новых"). A row names the workspace and the project(s) and points to the exact target. "Все" opens `/notifications` (the Journal). On phone the bell is a bottom sheet with a 44 px close button.
+
+**More.** A bottom sheet on phone: Work, Projects, Journal (with the unseen count that matches the bell), Settings, "Пространство" for the workspace settings and members when the user is an owner, Agents for an admin, language, theme, install the app when available, sign out. The avatar menu carries the same "Пространство" entry for an owner, plus Settings, language/theme and sign out. Height by content, maximum 85vh, internal scroll, close button 44 px.
+
+### Old intent tabs → panels
+
+| Old tab | Old route | New target | Content |
+|---|---|---|---|
+| Обзор | `/intents/:id` | `/intents/:id` | The conversation timeline, scope and "Сейчас" |
+| Спека | `/intents/:id/spec` | `?panel=spec` | Spec, acceptance criteria, "что должно быть готово", version, sha |
+| Критик | `/intents/:id/critic` | `?panel=spec` (check section) | Findings, verdict, rounds, "что улучшили" |
+| План | `/intents/:id/plan` | `?panel=plan` | Tasks grouped by project, dependencies, statuses, runner |
+| Исполнение | `/intents/:id/build` | `?panel=execution` | Jobs grouped by project, live statuses, findings, changed files, links |
+| Память | `/intents/:id/memory` | `?panel=spec` (decisions) | Claims, decisions, freshness, sources |
+| Доказательства | `/intents/:id/evidence` | `?panel=acceptance` | Per-project checks, verdicts, links, cost, one acceptance |
+
+The base `/intents/:id` is no longer a tab. It is the single intent screen and the target of every intent link.
+
+### Deep links
+
+- `/intents/:id` is the one intent URL. Panels: `?panel=spec|plan|execution|checks|files|acceptance`. A task: `?panel=execution&task=<taskId>`; the canonical `/intents/:id/tasks/:taskId` redirects to it. A question: `?q=<questionId>` scrolls to that field in the question card and focuses its legend.
+- `/work?workspace=<key>&project=<key>` scopes Work; the workspace is primary, the project is secondary. `?workspace=` and `?project=` are preserved across redirects. `?returnTo=` survives a 401 and returns the user to the exact target after login.
+- `/workspace` opens the workspace settings and members for an owner. `/runners?workspace=<key>&project=<key>` scopes the capacity and queue; `/memory?workspace=<key>&project=<key>` scopes memory; `/notifications?workspace=<key>` scopes the Journal.
+- Notification and push links use the exact target: question, acceptance panel, failed task, runner sheet. If the target is gone, a 404 panel says "Здесь ничего нет. Возможно, ссылка устарела." with "К работе"; it is never an empty screen.
+- External links (PR, docs) open in a new tab with `rel="noopener noreferrer"`.
 
 ## Voice and Tone
 
-Голос продукта — спокойный, точный, во втором лице, активными глаголами. Брендовый характер и визуальная интонация — в `DESIGN.md.Brand & Style`; здесь микрокопирайт. Правила: без восклицательных знаков, без «успешно», без сырых кодов ошибок и внутренних id на первом уровне. Последствие объясняется одной строкой. Технический термин при первом упоминании объясняется по-человечески: «раннер — машина, где выполняется работа», «изменённые файлы» вместо «diff» до «Деталей».
+The voice is calm, exact, second person and active. No exclamation marks, no "успешно", no raw error codes or internal ids at the first level. State the consequence in one line. Explain a technical term the first time in human words.
 
-| Делаем | Не делаем |
+| Do | Don't |
 |---|---|
-| «Скажите, что нужно. Получите проверенный код.» | «Революция в разработке! 🚀» |
-| «Ответ запомнится как правило проекта.» | «Настройки успешно сохранены!» |
-| «Раннер офлайн. Работа встанет, пока он не вернётся.» | «RUNNER_OFFLINE» / «Ошибка 503» |
-| «Пока пусто. Сформулируйте первый интент — это одна фраза.» | «Нет данных» / «Список пуст» |
-| «Не отправилось. Проверьте связь и попробуйте снова.» | «Error: network request failed» |
-| «Сборка идёт 2 мин 14 с. Можно закрыть — вернёмся с уведомлением.» | «Ожидайте завершения операции.» |
-| «Изменённые файлы: 4 файла, +186 / −24.» | «Diff: 4 files changed» на первом уровне |
-| «Принято. Эпизод записан в память проекта.» | «Задача успешно завершена ✓» |
-| «Вы наблюдатель: можно смотреть, но не менять.» | «Недостаточно прав (403).» |
+| "Скажите, что нужно. Получите проверенный результат." | "Революция в разработке! 🚀" |
+| "Пространство «Платформа» · задачи распределятся по проектам." | "Project: platform; workspace: …" mixed in one line |
+| "Все проекты (4)" / "Ассистент определит" | A native select with four projects or a hidden default |
+| "Какие проекты затронуть? Рекомендуем backend + api + web." | "Выберите репозитории (multi-select)" |
+| "Ответ запомнится как правило пространства." | "Настройки успешно сохранены!" |
+| "Нужен раннер проекта web. Подключите машину — остальные проекты продолжают." | "Runner missing" / "Ошибка 503" |
+| "Пока тихо. Сформулируйте первый интент — это одна фраза." | "Нет данных" / "Список пуст" |
+| "Ждёт свободный слот. Позиция 2, примерно 8–12 минут." | "No active stage" / "Почти готово" |
+| "Изменённые файлы: 4 файла, +186 / −24." | "Diff: 4 files changed" at the first level |
+| "Принято. Эпизод записан в память проекта." | "Задача успешно завершена ✓" |
+| "Вы наблюдатель: можно смотреть, но не менять." | "Недостаточно прав (403)." |
 
-**Словарь интерфейса.** Один термин на понятие, RU/EN зеркально.
+### Terms
 
-| RU | EN | Не говорим |
+One term per concept, mirrored in RU/EN.
+
+| RU | EN | Not used |
 |---|---|---|
-| Интент | Intent | Задача, тикет (для сущности интента) |
-| Намерение | Intent statement | Промпт |
-| Спека | Spec | Документ, ТЗ |
-| Критерии приёмки (AC) | Acceptance criteria | Требования |
-| Определение готовности (DoD) | Definition of Done | Чек-лист |
-| Критик | Critic | Валидатор, ревьюер |
-| План | Plan | Бэклог |
-| Исполнение | Build | Разработка, билд (в тексте — «сборка») |
-| Проверка | Verification | Тесты (когда речь о стадии) |
-| Приёмка | Acceptance | Аппрув, подписание |
-| Эскалация | Escalation | Вопрос, блокер |
-| Раннер | Runner | Агент, сервер, воркер |
-| Фронт-офис | Front office | Ассистент, чат-бот, ИИ |
-| Память проекта | Project memory | База знаний |
-| Доказательства | Evidence | Логи, отчёты |
-| Изменённые файлы | Changed files | Дифф (до «Деталей») |
-| Детали | Details | Дополнительно, ещё |
-| Наблюдатель | Viewer | Гость, читатель |
-| Владелец / Редактор | Owner / Editor | Админ (для проекта) |
+| Пространство | Workspace | проект, организация, команда (for the context) |
+| Проект | Project (repository) | пространство, репозиторий (in human text; repo allowed in details) |
+| Область интента | Intent scope | набор репозиториев, мультипроект |
+| Проекты интента | Intent projects | копии задачи, подзадачи по проектам |
+| Интент | Intent | задача, тикет (for the object) |
+| Намерение | Intent statement | промпт |
+| Обсуждение | Discussion | Фронт-офис, чат, чат-бот (for the surface) |
+| Ассистент | Assistant | бот, ИИ, фронт-офис (for the actor) |
+| Этап | Stage | стадия, фаза, шаг пайплайна |
+| Проверка | Check / verification | гейт, валидация |
+| Спецификация | Spec | спека (in human text; short form allowed in details), ТЗ |
+| Критерии приёмки | Acceptance criteria | AC in human text; AC-1 allowed in details |
+| Что должно быть готово | Definition of Done | DoD in human text; DoD allowed in details |
+| Приёмка | Acceptance | аппрув, подписание |
+| Вопрос | Question | эскалация, блокер |
+| Рекомендация | Recommendation | дефолт, предвыбранный вариант |
+| Допущение | Assumption | гипотеза, дефолт |
+| Очередь, позиция в очереди | Queue, queue position | ETA as a precise promise |
+| Интерактивная полоса | Interactive lane | приоритетный поток, VIP-очередь |
+| Раннер | Runner | агент, сервер, воркер; explain once: "машина, где выполняется работа" |
+| Память проекта | Project memory | база знаний |
+| Изменённые файлы | Changed files | дифф (before "Детали") |
+| Детали | Details | дополнительно, ещё |
+| Наблюдатель | Viewer | гость, читатель |
+| Владелец / Редактор пространства | Workspace owner / Editor | админ (for a workspace) |
 
-**Сопоставление со спекой §17.** `FO` (продуктовый агент) — «Фронт-офис»; `Intent` как единица работы — «Интент»; `intent statement` — «Намерение». Так спека, маршруты и UI называют одно и то же, не смешивая единицу работы с её формулировкой.
+**Status words are always dot + word.** "Идёт исполнение", "Ждёт ответа", "Ждёт вас", "В работе", "В очереди", "На паузе", "Принят", "Возвращён в работу", "Отменён". Runners: "собирает", "простаивает", "подключается", "офлайн". Claims: "свежо", "устарело", "противоречит", "не проверено". Priority: the word appears in the tooltip and details ("Низкий", "Обычный", "Высокий", "Срочный"), never as a full word in rows or cards.
 
-**Статусы — всегда точка + слово.** «Идёт сборка», «Ждёт ответа», «Ждёт вас», «В работе», «Принят», «Возвращён в работу», «Отменён». Раннеры: «собирает», «простаивает», «подключается», «офлайн». Claims: «свежо», «устарело», «противоречит», «не проверено». Память: «работает в упрощённом режиме».
+**Numbers and time.** Duration "2 мин 14 с", "1 ч 40 мин"; date "27 ноября"; time "18:43"; relative "2 с назад"; diff "+186 / −24"; coverage "4 из 7". Numbers, ids, branches and sha use `{typography.mono-sm.fontSize}` with tabular numerals. At the first level ids are hidden behind "Детали".
 
-**Числа и время.** Длительность «2 мин 14 с», «1 ч 40 мин»; дата «27 ноября», время «18:43», относительное «2 с назад»; diff «+186 / −24»; охват «4 из 7». Моноширинный шрифт `{typography.mono-sm.fontSize}` для чисел, id, веток и sha; на первом уровне id скрыты.
+**Landing.** The public promise aligns with the product: state → agent team → questions → a reviewed result, now for a workspace and its projects. The demo shows the real loop (one question batch, a scope question, a progress card, an acceptance card) with sample data labelled as illustrative. No fake metrics, no live-looking counters without a source. The CTA is the same sign-in.
 
-**Лендинг** короче и смелее, но честнее: заголовок, одно объясняющее предложение, CTA, живой блок, три гарантии (приватность, вход без паролей, RU/EN), три шага. В v1 живой блок статичен `[ASSUMPTION]`: публичный stats-endpoint не утверждён (Q4), поэтому цифры — пример, а не живой счётчик. Без обещаний автономности, которых нет в продукте.
+**EN.** Mirrors the tone, not word for word. User content (intent statements, specs, findings, messages) is not translated and carries its own `lang`.
 
-**EN** повторяет тон, а не переводит дословно; пользовательские тексты (намерения, спеки) не переводятся и помечаются `lang` в контейнере.
+## Questions
+
+The agent asks every material independent question in one batch. A batch has 1–4 questions by default; more only when the questions are truly independent, and the card shows the count. Each non-scope question has 2–4 visible options and a free-text "Свой вариант"; the scope control is the exception: it lists the detected project set as toggleable project chips with one recommended set, plus a free-text variant. Every option states its consequence in one line (reversible, cost, scope). One recommendation is marked with a text label and one reason: "Почему это рекомендуется: …". The recommendation is never preselected.
+
+**Scope question.** The assistant determines which projects the intent touches from the statement, the workspace and the project list. The batch always shows the scope control, pre-filled with the detected set and the header chips; the human can confirm or adjust it before submit. When the statement does not identify the projects, the control becomes the question "Какие проекты затронуть?" with the detected project chips (one recommended set) and a free-text path. The answer becomes a decision the plan follows. The human writes one intent; there are no per-project copies. If a selected project has no runner, the intent shows "Нужен раннер проекта X" and that project's tasks wait; the other projects continue.
+
+**Question first.** When the batch is open, the question card is the first card after the statement; the conversation follows it. The decision is not buried under history.
+
+**One card, one submit.** The question card holds every open question and the scope control (a question when the projects are unclear), numbered, with a progress line "Отвечено 0 из 2". "Ответить все" is enabled only when every question has an answer, and the disabled reason is visible. There is no per-question submit, no dialog per question and no page change.
+
+**Unsure and default.** "Не знаю, решите сами" is a valid answer and records an intent decision the plan follows. A timed-out default is shown as a provisional decision ("Ответ не пришёл вовремя — применили рекомендацию: …") and is never silent. The card and the decision record name it as provisional.
+
+**Draft and offline.** A draft answer survives navigation and reload; it is kept in local storage per intent and per question. When the connection is down, submit is disabled with the reason "Нет связи. Ответы сохранятся; отправим, когда связь вернётся." The draft retries automatically when the connection returns; no offline mutation queue is promised.
+
+**After submit.** The card shows an optimistic "Отправлено", then collapses to a summary of the answers ("Ответы отправлены · этап продолжается"). The notification resolves and leaves Work and the bell. The stage resumes; if the submit fails, the card reopens with the selected answers intact and an inline "Не отправилось. Проверьте связь и попробуйте снова."
+
+| Question state | What the human sees | What they can do |
+|---|---|---|
+| Open, unanswered | Full card; progress 0 of N; submit disabled with the reason | Answer, "Позже", open "Детали" |
+| Scope pre-filled | The detected project chips with one recommended set; the scope row is part of the batch | Confirm, adjust, write a variant |
+| Scope unresolved | "Какие проекты затронуть?" with detected project chips | Confirm the recommended set, adjust, write a variant |
+| Partly answered | Progress k of N; the remaining questions highlighted | Finish, change answers, leave and return |
+| Submitting | Button `aria-busy`, answers locked, card keeps its height | Wait; no double submit |
+| Submitted | Collapsed summary of every answer and the time | Read; the card leaves when the stage moves on |
+| Failed | Card open, inline error, selections kept | Retry |
+| Expired or provisional | "Применили рекомендацию: …" and a "допущение" label | Read; a new question is needed to change it |
+| Project without a runner | "Нужен раннер проекта web" and a connect link | Connect a runner, wait; the other projects continue |
+| Viewer | Options visible, disabled; no submit | Read; the line "Наблюдатель не может отвечать" |
+
+## Notifications
+
+A notification is a pointer to a decision, not a record. It carries workspace, kind, project(s), intent, the question or the failed step, and age. Active attention appears in Work (one card per decision) and in the intent (banner and question card). The bell shows unseen active notifications in the workspace; the badge is the unseen count. The Journal is the workspace's history.
+
+**Kinds and targets.** One row per intent, not per question: a new question on the same intent updates the row in place ("2 вопроса"). Push uses one tag per intent, so a newer push replaces the older one.
+
+| Kind | Row text example | Deep link | Leaves the bell when |
+|---|---|---|---|
+| Questions | "Нужен ответ · 2 вопроса · backend + api + web · Выгрузка в Markdown" | `/intents/:id?q=<questionId>` | Opened, submitted or resolved elsewhere |
+| Acceptance ready | "Готова приёмка · web ждёт · Мобильная навигация" | `/intents/:id?panel=acceptance` | Opened, accepted or returned to work |
+| Failed check | "Проверка не прошла · api · lint · попытка 2 из 3" | `/intents/:id?panel=execution&task=<taskId>` | Opened, retried successfully or cancelled |
+| Runner offline | "Раннер офлайн · api · ci-builder · 2 задачи ждут" | `/runners?runner=<id>` (runner sheet) | Opened, reconnected or the blocking intent paused/cancelled |
+
+Opening marks the row seen and clears its bell row and badge. The decision stays in Work and in the intent until it is answered, accepted or the cause resolves; then the Work card leaves.
+
+A project without a runner is a state, not a separate notification kind: the intent and Work name "Нужен раннер проекта web" with a connect link, and the runner-offline row can point to the same sheet.
+
+**Lifecycle.** Opening the target marks the notification seen and removes it from the bell and the badge immediately; Work keeps the active card until the decision is answered, accepted or the cause resolves. That is when the Work card leaves. The badge is the unseen count; the Work attention count is the unresolved decisions, so the two may differ. The Journal keeps seen and resolved rows until the fixed 90-day retention removes them.
+
+**No arrival toasts.** Background events do not produce toasts. Toasts are only for user-initiated feedback and dismiss after 4 s, or stay for an error or an action until dismissed. Push is for time-critical decisions; progress stays in the app. Quiet hours (22:00–08:00 in the profile time zone) and per-event channels stay; the in-app channel is always on and cannot be disabled.
+
+**Journal.** `/notifications` is a workspace-scoped history with no actions: "Решённые" and "Прочитанные", grouped by date, one row per event with the workspace, project(s) and final state. An empty Journal says "Здесь пусто. В журнал попадают решённые уведомления. Активные — в колоколе и «Работе»." The Journal is reachable from the bell and from "Ещё"; it is not an inbox and never carries a pending decision.
+
+## Queue and the Interactive Lane
+
+Work runs in two lanes. **Batch** covers stages, builds, reviews and verification. **Interactive** covers discussion, answers and start/resume after a human answer. Interactive work never waits behind batch work.
+
+The queue is per project, and the workspace total is the sum of its projects. Each runner reserves a share of its concurrency for interactive work: default 20%, at least one slot, configurable by the workspace owner (the workspace default) and bounded by the runner. Batch work fills the rest. An interactive job may use a reserved slot immediately. The promise is shown in words: "Ответы и запуск идут вне очереди." Capacity is shown in work units (slots, jobs), never tokens.
+
+The queue is a product object: position, reason, and expected wait as a range or "unknown". The intent "Сейчас" card and the Runners screen show it; Work shows the honest state "Ждёт свободный слот" instead of "No active stage". Position and wait update on queue events and on capacity changes, not on a timer that invents progress. "Unknown" is allowed when there is no basis for a range.
+
+A human can pause batch work on a runner; the pause is visible on the runner card and in the queue legend. Pausing an intent stays as today: `pausedAt`, visible as "На паузе", and the running job finishes. A queued job never reads as idle, and a paused job never reads as running.
+
+| Queue state | Copy example | What the human can do |
+|---|---|---|
+| Queued, position known | "api · позиция 2 · примерно 8–12 минут · две задачи впереди" | Wait, pause the intent, open Runners |
+| Queued, wait unknown | "Ждёт свободный слот · время неизвестно · очередь обновится" | Wait, open Runners, pause batch |
+| Interactive reserved | "Ваш ответ идёт вне очереди: полоса зарезервирована" | Answer, start, resume |
+| Project without a runner | "Нужен раннер проекта web. Остальные проекты продолжают." | Connect the runner, wait for that project |
+| Runner offline | "Раннер офлайн. Работа ждёт машину с 18:42." | Open the runner sheet, reconnect |
+| Runner batch paused | "Сборки на паузе · ответы и запуск идут" | Resume batch, answer |
+
+## CLI
+
+The CLI mirrors the four jobs with the same words as the UI: `intentra work --workspace <key>` (attention and intents), `intentra open <id>`, `intentra answer <id>` (one batch, flags or prompts), `intentra start|pause|resume|retry <id>`, `intentra runners --workspace <key>`, `intentra notifications --workspace <key>`, `intentra memory --workspace <key>`, `intentra projects --workspace <key>`, `intentra login`. Human-first output by default: a status word and colour, the exact web target, and a one-line next step. `--json` for machines, `--no-color` for logs, stable exit codes, and no password or token in output. Help, `schema`, `agent-guide`, completions and the REPL use the same terms and the same status words. The workspace is the default context from the login or the profile; a command never silently switches it.
+
+| Job | Command | Output example |
+|---|---|---|
+| Create | `intentra new "<statement>" --workspace platform` `[ASSUMPTION]` | "Интент создан · INT-146 · backend + api + web · откроется в браузере" |
+| See state | `intentra work --workspace platform` | "Пространство «Платформа» · 4 проекта"; "Требует вас · 2 вопроса · INT-142 · backend+api+web"; "В очереди · 2 · api 1, web 1" |
+| Answer | `intentra answer INT-142` | The batch prompts, including the scope; then "Ответы отправлены. Этап продолжается." and the exact `/intents/...` link |
+| Recover | `intentra retry INT-131` | "Проверка не прошла · api · lint · попытка 2 из 3"; "Повтор с последнего шага · позиция 2" |
+| Inspect | `intentra runners --workspace platform` | "backend · macbook-antona собирает · 1 из 2 · резерв 1"; "web · раннер не подключён" |
+
+`[ASSUMPTION]` `intentra new` and `intentra logs` appear in the mock transcript but not in the model's command list; the later CLI task either ships them as aliases or removes them from the mock. `[ASSUMPTION]` exit codes: 0 success, 1 failed operation, 2 usage, 3 authentication, 4 not found. The later CLI task confirms the values and documents them in `help`.
+
+## Public Surface
+
+`/` explains the product in one screen: hero, one explanation, the real loop as a labelled demo, three guarantees (privacy, no passwords, RU/EN), the four steps and the sign-in CTA. No fake metrics; sample numbers are labelled illustrative. `/login` starts Pocket ID with `returnTo`; `/register` explains that registration is closed and links to Pocket ID; `/auth/error` states the failure, the consequence and a retry. There are no passwords, no password reset and no stored IdP credentials. A signed-in visitor on `/` or `/login` goes to `/work` with their last workspace; a signed-out visitor on any product route goes to `/login?returnTo=<path+search+hash>`.
 
 ## Component Patterns
 
-Поведение, не внешний вид. Визуальные спецификации — в `DESIGN.md.Components`; ссылки на токены обязательны там, где токен определяет смысл (акцент live, цвет риска). Колонка `EN key` — английское имя компонента или композита из `DESIGN.md` (`Component keys`, `Compositions`); русское название в этой таблице маппится на него.
+Behaviour, not appearance. Visual tokens are in `DESIGN.md`; the English key in this table maps to the component key there.
 
-### Shell and navigation
+### Shell
 
-| EN key | Компонент | Где | Поведенческие правила |
-|---|---|---|---|
-| Nav shell | Навигационный каркас | Все app-поверхности | Активный раздел определяется маршрутом, не локальным состоянием. Переход по разделу сохраняет активный проект. Счётчики обновляются по SSE без перезагрузки; значение «0» не показывается. `aria-current="page"` на активном пункте. Состав: sidebar item (Д), rail icon + tooltip (П), bottom slot (М), счётчик, skip-link. |
-| Project switcher | Переключатель проекта | Сайдбар (Д), рельс (П), шапка «Сегодня» (М) | Триггер с `aria-expanded`/`aria-controls` открывает лист/поповер; выбор меняет контекст и, если нужно, ведёт на `/today`. Полный список — на `/projects`. Создание проекта доступно owner/admin. Закрытие возвращает фокус триггеру. |
-| Notification bell | Колокол и поповер | Шапка | Бейдж с числом — кап «99+», доступное имя включает видимое значение и состояние («Уведомления, 2 новых»); `aria-expanded` + `aria-controls`; поповер с 5 последними, фокус-трап, `Esc` с возвратом фокуса, клик вне; на М — переход на `/notifications`. |
-| Notification row | Строка уведомления | Поповер колокола, `/notifications` | Иконка события, заголовок, проект/интент, время; непрочитанная — точка `{colors.accent}` + жирный заголовок + текст «новое» для скринридера. Тап/`Enter` помечает прочитанной и ведёт по deep link на интент или раннер; `⌘/Ctrl+Enter` — новая вкладка. Свайп-действий нет; «Отметить всё прочитанным» — в шапке инбокса. Один компонент на поповер и инбокс, чтобы поведение не расходилось. |
-| Command palette | Командная палитра | Оверлей | См. IA: группы, `[ASSUMPTION]` debounce 150 мс и лимит 50, `aria-activedescendant`, `aria-live` с числом результатов, `Esc`, `⌘/Ctrl+Enter` — новая вкладка; `Tab` остаётся внутри; нет совпадений — частые действия. |
-| Breadcrumbs | Хлебные крошки | Поверхности глубже первого уровня | Каждый сегмент — ссылка, кроме текущего (`aria-current="page"`); разделители `aria-hidden`. Длинный заголовок обрезается с `title` и полным текстом в `aria-label`. |
-| More sheet | «Ещё» (М) | Нижний бар | Лист снизу; пункты с 44 px высотой; число непрочитанных у «Уведомлений»; кнопка «Закрыть» 44×44 в шапке; закрывается по `Esc`, кнопке «Закрыть», свайпу вниз или тапу по scrim; закрытие возвращает фокус слоту. |
-| PWA install & update | Установка и обновление PWA | «Ещё», настройки, тост | Установка предлагается из «Ещё»/настроек или после второго визита, не на первом экране. Обновление: тост «Доступна новая версия» с действием «Обновить»; обновление откладывается, пока открыта любая несохранённая форма или модальный слой (не только форма ответа); после перезагрузки фокус возвращается на элемент, инициировавший обновление, а скролл — на сохранённый offset. Если тост закрыт, «Доступно обновление» остаётся в настройках. |
+| EN key | Where | Behaviour |
+|---|---|---|
+| Workspace switcher | Sidebar (desktop), rail (tablet), top bar (phone), Work header | The primary context control. Shows the workspace avatar, name, key, role and project count; searchable; `aria-expanded`/`aria-controls`; selection persists, crossfades Work, updates `?workspace=`, closes the layer and returns focus. It never lists projects. |
+| Project filter | Work, under the segments | Secondary: a chip row "Все проекты (N)" plus one chip per project. Scopes the list, counts and queue strip; updates `?project=`; never changes the workspace. On phone it wraps and each chip is a 44 px target. |
+| Nav shell | Every app surface | Active section follows the route, not local state. Switching sections keeps the active workspace. Counts update by SSE; zero is hidden. `aria-current="page"`; the rail names every icon in `aria-label`; the bottom bar labels are always visible. |
+| Breadcrumbs / back row | Surfaces below the first level | Every segment is a link except the current one. The intent breadcrumb starts with the workspace. On phone the back button is 44 px and the row replaces the bottom bar; the browser and system back return to the previous surface. |
+| Command palette | Overlay | Accelerator for navigation and actions; the workspace is the context and can be switched; `Tab` stays inside; `Esc` returns focus; when search fails, commands remain with the honest line. |
+| Notification bell | Top bar | Unseen active notifications in the workspace; badge = unseen; an opened item leaves the bell and the badge but stays in Work until resolved; "Все" opens the Journal; on phone a bottom sheet with a 44 px close. |
+| Workspace settings | `/workspace` | Owner-only: name, key, members and roles, project list, default runner policy and the reserved interactive share. It uses the same forms, member table and dialogs as the rest of the product. |
 
-### Intent and work
+### Work
 
-| EN key | Компонент | Где | Поведенческие правила |
-|---|---|---|---|
-| Stage rail | Стадийный рельс | Обзор, строка интента, «Сейчас» | 7 узлов: Приём, Спека, Критик, План, Исполнение, Проверка, Приёмка. API-стадии `review` + `verify` схлопнуты в «Проверку», `accept` — в «Приёмку». Состояния: пройдено (галочка), текущая (пульс `{colors.accent}`, `aria-current="step"`), следующая (контур). Дорожка рельса и компактная форма читаются и без пульса: заливка `{colors.surface-muted}` + контур `{colors.border-strong}`. Клик/Enter по узлу ведёт на соответствующую вкладку, если она есть; узел — ссылка, не кнопка. Текущая стадия дублируется текстом рядом. При отсутствии живых обновлений >30 с у рельса бейдж «нет живых обновлений». |
-| Intent row | Строка интента | Сегодня, Интенты, поиск | Заголовок — ссылка на обзор, stretched-link покрывает строку; меню действий — соседняя кнопка вне hit-area ссылки (документированное `pointer-events`-исключение) с собственной целью 44×44. Показывает название, проект · раннер · diff summary, компактный рельс, чип текущей стадии и деталь (прошло с запуска, «2 находки», «12 шагов»). Скрытых hover-действий нет. На М — карточка: название, чип, 7 точек, мета. |
-| Now card | Карточка «Сейчас» | Обзор, Исполнение | Elapsed считается локально от `startedAt` и обновляется раз в секунду; прогресс — из событий стадии/джоба. Показывает до 3 последних событий, «самый свежий отчёт — N с назад», ссылку «Детали сборки». Не блокирует уход со страницы. Прогресс объявляется через throttled-регион (≤1 сообщение в 5 с). |
-| Escalation card | Карточка эскалации | Сегодня, обзор, шторка | Вопрос, контекст в одну строку, 2–4 варианта с рекомендацией и подсказкой стоимости/риска, «Ответить» (primary), «Позже». Таймер ожидания от `createdAt`, после 30 мин `[ASSUMPTION]` — expired. Viewer: варианты показаны, но disabled, кнопки нет, строка «Наблюдатель не может отвечать». Ответ уже дан — карточка «Ответ: {вариант}. Сборка продолжается.» Классы E1–E5 используют один и тот же компонент: меняются вопрос, варианты и причина. |
-| Answer sheet / dialog | Лист/диалог ответа | Телефон — bottom sheet, Д/П — диалог 560 px (`dialog` md) | Открывается по «Ответить»; содержит тот же вопрос, варианты, необязательный комментарий, «Ответить» и «Позже». В шапке — кнопка «Закрыть» 44×44 с `aria-label`; жест и `Esc` — дополнение, не единственный выход. Варианты — именованная радио-группа (`<fieldset>/<legend>` или `role="radiogroup"` + `aria-labelledby`). Выбор можно изменить до отправки; закрытие без отправки не отвечает. Клавиатура: `↑/↓` по радио, `Enter` на кнопке, `Esc` = «Позже» с сохранением выбора в форме на время сессии. Отправка: кнопка `aria-busy`, затем карточка «Ответ отправлен» + тост; при ошибке лист остаётся открытым, ошибка inline, выбор сохранён. |
-| Acceptance card | Карточка приёмки | Сегодня, обзор, Доказательства | Показывает, что принимается (AC/факты), последствие («Если принять, фронт-офис будет опираться на эти факты без повторных вопросов») и «Принять» / «Открыть». Принять может только owner; у editor/viewer кнопка заменена текстом. Приёмка не оптимистична: pending-состояние, затем success-тост «Принято. Эпизод записан в память проекта.» и статус «Принят». Ошибка — inline, карточка остаётся. |
-| Intent tabs | Вкладки интента | Обзор, все вкладки | Desktop: горизонтальный ряд под заголовком, roving tabindex, `←/→` переключают, `Enter/Space` активируют, `aria-selected`. Mobile: горизонтальная прокрутка с затуханием у краёв, тап 44 px, активная подчёркнута `{colors.accent-strong}` (2 px, проходит 3:1 на `{colors.surface-muted}`). URL меняется на путь вкладки; обновление страницы сохраняет вкладку; переход между вкладками не теряет данные (TanStack Query кэш). |
-| Spec & AC list | Спека и AC-список | Обзор-выжимка, вкладка «Спека» | На первом уровне — человеческая формулировка AC и статус проверки; «Детали»/вкладка показывают id AC, DoD, sha версии. AC-статусы: «в работе», «ждёт проверки», «пройден», «не пройден»; статус — текст + точка `{colors.success}`/`{colors.warning}`/`{colors.danger}`. Копирование sha — кнопка с тостом «Скопировано». |
-| Plan board | План-доска | Вкладка «План» | ≤10 build-задач (§5.5), колонки по статусу (Ожидает / В работе / Готово), карточки: id, заголовок, AC-чипы, раннер, статус. Drag-and-drop запрещён: статусы двигает система, пользователь только открывает задачу. На М — сгруппированный список без горизонтальной прокрутки. Зависимости показываются текстом «после #2», не линиями. |
-| Changed files (diff summary) | Изменённые файлы (diff summary) | Обзор, Исполнение, Доказательства | Только имена файлов, статусы, +/−; содержимое, патчи и логи не запрашиваются и не рендерятся. Ссылки на ветку/коммит/PR открываются в новой вкладке. Подпись «Только имена и строки. Содержимое остаётся на вашей машине.» Стоимость — числом, без валюты (см. A6). |
-| Runner card | Карточка раннера | Раннеры, правый рейл «Сегодня» | Имя, состояние (точка + текст), задача/elapsed или «heartbeat N с назад», ветка и diff при live-сборке. Меню действий: «Переименовать», «Ротировать токен», «Отозвать токен», «Удалить» — с подтверждением; доступность действий — по матрице «Действие × роль». Heartbeat-возраст обновляется раз в 5 с; после трёх пропусков (≈45 с `[ASSUMPTION]`) — «офлайн». Viewer меню не видит. |
-| Memory result & search | Память: попадание и поиск | `/memory`, вкладка «Память», блок «Из памяти» | Попадание: тип (решение/правило/claim/эпизод), формулировка, дата, источник, для claim — бейдж свежести; строки «Почему так →». Поиск: `[ASSUMPTION]` debounce 250 мс, лимит 12, фильтры по типу, пустой запрос показывает последние решения. Degraded — баннер и результаты без векторов. |
-| Front-office chat | Чат и фронт-офис | Шторка, превью на обзоре | Пузыри: ассистент — орб + текст, пользователь — справа, сплошной `{colors.accent}` с `{colors.accent-contrast}`. Markdown санитизируется. «Печатает…» — индикатор, не обещание срока. Отправка: `Enter`, перенос `Shift+Enter`, лимит 20 000 символов с счётчиком. Ошибка — пузырь «не отправлено» с «Повторить», текст сохраняется. |
+| EN key | Where | Behaviour |
+|---|---|---|
+| Work header | Work, top | "Работа", the workspace switcher chip ("Пространство: Платформа · 4 проекта"), a one-line system status ("2 ответа ждут · 1 исполнитель свободен") and the create action. The second line names the active project filter. |
+| Create composer | Work header | One calm block: label "Что нужно сделать?", context line "Пространство «Платформа» · задачи распределятся по проектам", scope chip "Все проекты (4)" or "Ассистент определит", priority icon control, "Создать". No native selects, no full priority words. Statement is required; an optional title can be added. Submit creates the intent and opens it. Offline keeps the draft and disables submit with the reason. |
+| Filter bar | Work | Segments "Все / Ждёт меня / В работе / В очереди / Завершённые" with counts; a project chip row under them ("Все проекты (4)" default); a search field. All visible, no "Filters" popover. The workspace is not changed by the project filter. On phone the segment row scrolls inside its track and the chip row wraps. |
+| Attention card | Work, desktop rail first | One card per decision: questions (N), acceptance ready, failed check, runner offline that blocks a project, project without a runner. Names the workspace, the project(s), the intent, the age and one action. Acting or resolving removes it in place. |
+| Intent row | Work list, search | State dot + words, project chips (up to three and "+N"), priority icon, stage, time in state, author, inline pause/retry. The title is the only link; the action menu is a sibling with a 44 px target. Opening a row keeps filter, search and scroll. No full priority words. |
+| Queue strip | Work, owners | Queue per project, free slots, reserved interactive share and a link to Runners. Capacity in slots and jobs; the workspace total is the sum of the projects. The legend names batch, interactive and free; the promise is written in words. |
+| System health | Work, below the list | Last results, checks in the last day, runners online by project. Compact rows, not dashboard cards. A stale snapshot shows its as-of time and "Обновить". |
 
-### Data and feedback
+### Intent
 
-| EN key | Компонент | Где | Поведенческие правила |
-|---|---|---|---|
-| Form | Формы | Новый интент, проект, приглашение, настройки, комментарий | Подпись над полем, обязательность текстом, helper до ошибки, ошибка под полем с `aria-describedby` и `role="alert"`; при submit — сводка ошибок в начале формы. Кнопка отправки disabled только во время запроса, не заранее. Однострочный ввод — `Enter`, textarea — `⌘/Ctrl+Enter`. Никаких паролей. |
-| Data table | Таблицы | Интенты, участники, раннеры, доказательства, гейты | ≥768 — семантическая таблица: сортируемые заголовки с `aria-sort`, caption описывает содержимое; строка **не** открывается кликом, заголовок строки — ссылка, действия — отдельные кнопки 36 px с зоной 44 px. Меню действий доступно с клавиатуры. <768 — карточки, без горизонтального скролла. Пагинация — «Показать ещё 50» (cursor, лимит 50 `[ASSUMPTION]`), без бесконечной прокрутки. |
-| Empty state | Пустое состояние | Каждая поверхность | Заголовок + одно человеческое объяснение + одно главное действие. Примеры: «Сегодня тихо. Всё, что движется, — ниже.»; «Пока ни одного интента. Опишите, что нужно, одной фразой.»; «Ни одного раннера. Подключите машину, где лежит код.»; «Память пуста. Решения появятся после первой приёмки.»; «Новых уведомлений нет. Сюда приходят эскалации и приёмки.» |
-| Error panel | Ошибки | Поверхность, форма, карточка | Inline-панель: что случилось, последствие, что делать. Кнопка «Повторить» у загрузки; у действия — повтор в форме. Без кодов и стеков. 403 — «Нет доступа к этому проекту. Попросите владельца добавить вас.»; 404 — «Здесь ничего нет. Возможно, ссылка устарела.»; 409 — «Кто-то уже изменил это. Обновите и посмотрите.» |
-| Loading (skeleton) | Загрузка | Все поверхности | Скелетоны повторяют итоговую сетку; появляются, только если запрос дольше 120 мс, без скачка layout. Заливка `{colors.surface-muted}` + контур 1 px `{colors.border-strong}`, чтобы форма читалась и без шиммера; в `forced-colors` — `1px solid CanvasText`. В reduced motion остаётся статичная, но видимая форма (≥3:1 к своей поверхности). Спиннер — только при редиректе на вход. Фоновое обновление данных не показывает скелетон: старые данные + тонкий индикатор сверху. |
-| Toast | Тосты | Глобально | Одна длительность — `{components.toast.duration}` (4000 мс), максимум 3; success/info — `role="status"` и закрываются сами; ошибки — `role="alert"` и не закрываются сами до закрытия пользователем; тост с действием (например, обновление PWA) не авто-скрывается. Закрываются кнопкой и свайпом; пауза на hover/focus; не единственный носитель ошибки (ошибка остаётся inline). Действие в тосте только для обратимого («Отменить» для ротации токена — нет; для копирования — просто подтверждение). |
-| Confirm dialog | Диалог подтверждения | Необратимые действия | Заголовок-вопрос, последствие одной строкой, primary с глаголом («Отменить интент», «Удалить проект»), secondary «Оставить». Фокус по умолчанию — на безопасном действии. `Esc` = отмена; фокус возвращается на инициатора. Удаление проекта требует ввести ключ проекта. Вложенные диалоги запрещены. |
-| Status dot & badge | Статусная точка и бейдж | Везде | Точка `aria-hidden`, смысл несёт текст; пульсирует только live-статус и только без reduced motion. Бейдж числа доступен как текст. На `{colors.surface-muted}` индикаторы и точки — `{colors.accent-strong}`. Внутри тинтованной карточки — нейтральный текст бейджа `{colors.text-muted}` + смысловая точка; смысловой текстовый бейдж — только на `surface`/`surface-muted`. Цвета: live `{colors.accent-strong}` на muted, решение человека `{colors.warning}`, память `{colors.memory}`, риск `{colors.danger}`, успех `{colors.success}` — всегда вместе со словом. |
-| Setting row | Строки настроек | `/settings`, проект, уведомления | Строка целиком кликабельна, если ведёт на детальную поверхность; переключатель — см. Switch. Ошибка откатывает и показывает inline. Подпись и объяснение — всегда видимы, без hover-only. |
+| EN key | Where | Behaviour |
+|---|---|---|
+| Intent header | Intent screen | Breadcrumb with the workspace, title, status dot + words, project scope chips ("backend", "api", "web"; "весь workspace" when all), priority icon, participants and the actions that apply: Начать, Пауза, Продолжить, Повторить, Принять. Cancel and drop are behind one overflow menu with a confirmation that names the consequence. The meta row wraps and never collides with the actions. |
+| Attention banner | Intent, above the timeline | A single banner when questions are open: "2 вопроса ждут ответа. Ответьте на всё одной отправкой." Scrolls to the card and focuses its heading; disappears after submit. |
+| Scope control | Question card | The batch always shows the scope control, pre-filled with the detected project chips and one recommended set; it becomes the question "Какие проекты затронуть?" when the projects are unclear. It has a free-text path and "Не знаю, решите сами". The answer becomes a decision the plan follows; the human can adjust the scope in the batch. No per-project copies. |
+| Timeline | Intent | Durable cards, not an endless chat. When questions are open, the question card is the first card after the statement and the conversation follows it; otherwise the order is conversation, plan, progress, verification, acceptance. System cards collapse to one line and expand on demand. The composer is the last element. |
+| Conversation | Timeline card | One discussion card; collapses to a one-line summary on a working intent. Markdown is sanitised; "Печатает…" is an indicator, not a deadline. `Enter` sends, `Shift+Enter` makes a newline; a failed send keeps the text and offers "Повторить". |
+| Question card | Timeline | Every open question in one card, numbered, including the scope control (pre-filled; a question when the projects are unclear); each non-scope question has 2–4 options with a consequence line; the scope control uses toggleable project chips with one recommended set; one "Ответить все". The recommendation is marked, not preselected; "Не знаю, решите сами" is a valid answer. |
+| Question option | Question card | The whole row is the target; the selected option uses a 2 px accent border and a tint. Non-scope options only; the scope control uses project chips. A recommendation label is text, not a badge. Arrows move, `Space` selects. |
+| Plan / execution / checks | Timeline and panels | Grouped by project with a project heading ("backend", "api", "web"), its tasks/jobs, its progress and its checks. Each task names its project in details. No flat list that hides the project; no new page per project. |
+| Now card ("Сейчас") | Intent aside | Current stage, the active project and task, what is happening, what is next, time in state, queue position and reason, the lane promise, and the primary action ("Принять" when acceptance is ready). On tablet and phone it moves above the timeline and loses stickiness. |
+| Artifact panel | Intent overlay | Spec, Plan, Execution, Checks, Changed files, Acceptance. 760 px on desktop, full screen on tablet/phone. `?panel=` deep link; the task view is execution focused on `?task=`. Opening a panel pushes history, so Back closes it. No artifact tabs. |
+| Acceptance card | Timeline and acceptance panel | Per-project check summary (backend green, api green, web waiting), the changed-files summary, the privacy line and the consequence ("Ветка останется на раннере, мерж — вручную"). One overall decision; only a workspace owner sees the action. A project without a runner shows "Нужен раннер проекта web"; it blocks that project's checks and acceptance, not the whole intent. |
 
-### Controls
+### Notifications, forms and feedback
 
-| EN key | Компонент | Где | Поведенческие правила |
-|---|---|---|---|
-| Switch | Переключатель | Настройки, уведомления, проект | `role="switch"` с `aria-checked`; `Space`/`Enter` переключают; меняется сразу, ошибка откатывает и показывает inline. Цель 24 px на десктопе и 44 px на телефоне, видимый фокус, состояния checked/disabled, смысл не только цветом. |
-| Checkbox | Чекбокс | Фильтры, списки, формы | Нативный `input[type=checkbox]` + видимая подпись, связанная `<label>`; `Space` переключает; indeterminate для «выбрать всё». Цель 24/44, видимый фокус, состояния checked/indeterminate/disabled, ошибка — `aria-describedby`. |
-| Radio | Радиогруппа | Лист ответа, варианты эскалации | `<fieldset>/<legend>` или `role="radiogroup"` + `aria-labelledby`; `↑/↓`/`←/→` двигают и выбирают, `Space` выбирает; ошибка группы — `aria-describedby`. Цель 24/44, видимый фокус. Рекомендация — бейдж, а не скрытое предвыбранное состояние. |
-| Menu | Меню | Строки, карточки, «Ещё», переключатель проекта | Триггер: `aria-haspopup="menu"`, `aria-expanded`, `aria-controls`. Пункты `role="menuitem"`, `↑/↓`, `Home/End`, `Esc` закрывает и возвращает фокус триггеру. Недоступные действия не скрываются молча, а объясняются («Только владелец может принять»); кнопка 44×44. |
-| Tooltip | Тултип | Рельс, иконочные подписи | Появляется на hover и focus, `role="tooltip"` + `aria-describedby`, `Esc` скрывает; не единственное имя контрола и не содержит интерактива. |
-| Popover | Поповер | Колокол, переключатель проекта, фильтры | Привязанный слой, один за раз; триггер с `aria-expanded`/`aria-controls`; `Esc` и клик вне закрывают и возвращают фокус триггеру; фокус входит внутрь, если слой интерактивный; модальным считается, только если помечен `aria-modal`. |
-| Avatar | Аватар | Шапка, участники, чат | Круг с инициалами как fallback; изображение из Pocket ID (Q3), не загружается в продукт; доступное имя называет человека; рядом с видимым именем — декоративен (`aria-hidden`). Аватар проекта — квадрат `{rounded.sm}`. |
-| Banner / Alert | Баннер состояния | Офлайн, SSE, degraded, push denied | `role="status"`; один баннер на поверхность (стек — только для разных классов); текст + действие; закрывается, если не блокирует; не единственный носитель действия и не только цветом. Ошибка действия остаётся inline/`role="alert"` в контексте. |
-| WeekPulse | Спарклайн «За неделю» | Рейл «Сегодня», обзор проекта | 7-дневный спарклайн: `role="img"` + `aria-label` с итогом, sr-only таблица данных и переключатель «Показать таблицей»; те же числа дублируются текстом. В reduced motion — статичный. |
+| EN key | Where | Behaviour |
+|---|---|---|
+| Bell row | Bell sheet, Journal | Workspace, kind icon, title, project(s), age, final state in the Journal. A tap opens the exact target; the row leaves the active surfaces on resolution. |
+| Inline edit | Title, workspace name, project name, settings | Current value becomes an input in place; `Enter` saves, `Esc` cancels with no write. The save is optimistic with rollback and an inline error; focus returns to the value. A modal is never used for one field. |
+| Sheet | Phone bottom layers; desktop side sheet | Bottom sheet with a handle, a 44 px close button, `Esc` and scrim. Connect a runner uses a 480 px side sheet on desktop and a bottom sheet on phone. Also More, the phone bell and a phone confirmation. Not for routine edits. |
+| Dialog | Destructive or blocking decisions | Accept, cancel, drop, revoke, delete, remove a member. Title is a question; consequence is one line; the primary names the verb; focus starts on the safe action; `Esc` cancels; no nested dialogs. |
+| Toast | Global | Only user-initiated feedback: success/info auto-dismiss after 4 s; an error or action toast persists until dismissed. Max 3; hover/focus pauses. A toast never carries the only copy of an error. |
+| Banner | A surface with a state | Offline, live paused, stale, memory degraded, no runner for a project: text + one action, `role="status"`, dismissible only when it does not block. One banner per surface. |
+| Skeleton | Every surface | Repeats the target geometry, appears only after 120 ms, `aria-busy` on the container, shapes `aria-hidden`. Reduced motion keeps the fill and the outline. Background refresh keeps old data and shows a thin indicator instead. |
+| Empty / error / offline | Every surface | Empty: title + one sentence + one action. Error: what happened, consequence, next step, "Повторить"; a later-page error keeps loaded rows. Offline: cached data + "Нет связи. Показаны последние загруженные данные." and a retry. |
 
-### Compositions
+### Controls and data
 
-Композиты собираются из базовых компонентов `DESIGN.md` и не получают собственных визуальных токенов.
+| EN key | Where | Behaviour |
+|---|---|---|
+| Segmented | Work filters, theme, settings, Journal | One tab implementation for 2–5 exclusive choices. `role="group"`, `aria-pressed`; arrows move, `Enter/Space` choose. On phone it scrolls inside its own track with an edge mask; no colour-only active state. |
+| Project chip | Intent header, Work rows, scope question, project filter | A text chip with the project key; up to three chips plus "+N" on a row; the selected state uses an accent border and tint. Never colour-only; the key is text. On phone a chip is a 44 px target. |
+| Priority icon | Work rows, intent header, cards, details | Four bars, 1–4 filled; colour reinforces the level (low `text-faint`, normal `text-muted`, high `warning`, urgent `danger`). The full word is in the tooltip and `aria-label`; the bar count is a second encoding. On phone a 44 px hit area. No full priority word in the row. |
+| Priority control | Intent header, Work composer | Four icon segments with a selected ring, a tooltip per segment and an `aria-label` ("Приоритет: Высокий"). `←/→` move, `Enter/Space` select; the change is optimistic and announced. On phone each segment is at least 44 px. |
+| Input / combobox | Forms, time zone, long pickers | Visible label, helper, error with `aria-invalid` + `aria-describedby`; focus moves to the first error. Time zone and long pickers are searchable comboboxes, never hundreds-item listboxes. The workspace switcher and project filter are custom lists and chips, not native selects. |
+| Switch / checkbox / radio | Settings, questions, channels | Native semantics, visible label, `Space` toggles, arrows move radio. A change applies immediately; an error rolls back and explains inline. |
+| Menu / tooltip / popover | Rows, header, rail | Trigger with `aria-haspopup`/`aria-expanded`/`aria-controls`; `Esc` and outside click close and return focus. A tooltip is never the only name; the priority word lives there and in `aria-label`. No popover over a dialog. |
+| Table / card | Queue, workspace members, projects, runners | The Projects rows show the repository key, branch, runner, open intents and the caller's role. Rows never open on click; the row title is a link, actions are separate 44 px buttons. Sortable headers carry `aria-sort`; below 768 the same DOM becomes cards with `data-label` captions and no horizontal scroll. Pagination is "Показать ещё 50". |
+| Progress | Queue, execution | Determinate with `aria-valuenow` and a text version; indeterminate only when there is no estimate, with `aria-valuetext="Прогресс неизвестен"`. Paused stops animation and keeps the label. |
 
-- **Nav shell** — sidebar item / rail icon / bottom slot + счётчик + tooltip; из навигационных ссылок, Badge, Status dot, Tooltip.
-- **Breadcrumbs** — ссылки-сегменты + текущий сегмент; из текстовых ссылок и `aria-current`.
-- **Project switcher** — триггер + Popover/Sheet + список; из Button, Avatar, List row, Input, Popover.
-- **Plan board** — колонки статусов + карточки build-задач; из Card, Badge (AC-чип), Status dot, Button, Sheet/Dialog.
-- **Front-office chat** — шторка + переписка + ввод; из Sheet, Avatar/Orb, Card (bubble), Input, Toast.
-- **Spec/AC list** — список критериев со статусами; из Card, Badge, Status dot, Tabs.
-- **Memory result** — попадание с типом, свежестью и источником; из List row, Badge, Status dot, Button.
-- **Escalation option row** — радио-вариант с рекомендацией и подсказкой; из Radio, Badge, helper-текст.
-- **PWA prompt** — баннер установки/обновления; из Banner, Button, Toast.
+Compositions: the nav shell (workspace switcher + nav items + count badge), Work home (composer + segmented + project filter + attention card + intent row + queue strip), intent screen (timeline + conversation + scope question + project groups + now card + panel), question flow (question card + option + one submit), queue view (project capacity + table + runner rows), PWA prompt.
 
 ## State Patterns
 
-Матрица «поверхность × состояние». В ячейке: что человек видит / что может. **Загрузка** — первый запрос; **Успех** — после действия, без перезагрузки.
+Every surface defines loading, empty, error, offline, read-only, stale and success. No state is a bare spinner; every wait names its reason. A later-page error keeps the loaded rows. A queued job never reads as idle.
 
-Подповерхности проекта 15–17 (Участники, Настройки проекта, Раннеры проекта) наследуют строку «Проект» и не дублируют её. Оверлеи 22 и 24–27 ведут собственные состояния: палитра — загрузка/пусто/ошибка; колокол — загрузка/пусто/ошибка; «Ещё» — список доступен сразу, тема и язык применяются оптимистично с откатом; подтверждение — загрузка/ошибка; тосты — entering / visible / dismissed.
+| Surface | Loading | Empty | Error | Offline | Read-only / stale | Success |
+|---|---|---|---|---|---|---|
+| Work | Skeleton of status line, composer and 4 rows | "Пока тихо. Сформулируйте первый интент — это одна фраза." + composer CTA | Inline panel + "Повторить"; loaded rows stay | Cached + banner; create/answer disabled with a saved draft | Viewer: composer disabled with a line; stale "Данные на 18:40" + "Обновить" | New row appears and links to the intent |
+| Intent | Skeleton of header, aside and 3 cards | Draft: "Работа ещё не начата." + "Начать работу" | 404 "Интент не найден" + "К работе"; inline retry | Cached timeline + banner; composer keeps the draft | Viewer: no composer/actions + "Вы наблюдатель…"; stale badge on the aside | The stage changes, the timeline card updates, `aria-live` announces |
+| Panels | Skeleton by panel | "Спецификация ещё готовится", "Плана ещё нет", "Проверок пока нет" | Inline panel + retry | Cached panel + banner | Viewer read-only; stale version/sha with a date | New spec version, verdict, check or acceptance state |
+| Projects | List/page skeleton | "В пространстве пока нет проектов. Создайте первый репозиторий." | 403/404 rules; no retry for 403 | Cached + banner | No create/invite for a viewer; stale "Обновлено N мин назад" | Project created → open it; role updated |
+| Workspace settings | Form/member skeleton | "Пока один проект. Добавьте второй или пригласите участника." | Inline + retry; a failed save rolls back | Changes wait for the network; submit disabled with a reason | Owner-only; stale "Обновлено N мин назад" | Member invited, role changed, policy saved |
+| Runners | Card skeleton grouped by project | "Ни одного раннера. Подключите машину, где лежит код." | Inline + retry | Cached list, heartbeat frozen, "нет связи" + "Обновить" | Actions hidden for a viewer; stale heartbeat; offline after three missed beats (`[ASSUMPTION]` ≈45 s) | Runner connected, card live, toast; project group gets a runner |
+| Memory | Result skeleton | "Память пуста. Решения появятся после первой приёмки." | Inline + retry | Cached + banner + retry | Read and search only; stale/contradicted claim badge | Results for the query, filters applied |
+| Journal | Row skeleton | "Здесь пусто. В журнал попадают решённые уведомления." | Inline + retry | Cached + banner | Read-only history; no actions | Older rows, grouped by day |
+| Settings | Form skeleton | — | Inline + retry; a failed save rolls back | Changes wait for the network; submit disabled with a reason | Own settings available to a viewer | "Сохранено" toast without "успешно" |
+| Agents | Row skeleton | "Каталог пуст" + add action | Inline + retry | Cached + banner | Non-admin: "Нужны права администратора" and no admin request | Agent enabled or edited |
 
-| Поверхность | Загрузка | Пусто | Ошибка | Офлайн | Degraded | Read-only | Stale | Успех |
-|---|---|---|---|---|---|---|---|---|
-| Лендинг | Статика, без скелетов | — | Живой блок скрыт, страница работает | Кэш-версия + плашка «Нет связи. Показана сохранённая страница.» | Живой блок скрыт (в v1 он статичен) | — | — | CTA ведёт на `/login` |
-| Вход / ошибка входа | Спиннер «Перенаправляем в Pocket ID…» | — | Карточка причины + «Повторить» | «Нет связи с Pocket ID. Проверьте сеть.» | — | — | — | Возврат на `returnTo` |
-| Сегодня | Скелетон приветствия, 2 карточек, 4 строк | «Сегодня тихо. Всё, что движется, — ниже.» + «Новый интент» | Секции независимы: панель в каждой, «Повторить» | Последние данные + баннер; действия ответа ждут сети; «Обновить» | Баннер памяти | Карточки без кнопок, «Только просмотр» | «Обновлено N мин назад» + «Обновить» | Карточка «Ответ отправлен», счётчик уменьшился |
-| Интенты | Скелетон таблицы/карточек | «Пока ни одного интента…» + CTA | Inline-панель + «Повторить» | Кэш-список + баннер + «Обновить» | — | «Новый интент» скрыт | «Данные на 18:40» + «Обновить» | Новая строка подсвечена + тост со ссылкой |
-| Обзор интента | Скелетон заголовка, рельса, двух карточек | — | 404: «Интент не найден» + «К интентам» | Последние статусы + «Статусы могли измениться» | Память в упрощённом режиме | Действия скрыты, «Наблюдатель» | Бейдж «нет живых обновлений» у рельса | Стадия сменилась, `aria-live`, рельс обновился |
-| Вкладки интента | Скелетон по типу вкладки | «Спека ещё готовится», «Находок нет», «Плана ещё нет», «Доказательств пока нет» | Inline + «Повторить» | Чтение кэша + баннер | Память degraded | Только чтение | Версия/sha с датой | Новая версия спеки, вердикт, статус AC |
-| Проекты / Проект | Скелетон списка/страницы | «Нет проектов. Создайте первый — это имя и ключ.» | 403/404 по правилам | Кэш + баннер | — | Без «Создать»/«Пригласить» | «Обновлено N мин назад» + «Обновить» | Проект создан → переход в него; роль обновлена |
-| Раннеры | Скелетон карточек | «Ни одного раннера…» + «Добавить раннер» | Inline + «Повторить» | Кэш-список, heartbeat замер, «нет связи» + «Обновить» | — | Меню действий скрыто | «heartbeat N с назад» + «Обновить», офлайн после 45 с `[ASSUMPTION]` | «Раннер подключён» + тост, карточка live |
-| Память | Скелетон результатов | «Память пуста. Решения появятся после первой приёмки.» | Inline + «Повторить» | Кэш + баннер + «Обновить» | Баннер «Память работает в упрощённом режиме» + причина | Только чтение и поиск | Бейдж claim «устарело»/«противоречит» | Результаты по запросу, фильтры применены |
-| Уведомления | Скелетон строк | «Новых уведомлений нет…» | Inline + «Повторить» | Кэш + баннер | Инбокс из последних событий + честная подпись «Журнал уведомлений недоступен — показаны последние события» | Отметка прочитанным доступна | «Обновлено N мин назад» + «Обновить» | Строка прочитана, счётчик уменьшился |
-| Настройки | Скелетон формы | — | Inline + «Повторить» | Изменения ждут сети, кнопка disabled | — | Свои настройки доступны наблюдателю | — | Тост «Сохранено» без «успешно» |
-| Командная палитра | Строка «Ищем…» | «Ничего не нашлось. Попробуйте название интента, проекта или действие.» + 4 действия | «Поиск недоступен — доступны команды» | Только команды и локальные переходы | — | Действия по правам скрыты | — | Переход/действие выполнено, палитра закрыта |
-| Фронт-офис | Скелетон сообщений | «Пока тихо. Спросите что угодно о проекте.» | Пузырь ошибки + «Повторить» | Отправка disabled, черновик сохранён | — | Ввод заменён строкой наблюдателя | «Показаны сообщения этой сессии» | Пузырь «отправлено», ответ пришёл |
+### Global states
 
-### Global states and mechanics
-
-| Состояние | Триггер | Что видит человек | Что может | Как выходит |
+| State | Trigger | What the human sees | What they can do | Exit |
 |---|---|---|---|---|
-| SSE reconnect | Обрыв `/api/events` | Тонкий баннер (`role="status"`) сверху: «Живые обновления приостановлены. Переподключаемся…»; данные остаются | Продолжать чтение; «Обновить» после 3 неудач | Авто-реконнект 1→30 с с `Last-Event-ID`; баннер исчезает без тоста |
-| Живые обновления отключены | Браузер/сеть блокирует SSE | Бейдж «нет живых обновлений» на рельсе и «Сейчас» | «Обновить» вручную | Polling 15 с до восстановления |
-| Push запрещён | permission = denied (включая политику браузера) | В настройках канал «Web Push» off + «Разрешение выключено в браузере» + «Как включить» | Включить в настройках браузера/ОС; пользоваться in-app | In-app уведомления всегда работают; повторная попытка после смены настройки |
-| PWA offline | Нет сети | Плашка (`role="status"`) «Нет связи. Показаны последние загруженные данные.» | Читать кэш; черновики сохраняются локально; «Обновить» на корневых списках | Возврат сети: плашка исчезает, данные обновляются |
-| Обновление PWA | Новый service worker | Тост «Доступна новая версия» + «Обновить»; после закрытия тоста — «Доступно обновление» в настройках | Отложить; обновить | Обновление откладывается при любой несохранённой форме или открытом модальном слое; после перезагрузки фокус возвращается на инициатора, скролл — на сохранённый offset |
-| 401 | Сессия истекла | Редирект на `/login?returnTo=…` + «Сессия истекла. Войдите снова.» | Войти | Возврат на исходный путь |
-| Viewer read-only | Роль viewer | Кнопки мутаций отсутствуют; на карточках строка «Вы наблюдатель…» | Читать, искать, открывать шторку | — |
-| Долгая задача | Job > 60 с | «Сборка идёт 4 мин. Можно закрыть — вернёмся с уведомлением.» | Уйти, не теряя прогресс | Уведомление «Готова приёмка» или «Гейт упал» |
-| Нет раннеров | Нет online-раннера проекта | «Нет раннеров. Работа не начнётся, пока не подключим машину.» + «Подключить» | Скопировать код, открыть инструкцию | Раннер появляется → статус live |
-| Эскалация истекла | 30 мин `[ASSUMPTION]` без ответа | «Ответ не пришёл вовремя — применили рекомендацию: {вариант}.» + бейдж «истекла» | Смотреть; изменить решение можно только через память проекта/новый интент | Карточка становится историей |
-| Память degraded | FalkorDB/Qdrant/Ollama недоступны | Баннер «Память работает в упрощённом режиме: {причина}» | Поиск по доступному источнику (граф/trigram/Postgres) | Баннер исчезает после восстановления |
-| Stale claim | Код изменился, claim не перепроверен | Бейдж «устарело» рядом с утверждением | Открыть источник; дождаться проверки | Runner обновляет claim |
-| Успех приёмки | owner нажал «Принять» | Статус «Принят», тост «Принято. Эпизод записан в память проекта.» | Открыть память/ссылку; вернуться | — |
-| Ошибка 5xx | Сервер | Inline-панель «Не получилось загрузить. Данные не потеряны — попробуйте ещё раз.» | «Повторить» | Повтор успешен |
+| Workspace switch | The switcher changes the workspace | Work content crossfades; the header names the new workspace; the URL updates | Read; the project filter resets to "Все проекты" | The switcher closes; focus returns; the new workspace's list loads |
+| SSE reconnect | `/api/events` drops | Thin banner: "Живые обновления приостановлены. Переподключаемся…"; data stays | Read; "Обновить" after 3 failures | Auto-reconnect 1→30 s with `Last-Event-ID`; banner disappears without a toast |
+| Live updates off | Browser or network blocks SSE | "Нет живых обновлений" on the intent aside and Work | "Обновить" | Polling 15 s until restored |
+| Push denied | Permission = denied | Settings channel off + "Разрешение выключено в браузере" + how to enable | Enable in browser/OS; use in-app | In-app always works; ask again only after a settings change |
+| PWA offline | No network | "Нет связи. Показаны последние загруженные данные." | Read cache; drafts persist; "Обновить" on root lists | Network returns: banner disappears, data refetches |
+| PWA update | New service worker | "Доступна новая версия" + "Обновить" | Defer; update | Defers on any unsaved form or open layer; focus and scroll restore after reload |
+| 401 | Session expired | Redirect to `/login?returnTo=…` + "Сессия истекла. Войдите снова." | Sign in | Return to the exact path, workspace and project |
+| Viewer | Role viewer | No mutation controls; "Вы наблюдатель…" on cards | Read, search, open panels | — |
+| Long job | Job > 60 s | "Исполнение идёт 4 мин. Можно закрыть — вернёмся с уведомлением." | Leave without losing progress | Notification "Готова приёмка" or "Проверка не прошла" |
+| No runners | No online project runner | "Нет раннеров в проекте web. Работа в этом проекте не начнётся." + "Подключить" | Copy the command, open the sheet; other projects continue | Runner appears → live |
+| Interactive lane wait | Batch fills the slots | "Ответы и запуск идут вне очереди: полоса зарезервирована" | Answer, start, resume | The interactive job starts on its reserved slot |
+| Question expired | Timeout without an answer | "Ответ не пришёл вовремя — применили рекомендацию: …" + "допущение" | Read; a new question is needed to change it | Card becomes history |
+| Scope unresolved | The batch is open and the projects are unclear | "Какие проекты затронуть?" with detected chips | Confirm, adjust, "Не знаю, решите сами" | The answer becomes a decision; the plan follows |
+| Memory degraded | FalkorDB/Qdrant/Ollama unavailable | "Память работает в упрощённом режиме: {причина}" | Search the available source | Banner disappears on recovery |
+| Stale claim | Code changed, claim not rechecked | "устарело" next to the statement | Open the source; wait for a check | Runner updates the claim |
+| Acceptance success | Owner accepted | "Принят", toast "Принято. Эпизод записан в память проекта." | Open memory or the branch link | — |
+| 5xx | Server error | Inline panel "Не получилось загрузить. Данные не потеряны — попробуйте ещё раз." | "Повторить" | Retry succeeds |
 
 ## Interaction Primitives
 
 ### Keyboard
 
-Поверхность работает полностью с клавиатуры; мышь и тач — альтернатива, не условие. Горячие клавиши не срабатывают внутри текстовых полей, кроме `⌘K`/`Ctrl+K` и `Esc`. Однобуквенные `/` и `?` управляются переключателем «Горячие клавиши» в настройках (persisted, по умолчанию включены): при выключенном работают только `⌘K`/`Ctrl+K` и `Esc`; переназначение описано рядом с переключателем. В полях ввода, combobox, textarea и contenteditable `/` и `?` не срабатывают никогда.
+Every surface works fully from the keyboard; mouse and touch are alternatives, not prerequisites. Shortcuts never fire inside text fields except `⌘K`/`Ctrl+K` and `Esc`. Single-letter `/` and `?` follow the "Горячие клавиши" setting (persisted, on by default); when off, only `⌘K`/`Ctrl+K` and `Esc` work.
 
-| Клавиша | Действие | Где |
+| Key | Action | Where |
 |---|---|---|
-| `⌘K` / `Ctrl+K` | Открыть/закрыть командную палитру | Глобально, кроме открытого модального слоя |
-| `/` | Фокус в поиск текущей поверхности; если поиска нет — палитра; только при включённых горячих клавишах | Списки, память, интенты |
-| `Esc` | Закрыть верхний слой; снять фокус с редактирования; «Позже» в листе ответа | Глобально |
-| `↑` / `↓` | Движение по результатам, строкам, пунктам меню, радио-вариантам | Палитра, таблицы, меню, лист ответа |
-| `Enter` | Активировать подсвеченный элемент | Палитра, меню, лист ответа |
-| `Space` | Переключить чекбокс/переключатель, выбрать радио | Формы, настройки |
-| `Tab` / `Shift+Tab` | Порядок фокуса по чтению; в палитре остаётся внутри (поле ↔ действия футера) | Глобально |
-| `←` / `→` | Переключение вкладок (roving tabindex) | Вкладки интента |
-| `Home` / `End` | Первый/последний элемент списка или меню, первая/последняя вкладка | Списки, меню, вкладки |
-| `⌘/Ctrl+Enter` | Отправить сообщение/форму; открыть результат палитры в новой вкладке | Чат, формы, палитра |
-| `?` | Показать горячие клавиши; только при включённых горячих клавишах | Глобально |
+| `⌘K` / `Ctrl+K` | Open or close the command palette | Global, except inside an open modal layer |
+| `/` | Focus the current surface search; otherwise the palette | Lists, memory, intents |
+| `Esc` | Close the top layer; cancel an inline edit; "Позже" in a sheet | Global |
+| `↑` / `↓` | Move through results, rows, menu items, options | Palette, tables, menus, questions |
+| `Enter` | Activate the highlighted item; send in a single-line field | Palette, menu, question option, composer |
+| `Space` | Toggle a switch or checkbox; select a radio | Forms, settings, questions |
+| `Tab` / `Shift+Tab` | Reading order; inside the palette it stays between the field and the footer | Global |
+| `←` / `→` | Move the segmented control, priority control and radio group | Filters, priority, questions |
+| `Home` / `End` | First or last item in a list, menu or segmented group | Lists, menus |
+| `⌘/Ctrl+Enter` | Send a message or form; open a palette result in a new tab | Composer, forms, palette |
+| `?` | Show the shortcut help | Global when shortcuts are on |
 
-**Порядок фокуса.** На каждой поверхности: skip-link «К содержимому» → навигация каркаса → шапка (палитра, колокол) → заголовок и главное действие → вкладки → контент → правая колонка. В модальном слое: первый интерактивный элемент → контент → действия; фокус-трап; при закрытии — возврат на инициатора. Закрытие любого поповера, меню, листа или диалога возвращает фокус своему триггеру. Порядок фокуса совпадает с визуальным на всех breakpoint.
+**Focus order.** Skip link "К содержимому" → workspace switcher → shell navigation → header (palette, bell) → page title and primary action → project filter → content → aside → composer. In a modal layer: first interactive element → content → actions; focus trap; return to the trigger on close. On route change focus moves to the `h1` (`tabindex="-1"`); on returning Back, scroll is restored. The order matches the visual order at every breakpoint.
 
 ### Touch
 
-- Минимальная цель 44×44 px, расстояние между соседними целями ≥8 px; вторичные иконочные действия в строке — тоже 44×44 (не 24).
-- Нижний бар: 5 слотов, активный слот выделен подложкой; область нажатия — вся ширина слота.
-- Sticky-действие на экране интента: одна primary-кнопка в нижней трети (thumb zone) + «Детали»; панель учитывает `env(safe-area-inset-bottom)` и не перекрывает контент (отступ снизу равен высоте панели).
-- Листы: ручка-грабер, свайп вниз >40% высоты или тап по scrim закрывают; в шапке каждого листа, включая «Ещё» и лист ответа, есть кнопка «Закрыть» 44×44 с `aria-label` — жест только дополняет её.
-- Скрытых жестов нет: никаких long-press-меню и swipe-по-строке. Всё, что доступно жестом, доступно кнопкой.
-- Pull-to-refresh — улучшение, а не единственный путь: на корневых списках «Сегодня», «Интенты», «Раннеры», «Память» при stale/offline видна кнопка «Обновить». Порог жеста 64 px, индикатор без «пружины» при reduced motion, обновление не блокирует скролл. Внутри шторок, диалогов и на обзоре интента pull-to-refresh выключен.
+- Minimum target 44×44 px; at least 8 px between neighbours; no overlapping interactive elements; secondary row actions are also 44 px, not 24.
+- Phone bottom bar: 5 slots, the whole slot is the hit area, the active slot has a surface fill and a label. Height 64 px plus `env(safe-area-inset-bottom)`; `{spacing.bottom-bar-height-safe}` already includes the inset.
+- The sticky action on a detail surface is one primary button plus "Детали", inside the thumb zone, with `env(safe-area-inset-bottom)` and bottom padding equal to its height.
+- Sheets have a handle and a 44 px close button; swipe down or a scrim tap also closes. No hidden gestures: every gesture has a button.
+- Project chips and priority segments are 44 px targets on phone; the composer meta row wraps rather than colliding.
+- Pull-to-refresh is an improvement, not the only path: root lists show "Обновить" when stale or offline. The gesture does not block scrolling and is disabled inside layers.
 
 ### Live updates
 
-- Одно SSE-подключение на проект-шелл/обзор интента; события `intent.updated`, `stage.updated`, `job.updated`, `escalation.created/answered`, `finding.created`, `runner.updated`, `memory.updated` инвалидируют соответствующие query-префиксы.
-- **Инвентарь live-регионов — три штуки, все `polite` и постоянные на странице:** (a) прогресс — троттлинг ≤1 сообщения в 5 с («Стадия: Исполнение, 3 из 4 файлов»); (b) эскалации и решения — без троттлинга, одно объявление «Нужен ответ: {вопрос}» на новую эскалацию; (c) связность и режим — SSE-обрыв, offline, degraded, stale: «Живые обновления приостановлены», «Данные могли устареть», «Память в упрощённом режиме». Баннеры — `role="status"`. Ошибки действия — `role="alert"` в контексте формы/тоста; никаких `assertive` на обновление таймера или прогресса.
-- **Оптимистичный ответ:** карточка сразу показывает «Ответ отправлен · сборка продолжается», варианты блокируются; при ошибке — откат, карточка снова активна, inline «Не отправилось. Проверьте связь и попробуйте снова.», выбранный вариант сохранён.
-- **Конфликт:** если эскалацию уже ответили в другой сессии, приходит `escalation.answered` и карточка заменяется на «Ответ: {вариант}» без ошибки и без повторной отправки.
-- Тост — дополнение, не замена: успех действия виден в самой карточке/строке, тост лишь подтверждает; success/info — `role="status"`, ошибки — `role="alert"`.
+- One SSE stream per tab; events `intent.updated`, `stage.updated`, `job.updated`, `question.*`/`escalation.*`, `finding.created`, `runner.updated`, `memory.updated` invalidate the matching query prefixes. Notifications are workspace-scoped; the stream is user-scoped and the client filters to the active workspace.
+- Three permanent polite live regions: (a) progress, throttled to ≤1 message per 5 s; (b) questions and decisions, one announcement per new batch or resolution; (c) connectivity and mode (SSE drop, offline, degraded, stale). Form and action errors are `role="alert"` in context; timer ticks and heartbeats are never announced.
+- An optimistic answer shows "Отправлено" and locks the options; on failure it rolls back, re-enables the card and keeps the selection. A conflict from another session replaces the card with "Ответ: {вариант}" without an error.
+- A toast is confirmation, not the only feedback: the success is visible in the card or row itself.
 
 ### Transitions and navigation
 
-- Смена маршрута: контент меняется сразу, заголовок `document.title` обновляется, фокус переводится на `h1` поверхности (`tabindex="-1"`) для скринридера; скролл восстанавливается на прежнюю позицию при возврате назад.
-- Тайминги движения не дублируются: действует одна таблица `DESIGN.md` (`components.motion` — fast 120, base 200, slow 320, shimmer 2400, пульсы 3.1–4.4 s); EXPERIENCE задаёт только смысл перехода. Полноэкранных слайдов между страницами нет.
-- Шторки и диалоги добавляют запись в history: системный «назад» и кнопка браузера закрывают слой, а не уводят с поверхности. Это проверяется на телефоне и в установленном PWA.
-- Нижний бар скрывается на детальных экранах и возвращается при возврате на корневую вкладку; активная вкладка всегда соответствует текущему разделу.
-
-### Deep links
-
-- Все поверхности адресуемы; ссылка на интент работает независимо от активного проекта: `/intents/:id` и `/intents/:id/{spec,critic,plan,build,memory,evidence}`.
-- `?project=:key` задаёт проект для списочных поверхностей; `?office=1` открывает шторку фронт-офиса; `?returnTo=...` сохраняется при 401.
-- Ссылки в уведомлениях и push ведут прямо на интент или раннер; если данных нет — 404-поверхность с человеческим текстом и действием «К интентам», а не пустой экран.
-- Внешние ссылки (PR, документация) открываются в новой вкладке с `rel="noopener noreferrer"`.
+- Route change: the content fades over `{components.motion.duration-route}` with a 4 px upward shift; the shell stays; `document.title` updates; focus moves to the `h1`. Back restores scroll. No full-page flash.
+- Work → intent preserves the filter, search and scroll; Back restores them. The workspace switcher's state is untouched by this navigation.
+- A sheet, dialog or panel pushes history: system Back and the browser Back close the layer, not the surface. A panel slides from the right on desktop and from the bottom on phone. This is checked on phone and in the installed PWA.
+- Answer submit: the question card collapses to its summary with a height/opacity transition; the Work card and the notification leave with a short fade; the stage continues in place.
+- Workspace switch: the Work content crossfades; the switcher closes and returns focus; the URL updates; the project filter resets to "Все проекты". Bell → question: the popover closes, the target question is scrolled into view and focused, and the row is already gone from the bell.
+- Reduced motion: all of the above become instant; scroll and focus still move correctly.
+- The phone bottom bar is hidden on detail surfaces and restored on the root; the active slot always matches the current section.
 
 ### Reduced motion
 
-`prefers-reduced-motion: reduce` отключает пульс точек, мерцание скелетонов, дрейф фона, кольцо орба и прогресс-анимацию; остаются мгновенные смены состояний, статичная точка статуса и числовой прогресс. Переходы слоёв сокращаются до мгновенного появления. Скелетоны и дорожка рельса сохраняют видимую форму: заливка `{colors.surface-muted}` + контур 1 px `{colors.border-strong}` (в `forced-colors` — `1px solid CanvasText`), ≥3:1 к своей поверхности. Живые обновления и `aria-live` работают как обычно.
-
-Помимо системной настройки, в настройках есть переключатель «Анимация» (persisted, по умолчанию включён): при выключенном декоративное движение убирается — орб и живой блок лендинга статичны. Пульсы live-статуса считаются essential-индикатором (рядом всегда слово и число) и при выключенной анимации заменяются статичной точкой.
+`prefers-reduced-motion: reduce` disables pulse, shimmer, background drift, the orb ring, route and panel slides, and the answer/workspace fades; state changes become instant, the dot becomes static and the numeric progress stays. Skeletons and the progress track keep a visible fill and outline (`{colors.surface-muted}` + `{colors.border-strong}`; `forced-colors` → `CanvasText`). The "Анимация" setting (persisted, on by default) disables decorative motion; live status pulses are essential and are replaced by a static dot plus text. `aria-live` updates still work.
 
 ## Accessibility Floor
 
-- **Целевой уровень — WCAG 2.2 AA** на всех поверхностях и обоих темах; соответствие доказывается планом «AA evidence (acceptance)» ниже, а не заявлением. Контраст текста ≥4.5:1, крупного текста (≥18.66 px bold / ≥24 px) и нетекстовых элементов интерфейса (границы полей, иконки, фокус) ≥3:1. Все пары из контракта токенов проверяются в `DESIGN.md`, включая новые композиты (активная навигация, пузырь пользователя, `accent-strong` на `surface-muted`, скелетон/дорожка, бейдж на тинте, стекло); при провале значение меняется, а не текст.
-- **Фокус виден всегда:** 2 px `{colors.focus}` с offset 2 px, в обеих темах; фокус не обрезается и не перекрывается липкими зонами: `scroll-padding-top` = высота шапки (56 px) + `env(safe-area-inset-top)` + 2 px offset кольца, `scroll-padding-bottom` = липкая полоса + 16 px. `:focus-visible` — для клавиатуры, но программный фокус на `h1` и в слоях тоже заметен.
-- **Клавиатурная полнота:** палитра (с `Tab` внутри), вкладки, листы, диалоги, меню, поповеры, радио-группы и таблицы работают без мыши; нет клавиатурных ловушек; `Esc` закрывает верхний слой и возвращает фокус триггеру; skip-link первым в порядке фокуса.
-- **Скринридеры:** один `h1` на поверхность, земельные ориентиры (`main`, `nav`, `aside` с `aria-label`), осмысленные имена иконок-кнопок («Уведомления, 2 новых», «Действия с раннером macbook-antona»), `aria-current` на активной навигации и стадии, `aria-modal` + `aria-labelledby` у диалогов и листов, таблицы с `caption` и `th scope`, SVG-декор `aria-hidden`; декоративный орб присутствия `aria-hidden` и всегда сопровождается текстом, а триггер «Открыть фронт-офис» — отдельная кнопка с `aria-label` и целью 44 px.
-- **Объявления статусов:** три `polite`-региона — прогресс (≤1/5 с), эскалации/решения (без троттлинга), связность/режим (SSE, offline, degraded, stale); баннеры `role="status"`; ошибки формы и действия — `role="alert"` в контексте; тосты success/info — `role="status"`, ошибки — `role="alert"`. Таймеры и heartbeat не объявляются постоянно.
-- **Статус не только цветом:** точка + слово; внутри тинтованной карточки бейдж — нейтральный `{colors.text-muted}` + смысловая точка, смысловой текстовый бейдж — только на `surface`/`surface-muted`; «устарело» текстом; WeekPulse — `role="img"` + `aria-label`, sr-only таблица и «Показать таблицей»; diff `+/−` подписан.
-- **RU/EN длина:** запас +30% к ширине; кнопки и вкладки не имеют фиксированной ширины, критические подписи не обрезаются (перенос в две строки допустим), контейнеры подписей не используют `overflow:hidden`, контролы задают `min-height`, а не фиксированную высоту; обрезка — только у длинных названий с `title`/`aria-label` и полным текстом в доступном имени. EN не ломает сетку на 390 px.
-- **Касание:** цели ≥44×44 px на телефоне, ≥24×24 для чекбоксов/радио/переключателей и вторичных inline-элементов на десктопе (2.2 minimum target), расстояние между целями достаточно, чтобы не было ложных нажатий.
-- **Масштаб и reflow:** 200% текста без потери контента и функций; text-spacing 1.4.12 (line-height 1.5×, letter-spacing .12em, word-spacing .16em) не приводит к обрезке или скрытому скроллу подписей; reflow до 320 px без горизонтальной прокрутки; 390 px — эталон; таблицы на <768 превращаются в карточки, а не скроллятся вбок.
-- **Формы:** видимая подпись, обязательность текстом, `autocomplete`/`type`/`inputmode` где уместно, радио-группа с именем (`fieldset/legend` или `aria-labelledby`), ошибка связана с полем и группой, при submit — фокус на сводке ошибок. Паролей и регистрации нет — только Pocket ID; экран входа объясняет, что произойдёт.
-- **Движение:** `prefers-reduced-motion` уважается всеми анимациями, включая скелетоны и прогресс; переключатель «Анимация» в настройках (persisted) снимает декоративное движение; ничего не мигает чаще 3 раз в секунду.
-- **2.2-специфика:** однобуквенные шорткаты отключаются и переназначаются (2.1.4); фокус не скрыт за липкой шапкой или нижней панелью (2.4.11); drag не является обязательным способом (план-доска без drag); нет действий, доступных только перетаскиванием; последовательная помощь — «?» в одном и том же месте на всех поверхностях; аутентификация не требует когнитивного теста.
-- **Язык документа:** `document.documentElement.lang` следует за активной локалью (RU/EN); каждый контейнер пользовательского контента (намерение, спека, находки, сообщения, клеймы, имена веток/файлов в прозе) несёт `lang` своей локали; все `aria-label`, `alt` и строки live-регионов — ключи i18n с русскими формами множественного числа («1 новый / 2 новых / 5 новых»). Проверяется e2e для обеих локалей.
-- **Проверки:** план доказательств — в разделе «AA evidence (acceptance)» ниже; он же приёмочный список для a11y-гейта.
+- **Target: WCAG 2.2 AA** on every surface and both themes. Text ≥4.5:1; large text and non-text UI (field borders, icons, focus) ≥3:1. Every token pair is checked in `DESIGN.md`; a failing pair changes the value, not the wording.
+- **Priority is not colour-only:** the four-bar glyph encodes the level by bar count, the full word is in the tooltip and `aria-label`, and a change is announced "Приоритет: Высокий". The control's selected ring is not the only cue.
+- **Project scope is not colour-only:** project chips carry the project key as text; the scope control names the projects in words; "весь workspace" is text when all projects are selected.
+- **Focus is always visible:** 2 px `{colors.focus}` with 2 px offset in both themes. `scroll-padding-top` = top bar + safe-area top + 2 px; `scroll-padding-bottom` = sticky bar + 16 px. Sticky bars never obscure a focused control.
+- **Keyboard completeness:** the workspace switcher, project filter, palette, segmented, priority, questions, sheets, dialogs, menus, popovers and tables work without a mouse; no keyboard traps; `Esc` closes the top layer and returns focus; the skip link is first.
+- **Screen readers:** one `h1` per surface; landmarks (`main`, `nav`, `aside` with `aria-label`); named icon buttons ("Уведомления, 2 новых", "Приоритет: Высокий"); `aria-current` on the active navigation; `aria-modal` + `aria-labelledby` on layers; table `caption` and `th scope`; decorative SVGs, dots and priority bars `aria-hidden` with a text name.
+- **Live regions:** three polite regions as above; banners `role="status"`; form and action errors `role="alert"` in context; success/info toasts `role="status"`, error toasts `role="alert"`; timers are not announced.
+- **Status is never colour-only:** dot + word; the unread state is text plus weight, not a coloured dot alone; the diff `+/−` is labelled; every chart or progress bar has a text equivalent and a table alternative where it carries data.
+- **Layout and overlap:** at least 8 px between neighbouring interactive elements, no overlapping hit areas, the composer meta row wraps, the bottom bar and toasts never cover a control, and no page-level horizontal scroll. Audited at 1440, 1280, 1024, 768 and 390 px and 200% zoom.
+- **RU/EN length:** +30% width reserve; buttons, segments, chips and labels have no fixed width; critical labels wrap to two lines; `min-height` not fixed height; ellipsis only for long titles with `title` and the full accessible name.
+- **Touch:** ≥44×44 on phone; ≥24×24 for checkboxes/radios/switches and secondary inline controls on desktop; enough spacing to avoid false hits.
+- **Scale and reflow:** 200% text with no loss of content; WCAG text-spacing (line-height 1.5×, letter-spacing .12em, word-spacing .16em) does not clip labels; reflow to 320 px with no page-level horizontal scroll; 390 px is the reference; tables become cards, not sideways scroll.
+- **Forms:** visible label, requiredness in words, `autocomplete`/`type`/`inputmode` where relevant, named radio group, error linked to the field and group, focus to the first error. No passwords or registration.
+- **Motion:** reduced motion and the "Анимация" switch are honoured by every animation; nothing flashes more than three times per second.
+- **2.2 specifics:** single-letter shortcuts can be turned off and remapped (2.1.4); focus is not hidden under sticky bars (2.4.11); no action requires dragging (the plan is not a kanban); help is in the same place on every surface ("?"); authentication does not require a cognitive test.
+- **Document language:** `<html lang>` follows the active locale; each container of user content carries its own `lang`; all `aria-label`, `alt` and live-region strings are i18n keys with Russian plural forms.
 
 ### AA evidence (acceptance)
 
-План доказательств, а не заявление о соответствии: каждый пункт — автоматическая или Playwright-проверка, которая падает при регрессии.
-
-1. **Контраст токенов** — скрипт читает слой токенов, композитит rgba/`color-mix` над каждой объявленной поверхностью и проверяет текстовые пары ≥4.5:1, крупный текст и UI ≥3:1 в обеих темах; в наборе — активная навигация, пузырь пользователя, `accent-strong` на `surface-muted`, скелетон/дорожка с контуром, бейдж на тинте, стекло над `surface-muted`; перезапуск на каждое изменение токена.
-2. **Шорткаты (2.1.4)** — `/` и `?` не срабатывают в input/textarea/combobox/contenteditable; при выключенном переключателе не срабатывают глобально; при включённом работают; состояние переживает reload.
-3. **Язык (3.1.1/3.1.2)** — переключение RU→EN меняет `<html lang>`; у каждого контейнера пользовательского контента непустой `lang`; в EN-сборке нет захардкоженной кириллицы в `aria-label`/`alt`/live-регионах; формы множественного числа для N = 1, 2, 5, 11, 21.
-4. **Live-регионы (4.1.3)** — на странице ровно один прогресс-регион, один нетроттлингованный регион эскалаций и один регион связности; три `stage.updated` и одна эскалация за 2 с — эскалация объявлена, прогресс не чаще 1/5 с; offline, SSE drop и memory degraded дают по одному сообщению.
-5. **Клавиатура** — skip-link первым; видимое кольцо 2 px/2 px у каждого фокусируемого; нет ловушек вне диалогов; `Esc` закрывает верхний слой и возвращает фокус; `Tab` в палитре остаётся внутри; вкладки rove стрелками/Home/End; меню — `↑↓`/`Esc`; после смены маршрута фокус на `h1`.
-6. **Фокус не скрыт (2.4.11)** — Tab по длинному списку: первый, десятый и последний элементы не перекрыты шапкой, нижним баром и sticky-действием; повтор после `End`, `scrollIntoView({block:'center'})` и с эмуляцией мобильной клавиатуры (`visualViewport`).
-7. **Цели (2.5.8/2.5.1)** — 390×844 и 320×568: эффективная цель ≥44×44, соседние ≥8 px, у иконочных кнопок есть имя, новые Switch/Checkbox/Radio входят в проверку.
-8. **Text spacing / 200% (1.4.12)** — инжект WCAG-стилей text-spacing на 390 px и при 200% zoom (включая EN): нет `scrollHeight > clientHeight` у подписей, нет горизонтального скролла страницы; высоты контролов — `min-height`.
-9. **Reduced motion** — при `reduce` анимации выключены; скелетоны и дорожка рельса сохраняют ≥3:1 и видимый контур; смена стадии всё равно объявляется.
-10. **Forced colors** — `forced-colors: active`: видны плейсхолдеры загрузки, кольца фокуса, границы полей; статус остаётся текстом.
-11. **Формы** — подпись связана с полем, обязательность текстом; невалидный submit фокусирует сводку, поле получает `aria-invalid` + `aria-describedby` + `role="alert"`; радио-группа именована; `autocomplete`/`type`/`inputmode` на месте.
-12. **Матрица состояний** — по одной проверке на ячейку (13 строк матрицы; 15–17 наследуют «Проект», оверлеи проверяются отдельно): скелетон с `aria-busy` появляется только после 120 мс; пустое состояние — заголовок + объяснение + действие; ошибка — «что/последствие/дальше» + «Повторить»; офлайн — баннер и status-сообщение; viewer — без мутаций и с объяснением; degraded-баннер закрывается.
-13. **PWA/push** — denied не переспрашивается; тост обновления закрывается, а действие остаётся в настройках; «Обновить» при несохранённой форме или открытом слое блокируется с объяснением; после перезагрузки фокус на прежнем контроле (или `h1`) и восстановлен scroll offset; install-баннер не крадёт фокус и закрывается с клавиатуры.
-14. **Контрастный аннекс** — полная матрица пар с порогами живёт в `DESIGN.md` (раздел «Contrast: key pairs», обе темы), а не в сводном предложении; контрастный гейт перезапускается при каждом изменении токена.
+1. **Token contrast:** a script reads the token layer, composites alpha and `color-mix()` over every declared surface and checks text ≥4.5:1 and UI ≥3:1 in both themes; it reruns on every token change.
+2. **Priority icon:** the four-bar glyph, the tooltip, the `aria-label` and the announced change agree; the bar count alone distinguishes low/normal/high/urgent; the control is keyboard-operable and 44 px on phone; the selected ring is visible in both themes and `forced-colors`.
+3. **Project scope:** the scope control names the projects; the header chips match the answer; "весь workspace" appears when all projects are selected; a project without a runner shows "Нужен раннер проекта X" and other projects continue.
+4. **Workspace switch:** the switcher lists only workspaces the user belongs to; selection updates `?workspace=`, crossfades Work, resets the project filter, closes and returns focus; Back restores the previous workspace and scroll.
+5. **Layout audit:** at 1440, 1280, 1024, 768 and 390 px and 200% zoom, no overlapping interactive elements, at least 8 px between neighbours, no page-level horizontal scroll, the composer meta row wraps, the bottom bar and toasts cover no control.
+6. **Shortcuts (2.1.4):** `/` and `?` do not fire in inputs, textareas, comboboxes or contenteditable; the setting off disables them globally; the setting survives reload.
+7. **Language (3.1.1/3.1.2):** RU→EN changes `<html lang>`; every user-content container has a non-empty `lang`; no hard-coded Cyrillic in `aria-label`/`alt`/live regions in the EN build; plural forms for N = 1, 2, 5, 11, 21.
+8. **Live regions (4.1.3):** exactly one progress region, one question/decision region and one connectivity region; a burst of stage events and one question in 2 s announces the question and throttles progress; offline, SSE drop and memory degraded each announce once.
+9. **Keyboard:** skip link first; visible 2 px ring on every focusable; no trap outside layers; `Esc` closes the top layer and returns focus; `Tab` stays in the palette; segmented and priority move with arrows; route change focuses the `h1`.
+10. **Focus not obscured (2.4.11):** Tab through a long list at 390 px: the first, tenth and last items are not covered by the top bar, bottom bar or sticky action; repeat after `End` and with a simulated mobile keyboard.
+11. **Targets (2.5.8/2.5.1):** 390×844 and 320×568; effective targets ≥44×44, neighbours ≥8 px, every icon button has a name; checkbox, radio, switch, project chip and priority segment are included.
+12. **Text spacing / 200% (1.4.12):** inject the WCAG text-spacing styles at 390 px and at 200% zoom (RU and EN); no clipped labels and no page horizontal scroll; controls use `min-height`.
+13. **Reduced motion:** under `reduce` no pulse, shimmer, route/panel slide or crossfade runs; skeletons and the progress track keep ≥3:1 and a visible outline; a stage change is still announced.
+14. **Forced colours:** `forced-colors: active` keeps skeleton placeholders, focus rings, field borders, priority bars and status text visible.
+15. **Forms:** label linked to field; requiredness in words; invalid submit focuses the summary; field gets `aria-invalid`, `aria-describedby` and `role="alert"`; radio group named; `autocomplete`/`type`/`inputmode` present.
+16. **State matrix:** one check per cell (10 surfaces + the global states): a skeleton appears only after 120 ms and sets `aria-busy`; empty = title + sentence + action; error = what/consequence/next + retry; offline = banner + cached data; viewer = no mutations + explanation; degraded banner dismisses; a later-page error keeps loaded rows.
+17. **PWA/push:** denied permission is not re-asked; the update toast defers on unsaved work with an explanation; after reload focus returns to the previous control (or the `h1`) and the scroll offset is restored; the install banner never steals focus.
+18. **Contrast annex:** the key pair matrix lives in `DESIGN.md` ("Contrast: key pairs"); the gate reruns on every token change.
 
 ## Key Flows
 
-### Flow 1 — Anton, 34, team lead: decide on the road, accept in the evening
+The four primary flows map to the four jobs. Each has a protagonist, a real device mix and one climax beat. Decisions below refer to the confirmed 2026-12-09 list and the workspace delta.
 
-Роль owner в проекте Alpha. Требования: эскалация (§5.2), приёмка (§5.6), diff summary (§8.6), уведомления (memlog: notification channels).
+### Flow 1 — Marina, 41, product manager (create)
 
-1. 18:52, Антон в метро. Установленное PWA присылает push: «Нужен ответ: экспорт Markdown» с текстом вопроса «Куда сохранять экспорт Markdown?».
-2. Тап по push открывает `/intents/:id` — сессия ещё жива, приложение сразу показывает обзор интента; карточка «Требует вас» — сверху, стадия «Исполнение».
-3. Он нажимает «Ответить». На телефоне открывается нижний лист: вопрос, три варианта, «Рекомендация» у первого, подсказка «docs/exports/ · попадёт в историю git», строка «Ответ запомнится как правило проекта».
-4. Выбирает «В папку проекта» (уже выбран как рекомендация), при желании добавляет комментарий, нажимает «Ответить». Кнопка `aria-busy`; лист закрывается; карточка становится «Ответ отправлен · сборка продолжается».
-5. **Кульминация: он решил, не открывая ноутбук.** Рельс тут же показывает, что Исполнение идёт дальше, а через минуту push сообщает «Исполнение завершено — идёт проверка». Он убирает телефон.
-6. 19:40 дома на ноутбуке: открывает `/intents/:id`, видит «Ждёт вас» на стадии «Приёмка», читает выжимку спеки (AC-1..3), открывает «Изменённые файлы»: 4 файла, +186 / −24, ветка `intentra/markdown-export`, ссылка на PR. Проверяет гейты в «Доказательствах».
-7. Нажимает «Принять», подтверждает диалог (последствие: ветка остаётся, мерж — вручную), видит статус «Принят» и тост «Принято. Эпизод записан в память проекта.».
+Role: workspace owner of "Дизайн-система". Device: PC, then phone. Job: create an intent that spans projects.
 
-Ошибка: ответ не ушёл (метро, связь пропала) — лист остаётся открытым, «Не отправилось. Проверьте связь и попробуйте снова.», выбранный вариант сохранён; ответ можно отправить позже, эскалация не теряется. Если push запрещён — уведомление придёт в приложение и на почту, а на «Сегодня» будет то же решение.
+1. Marina signs in through Pocket ID and lands on Work. The workspace switcher says "Пространство: Дизайн-система · 3 проекта"; the status line says "2 ответа ждут · 1 исполнитель свободен".
+2. She types in the composer: "Хочу шаблоны интентов для команды". The context line says "Пространство «Дизайн-система» · задачи распределятся по проектам"; the scope chip says "Все проекты (3)"; the priority icon shows "Обычный" in its tooltip.
+3. She presses "Создать". The intent screen opens with the statement card, the project chips ("tokens", "components", "docs") and the discussion card. The assistant confirms the detected projects.
+4. She presses "Начать работу". The batch includes the scope control pre-filled with the detected set; she confirms it, answers the other question and presses "Ответить все" once. The plan card groups tasks by project.
+5. **Climax:** one idea became one intent with a three-project scope and a grouped plan, without a copy of the task per repository and without leaving the screen. Decision: workspace above project; one intent, one scope; the scope control is in the batch and becomes a question when the projects are unclear.
+6. On the phone later, Work shows the intent with three project chips; opening it shows the same timeline and the same "Сейчас". Error: offline keeps the draft and disables submit with the reason; the draft survives reload.
 
-### Flow 2 — Marina, 41, non-technical product manager: understand the spec without a developer
+### Flow 2 — Anton, 34, team lead (see state)
 
-Роль owner: она владеет проектом и принимает результат. Требования: фронт-офис (§5.1), спека и AC/DoD (§5.3), критик (§5.4), приёмка (§5.6).
+Role: workspace owner of "Платформа". Device: phone, then PC. Job: see where intents stand across projects.
 
-1. Марина заходит на лендинг, читает «Скажите, что нужно. Получите проверенный код.», нажимает «Войти через Pocket ID» — пароля нет, только подтверждение в Pocket ID.
-2. На «Сегодня» нажимает «Новый интент». Поле «Что нужно сделать?» с подсказкой «Одна фраза. Детали уточнит фронт-офис.»; проект Alpha уже выбран.
-3. Пишет: «Хочу выгрузку интентов в Markdown». Отправляет. Открывается обзор интента: стадия «Приём», фронт-офис начинает диалог.
-4. Фронт-офис задаёт два вопроса одним батчем (не больше трёх, §5.1): «Где хранить файлы?» и «Нужна ли история статусов?». Марина отвечает в шторке простыми словами; ответы становятся решениями проекта.
-5. Стадия «Спека». Марина открывает вкладку «Спека»: сверху человеческое резюме, ниже AC-1 «Файлы создаются в папке проекта», AC-2 «Имя файла — slug интента», AC-3 «История статусов сохраняется» — каждая с объяснением, что это значит. Кнопка «Детали» показывает id, DoD и sha, но не требуется для понимания.
-6. **Кульминация: она поняла спеку без разработчика** — читает три критерия и узнаёт в них свой запрос; ни одного термина, который нужно гуглить. Спека уходит критику сама, человек её не ревьюит; в интерфейсе появляется «Что улучшили» — два закрытых замечания без кодов находок.
-7. Позже приходит уведомление «Готова приёмка». Марина смотрит «Изменённые файлы» (только имена и строки), читает, что именно изменилось по каждому AC, и нажимает «Принять».
+1. At 08:40 on the phone, the workspace switcher says "Платформа · 4 проекта"; Work says "3 ответа ждут · 2 исполнителя свободны". The "Требует вас" rail has one card per decision, each naming the workspace and the project(s).
+2. He switches to "Дизайн-система"; Work crossfades, the URL updates to `?workspace=design`, and the project filter resets to "Все проекты (3)".
+3. He taps "Ждёт меня" and the project chip "api". The queued row says "api · в очереди · примерно 8–12 минут"; the priority icon shows a high level, and its tooltip says "Высокий".
+4. He opens the intent. "Сейчас" says "api · задача 2 из 4 · ждёт свободный слот" and "Ответы и запуск идут вне очереди". The header shows the project chips.
+5. **Climax:** in under a minute he knows which workspace, which project and which decision need him, and the queue is honest. Decision: workspace is the primary context; project chips are the scope; status is dot + words and priority is an icon.
+6. On the PC he pauses batch work on one runner; the phone updates by SSE; the queue legend says "сборки на паузе · ответы идут". Back from the intent restores the filter, search and scroll. Error: if SSE drops, the banner says "Живые обновления приостановлены"; data stays and "Обновить" works.
 
-Ошибка: критик вернул блокирующую находку — на обзоре карточка «Критик: нужно уточнение» с человеческой формулировкой и кнопкой «Открыть спеку»; фронт-офис задаёт уточняющий вопрос. Если эскалация истекла — «Ответ не пришёл вовремя — применили рекомендацию: …», и Марина видит последствие, а не тишину.
+### Flow 3 — Ilya, 38, workspace owner (answer)
 
-### Flow 3 — Viktor, 29, developer: diagnose a failed gate without central logs
+Role: workspace owner of "Платформа". Device: phone in a meeting, then PC. Job: open a notification and answer.
 
-Роль owner (владелец проекта и своей машины). Требования: реестр раннеров (§7.3), гейты и diff summary (§8.6), приватность (§3.3), доказательства (§10), доработка (§5.7).
+1. A push arrives: "Нужен ответ: 2 вопроса · backend + api + web · Выгрузка в Markdown". He taps it; the session is valid, so `/intents/i-markdown?q=q1` opens the exact question. If the session had expired, the target would survive through `returnTo`.
+2. The banner says "2 вопроса ждут ответа"; the question card holds both questions. The first is the scope "Какие проекты затронуть?" with backend + api + web recommended; the second is the file path. Each option has a one-line consequence; "В папку проекта" is marked "Рекомендация" with a reason and is not preselected.
+3. He confirms the scope, answers the second, and presses "Ответить все". One submit for the batch.
+4. **Climax:** one submit resolved the scope and the decision; the card collapsed to a summary, the plan grouped tasks by backend + api + web, the stage resumed, and the Work card left; the notification had already left the bell when he opened it. Decision: batch answers include the scope; a notification is a pointer and resolves with the decision.
+5. At the PC the same screen shows the answers summary and the grouped plan. Error: with no connection, submit is disabled with "Нет связи. Ответы сохранятся; отправим, когда связь вернётся." and retries on reconnect.
 
-1. Виктор входит, открывает «Сегодня»: «Нет раннеров. Работа не начнётся, пока не подключим машину.». Переходит в «Раннеры».
-2. «Добавить раннер» открывает карточку подключения: код `7F3K-2Q9M` с таймером 15 минут, кнопка «Скопировать», команда `intentra-runner pair` и пояснение «Код действует 15 минут и только для вашей машины».
-3. Он вводит команду на удалённой машине; карточка переходит в «подключается» (shimmer), затем в «собирает»; приходит тост «Раннер подключён», на карточке — ветка и heartbeat.
-4. Интент запускается. Приходит уведомление «Гейт упал: lint». На обзоре — карточка «Гейт упал» с попыткой «1 из 3» и кнопкой «Открыть детали».
-5. Он открывает «Детали»/вкладку «Исполнение»: джоб `build #1842`, стадия, попытка, ветка, раннер, какие AC прошли, какая находка привязана к AC-2. Вывода тестов и лога в центре нет — по контракту приватности там строка «Вывод остался на раннере: `intentra-runner logs build #1842`».
-6. **Кульминация: он диагностировал причину, не читая логи центра** — находка называет файл и правило, а exit code и длительность гейта сходятся с локальным запуском; он чинит причину у себя и нажимает «Вернуть в работу» с комментарием.
-7. Новая попытка проходит гейты; приёмка становится доступна ему как владельцу; Виктор оставляет в памяти проекта правило, чтобы следующий интент не повторил ошибку.
+### Flow 4 — Viktor, 29, developer (recover)
 
-Ошибка: раннер ушёл в офлайн посреди сборки — карточка «Раннер офлайн», «Последний heartbeat 45 с назад» (45 с — `[ASSUMPTION]`), задача ждёт машину; после возврата сети работа продолжается, ничего не теряется. Если гейт падает третий раз — эскалация E5: «Три одинаковых падения. Нужно ваше решение.» с вариантами.
+Role: owner of his runner and a workspace editor. Device: PC. Job: find what failed and recover.
 
-### Flow 4 — Ilya, 38, owner: read the plan before work starts
+1. Work shows a "Сбой проверки" card: "api · lint · попытка 2 из 3 · 32 мин"; the row state is "Сбой" and the project chip says "api". A second attention card says "Нужен раннер проекта web" for a queued intent.
+2. He opens the failed intent. The header shows "api"; "Сейчас" says "api · проверка не прошла: lint" and "Дальше: исправить и повторить". The timeline failure card names the project, the check, the attempt and the file; it does not show central logs.
+3. He opens "Проверки" (`?panel=checks`) and the task (`?panel=execution&task=<taskId>`): the api group shows exit code, duration, the finding and the last step. On the Runners screen the web project has no runner; the queued intent waits and names "Нужен раннер проекта web".
+4. He presses "Повторить" for api. The queue says "api · позиция 2 · примерно 8–12 минут"; the retry starts from the last step, not from zero. He connects a runner for web; that project's queued work starts.
+5. **Climax:** he cleared a failed check in one project and a missing runner in another as two named, local states; neither stopped the workspace. Decision: checks group by project; a project without a runner blocks only that project.
+6. Error: the runner goes offline mid-build — "Раннер офлайн. Работа ждёт машину" with a link to the runner sheet; after reconnect the work continues.
 
-Роль owner в проекте Alpha. Требования: план (§5.5), build-задачи и зависимости, эскалации E1–E5 (§5.2), доработка (§5.7).
+### Flow 5 — Lena, 26, designer (viewer)
 
-1. После спеки и критика Илья открывает интент и вкладку «План»: доска из шести build-задач, у каждой id, заголовок, AC-чипы, ревью-линза и статус; связи читаются текстом «после #2», а не линиями.
-2. Он проверяет порядок: #1 «Схема данных» ждёт запуска, #2 «Парсер Markdown» — после #1; в плане ≤10 задач, каждая AC покрыта, циклов нет.
-3. Задача #4 меняет публичный формат экспорта — это точка невозврата (E3). Илья открывает карточку эскалации, выбирает «Совместимо: front-matter только добавляет поля» и оставляет комментарий.
-4. **Кульминация: он понял порядок работ до первой строки кода** — видит, что исполнение начнётся с #1, что #2 идёт после #1, и что от его ответа зависит контракт, а не стиль.
-5. Он запускает работу; доска переходит в «В работе», статусы двигает система, Илья только открывает задачу. Во время исполнения он возвращается и видит, какая задача идёт и какая упала.
-6. После ревью он возвращает одну build-задачу в работу (owner): статус снова «Ожидает», комментарий сохранён, остальные задачи не пересоздаются (§5.7).
-7. Приёмка остаётся за ним. Эскалации классов E1–E5 приходят в ту же карточку, что в Flow 1: меняются только вопрос, варианты и причина.
+Role: viewer in "Дизайн-система"; projects inherit access. Device: phone. Job: follow a case without changing it.
 
-Ошибка: план невалиден (цикл зависимостей или AC не покрыта) — доска показывает «План не готов: задача #2 зависит от #3» и «Открыть спеку», запуск заблокирован; drag не помогает обойти проверку. Если спека задачи превышает лимит 8 KB, карточка объясняет, что план пересоберётся, а не молча режется.
+1. She opens a link from a colleague. The intent screen shows the workspace breadcrumb, the project chips, the timeline, the question card (options visible, disabled) and the "Сейчас" aside. The composer is replaced by "Вы наблюдатель: можно смотреть, но не менять."
+2. She opens "Детали" and the acceptance panel: per-project checks, changed files as names and line counts only. The privacy line is the same as for an owner. She can switch the workspace only to the ones she belongs to.
+3. **Climax:** she can follow the scope, the decisions and the per-project evidence end to end without a single dead control. Decision: capability parity, not layout parity; workspace membership is the only access path.
+4. Error: the workspace is not hers — the 403 panel says "Нет доступа к этому пространству. Попросите владельца добавить вас." with "К проектам"; retry is not offered because retrying cannot grant membership.
+
+### Flow 6 — Anton, workspace owner (acceptance)
+
+Role: workspace owner of "Платформа". Device: PC. Job: accept on evidence across projects.
+
+1. The bell shows "Готова приёмка · web ждёт · Выгрузка в Markdown"; Work has the same attention card with the project chips.
+2. He opens `/intents/i-markdown?panel=acceptance`: the per-project check summary (backend green, api green, web waiting), the changed files (+/− and branch) and the privacy line. The web group says "Нужен раннер проекта web" with a connect link.
+3. He connects a runner for web; the web checks run. When all three projects are green, he presses "Принять результат". The dialog states the consequence: "Эпизод запишется в память проекта. Ветки останутся на раннере; мерж — отдельным действием."
+4. He confirms. The status becomes "Принят"; the toast confirms; the Work card leaves, the bell row had already gone when he opened it, and the Journal keeps the row.
+5. **Climax:** acceptance was one decision on per-project evidence, and a missing runner blocked one project, not the case. Decision: acceptance aggregates per project; the Journal is a separate workspace-scoped route.
+6. Error: another owner accepted first — the conflict panel says "Этот интент уже принят" with "Обновить"; no duplicate action and no error toast.
 
 ## Responsive & Platform
 
-| Диапазон | Каркас | Сетка контента | Что меняется |
+| Range | Shell | Content grid | What changes |
 |---|---|---|---|
-| ≥1200 | Сайдбар 240 px + шапка 56 px | Контент до 1200 px; обзор интента — 2 колонки (основная + рейл 340 px) | Максимальная плотность; таблицы; правая колонка «Дальше/Детали/Память/Критик/Файлы»; поповеры |
-| 768–1199 | Иконочный рельс 72 px + шапка | Одна колонка; рейл контекста уходит под контент или в «Детали» | Таблицы сохраняются, второстепенные колонки скрываются; рельс даёт tooltip; шторка фронт-офиса 420 px; палитра — центр |
-| <768 | Нижний бар 5 слотов; детальные экраны — строка «назад» | Одна колонка, ширина контента 358 px при 390; отступы 16 px | Таблицы → карточки; вкладки прокручиваются вбок; sticky-действие; листы снизу; «Ещё»; pull-to-refresh; safe-area |
+| ≥1200 | Sidebar 240 + top bar 56 | Work: attention rail beside the list; intent: timeline + 360 aside; panels 760 | Maximum density; tables; sticky aside; popovers; workspace switcher in the sidebar |
+| 768–1199 | Left rail 72 + top bar | One column; the aside sections move above the timeline; sheets centred at 480–560 | The rail is left-aligned in its grid area; workspace mark at the top; tooltips and `aria-label`; no bottom bar |
+| <768 | Bottom bar 5 slots on roots; back row + sticky action on details | One column, 358 px at 390, 16 px gutters | Tables become cards; the composer meta row wraps; the workspace switcher is in the top bar; no page horizontal scroll |
 
-**Телефон.** Никакого горизонтального скролла на уровне страницы (только вкладки и длинные mono-строки с обрезкой). Sticky-действие на обзоре интента: primary-кнопка контекста («Ответить», «Принять», «Открыть детали») + «Детали». Нижний бар и sticky-панель учитывают `env(safe-area-inset-bottom)`, верх — `env(safe-area-inset-top)`; в standalone PWA высота шапки не дублирует системный статус-бар. Pull-to-refresh — только корневые списки и только как улучшение: при stale/offline на них видна кнопка «Обновить». Модальные слои — листы снизу; клавиатура не перекрывает поле ввода (сдвиг контента учитывает visualViewport).
+**Phone.** No page-level horizontal scroll; the only sideways movement is the segmented filter track and long mono strings with a visible prefix and a copy button. The detail surfaces replace the bottom bar with a 56 px back row and a 52 px sticky action plus safe-area padding. The composer respects `visualViewport` so the keyboard never covers the input; its meta row wraps to two lines; project chips and priority segments are 44 px. Bottom sheets have a 44 px close button; the gesture is an alternative. In the installed PWA the top bar does not duplicate the system status bar.
 
-**Таблицы → карточки.** На <768 каждая таблица имеет карточный эквивалент: строка становится карточкой с заголовком, двумя ключевыми полями и меню действий; сортировка заменяется сегментом «Сначала новые / Сначала старые»; пагинация — «Показать ещё». На 768–1199 таблица остаётся, но скрывает колонки, которые не влияют на решение (например, «обновлено», «автор»).
+**Tablet.** The 72 px rail is always on the left, never at the bottom right. It has the workspace mark, the create action and the same sections; labels appear on hover/focus and are always in `aria-label`. The intent is one column with the "Сейчас" sections above the timeline. Sheets are centred at 480–560 px. The workspace switcher opens from the rail.
 
-**PWA.** Устанавливаемое приложение: manifest, иконки, standalone-режим, офлайн-шелл (кэш оболочки и последних данных проекта). Установка предлагается из «Ещё»/настроек или баннером после второго визита, не на первом экране. Обновление: service worker в waiting → тост «Доступна новая версия» с «Обновить»; обновление откладывается, пока открыта любая несохранённая форма или модальный слой (не только форма ответа); после перезагрузки фокус возвращается на элемент, инициировавший обновление, а скролл — на сохранённый offset. Если тост закрыт, «Доступно обновление» остаётся в настройках. Офлайн: чтение кэша + плашка; отправка ответа ждёт сети, черновик сохраняется; очередь офлайн-мутаций в этой фазе не заявляется (см. A4). При возврате сети данные перечитываются, плашка исчезает.
+**Tables → cards.** Below 768 every table has a card equivalent: the row becomes a card with a title, the project chip, two key fields and an action menu; sorting becomes "Сначала новые / Сначала старые"; pagination is "Показать ещё". No horizontal scroll.
 
-**Web Push.** Разрешение спрашивается один раз и в понятный момент: при установке на домашний экран (шаг «Включить уведомления?») или в настройках уведомлений. На первом визите разрешение не запрашивается. Отказ не блокирует продукт: остаются in-app уведомления и другие каналы; в настройках канал показывает «Выключено в браузере» и инструкцию, как включить. Заблокированное разрешение (denied) не переспрашивается — только инструкция. Подписка привязана к устройству и хранится на сервере; удаление устройства — из настроек. Тихие часы по умолчанию 22:00–08:00 `[ASSUMPTION]`, ночью проходят только эскалации. Каналы: Web Push, Telegram (привязка через код), Email, «В приложении» (всегда включено); матрица событий — в настройках, с дефолтами (A7).
+**PWA.** Installable: manifest, icons, standalone, offline shell and the persisted read cache. Install is offered only from "Ещё" and Settings; there is no automatic banner. Update: a waiting worker shows "Доступна новая версия" with "Обновить"; the update defers on any unsaved form or open layer; after reload focus returns to the initiator and scroll to the saved offset. If the toast is dismissed, "Доступно обновление" remains in Settings. Offline: cached reads plus an honest banner; answers and messages wait for the network with a saved draft; no offline mutation queue is promised.
+
+**Web Push.** Permission is asked once at a clear moment (install or notification settings), never on first load. Denial does not block the product: in-app and other channels remain. A denied permission is not re-asked; Settings explains how to enable it. A subscription belongs to a device and is listed in Settings. Quiet hours default 22:00–08:00 `[ASSUMPTION]` with only questions passing through; channels are Web Push, Telegram, Email and in-app (always on). A push names the workspace and the project(s) and resolves with its decision.
+
+### Layout audit
+
+The explicit acceptance rules: at least 8 px between neighbouring interactive elements; no overlapping interactive elements; the composer meta row wraps instead of colliding; attention cards, queue strip and system-health rows have clear 16 px gaps; the intent header meta does not collide with the actions; the bottom bar and toasts never cover a control; no page-level horizontal scroll. Audit every surface at **1440, 1280, 1024, 768 and 390 px** and at **200% zoom**, in both themes and RU/EN. A failure is a defect, not a visual preference.
 
 ## Inspiration & Anti-patterns
 
-- **Взято у Linear:** палитра как центр управления, дисциплина клавиатуры, спокойная плотность, статусные чипы вместо декоративных бейджей.
-- **Взято у GitHub Actions:** доказательства как таблица «гейт → exit code → длительность → попытка», без вывода логов в центре.
-- **Взято у мобильных ОС:** нижний лист для решения, safe-area, «назад» как закрытие слоя, 44 px.
-- **Взято у Things/Stripe:** одна главная мысль на экран, честные пустые состояния, числа без украшений.
-- **Отвергнуто — канбан как вид по умолчанию:** интент — не карточка в колонке; доска есть только в «Плане», и в ней нельзя тащить карточки.
-- **Отвергнуто — чат как главный экран:** фронт-офис — спокойное присутствие и шторка, а не бесконечная переписка.
-- **Отвергнуто — конфетти, стрики, «успешно!»:** принятый результат — сам награда; никаких праздничных анимаций и геймификации.
-- **Отвергнуто — неон ради неона, роботы и искры:** свечение только у live-элементов и только как значение.
-- **Отвергнуто — бесконечная прокрутка и hover-only действия:** пагинация, явные меню, доступные с клавиатуры и на тач-устройствах.
-- **Отвергнуто — показ diff/логов в центре:** даже «для удобства»; приватность — продуктовое обещание, а не настройка.
+- **From Linear:** the command palette as a control centre, keyboard discipline, calm density, workspace as the top-level context.
+- **From Notion:** a workspace holds repositories and members; the workspace switcher is the primary context and a project is a page inside it.
+- **From Claude Code:** plan-first exploration, one batch of questions with 2–4 options, a review surface at the end.
+- **From Copilot Workspace:** a content-free change summary for the human and the full diff behind "Детали".
+- **From Vercel:** honest queue position, a range or "unknown" instead of an invented ETA, and capacity visible before the wall.
+- **From GitHub Actions:** evidence as a table of check → exit code → duration → attempt, grouped by project, without logs in the centre.
+- **From mobile OS:** a bottom sheet for a decision, safe area, Back closing a layer, 44 px targets.
+- **Rejected — project as the top-level context:** the workspace is the product/team context; a project is one repository inside it.
+- **Rejected — one intent per repository or per-project copies:** one intent has a scope and one plan; the plan is grouped by project.
+- **Rejected — a full priority word in rows:** the four-bar icon carries the level; the word is in the tooltip and `aria-label`.
+- **Rejected — a composer as a stack of selects:** one calm block with a context line, a scope chip, a priority icon and a button.
+- **Rejected — a generated logo or "PULSE" text:** the ready PNG lockup/mark, no recolour, no new mark.
+- **Rejected — overlapping blocks and a toast over the bottom bar:** 8 px between neighbours, no overlap, no covered control.
+- **Rejected — chat as the main screen:** the conversation is a timeline card inside the case, not an endless page.
+- **Rejected — a second inbox:** a notification is a pointer; active attention lives in Work and in the intent.
 
-## Mock coverage
+## Mock Coverage
 
-Отмечено, что подтверждено моком, а что собирается из таблиц этого документа. **Spine-only экраны строятся по таблицам; отдельный мок запрашивается только если человек явно попросит.**
+The mock is a clickable HTML file at 1440/1024/390, both themes, demo data, no network. The workspace delta adds the workspace switch, the multi-project intent, the priority icon and the real brand assets. The demo menu exposes the states below. If the mock changes, this table is updated; a surface is never dropped silently.
 
-| Поверхность | Desktop | Mobile | Примечание |
-|---|---|---|---|
-| Лендинг | `mockups/pulse-desktop.html`, кадр 01 | `mockups/pulse-mobile.html`, кадр 01 | Полный мок, оба breakpoint |
-| Сегодня | `mockups/pulse-desktop.html`, кадр 02; `mockups/pulse-dashboard.png` | `mockups/pulse-mobile.html`, кадр 02; `mockups/pulse-mobile-today.png` | Полный мок |
-| Интент — обзор | `mockups/pulse-desktop.html`, кадр 03 | `mockups/pulse-mobile.html`, кадр 03; `mockups/pulse-mobile-intent.png` | Полный мок |
-| Эскалация: карточка и ответ | desktop — карточки на кадрах 02/03; форма ответа — spine-only | `mockups/pulse-mobile.html`, кадр 04; `mockups/pulse-mobile-escalation.png` | Мобильный лист ответа — мок; desktop-диалог — из таблиц |
-| Раннеры | карточки в рейле кадра 02; полный список — spine-only | `mockups/pulse-mobile.html`, кадр 05 | Мобильный экран — мок; desktop-список — из таблиц |
-| Уведомления | spine-only | spine-only | Инбокс spine-only; кадр 06 — настройки уведомлений, не инбокс |
-| Вход, ошибка входа | spine-only | spine-only | Собирается по таблицам |
-| Проекты, проект, участники, настройки проекта | spine-only | spine-only | Собирается по таблицам |
-| Интенты (список) | spine-only | spine-only | Строки показаны в «Сегодня»/обзоре; полный список — из таблиц |
-| Вкладки: Спека, Критик, План, Исполнение, Память, Доказательства | spine-only (выжимки на обзоре) | spine-only (превью на обзоре) | Собирается по таблицам |
-| Память (`/memory`) | spine-only (блок в рейле) | spine-only | Собирается по таблицам |
-| Командная палитра | spine-only | spine-only | Собирается по таблицам |
-| Фронт-офис (шторка) | spine-only (чат-карточка на обзоре) | spine-only (превью) | Собирается по таблицам |
-| Настройки, профиль, PWA/push | spine-only | `mockups/pulse-mobile.html`, кадр 06 | Кадр 06 — настройки уведомлений (каналы, тихие часы, push-разрешение); остальные настройки — из таблиц |
-| Тосты, диалоги, скелетоны, пустые/ошибочные состояния | spine-only | spine-only | Собирается по таблицам состояний |
+| IA surface | Mock screen or state | Notes |
+|---|---|---|
+| Work | `/work` default; demo "Обычная работа", "Пусто", "Ошибка загрузки", "Офлайн" | Workspace "Платформа" (backend, api, web, infra); composer, workspace switcher, project filter, attention rail, list, queue strip, health |
+| Workspace switch | Switcher in the sidebar/top bar; "Платформа" ↔ "Дизайн-система" (tokens, components, docs) | Crossfade, URL update, project filter reset; the mock may show it as a menu |
+| Intent | `i-draft` (discussion), `i-markdown` (waiting answer; backend + api + web; later multi-project acceptance), `i-onboarding` (building, single project), `i-queue` (queued; web needs a runner), `i-failed` (check failed in api, single project), `i-mobile` (acceptance, single project), `i-search` (paused), `i-done` (accepted); "Наблюдатель" | Header project chips, scope control, priority icon, grouped plan/checks, "Нужен раннер проекта web" |
+| Panels | Demo "Панель спецификации", "Панель исполнения · задача", "Панель проверок", "Панель приёмки" | Plan/execution/checks group by project; changed files live inside acceptance in the mock; a separate `?panel=files` is spine-only |
+| Projects | `/projects`; project overview, members, settings, runners | Rows show the repository key, branch, runner, open intents, role; project creation is a workspace-owner action and spine-only in the mock |
+| Workspace settings | `/workspace` (owner) | Name, key, members and roles, project list, default runner policy, reserved share; spine-only if the mock does not render it |
+| Runners | `/runners` capacity by project, queue table, runner rows, pause batch | Queue per project and workspace total; "web · раннер не подключён" |
+| Memory | `/memory` list, search, type filter, freshness legend | Workspace-scoped, optional project filter |
+| Journal | `/notifications` with filters, date groups, empty state | Workspace-scoped history, not the active inbox |
+| Settings | `/settings` general and `/settings/notifications` | User preferences; workspace settings are separate at `/workspace` |
+| Agents | `/agents` catalogue with enable switches and edit sheet | Instance-admin surface |
+| Public | `/` landing, `/login`; CLI transcript at `/cli` | `/register`, `/auth/error`, public 404 are spine-only |
+| Brand | Lockup PNGs in the wide sidebar and public header; mark PNGs in the rail and phone top bar | `apps/web/public/brand`; no generated mark, no "PULSE" text |
+| Overlays | Palette, bell, workspace switcher, project filter, user menu, time zone combobox, More sheet, connect-runner sheet, details sheet, invite/member/agent sheets, accept and cancel dialogs, toasts | Changed-files separate panel, inline edit, 403, offline answer draft are spine-only |
 
-## Decisions & gaps
+Honest gaps in the mock: the UI is a single-file prototype with demo data and hash routes; it does not prove real SSE, push, PWA install, server-side RBAC, the workspace migration, the batch-answer API or the per-project dispatcher. Those are contract dependencies below, not mock claims.
+
+## Implementation Dependencies
+
+The later implementation task needs this contract and API work. This delta is a new capability in addition to the 2026-12-09 UX model.
+
+1. **Workspace entity and migration.** Add a workspace with name, key and membership; projects belong to a workspace. The migration groups existing projects into a default workspace per installation. The active workspace is stored in the profile and carried in `?workspace=`.
+2. **Workspace RBAC.** Membership is workspace-level (owner/editor/viewer); project access is inherited; the instance admin flag is unchanged and grants no project access without membership. The API enforces the same rules and the UI hides only after the API agrees.
+3. **Intent scope.** The intent carries a workspace id and a list of project ids. The create payload, intent detail, list and every read model carry the scope; the assistant proposes the scope and the batch answer stores one decision.
+4. **Plan-task and job project.** Plan tasks carry a project id; the planner distributes and groups by project; the job payload carries the project; the dispatcher chooses a runner bound to that project and reports a project without a runner instead of failing the intent.
+5. **Read models.** Work, intent, plan, execution, checks, acceptance, runners, notifications and the CLI include the workspace and project fields. The per-project queue and the workspace total come from the same read model.
+6. **Acceptance aggregation.** Acceptance shows the per-project check summary and one overall decision. A project without a runner blocks that project's checks and acceptance, not the whole intent.
+7. **Batched questions.** The contract and prompts must let one round carry several questions, including the scope control (a question when the projects are unclear); the answer endpoint accepts a batch and stores one decision per question. The intent payload exposes every open question with options, a consequence line, the recommendation, a free-text path, an "unsure" path and a provisional default.
+8. **Queue read model.** Expose queued jobs per project with position, reason, lane (`batch`/`interactive`), expected wait as a range or unknown, runner capacity and the reserved share. Work needs the honest "Ждёт свободный слот" state; Runners groups by project and sums the workspace.
+9. **Interactive lane reservation.** Add a job class and a reservation policy in the dispatcher: default 20% of concurrency, at least one slot, bounded by the runner and the workspace policy. Add a per-runner pause for batch work.
+10. **Notification lifecycle.** Workspace-scoped rows with the project(s), per-kind deep links, resolution on answer/accept or on the cause resolving, active versus history, one row per intent with an in-place question count, a push tag per intent, and the "seen" state separate from "resolved".
+11. **One intent screen.** Merge the office and the workspace; remove the tab routes and keep the redirects; add panel deep links (`?panel=`, `?task=`) and the task panel; one composer; one conversation read model and one batch answer endpoint. `/intents/:id` stays the single intent URL.
+12. **Shell, primitives and layout.** The workspace switcher, project filter and priority icon; one segmented control, one count badge, one button family, one dialog/sheet family, one toast; fix the tablet rail grid area; add the phone back row, sticky action, keyboard-aware composer and `visualViewport`; remove arrival toasts; prove the 8 px/no-overlap audit at 1440/1280/1024/768/390 and 200%.
+13. **Transitions.** The 160 ms route fade/translate, Work → intent preservation, panel slide from the right/bottom with Back closing the panel, the answer collapse/fade, the workspace crossfade, and instant reduced-motion variants.
+14. **Telemetry for the four jobs.** Measure time to create, time to see state, time to answer, time to recover and time to accept, with the workspace and project as dimensions. Add no analytics that collect content; privacy applies to telemetry too.
+
+## Decisions & Gaps
 
 ### Assumptions fixed in the contract
 
-| ID | Допущение | Что это значит для реализации |
+| ID | Assumption | What it means for implementation |
 |---|---|---|
-| A1 | [ASSUMPTION] Активный проект хранится в профиле; списки принимают `?project=`, переключатель меняет контекст | URL остаётся коротким, ссылки на интент не зависят от проекта |
-| A2 | [ASSUMPTION] `/intents` показывает интенты активного проекта | Соответствует `GET /api/projects/:key/intents`; сводный список — вопрос Q5 |
-| A3 | [ASSUMPTION] Шторка фронт-офиса адресуется `?office=1` (с интентом или без) | Закрытие слоя работает через history и deep link |
-| A4 | [ASSUMPTION] Офлайн-мутации не ставятся в очередь: ответ можно отправить после возврата сети | Черновик сохраняется; продукт не обещает офлайн-отправку |
-| A5 | [ASSUMPTION] Подписка Web Push — на устройство/браузер, хранится на сервере; устройства перечислены в настройках | Один пользователь — несколько устройств; удаление устройства явное |
-| A6 | [ASSUMPTION] Стоимость показывается как оценка времени/токенов без валюты и биллинга | Не противоречит «без биллинга» (§2.4) |
-| A7 | [ASSUMPTION] Дефолты уведомлений: эскалация — push, Telegram, email; готова приёмка — push, email; гейт упал — push, Telegram; раннер офлайн — push; приглашение — email; in-app всегда | Матрица в настройках стартует с этих значений |
-| A8 | [ASSUMPTION] Поиск палитры использует серверный поиск; при недоступности остаются команды | Деградация палитры описана в состояниях |
-| A9 | [ASSUMPTION] Установка PWA предлагается после второго визита или из «Ещё»/настроек | Нет авто-попапа на первом экране |
-| A10 | [ASSUMPTION] Тёмная тема по умолчанию, светлая — равноправный режим; «Системная» доступна | Обе темы проверяются на AA |
-| A11 | [ASSUMPTION] Эталон телефона — 390×844, минимальная поддержка 320 px (reflow) | Тестируется оба размера |
-| A12 | [ASSUMPTION] Приёмка и доработка — только owner; editor отвечает и запускает | Соответствует RBAC из docs/development/web-ui.md, раздел Roles |
-| A13 | [ASSUMPTION] Viewer видит доказательства и переписку, но не пишет и не принимает | Скрытие контролов + серверный запрет |
+| A1 | `[ASSUMPTION]` Work lists the active workspace's intents across all its projects by default; the project chip row scopes it; the composer defaults to "Все проекты (N)", a chosen project, or "Ассистент определит". | The workspace is the primary context; the project filter is local to Work. |
+| A2 | `[ASSUMPTION]` URLs: `?workspace=<key>` primary, `?project=<key>` secondary; panels use `?panel=`, a task uses `?task=`, a question uses `?q=`. | Deep links, Back and the workspace switch; no artifact tab routes. |
+| A3 | `[ASSUMPTION]` Draft answers and composer drafts live in local storage per intent; there is no offline mutation queue. | Submit retries when the connection returns; the draft survives reload. |
+| A4 | `[ASSUMPTION]` The interactive share is 20% by default, at least one slot, set by the workspace policy and bounded by the runner. | The dispatcher needs a policy; the UI shows the promise and the result. |
+| A5 | `[ASSUMPTION]` Queue wait is a range or "unknown", computed per project, and updates on queue and capacity events, not on a timer. | No invented ETA; the intent and Runners show the same value. |
+| A6 | `[ASSUMPTION]` Notifications keep one row per intent, workspace-scoped, with the project(s); a new question updates the count in place. | The row carries the workspace, the project(s), the open-question count and the exact link. |
+| A7 | `[ASSUMPTION]` "Seen" is separate from "resolved": opening marks the notification seen and removes it from the bell and the badge; Work keeps the active card until the decision is answered, accepted or the cause resolves. The 2026-12-09 decision names opening as a reaction that removes the notification. | The bell badge is the unseen count; the Work attention count is the unresolved decisions; they may differ. |
+| A8 | `[ASSUMPTION]` Toast duration is 4 s for user-initiated success/info; errors and action toasts persist. | No arrival toast for a background event. |
+| A9 | `[ASSUMPTION]` Dark is the default; light is an equal mode; "Системная" follows the OS. | Both themes are tested at every breakpoint. |
+| A10 | `[ASSUMPTION]` Phone reference is 390×844; the minimum supported reflow is 320 px. | Both sizes are tested. |
+| A11 | `[ASSUMPTION]` Membership is workspace-level: owner, editor, viewer; projects inherit. Acceptance, rework, project creation, workspace members/settings and registration tokens are owner-only; editors create, discuss, start, answer, pause, retry and cancel; viewers read. The instance admin is separate. | UI hiding plus server-side RBAC; the workspace is the access boundary. |
+| A12 | `[ASSUMPTION]` The composer title is optional; when empty, the first sentence of the statement becomes the title, trimmed at 60 characters. | The create payload may omit the title; the server or the client derives it once. |
+| A13 | `[ASSUMPTION]` Notification retention is 90 days, matching the current inbox; the Journal is workspace-scoped. | The Journal reads the same retained rows. |
+| A14 | `[ASSUMPTION]` A timed-out question applies its default as a provisional decision and records it as an assumption. | The decision payload needs a `provisional` flag and the default source for display. |
+| A15 | `[ASSUMPTION]` The assistant determines the intent scope from the statement and the workspace; the batch always shows a scope control, pre-filled with the detected set; it becomes the question "Какие проекты затронуть?" when the projects are unclear; the human can always adjust it in the batch. | One intent, one scope; no per-project copies. |
+| A16 | `[ASSUMPTION]` A project without a runner blocks only that project's tasks and checks; the other projects continue and acceptance waits for the project. | The dispatcher reports the project; the UI names it; no global stop. |
+| A17 | `[ASSUMPTION]` The workspace switcher is 360 px, 44 px trigger; the priority icon is a 16 px four-bar glyph; the brand lockup displays at 214×54 and the mark at 32×32 (28 px in the phone top bar). | Values from the mock and the 2x assets; the mock is the source for exact placement. |
+| A18 | `[ASSUMPTION]` The layout audit is an acceptance test at 1440/1280/1024/768/390 and 200% zoom; 8 px between neighbours, no overlap, no page-level horizontal scroll. | A failure is a defect, not a preference. |
+| A19 | `[ASSUMPTION]` The scope control is part of the same batch, not a wizard; it becomes a question when the projects are unclear; the recommendation is a marked detected set, not a preselected answer. | The question card holds it with the other questions. |
 
 ### Real gaps
 
-| ID | Пробел | Что делает контракт сейчас |
+| ID | Gap | What the contract does now |
 |---|---|---|
-| Q1 | Telegram: кто владеет ботом в self-hosted (свой бот на инсталляцию, токен в env, привязка через код) | UI описывает привязку кодом и тумблер; владение ботом — вне UI, вопрос к эксплуатации |
-| Q2 | Цены на лендинге | v1 — self-hosted без цен; блок цен не проектируется; при появлении SaaS нужен новый контент, а не заглушка |
-| Q3 | Аватар: загрузка своего файла vs `picture` из Pocket ID | Используется аватар из профиля IdP; загрузка не входит в контракт |
-| Q4 | Аналитика | Третьесторонней аналитики нет; публичные счётчики на лендинге — только серверные метрики, если появятся |
-| Q5 | Кросс-проектный список интентов | `/intents` ограничен активным проектом; для сводного экрана нужен API-контракт |
-| Q6 | VAPID-ключи и доставка push | Ключи и отправка — на control plane; при self-host нужна генерация при первом старте и ротация |
-| Q7 | История версий спеки | `GET /api/intents/:id/spec` отдаёт последнюю; вкладка показывает версию и sha, история — вопрос к API |
-| Q8 | История чата фронт-офиса | `GET` сообщений отсутствует; шторка показывает текущую сессию и честно это подписывает |
-| Q9 | Эндпоинты памяти в текущем инкременте | `/memory` и вкладка «Память» показывают degraded-состояние с объяснением, без выдуманных данных |
-| Q10 | `AUTH_MODE=dev` индикатор | Бейдж не показывается: API не отдаёт режим; для self-host dev — вопрос отдельного индикатора |
-| Q11 | Срок хранения уведомлений и read-model | Инбокс показывает доступные API-данные; «Отметить всё» — серверная операция, срок хранения вне UI |
-| Q12 | Email-шаблоны и домен отправки | UI — только тумблеры и адрес; шаблоны и SMTP — эксплуатация |
-| Q13 | Таймзона тихих часов | Берётся таймзона профиля, не браузера; если профиль без зоны — системная зона пользователя |
-| Q14 | Полнота EN | EN-зеркало интерфейса; пользовательские намерения, спеки и находки не переводятся |
-| Q15 | Отображение стоимости | Оценка в «Доказательствах» без валюты (A6); единица и точность — вопрос к API метрик |
-| Q16 | Владелец доставки in-app уведомлений | События SSE + read-model инбокса; при отсутствии read-model инбокс строится из последних событий и честно это подписывает |
-| Q17 | Компонентные примитивы и библиотеки | Контракт задаёт поведение и токены, но не выбирает custom-примитивы vs Radix/React Aria; выбор фиксируется в первом инкременте и проверяется keyboard/axe-тестами |
-| Q18 | Порядок инкрементов уведомлений и PWA | Инбокс/колокол/счётчики — инкремент 5, каналы и push — 6, PWA/offline — 7 (feasibility-ревью); до этого UI показывает in-app и честные состояния |
+| Q1 | Workspace creation and onboarding: who creates the first workspace, how a second one appears, how the default workspace is named. | The switcher lists existing workspaces; creation is a gap for the product/API task. `[ASSUMPTION]` the migration creates a default workspace per installation. |
+| Q2 | Workspace key uniqueness and project key collisions across workspaces. | The key is scoped to the workspace; the URL carries `workspace` and `project`. The API task defines the rules. |
+| Q3 | Moving a project between workspaces. | Not in this UX; the workspace settings project list is read-only for moves. A gap for the API task. |
+| Q4 | A single Work read model: attention cards, queue strip and health in one payload versus composing from notifications, intents and runners. | The UI composes from the existing read models; if it costs more than one round trip per surface, add `/api/work`. |
+| Q5 | The batch-answer wire shape: `answer` per question, one action with an array, or several mutation calls; the scope answer's shape. | The contract defines the UX; the later API task chooses the shape and documents it in `packages/contracts`. |
+| Q6 | The interactive lane policy and the per-runner batch pause are not in the dispatcher yet. | The contract fixes the visible promise and the default; the dispatcher work is a dependency. |
+| Q7 | Telegram bot ownership in self-hosting. | The UI describes the code link and the toggle; bot ownership is an operations question. |
+| Q8 | Pricing on the landing. | v1 is self-hosted with no prices; no price block is designed. |
+| Q9 | Avatar upload versus the Pocket ID `picture`; the workspace avatar source. | Use the IdP avatar for people; the workspace avatar is an initial plate until a source exists. |
+| Q10 | Analytics beyond the four-job telemetry. | No third-party analytics; public counters exist only if the server exposes real ones. |
+| Q11 | Spec version history beyond the latest version. | The spec panel shows the latest version and sha; history is an API question. |
+| Q12 | Conversation history across sessions and retention. | `GET /api/intents/:id/messages` exists; the panel shows what the endpoint returns and says "Показаны сообщения этой сессии" when it cannot show older rows. |
+| Q13 | The artifact endpoint: changed files and diff summary are read from `job.result`. | Panels read the existing result payload; a dedicated endpoint is an implementation option. |
+| Q14 | `AUTH_MODE=dev` indicator. | No badge; `/api/auth/me` exposes no auth mode. |
+| Q15 | Email templates, sending domain and quiet-hours time zone. | The UI has toggles, an address and the read-only effective zone; templates and SMTP are operations. |
+| Q16 | Completeness of the EN mirror for user content. | The interface is mirrored; intent statements, specs, findings and messages are not translated and carry their own `lang`. |
+| Q17 | Cost display. | A time/token estimate without currency in the acceptance panel; the unit and precision are an API question. |
+| Q18 | Which primitive library backs the components. | The contract fixes behaviour and tokens; the first implementation task chooses the library and proves keyboard and axe behaviour. |
+| Q19 | Whether `intentra new` and `intentra logs` ship as CLI aliases. | The CLI transcript shows them; the command list in this contract is the model's list. The later CLI task confirms or removes them. |
+| Q20 | Runner batch pause API and the workspace default policy storage. | The contract fixes the visible pause and the 20% default; the dispatcher, runner protocol and settings storage change is a dependency. |
+| Q21 | Cross-workspace search and cross-workspace intent lists. | Every surface is scoped to the active workspace; the palette can switch the workspace but does not merge results. |
