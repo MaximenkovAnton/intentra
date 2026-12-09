@@ -6,8 +6,9 @@ updated: 2026-12-09
 
 2026-12-09 workspace delta: a workspace groups projects, runners and members; one intent spans one or more
 projects; the assistant determines and confirms the scope; plan tasks, jobs and checks group per project.
-Priority is a four-bar icon; the brand uses the ready assets; transitions and the layout audit are in the
-contract.
+The review round 2 adds Jira-like priority glyphs, the assistant-determined scope default, the bottom
+workspace switcher, a softer light palette, and a Work-level specification for every non-Work surface.
+The brand uses the ready assets; transitions and the layout audit are in the contract.
 
 2026-12-09: full UX rethink. Work is the home; the intent is one screen with a conversation
 timeline and a "Сейчас" aside; questions are answered in one batch; notifications are pointers that

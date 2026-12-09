@@ -78,8 +78,8 @@ const logoMark = (cls = 'brand__mark') => brandMark(cls);
 const STAGES = ['Приём', 'Спецификация', 'Критик', 'План', 'Исполнение', 'Проверка', 'Приёмка'];
 
 const WORKSPACES = [
-  { key: 'platform', name: 'Платформа', short: 'ПЛ', role: 'Владелец', description: 'Продуктовая платформа: сервисы ядра, API, веб и инфраструктура.', created: 'сентябрь 2025', reserved: 0.2, projects: ['backend', 'api', 'web', 'infra'] },
-  { key: 'design', name: 'Дизайн-система', short: 'ДС', role: 'Владелец', description: 'Токены, компоненты и документация продукта.', created: 'октябрь 2025', reserved: 0.2, projects: ['tokens', 'components', 'docs'] }
+  { key: 'platform', name: 'Платформа', short: 'ПЛ', role: 'Владелец', description: 'Продуктовая платформа: сервисы ядра, API, веб и инфраструктура.', created: 'сентябрь 2025', reserved: 0.2, runnerPolicy: 'auto', projects: ['backend', 'api', 'web', 'infra'] },
+  { key: 'design', name: 'Дизайн-система', short: 'ДС', role: 'Владелец', description: 'Токены, компоненты и документация продукта.', created: 'октябрь 2025', reserved: 0.2, runnerPolicy: 'auto', projects: ['tokens', 'components', 'docs'] }
 ];
 
 const PROJECTS = [
@@ -126,11 +126,11 @@ const INITIAL_INTENTS = [
     id: 'i-markdown', code: 'INT-142', title: 'Выгрузка интентов в Markdown',
     statement: 'Хочу выгружать интенты в Markdown одним файлом: название, намерение, статус и историю. Файлы должны лежать в репозитории проекта.',
     project: 'platform', author: 'Марина Ким', created: 'сегодня, 12:40', priority: 'high',
-    stageIndex: 4, status: 'waiting', statusAge: '4 мин', updated: '4 мин назад',
-    runner: 'macbook-antona', branch: 'intentra/markdown-export', progress: 46, activeTask: 1,
-    next: 'Дописать историю статусов и передать на проверку.',
-    what: 'Задача 2 из 4 — парсер Markdown. Работа ждёт ответа на два вопроса.',
-    job: { name: 'экспорт Markdown', detail: 'пишет docs/exports/intents.md', elapsed: '2 мин 14 с' },
+    stageIndex: 3, status: 'waiting', statusAge: '4 мин', updated: '4 мин назад',
+    runner: null, branch: null, progress: 0, activeTask: 0,
+    next: 'Подтвердить состав проектов и распределить задачи.',
+    what: 'Состав проектов ещё не подтверждён. Три вопроса открывают план и распределение.',
+    job: null,
     plan: [
       { id: '#1', title: 'Схема выгрузки и путь файла', state: 'done', ac: ['AC-1'], runner: 'macbook-antona' },
       { id: '#2', title: 'Парсер Markdown и индекс', state: 'active', ac: ['AC-1', 'AC-2'], runner: 'macbook-antona' },
@@ -490,6 +490,7 @@ const INTENT_SCOPE = {
 INITIAL_INTENTS.forEach(it => {
   const meta = INTENT_SCOPE[it.id];
   it.workspace = meta.workspace;
+  it.scopeConfirmed = it.scopeConfirmed !== false;
   it.projects = meta.projects.slice();
   it.project = it.projects[0];
   it.plan = it.plan.map(t => ({ ...t, project: t.project || it.project }));
@@ -499,6 +500,7 @@ INITIAL_INTENTS.forEach(it => {
 });
 
 const markdown = INITIAL_INTENTS.find(i => i.id === 'i-markdown');
+markdown.scopeConfirmed = false;
 markdown.plan = [
   { id: '#1', project: 'backend', title: 'Схема выгрузки и путь файла', state: 'done', ac: ['AC-1', 'AC-4'], runner: 'macbook-antona' },
   { id: '#2', project: 'backend', title: 'Парсер Markdown и индекс', state: 'active', ac: ['AC-1', 'AC-2'], runner: 'macbook-antona' },
@@ -537,10 +539,13 @@ markdown.questions.unshift({
     { value: 'scope4', label: 'Весь workspace: 4 проекта', desc: 'Добавит infra и проверку выкладки.' }
   ]
 });
-markdown.what = 'Задача 2 из 5: backend, api и web. Вопросы ждут ответа.';
-markdown.next = 'После ответов — дописать историю статусов, поднять endpoint и передать web на проверку.';
-markdown.job = { name: 'парсер Markdown', detail: 'backend · docs/exports/intents.md', elapsed: '2 мин 14 с', project: 'backend' };
-markdown.activeProject = 'backend';
+markdown.what = 'Состав проектов ещё не подтверждён. Три вопроса открывают план и распределение.';
+markdown.next = 'Подтвердить состав и распределить задачи.';
+markdown.job = null;
+markdown.runner = null;
+markdown.branch = null;
+markdown.activeTask = 0;
+markdown.activeProject = null;
 markdown.specSummary = 'Один Markdown-файл на интент и общий индекс. Backend пишет файл, api отдаёт контракт, web показывает кнопку и прогресс.';
 markdown.messages[0].text = 'Понял. Предлагаю распределить работу по backend, api и web. Уточнил три решения, чтобы не переделывать выгрузку.';
 
@@ -572,26 +577,45 @@ const JOURNAL = [
 ];
 
 const TIMEZONES = ['Europe/Moscow', 'Europe/Lisbon', 'Europe/Berlin', 'Europe/Belgrade', 'Asia/Tbilisi', 'Asia/Yerevan', 'Asia/Almaty', 'Asia/Tokyo', 'America/New_York', 'America/Los_Angeles', 'UTC'];
+const ROLE_META = {
+  owner: { label: 'Владелец', short: 'владелец', canManage: true },
+  editor: { label: 'Редактор', short: 'редактор', canManage: false },
+  viewer: { label: 'Наблюдатель', short: 'наблюдатель', canManage: false },
+  admin: { label: 'Администратор', short: 'администратор', canManage: false },
+  nonmember: { label: 'Не участник', short: 'не участник', canManage: false }
+};
+const roleLabel = () => (ROLE_META[state.role] || ROLE_META.owner).label;
+const canManageWorkspace = () => state.role === 'owner';
 
 /* ---------- State ---------- */
 const URLQ = new URLSearchParams(location.search);
 const state = {
   frame: ['desktop', 'tablet', 'phone'].includes(URLQ.get('frame')) ? URLQ.get('frame') : 'desktop',
   theme: URLQ.get('theme') === 'light' ? 'light' : 'dark',
-  viewer: URLQ.get('viewer') === '1',
-  scenario: 'normal',
+  role: ['owner', 'editor', 'viewer', 'admin', 'nonmember'].includes(URLQ.get('role')) ? URLQ.get('role') : (URLQ.get('viewer') === '1' ? 'viewer' : 'owner'),
+  viewer: ['viewer', 'nonmember'].includes(URLQ.get('role')) || URLQ.get('viewer') === '1',
+  scenario: ['empty', 'error', 'offline'].includes(URLQ.get('scenario')) ? URLQ.get('scenario') : 'normal',
+  surfaceState: ['loading', 'empty', 'error', 'offline', 'stale', 'readonly', 'success'].includes(URLQ.get('state')) ? URLQ.get('state') : null,
+  surfaceStateOverride: null,
   workspace: URLQ.get('workspace') === 'design' ? 'design' : 'platform',
   project: 'backend',
   projectFilter: 'all',
+  projectsQuery: '',
+  projectsFilter: 'all',
+  projectRunnerPolicy: 'auto',
   workFilter: 'all',
   workSearch: '',
   createText: '',
   createPriority: 'normal',
-  createScope: 'all',
+  createScope: 'auto',
   createError: null,
   connectProject: null,
   inviteRole: 'Редактор',
   memberRoleDraft: 'Редактор',
+  priorityTarget: null,
+  priorityPos: null,
+  memoryIndex: 0,
+  journalFilter: 'all',
   layoutAudit: null,
   scrollPositions: {},
   currentKey: null,
@@ -661,7 +685,9 @@ const workspaceRunners = (key = state.workspace) => state.runnerData.filter(r =>
 const projectHasRunner = (projectKey) => state.runnerData.some(r => r.project === projectKey);
 const projectHasOnlineRunner = (projectKey) => state.runnerData.some(r => r.project === projectKey && r.status !== 'offline');
 const intentProjects = it => (it && it.projects && it.projects.length ? it.projects : [it.project]).filter(Boolean);
+const scopeIsConfirmed = it => !!it && it.scopeConfirmed !== false;
 const scopeChips = (it, max = 3) => {
+  if (!scopeIsConfirmed(it)) return `<span class="chip"><span class="avatar avatar--mint avatar--sm" aria-hidden="true">${icon('agents')}</span>Ассистент определит</span>`;
   const projects = intentProjects(it);
   const shown = projects.slice(0, max);
   return shown.map(k => `<span class="project-chip">${projectAvatar(k, 'avatar--sm')}<span>${esc(getProject(k).name)}</span></span>`).join('') +
@@ -674,7 +700,7 @@ const workspaceChipText = () => {
 };
 const projectFilterText = () => {
   const n = workspaceProjects().length;
-  return state.projectFilter === 'all' ? `Все проекты (${n})` : getProject(state.projectFilter).name;
+  return state.projectFilter === 'all' ? 'Все' : getProject(state.projectFilter).name;
 };
 const getIntent = id => state.intents.find(i => i.id === id);
 const getRunner = id => state.runnerData.find(r => r.id === id);
@@ -713,21 +739,39 @@ const statusWord = (tone, word) => `<span class="status status--${tone}">${dot(t
 const priorityMeta = {
   low: { label: 'Низкий' }, normal: { label: 'Обычный' }, high: { label: 'Высокий' }, urgent: { label: 'Срочный' }
 };
-const priorityBars = { low: 1, normal: 2, high: 3, urgent: 4 };
+const priorityLevels = ['urgent', 'high', 'normal', 'low'];
+const priorityConsequences = {
+  urgent: 'Вперёд всей очереди',
+  high: 'Раньше обычных',
+  normal: 'В порядке очереди',
+  low: 'После обычных'
+};
 const priorityWord = p => (priorityMeta[p] ? priorityMeta[p].label : 'Обычный');
+const priorityGlyph = p => {
+  if (p === 'urgent') return `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10l5-5 5 5"/><path d="M5 15l5-5 5 5"/></svg>`;
+  if (p === 'high') return `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 13l5-5 5 5"/></svg>`;
+  if (p === 'low') return `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7l5 5 5-5"/></svg>`;
+  return `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8.5h10"/><path d="M5 12.5h10"/></svg>`;
+};
 const priorityIcon = (p, cls = '') => {
-  const level = priorityBars[p] || 2;
   const label = priorityWord(p);
-  return `<span class="priority-icon priority-icon--${p} ${cls}" role="img" aria-label="Приоритет: ${label}" title="Приоритет: ${label}">${[1, 2, 3, 4].map(i => `<i class="${i <= level ? 'is-on' : ''}"></i>`).join('')}</span>`;
+  return `<span class="priority-icon priority-icon--${p} ${cls}" role="img" aria-label="Приоритет: ${label}" title="Приоритет: ${label}">${priorityGlyph(p)}</span>`;
 };
 const priorityMark = (p) => priorityIcon(p, 'priority-icon--inline');
-const priorityControlFor = (value, action, intentId = '') => {
-  if (state.viewer) return `<span class="caption">Приоритет: ${esc(priorityWord(value))}</span>`;
-  return `<div class="priority-control priority-control--icons" role="group" aria-label="Приоритет">${Object.keys(priorityBars).map(k =>
-    `<button type="button" class="priority-seg" data-action="${action}" ${intentId ? `data-intent="${esc(intentId)}"` : ''} data-priority="${k}" aria-pressed="${value === k}" aria-label="Приоритет: ${esc(priorityWord(k))}" title="Приоритет: ${esc(priorityWord(k))}">${priorityIcon(k)}</button>`).join('')}</div>`;
+const priorityTriggerOpen = (kind, id) => (state.pop === 'priority' || state.sheet === 'priority') && state.priorityTarget && state.priorityTarget.kind === kind && (kind === 'create' || state.priorityTarget.id === id);
+const priorityTooltip = p => `Приоритет: ${priorityWord(p)}. Нажмите, чтобы изменить.`;
+const priorityChip = (value, action = 'open-priority', intentId = '', kind = 'intent') => {
+  const label = priorityWord(value);
+  const attrs = `${intentId ? ` data-intent="${esc(intentId)}"` : ''} data-priority-trigger="${esc(kind === 'create' ? 'create' : intentId)}"`;
+  if (state.viewer) return `<span class="priority-chip priority-chip--static" title="${esc(priorityTooltip(value))}">${priorityIcon(value)}<span class="priority-chip__word">${esc(label)}</span></span>`;
+  return `<button class="priority-chip" type="button" data-action="${action}"${attrs} aria-haspopup="menu" aria-expanded="${priorityTriggerOpen(kind, intentId)}" aria-label="${esc(priorityTooltip(value))}" title="${esc(priorityTooltip(value))}">${priorityIcon(value)}<span class="priority-chip__word">${esc(label)}</span>${icon('chevronDown')}</button>`;
 };
-const priorityControl = (it) => priorityControlFor(it.priority, 'set-priority', it.id);
-const priorityControlCreate = () => priorityControlFor(state.createPriority, 'set-create-priority');
+const priorityHit = (it) => {
+  if (state.viewer) return `<span class="priority-hit priority-hit--static" title="${esc(priorityTooltip(it.priority))}">${priorityIcon(it.priority)}</span>`;
+  return `<button class="priority-hit" type="button" data-action="open-priority" data-intent="${esc(it.id)}" data-priority-trigger="${esc(it.id)}" aria-haspopup="menu" aria-expanded="${priorityTriggerOpen('intent', it.id)}" aria-label="${esc(priorityTooltip(it.priority))}" title="${esc(priorityTooltip(it.priority))}">${priorityIcon(it.priority)}</button>`;
+};
+const priorityControl = (it) => priorityChip(it.priority, 'open-priority', it.id, 'intent');
+const priorityControlCreate = () => priorityChip(state.createPriority, 'open-create-priority', '', 'create');
 const projectChip = (key, cls = '') => {
   const p = getProject(key);
   return `<span class="chip ${cls}">${projectAvatar(key)}${esc(p.name)}</span>`;
@@ -757,7 +801,7 @@ function activeAttention() {
   if (state.scenario === 'empty') return [];
   const items = [];
   workspaceIntents().forEach(it => {
-    const scope = intentProjects(it).map(k => getProject(k).name).join(', ');
+    const scope = scopeIsConfirmed(it) ? intentProjects(it).map(k => getProject(k).name).join(', ') : 'проекты определит ассистент';
     if (it.status === 'waiting') items.push({ id: 'questions:' + it.id, kind: 'questions', tone: 'warning', icon: 'message', label: 'Нужен ответ', title: `${it.questions.length} ${plural(it.questions.length, 'вопрос', 'вопроса', 'вопросов')} ${plural(it.questions.length, 'ждёт', 'ждут', 'ждут')} ответа`, intent: it, meta: `${getWorkspace(it.workspace).name} · ${scope} · ${it.title}`, age: it.statusAge });
     if (it.status === 'acceptance') items.push({ id: 'acceptance:' + it.id, kind: 'acceptance', tone: 'info', icon: 'checkCircle', label: 'Приёмка', title: 'Готова приёмка', intent: it, meta: `${getWorkspace(it.workspace).name} · ${scope} · ${it.title}`, age: it.statusAge });
     if (it.status === 'failed') items.push({ id: 'failed:' + it.id, kind: 'failed', tone: 'danger', icon: 'alert', label: 'Сбой', title: 'Проверка не прошла', intent: it, meta: `${getWorkspace(it.workspace).name} · ${scope} · ${it.title}`, age: it.statusAge });
@@ -853,6 +897,7 @@ function classify(path) {
     if (!isIntent) return { ...base, kind: 'work', active: 'work', root: true, title: 'Работа' };
     return { ...base, kind: 'intent', active: 'work', detail: true, intentId: parts[1], taskId: isTask ? parts[3] : null, title: 'Интент' };
   }
+  if (parts[0] === 'projects' && parts[1] === 'new') return { ...base, kind: 'project-new', active: 'projects', detail: true, title: 'Новый проект' };
   if (parts[0] === 'projects') {
     if (!parts[1]) return { ...base, kind: 'projects', active: 'projects', root: true, title: 'Проекты' };
     return { ...base, kind: 'project', active: 'projects', detail: true, projectKey: parts[1], section: parts[2] || 'overview', title: 'Проект' };
@@ -868,6 +913,9 @@ function classify(path) {
   if (parts[0] === 'agents') return { ...base, kind: 'agents', active: 'agents', root: true, title: 'Агенты' };
   if (parts[0] === 'cli') return { ...base, kind: 'cli', active: '', root: true, title: 'CLI' };
   if (parts[0] === 'login') return { ...base, kind: 'login', title: 'Вход' };
+  if (parts[0] === 'register') return { ...base, kind: 'register', title: 'Регистрация' };
+  if (parts[0] === 'auth-error') return { ...base, kind: 'auth-error', title: 'Ошибка входа' };
+  if (parts[0] === 'missing') return { ...base, kind: 'public-notfound', title: 'Страница не найдена' };
   return { ...base, kind: 'notfound', title: 'Не найдено' };
 }
 
@@ -946,25 +994,26 @@ function workspaceChip(cls = '') {
 
 function sidebar(active) {
   const w = getWorkspace(state.workspace);
-  const attention = activeAttention().length;
   const offline = workspaceRunners().filter(r => r.status === 'offline').length;
   const members = (state.members[w.key] || []).length;
   return `<nav class="sidebar" aria-label="Основная навигация">
     <a class="brand" href="#/work" aria-label="Intentra — на главную">${brandLockup()}</a>
-    <button class="workspace-trigger" type="button" data-action="open-workspace" aria-haspopup="dialog" aria-expanded="${state.pop === 'workspace'}" aria-label="${esc(workspaceChipText())}">
-      ${workspaceAvatar()}
-      <span class="workspace-trigger__meta"><span class="workspace-trigger__label">Пространство</span><span class="workspace-trigger__name">${esc(w.name)}</span><span class="workspace-trigger__sub">${w.projects.length} ${plural(w.projects.length, 'проект', 'проекта', 'проектов')} · ${esc(w.role)}</span></span>
-      <span class="project-trigger__chev">${icon('chevronDown')}</span>
-    </button>
     ${!state.viewer ? `<button class="btn btn--primary create-btn" type="button" data-action="focus-create" ${state.scenario === 'offline' ? 'disabled title="Ждёт сети"' : ''}>${icon('plus')}Новый интент</button>` : ''}
     <div class="sidebar__nav">
       ${NAV.map(n => `<a class="nav-item" href="${n.href}" ${active === n.id ? 'aria-current="page"' : ''}>${icon(n.icon, 'nav-item__icon')}<span class="nav-item__label">${n.label}</span>${navCount(n.id) ? `<span class="nav-item__count">${navCount(n.id) > 99 ? '99+' : navCount(n.id)}</span>` : ''}</a>`).join('')}
-      ${state.viewer ? '' : `<a class="nav-item" href="${NAV_ADMIN.href}" ${active === 'agents' ? 'aria-current="page"' : ''}>${icon(NAV_ADMIN.icon, 'nav-item__icon')}<span class="nav-item__label">${NAV_ADMIN.label}</span></a>`}
+      ${state.role === 'admin' ? `<a class="nav-item" href="${NAV_ADMIN.href}" ${active === 'agents' ? 'aria-current="page"' : ''}>${icon(NAV_ADMIN.icon, 'nav-item__icon')}<span class="nav-item__label">${NAV_ADMIN.label}</span></a>` : ''}
     </div>
-    <div class="sidebar__foot">
-      <div class="sidebar__foot-line">${dot('live', true)}<span>Живые обновления</span></div>
-      <div class="sidebar__foot-line"><span>${onlineRunners().length} из ${workspaceRunners().length} онлайн${offline ? ` · ${offline} офлайн` : ''}</span></div>
-      <div class="sidebar__demo">макет · демо-данные</div>
+    <div class="sidebar__bottom">
+      <button class="workspace-trigger sidebar__workspace" type="button" data-action="open-workspace" aria-haspopup="dialog" aria-expanded="${state.pop === 'workspace'}" aria-label="${esc(workspaceChipText())}">
+        ${workspaceAvatar()}
+        <span class="workspace-trigger__meta"><span class="workspace-trigger__name">Пространство: ${esc(w.name)}</span><span class="workspace-trigger__sub">${w.projects.length} ${plural(w.projects.length, 'проект', 'проекта', 'проектов')}</span></span>
+        <span class="project-trigger__chev">${icon('chevronDown')}</span>
+      </button>
+      <div class="sidebar__foot">
+        <div class="sidebar__foot-line">${dot('live', true)}<span>Живые обновления</span></div>
+        <div class="sidebar__foot-line"><span>${onlineRunners().length} из ${workspaceRunners().length} онлайн${offline ? ` · ${offline} офлайн` : ''}</span></div>
+        <div class="sidebar__demo">макет · демо-данные</div>
+      </div>
     </div>
   </nav>`;
 }
@@ -973,13 +1022,13 @@ function rail(active) {
   const w = getWorkspace(state.workspace);
   return `<nav class="rail" aria-label="Основная навигация">
     <a class="rail__logo" href="#/work" aria-label="Intentra — на главную">${brandMark('rail__logo-mark')}</a>
-    <button class="rail__item rail__project" type="button" data-action="open-workspace" aria-label="${esc(workspaceChipText())}" title="${esc(workspaceChipText())}" aria-expanded="${state.pop === 'workspace'}">${workspaceAvatar()}</button>
     <span class="rail__divider" aria-hidden="true"></span>
     ${!state.viewer ? `<button class="rail__create" type="button" data-action="focus-create" aria-label="Новый интент" ${state.scenario === 'offline' ? 'disabled title="Ждёт сети"' : ''}>${icon('plus')}</button>` : ''}
     <span class="rail__divider" aria-hidden="true"></span>
     ${NAV.filter(n => n.id !== 'settings' && n.id !== 'agents').map(n => `<a class="rail__item" href="${n.href}" ${active === n.id ? 'aria-current="page"' : ''} aria-label="${n.label}${navCount(n.id) ? `, ${navCount(n.id)} требуют внимания` : ''}">${icon(n.icon)}${navCount(n.id) ? `<span class="rail__item__badge">${navCount(n.id)}</span>` : ''}<span class="rail__tip" aria-hidden="true">${n.label}</span></a>`).join('')}
-    ${state.viewer ? '' : `<a class="rail__item" href="#/agents" ${active === 'agents' ? 'aria-current="page"' : ''} aria-label="Агенты" style="width:44px;height:44px">${icon('agents')}<span class="rail__tip" aria-hidden="true">Агенты</span></a>`}
+    ${state.role === 'admin' ? `<a class="rail__item" href="#/agents" ${active === 'agents' ? 'aria-current="page"' : ''} aria-label="Агенты" style="width:44px;height:44px">${icon('agents')}<span class="rail__tip" aria-hidden="true">Агенты</span></a>` : ''}
     <span class="rail__spacer"></span>
+    <button class="rail__item rail__project rail__workspace" type="button" data-action="open-workspace" aria-label="${esc(workspaceChipText())}" title="${esc(workspaceChipText())}" aria-haspopup="dialog" aria-expanded="${state.pop === 'workspace'}">${workspaceAvatar()}<span class="rail__tip" aria-hidden="true">${esc(w.name)}</span></button>
     <a class="rail__item rail__settings" href="#/settings" ${active === 'settings' ? 'aria-current="page"' : ''} aria-label="Настройки" style="width:44px;height:44px">${icon('settings')}<span class="rail__tip" aria-hidden="true">Настройки</span></a>
     <button class="rail__item" type="button" data-action="open-user" aria-label="Меню пользователя" style="width:44px;height:44px;margin-top:2px">${avatar('Антон Соколов', 'avatar--sm')}<span class="rail__tip" aria-hidden="true">Антон Соколов</span></button>
   </nav>`;
@@ -1011,7 +1060,6 @@ function topbar(route) {
   }
   return `<header class="topbar" role="banner">
     ${isPhone ? `<a class="topbar__brand" href="#/work" aria-label="Intentra — на главную">${brandMark('topbar__mark')}</a>` : ''}
-    ${state.frame === 'tablet' ? workspaceChip('workspace-chip--topbar') : ''}
     ${isPhone ? workspaceChip('workspace-chip--phone') : ''}
     <button class="search-trigger" type="button" data-action="open-palette" aria-label="Поиск или команда" aria-haspopup="dialog" aria-controls="commandPalette">
       ${icon('search')}<span class="search-trigger__label">Поиск или команда</span><span class="kbd" aria-hidden="true">⌘K</span>
@@ -1052,7 +1100,7 @@ function shellContent(route, params) {
     ${rail(route.active)}
     <div class="workspace">
       ${topbar(route)}
-      <main class="main" id="main" tabindex="-1">${screen(route, params)}</main>
+      <main class="main" id="main" tabindex="-1">${surfaceNotice(route)}${surfaceStateContent(route, params)}</main>
       ${sticky}
       ${showBottom ? bottomBar(route.active) : ''}
       ${route.kind === 'intent' && state.panel ? panelHTML(route) : ''}
@@ -1101,7 +1149,6 @@ function renderWork() {
     ${state.createError ? `<div class="field__error" role="alert">${esc(state.createError)}</div>` : ''}
     <div class="composer__meta">
       <button class="chip chip--button composer__scope" type="button" data-action="open-scope" aria-haspopup="dialog" aria-expanded="${state.pop === 'scope'}" aria-label="Проекты интента: ${esc(createScopeLabel())}">${createScopeAvatar()}<span>${esc(createScopeLabel())}</span>${icon('chevronDown')}</button>
-      <span class="composer__priority-label">Приоритет</span>
       ${priorityControlCreate()}
       ${offline ? `<span class="caption composer__offline">Создание подождёт сети — черновик сохранён.</span>` : ''}
       <button class="btn btn--primary composer__submit" type="submit" data-action="create-intent" ${offline || state.viewer ? 'disabled' : ''}>${icon('arrowRight')}Создать</button>
@@ -1138,7 +1185,7 @@ function renderWork() {
     <header class="work-head">
       <div class="work-head__context">
         <h1 tabindex="-1">Работа</h1>
-        <button class="workspace-header-chip" type="button" data-action="open-workspace" aria-haspopup="dialog" aria-expanded="${state.pop === 'workspace'}" aria-label="${esc(workspaceChipText())}">${workspaceAvatar('avatar--sm')}<span>${esc(workspaceChipText())}</span>${icon('chevronDown')}</button>
+        <span class="workspace-header-chip workspace-context-label">${workspaceAvatar('avatar--sm')}<span>${esc(workspaceChipText())}</span></span>
         <div class="work-head__status">${dot(q ? 'wait' : 'live', !q)}<span>${esc(statusText)}</span><span class="work-head__filter-line"><span class="list-row__sep" aria-hidden="true"></span>Проект: <button class="btn--link" type="button" data-action="open-project-filter" aria-haspopup="dialog">${esc(projectFilterText())}</button></span></div>
       </div>
       <div class="work-head__actions">
@@ -1224,15 +1271,16 @@ function needsCard(item) {
     <div class="needs-card__meta">${esc(item.meta || '')}</div>
     <div class="needs-card__foot">
       ${canAct ? action : `<span class="caption">${state.scenario === 'offline' ? 'Ждёт сети' : 'Только просмотр'}</span>`}
-      <span class="needs-card__age">${esc(item.age)}</span>
+      <span class="needs-card__age">${item.intent ? priorityIcon(item.intent.priority, 'priority-icon--inline') : ''}${esc(item.age)}</span>
     </div>
   </article>`;
 }
 
 function intentRow(it) {
   const projects = intentProjects(it);
+  const confirmed = scopeIsConfirmed(it);
   const m = statusMeta(it);
-  const scopeNames = projects.map(k => getProject(k).name).join(' ');
+  const scopeNames = confirmed ? projects.map(k => getProject(k).name).join(' ') : 'ассистент определит';
   const search = [it.title, it.author, scopeNames, getWorkspace(it.workspace).name, m.label, stageName(it), it.code].join(' ').toLowerCase();
   const offline = state.scenario === 'offline';
   const inline = !state.viewer ? (
@@ -1241,7 +1289,7 @@ function intentRow(it) {
     it.status === 'paused' ? `<button class="icon-btn" type="button" data-action="resume" data-intent="${esc(it.id)}" aria-label="Продолжить: ${esc(it.title)}" title="Продолжить">${icon('play')}</button>` :
     it.status === 'acceptance' ? `<a class="btn btn--secondary btn--sm" href="#/intents/${esc(it.id)}?panel=acceptance" ${offline ? 'aria-disabled="true" tabindex="-1"' : ''}>Открыть</a>` : ''
   ) : '';
-  return `<div class="intent-row" data-intent-row data-bucket="${bucketOf(it)}" data-projects="${esc(projects.join(' '))}" data-search="${esc(search)}">
+  return `<div class="intent-row" data-intent-row data-bucket="${bucketOf(it)}" data-projects="${esc(confirmed ? projects.join(' ') : '')}" data-search="${esc(search)}">
     <div class="intent-row__state">${statusDot(it)}<span>${esc(rowStatusLabel(it))}</span></div>
     <div class="intent-row__main">
       <div class="intent-row__title"><a href="#/intents/${esc(it.id)}" title="${esc(it.title)}">${esc(it.title)}</a><span class="intent-row__author">${esc(it.author)}</span></div>
@@ -1253,7 +1301,7 @@ function intentRow(it) {
       </div>
     </div>
     <div class="intent-row__end">
-      ${priorityMark(it.priority)}
+      ${priorityHit(it)}
       <span class="intent-row__time" title="Время в текущем состоянии">${esc(it.statusAge)}</span>
       ${inline}
     </div>
@@ -1376,8 +1424,8 @@ function renderIntent(route) {
             <span class="intent-meta__group"><span>${esc(it.author)} · ${esc(it.created)}</span></span>
             <span class="intent-meta__group participants">${participants.map(n => avatar(n, 'avatar--sm')).join('')}<span class="caption">+2</span></span>
           </div>
-          <div class="intent-scope"><span class="intent-scope__label">Проекты</span>${scope.length ? scopeChips(it, 9) : `<span class="chip"><span class="avatar avatar--mint avatar--sm" aria-hidden="true">${icon('agents')}</span>Ассистент определит</span>`}</div>
-          <div class="intent-priority"><span class="intent-priority__label">Приоритет</span>${priorityControl(it)}${it.status === 'failed' ? `<span class="tag tag--danger">попытка ${esc(it.failure ? it.failure.attempt : '2 из 3')}</span>` : ''}</div>
+          <div class="intent-scope"><span class="intent-scope__label">Проекты</span>${scopeIsConfirmed(it) ? scopeChips(it, 9) : `<span class="scope-pending">${icon('agents')}определит ассистент</span>`}</div>
+          <div class="intent-priority">${priorityControl(it)}${it.status === 'failed' ? `<span class="tag tag--danger">попытка ${esc(it.failure ? it.failure.attempt : '2 из 3')}</span>` : ''}</div>
         </div>
         <div class="intent-actions">${intentActions(it)}</div>
       </div>
@@ -1399,10 +1447,10 @@ function timelineHTML(it, route) {
   if (it.messages && it.messages.length) {
     parts.push(it.status === 'draft' ? conversationCard(it) : conversationCollapsed(it));
   }
-  if (it.plan.length) parts.push(planCard(it));
-  if (['working', 'queued', 'failed', 'paused', 'acceptance', 'accepted'].includes(it.status)) parts.push(executionCard(it));
-  if (it.checks.length && it.status !== 'queued') parts.push(checksCard(it));
-  if (['acceptance', 'accepted'].includes(it.status)) parts.push(acceptanceCard(it));
+  if (scopeIsConfirmed(it) && it.plan.length) parts.push(planCard(it));
+  if (scopeIsConfirmed(it) && ['working', 'queued', 'failed', 'paused', 'acceptance', 'accepted'].includes(it.status)) parts.push(executionCard(it));
+  if (scopeIsConfirmed(it) && it.checks.length && it.status !== 'queued') parts.push(checksCard(it));
+  if (scopeIsConfirmed(it) && ['acceptance', 'accepted'].includes(it.status)) parts.push(acceptanceCard(it));
   parts.push(composerCard(it));
   return parts.join('');
 }
@@ -1414,6 +1462,7 @@ function statementCard(it) {
     <p class="tl-statement">${esc(it.statement)}</p>
     <div class="tl-statement__meta">
       ${avatar(it.author, 'avatar--sm')}<span>${esc(it.author)}</span><span class="list-row__sep" aria-hidden="true"></span>
+      ${priorityIcon(it.priority, 'priority-icon--inline')}<span class="list-row__sep" aria-hidden="true"></span>
       <span class="workspace-inline">${esc(workspace.name)}</span><span class="list-row__sep" aria-hidden="true"></span>
       <span>${esc(intentProjects(it).length)} ${plural(intentProjects(it).length, 'проект', 'проекта', 'проектов')}</span><span class="list-row__sep" aria-hidden="true"></span>
       <span>создан ${esc(it.created)}</span>
@@ -1688,6 +1737,7 @@ function composerCard(it) {
 
 function nowCard(it) {
   const workspace = getWorkspace(it.workspace);
+  const confirmed = scopeIsConfirmed(it);
   const activeKey = it.activeProject || intentProjects(it)[0];
   const activeProject = getProject(activeKey);
   const runner = it.runner ? getRunner(it.runner) : null;
@@ -1695,10 +1745,10 @@ function nowCard(it) {
   const queue = it.queue;
   const links = [
     { id: 'spec', label: 'Спецификация', icon: 'file', enabled: !!it.specSummary },
-    { id: 'plan', label: 'План', icon: 'layers', enabled: it.plan.length > 0 },
-    { id: 'execution', label: 'Исполнение', icon: 'play', enabled: ['working', 'queued', 'failed', 'paused', 'acceptance', 'accepted'].includes(it.status) },
-    { id: 'checks', label: 'Проверки', icon: 'shield', enabled: it.checks.length > 0 },
-    { id: 'acceptance', label: 'Приёмка', icon: 'checkCircle', enabled: ['acceptance', 'accepted'].includes(it.status) }
+    { id: 'plan', label: 'План', icon: 'layers', enabled: confirmed && it.plan.length > 0 },
+    { id: 'execution', label: 'Исполнение', icon: 'play', enabled: confirmed && ['working', 'queued', 'failed', 'paused', 'acceptance', 'accepted'].includes(it.status) },
+    { id: 'checks', label: 'Проверки', icon: 'shield', enabled: confirmed && it.checks.length > 0 },
+    { id: 'acceptance', label: 'Приёмка', icon: 'checkCircle', enabled: confirmed && ['acceptance', 'accepted'].includes(it.status) }
   ];
   const nextText = it.status === 'waiting' ? 'После ответов — распределить оставшиеся задачи по проектам и передать на проверку.' : it.next;
   return `<section class="now-card">
@@ -1709,12 +1759,12 @@ function nowCard(it) {
     <div class="now-card__details">
       <div class="now-meta">
         <div class="now-meta__row"><span class="now-meta__label">Пространство</span><span class="now-meta__value">${esc(workspace.name)} · ${workspace.projects.length} ${plural(workspace.projects.length, 'проект', 'проекта', 'проектов')}</span></div>
-        <div class="now-meta__row"><span class="now-meta__label">Активный проект</span><span class="now-meta__value">${esc(activeProject.name)}</span></div>
-        <div class="now-meta__row"><span class="now-meta__label">Раннер</span><span class="now-meta__value">${runner ? `${esc(runner.name)} · ${runner.status === 'building' ? 'собирает' : runner.status === 'idle' ? 'простаивает' : 'офлайн'}` : 'не занят'}</span></div>
+        <div class="now-meta__row"><span class="now-meta__label">Активный проект</span><span class="now-meta__value">${confirmed ? esc(activeProject.name) : 'определит ассистент'}</span></div>
+        <div class="now-meta__row"><span class="now-meta__label">Раннер</span><span class="now-meta__value">${confirmed && runner ? `${esc(runner.name)} · ${runner.status === 'building' ? 'собирает' : runner.status === 'idle' ? 'простаивает' : 'офлайн'}` : 'не занят'}</span></div>
         <div class="now-meta__row"><span class="now-meta__label">Очередь</span><span class="now-meta__value">${queue ? `позиция ${queue.pos} · ${esc(queue.wait)}` : 'не ждёт'}</span></div>
       </div>
       ${queue ? `<div class="now-queue">Ждёт свободный слот сборки. <strong>${esc(queue.wait)}</strong> · ${esc(queue.reason)}.</div>` : ''}
-      ${runnerNeededBlock(it)}
+      ${confirmed ? runnerNeededBlock(it) : ''}
       ${['waiting', 'queued'].includes(it.status) ? `<div class="now-promise">${icon('shield')}<span>Ответы и запуск идут вне очереди: слоты под них зарезервированы на каждом раннере.</span></div>` : ''}
     </div>
     ${primary ? `<div class="now-action"><button class="btn btn--primary btn--block" type="button" data-action="${primary.action}" data-intent="${esc(it.id)}">${icon(primary.icon)}${esc(primary.label)}</button></div>` : ''}
@@ -1734,7 +1784,8 @@ function panelHTML(route) {
   const titles = { spec: 'Спецификация', plan: 'План', execution: task ? `Задача ${task.id}` : 'Исполнение', checks: 'Проверки', acceptance: 'Приёмка' };
   const title = titles[panel] || 'Детали';
   const workspace = getWorkspace(it.workspace);
-  const scope = intentProjects(it).map(k => getProject(k).name).join(', ');
+  const scope = scopeIsConfirmed(it) ? intentProjects(it).map(k => getProject(k).name).join(', ') : 'проекты определит ассистент';
+  const pendingScope = !scopeIsConfirmed(it) && ['plan', 'execution', 'checks', 'acceptance'].includes(panel);
   return `<div class="panel" role="region" aria-label="${esc(title)}">
     <div class="panel__scrim" data-action="close-panel"></div>
     <section class="panel__surface">
@@ -1744,9 +1795,19 @@ function panelHTML(route) {
         <span class="grow"></span>
         ${panel === 'execution' && task ? `<a class="btn btn--ghost btn--sm" href="#/intents/${esc(it.id)}?panel=execution">К исполнению</a>` : ''}
       </div>
-      <div class="panel__body">${panelBody(it, panel, task)}</div>
+      <div class="panel__body">${pendingScope ? pendingScopePanel(it, title) : panelBody(it, panel, task)}</div>
     </section>
   </div>`;
+}
+
+function pendingScopePanel(it, title) {
+  return `<h2 class="panel__h2" id="panelTitle" tabindex="-1">${esc(title)}</h2>
+    <p class="panel__lede">Состав проектов ещё не подтверждён. Ассистент предложил набор, человек подтверждает его первым вопросом. План, исполнение и проверки появятся после этого.</p>
+    <div class="card card--quiet" style="padding:16px;margin-top:12px">
+      <div class="caption" style="margin-bottom:8px">Предварительный набор</div>
+      <div class="row" style="flex-wrap:wrap">${scopeChips(it, 9)}</div>
+      <div class="runner-needed" style="margin-top:12px">${icon('message')}<span>Подтвердите состав в вопросе «Какие проекты затронуть?».</span><a class="btn btn--primary btn--sm" href="#/intents/${esc(it.id)}?q=q3">К вопросу</a></div>
+    </div>`;
 }
 
 function panelBody(it, panel, task) {
@@ -1926,6 +1987,49 @@ function acceptancePanel(it) {
 /* __INTENT_END__ */
 
 
+function surfaceTitle(route) {
+  const map = {
+    work: 'Работа', intent: 'Интент', projects: 'Проекты', 'project-new': 'Новый проект', project: 'Проект', runners: 'Раннеры',
+    memory: 'Память', notifications: 'Журнал', settings: 'Настройки', agents: 'Агенты', workspace: 'Пространство', cli: 'CLI'
+  };
+  return map[route.kind] || 'Раздел';
+}
+function surfaceNotice(route) {
+  const st = state.surfaceState;
+  if (!st || !['offline', 'stale', 'success', 'readonly'].includes(st)) return '';
+  const copy = {
+    offline: ['Нет связи', 'Показаны последние данные. Создание и ответы ждут сети; черновики сохранены.', 'warning', 'info'],
+    stale: ['Данные могли устареть', 'Последнее обновление было больше 5 минут назад. Проверьте соединение с раннером.', 'info', 'clock'],
+    success: ['Готово', 'Изменения сохранены. Следующий шаг уже доступен.', 'success', 'checkCircle'],
+    readonly: ['Только просмотр', 'Действия недоступны для роли наблюдателя. Данные остаются доступными.', 'info', 'eye']
+  }[st];
+  return `<div class="surface-notice surface-notice--${copy[2]}" role="status">${icon(copy[3], 'surface-notice__icon')}<div><div class="surface-notice__title">${copy[0]}</div><div class="surface-notice__text">${copy[1]}</div></div>${st === 'offline' ? `<button class="btn btn--secondary btn--sm" type="button" data-action="retry-load">Повторить</button>` : ''}</div>`;
+}
+function surfaceStateContent(route, params) {
+  if (state.surfaceState === 'loading') return loadingScreen(route);
+  if (state.surfaceState === 'error') return surfaceErrorScreen(route);
+  if (state.surfaceState === 'empty' && !['work', 'intent'].includes(route.kind)) return surfaceEmptyScreen(route);
+  return screen(route, params);
+}
+function loadingScreen(route) {
+  return `<div class="page"><header class="page-head"><div class="page-head__text"><div class="page-head__eyebrow">Загрузка · ${esc(surfaceTitle(route))}</div><div class="skeleton skeleton--title"></div><div class="skeleton skeleton--sub"></div></div></header><div class="skeleton-grid">${[1,2,3,4,5].map(i => `<div class="skeleton-card"><div class="skeleton skeleton--line"></div><div class="skeleton skeleton--line skeleton--short"></div><div class="skeleton skeleton--line skeleton--tiny"></div></div>`).join('')}</div></div>`;
+}
+function surfaceErrorScreen(route) {
+  return `<div class="page"><header class="page-head"><div class="page-head__text"><div class="page-head__eyebrow">${esc(surfaceTitle(route))}</div><h1 tabindex="-1">Не удалось загрузить</h1><p class="page-head__sub">Данные не потеряны. Повторите запрос или вернитесь к работе.</p></div></header><div class="card"><div class="empty"><span class="empty__mark">${icon('alert')}</span><div class="empty__title">Связь с центром прервалась</div><p class="empty__text">Экран ${esc(surfaceTitle(route).toLowerCase())} не получил ответ. Попробуйте ещё раз.</p><div class="empty__actions"><button class="btn btn--primary" type="button" data-action="retry-load">${icon('refresh')}Повторить</button><a class="btn btn--secondary" href="#/work">К работе</a></div><div class="caption" style="margin-top:14px">Код ошибки: <span class="mono">SYNC-502</span></div></div></div></div>`;
+}
+function surfaceEmptyScreen(route) {
+  const map = {
+    projects: ['Проектов пока нет', 'Создайте первый репозиторий и привяжите раннер.', 'open-project-create', 'Создать проект'],
+    runners: ['Раннеров пока нет', 'Подключите машину, чтобы принимать задачи.', 'open-connect', 'Подключить раннер'],
+    memory: ['Память пока пуста', 'Решения и правила появятся после первого интента.', 'focus-create', 'Создать интент'],
+    notifications: ['Журнал пуст', 'Решённые и прочитанные уведомления появятся здесь.', 'focus-create', 'К работе'],
+    agents: ['Агентов пока нет', 'Создайте агента и опишите его навыки.', 'open-agent-new', 'Создать агента'],
+    workspace: ['Пространство пустое', 'Добавьте проект и пригласите участников.', 'open-project-create', 'Создать проект']
+  };
+  const item = map[route.kind] || ['Пока пусто', 'Здесь появятся данные, когда они будут готовы.', 'retry-load', 'Обновить'];
+  return `<div class="page"><header class="page-head"><div class="page-head__text"><div class="page-head__eyebrow">${esc(surfaceTitle(route))} · пусто</div><h1 tabindex="-1">${esc(item[0])}</h1><p class="page-head__sub">${esc(item[1])}</p></div></header><div class="card"><div class="empty"><span class="empty__mark">${icon('inbox')}</span><div class="empty__actions"><button class="btn btn--primary" type="button" data-action="${item[2]}">${icon('plus')}${esc(item[3])}</button></div></div></div></div>`;
+}
+
 /* ---------- Screen dispatcher ---------- */
 function screen(route, params) {
   switch (route.kind) {
@@ -1934,6 +2038,7 @@ function screen(route, params) {
     case 'projects': return renderProjects();
     case 'workspace': return renderWorkspace();
     case 'project': return renderProject(route);
+    case 'project-new': return renderProjectCreate();
     case 'runners': return renderRunners();
     case 'memory': return renderMemory();
     case 'notifications': return renderJournal();
@@ -1951,6 +2056,22 @@ function notFoundScreen() {
     <p class="empty__text">Возможно, ссылка устарела. Работа и интенты — по адресу «Работа».</p>
     <div class="empty__actions"><a class="btn btn--primary" href="#/work">К работе</a></div>
   </div></div>`;
+}
+
+/* ---------- Access ---------- */
+function nonmemberScreen() {
+  const w = getWorkspace(state.workspace);
+  return `<div class="public public--access">
+    <header class="public__header public__wrap"><a class="brand" href="#/">${brandLockup()}</a><div class="public__actions"><a class="btn btn--ghost" href="#/login">Другой аккаунт</a><a class="btn btn--primary" href="#/">На главную</a></div></header>
+    <main class="access-card public__wrap" aria-labelledby="accessTitle">
+      <span class="empty__mark">${icon('lock')}</span>
+      <div class="page-head__eyebrow">Доступ · ${esc(w.name)}</div>
+      <h1 id="accessTitle" tabindex="-1">Нет доступа к пространству</h1>
+      <p class="page-head__sub">Вы не участник пространства «${esc(w.name)}». Запросите доступ у владельца или войдите под другой учётной записью.</p>
+      <div class="access-card__actions"><button class="btn btn--primary" type="button" data-action="request-access">${icon('users')}Запросить доступ</button><a class="btn btn--secondary" href="#/login">Сменить аккаунт</a></div>
+      <div class="caption" style="margin-top:16px">В демо роль переключается в меню «Демо».</div>
+    </main>
+  </div>`;
 }
 
 /* ---------- Public: landing and login ---------- */
@@ -1971,7 +2092,7 @@ function landingScreen() {
         <div>
           <span class="hero__eyebrow">${dot('live', true)}Живая система для команд, которые доверяют агентам</span>
           <h1>Скажите, что нужно. Получите проверенный код.</h1>
-          <p class="hero__lead">Вы формулируете намерение. Команда агентов работает на вашей машине, спрашивает решения все сразу и заканчивает проверенным результатом.</p>
+          <p class="hero__lead">Вы формулируете намерение в пространстве. Ассистент сам определяет проекты, команда агентов работает на вашей машине и заканчивает проверенным результатом.</p>
           <div class="hero__cta">
             <a class="btn btn--primary btn--lg" href="#/login">Войти через Pocket ID ${icon('arrowRight')}</a>
             <a class="btn btn--secondary btn--lg" href="#/work">Посмотреть макет</a>
@@ -1986,7 +2107,7 @@ function landingScreen() {
           <div class="demo-head">${dot('wait')}<span class="demo-head__title">Выгрузка интентов в Markdown</span><span class="mono">INT-142</span></div>
           <div class="demo-body">
             <div class="demo-q">
-              <div class="demo-q__label">Нужен ответ · 1 из 2</div>
+              <div class="demo-q__label">Нужен ответ · 1 из 3</div>
               <div class="demo-q__title">Куда сохранять экспорт Markdown?</div>
               <div class="demo-opt demo-opt--sel"><span class="demo-opt__radio"></span><span class="grow">В папку проекта</span><span class="tag tag--accent">Рекомендация</span></div>
               <div class="demo-opt"><span class="demo-opt__radio"></span><span class="grow">Скачивать файлом</span></div>
@@ -2001,7 +2122,7 @@ function landingScreen() {
       </section>
 
       <section class="public-section" id="how">
-        <div class="public-section__head"><h2>Один объект, четыре действия</h2><p class="public-section__lead">Интент живёт на одном экране: обсуждение, вопросы, план, исполнение и приёмка. Уведомление — указатель на решение, а не второй инбокс.</p></div>
+        <div class="public-section__head"><h2>Один объект, четыре действия</h2><p class="public-section__lead">Интент живёт на одном экране: обсуждение, вопросы, подтверждение состава проектов, план, исполнение и приёмка. Уведомление — указатель на решение, а не второй инбокс.</p></div>
         <div class="steps">
           <div class="step"><div class="step__num">01</div><div class="step__title">Сформулируйте намерение</div><div class="step__text">Одна фраза. Ассистент уточнит рамку и соберёт критерии приёмки.</div></div>
           <div class="step"><div class="step__num">02</div><div class="step__title">Ответьте на решения</div><div class="step__text">Все вопросы — в одной карточке. Рекомендация отмечена, решение остаётся за вами.</div></div>
@@ -2043,6 +2164,7 @@ function loginScreen() {
       <div class="login-card__actions">
         <button class="btn btn--primary btn--lg btn--block" type="button" data-action="demo-login">${icon('login' in ICONS ? 'login' : 'arrowRight')}Перейти в Pocket ID</button>
         <a class="btn btn--ghost btn--block" href="#/work">Открыть демо без входа</a>
+        <a class="btn btn--ghost btn--block" href="#/register">Создать пространство</a>
       </div>
       <div class="login-card__note">В демо-макете вход сразу открывает «Работу». В продукте после входа вернётесь на исходный адрес.</div>
     </div>
@@ -2062,31 +2184,72 @@ function projectStats(key) {
 }
 function renderProjects() {
   const w = getWorkspace(state.workspace);
-  return `<div class="page">
+  const owner = canManageWorkspace();
+  const all = workspaceProjects();
+  const q = state.projectsQuery.trim().toLowerCase();
+  const shown = all.filter(p => {
+    const st = projectStats(p.key);
+    const runner = state.runnerData.find(r => r.project === p.key);
+    const matchQ = !q || [p.name, p.key, p.repo, p.description].join(' ').toLowerCase().includes(q);
+    const matchF = state.projectsFilter === 'all' || (state.projectsFilter === 'attention' && (!runner || runner.status === 'offline')) || (state.projectsFilter === 'healthy' && runner && runner.status !== 'offline');
+    return matchQ && matchF;
+  });
+  return `<div class="page page--projects">
     <header class="page-head">
-      <div class="page-head__text"><div class="page-head__eyebrow">Пространство: ${esc(w.name)} · ${w.projects.length} ${plural(w.projects.length, 'проект', 'проекта', 'проектов')}</div><h1 tabindex="-1">Проекты</h1><p class="page-head__sub">Репозитории пространства. Один проект наследует доступ пространства и привязывает свой раннер.</p></div>
-      <div class="page-head__actions"><button class="btn btn--secondary" type="button" data-action="open-workspace">${icon('layers')}Сменить пространство</button></div>
+      <div class="page-head__text"><div class="page-head__eyebrow">Пространство: ${esc(w.name)} · ${all.length} ${plural(all.length, 'проект', 'проекта', 'проектов')} · ${esc(roleLabel())}</div><h1 tabindex="-1">Проекты</h1><p class="page-head__sub">Репозитории пространства. Один проект наследует доступ и привязывает свой раннер.</p></div>
+      <div class="page-head__actions">${owner ? `<button class="btn btn--primary" type="button" data-action="open-project-create">${icon('plus')}Создать проект</button>` : ''}</div>
     </header>
+    <div class="filters project-filters">
+      <div class="segmented" role="group" aria-label="Фильтр проектов">
+        ${[['all','Все'],['attention','Нужен раннер'],['healthy','С раннером']].map(([id,label]) => `<button type="button" data-action="set-projects-filter" data-filter="${id}" aria-pressed="${state.projectsFilter === id}">${label}<span class="segmented__count">${id === 'all' ? all.length : all.filter(p => { const r = state.runnerData.find(x => x.project === p.key); return id === 'attention' ? (!r || r.status === 'offline') : (r && r.status !== 'offline'); }).length}</span></button>`).join('')}
+      </div>
+      <div class="filters__search">${icon('search')}<input class="input" id="projectsSearch" type="search" placeholder="Найти проект или репозиторий" aria-label="Найти проект" value="${esc(state.projectsQuery)}" data-projects-search></div>
+      <span class="filters__count">${shown.length} из ${all.length}</span>
+    </div>
     <div class="project-list">
-      ${workspaceProjects().map(p => {
-        const s = projectStats(p.key);
+      ${shown.map(p => {
+        const st = projectStats(p.key);
         const runner = state.runnerData.find(r => r.project === p.key);
-        const runnerText = !runner ? '0 раннеров · нужен раннер' : `${s.runners} ${plural(s.runners, 'раннер', 'раннера', 'раннеров')}${runner.status === 'offline' ? ' · офлайн' : ''}`;
+        const stateText = !runner ? 'Нужен раннер' : runner.status === 'offline' ? 'Раннер офлайн' : runner.status === 'building' ? 'Идёт сборка' : 'Готов';
+        const tone = !runner ? 'warning' : runner.status === 'offline' ? 'danger' : runner.status === 'building' ? 'live' : 'success';
         return `<a class="project-row" href="#/projects/${p.key}">
           ${projectAvatar(p.key, 'avatar--lg')}
           <div class="project-row__body">
-            <div class="project-row__name">${esc(p.name)}<span class="project-key">${esc(p.key)}</span></div>
-            <div class="project-row__meta"><span class="mono">${esc(p.repo)}</span><span class="list-row__sep" aria-hidden="true"></span><span>${esc(p.branch)}</span><span class="list-row__sep" aria-hidden="true"></span><span>${esc(runnerText)}</span><span class="list-row__sep" aria-hidden="true"></span><span>${s.active} в работе</span><span class="list-row__sep" aria-hidden="true"></span><span>${esc(p.updated)}</span></div>
+            <div class="project-row__name">${esc(p.name)}<span class="project-key">${esc(p.key)}</span><span class="project-health">${dot(tone)}${esc(stateText)}</span></div>
+            <div class="project-row__meta"><span class="mono">${esc(p.repo)}</span><span class="list-row__sep" aria-hidden="true"></span><span>${esc(p.branch)}</span><span class="list-row__sep" aria-hidden="true"></span><span>${st.active} в работе</span><span class="list-row__sep" aria-hidden="true"></span><span>${esc(p.updated)}</span></div>
           </div>
-          <div class="project-row__end"><span class="chip">${esc(w.role)}</span><span class="list-row__chev">${icon('chevronRight')}</span></div>
+          <div class="project-row__end"><span class="chip">${esc(roleLabel())}</span><span class="list-row__chev">${icon('chevronRight')}</span></div>
         </a>`;
-      }).join('')}
+      }).join('') || `<div class="empty empty--compact"><span class="empty__mark">${icon('projects')}</span><div class="empty__title">${all.length ? 'Ничего не нашлось' : 'Проектов пока нет'}</div><p class="empty__text">${all.length ? 'Измените запрос или фильтр.' : 'Создайте первый репозиторий и привяжите раннер.'}</p>${owner && !all.length ? `<button class="btn btn--primary btn--sm" type="button" data-action="open-project-create">${icon('plus')}Создать проект</button>` : ''}</div>`}
     </div>
     <p class="caption" style="margin-top:16px">Доступ и участники живут на уровне пространства. Проект не дублирует состав команды.</p>
   </div>`;
 }
 
+function renderProjectCreate() {
+  const w = getWorkspace(state.workspace);
+  const owner = canManageWorkspace();
+  if (!owner) {
+    return `<div class="page page--narrow"><nav class="crumbs"><a href="#/projects">Проекты</a><span class="crumbs__sep" aria-hidden="true">/</span><span aria-current="page">Новый проект</span></nav><header class="page-head"><div class="page-head__text"><div class="page-head__eyebrow">Пространство: ${esc(w.name)}</div><h1 tabindex="-1">Новый проект</h1><p class="page-head__sub">Создать проект может владелец пространства.</p></div></header><div class="banner banner--warning">${icon('lock', 'banner__icon')}<div class="banner__body"><div class="banner__title">Недостаточно прав</div><div class="banner__text">Вы ${esc(roleLabel())}. Попросите владельца создать проект или изменить вашу роль.</div></div><a class="btn btn--secondary btn--sm banner__action" href="#/projects">К проектам</a></div></div>`;
+  }
+  return `<div class="page page--narrow">
+    <nav class="crumbs"><a href="#/projects">Проекты</a><span class="crumbs__sep" aria-hidden="true">/</span><span aria-current="page">Новый проект</span></nav>
+    <header class="page-head"><div class="page-head__text"><div class="page-head__eyebrow">Пространство: ${esc(w.name)} · ${w.projects.length} ${plural(w.projects.length, 'проект', 'проекта', 'проектов')}</div><h1 tabindex="-1">Новый проект</h1><p class="page-head__sub">Репозиторий, ветка и раннер. Проект наследует участников пространства.</p></div><div class="page-head__actions"><a class="btn btn--secondary" href="#/projects">Отмена</a></div></header>
+    <form class="card card--quiet settings-form project-create" data-form="project-new">
+      <div class="field"><label class="field__label" for="projectName">Название</label><input class="input" id="projectName" name="name" required placeholder="Например, billing"></div>
+      <div class="field"><label class="field__label" for="projectKey">Ключ</label><input class="input mono" id="projectKey" name="key" required placeholder="billing"><span class="field__help">Латиница, цифры и дефис. Ключ не меняется.</span></div>
+      <div class="field field--wide"><label class="field__label" for="projectRepo">Репозиторий</label><input class="input mono" id="projectRepo" name="repo" required placeholder="intentra/billing"></div>
+      <div class="field"><label class="field__label" for="projectBranch">Ветка по умолчанию</label><input class="input mono" id="projectBranch" name="branch" value="main"></div>
+      <div class="field"><label class="field__label" for="projectRunnerPolicy">Раннер</label><div class="segmented" role="group" aria-label="Раннер проекта"><button type="button" data-action="set-project-runner-policy" data-value="auto" aria-pressed="${state.projectRunnerPolicy !== 'manual'}">Подключить позже</button><button type="button" data-action="set-project-runner-policy" data-value="manual" aria-pressed="${state.projectRunnerPolicy === 'manual'}">Раннер уже есть</button></div></div>
+      <div class="field field--wide"><label class="field__label" for="projectDescription">Описание</label><textarea class="input" id="projectDescription" name="description" rows="2" placeholder="Что делает проект"></textarea></div>
+      ${state.createError ? `<div class="field__error field--wide" role="alert">${esc(state.createError)}</div>` : ''}
+      <div class="project-create__foot field--wide"><span class="caption">Проект появится в пространстве «${esc(w.name)}».</span><button class="btn btn--primary" type="submit">${icon('plus')}Создать проект</button></div>
+    </form>
+  </div>`;
+}
+
 function renderProject(route) {
+  if (!PROJECTS.some(p => p.key === route.projectKey)) return notFoundScreen();
   const p = getProject(route.projectKey);
   const w = getWorkspace(p.workspace);
   const s = projectStats(p.key);
@@ -2105,7 +2268,7 @@ function renderProject(route) {
     </nav>
     <header class="project-head">
       ${projectAvatar(p.key, 'avatar--lg')}
-      <div class="grow"><div class="page-head__eyebrow"><span class="project-key">${esc(p.key)}</span><span>${s.intents} ${plural(s.intents, 'интент', 'интента', 'интентов')} · ${s.runners} ${plural(s.runners, 'раннер', 'раннера', 'раннеров')} · роль ${esc(w.role)}</span></div><h1 tabindex="-1">${esc(p.name)}</h1><div class="project-head__sub">${esc(p.description)}</div></div>
+      <div class="grow"><div class="page-head__eyebrow"><span class="project-key">${esc(p.key)}</span><span>${s.intents} ${plural(s.intents, 'интент', 'интента', 'интентов')} · ${s.runners} ${plural(s.runners, 'раннер', 'раннера', 'раннеров')} · роль ${esc(roleLabel())}</span></div><h1 tabindex="-1">${esc(p.name)}</h1><div class="project-head__sub">${esc(p.description)}</div></div>
       <div class="project-head__actions">
         <a class="btn btn--secondary" href="#/work?workspace=${esc(w.key)}">${icon('work')}Работа</a>
         <a class="btn btn--secondary" href="#/projects/${p.key}/settings">${icon('settings')}Настройки</a>
@@ -2333,6 +2496,7 @@ function renderMemory() {
   return `<div class="page">
     <header class="page-head">
       <div class="page-head__text"><div class="page-head__eyebrow">${dot('memory')}Пространство: ${esc(getWorkspace(state.workspace).name)} · ${scoped.length} утверждений · ${scoped.filter(m => m.fresh).length} свежих</div><h1 tabindex="-1">Память</h1><p class="page-head__sub">Решения и правила пространства. Свежесть видна до того, как на неё обопрётесь.</p></div>
+      <div class="page-head__actions"><button class="btn btn--secondary" type="button" data-action="refresh-memory">${icon('refresh')}Проверить свежесть</button></div>
     </header>
     <div class="memory-cols">
       <div>
@@ -2344,7 +2508,7 @@ function renderMemory() {
           ${rows.map(m => `<div class="memory-row" data-memory-row data-type="${esc(m.type)}" data-search="${esc([m.text, m.type, m.source, m.project, m.workspace].join(' ').toLowerCase())}">
             <div class="memory-row__top"><span class="tag ${m.type === 'Правило' ? 'tag--memory' : m.type === 'Факт' ? 'tag--info' : ''}">${esc(m.type)}</span>${freshnessBadge(m)}<span class="caption">${esc(m.date)}</span></div>
             <div class="memory-row__text">${esc(m.text)}</div>
-            <div class="memory-row__meta"><a class="memory-row__source" href="${memoryHref(m)}">${esc(m.source)} →</a><span class="list-row__sep" aria-hidden="true"></span><span>${esc(getProject(m.project).name)}</span><span class="list-row__sep" aria-hidden="true"></span><span>${esc(getWorkspace(m.workspace).name)}</span></div>
+            <div class="memory-row__meta"><a class="memory-row__source" href="${memoryHref(m)}">${esc(m.source)} →</a><span class="list-row__sep" aria-hidden="true"></span><span>${esc(getProject(m.project).name)}</span><span class="list-row__sep" aria-hidden="true"></span><span>${esc(getWorkspace(m.workspace).name)}</span><span class="list-row__sep" aria-hidden="true"></span><button class="btn btn--ghost btn--sm" type="button" data-action="open-memory" data-memory-index="${state.memory.indexOf(m)}">Почему так</button></div>
           </div>`).join('')}
           ${rows.length ? '' : '<div class="empty" style="padding:32px 16px"><div class="empty__title" style="font-size:16px">Ничего не нашлось</div><p class="empty__text">Попробуйте другое слово или снимите фильтр типа.</p></div>'}
         </div>
@@ -2390,77 +2554,111 @@ function applyMemoryFilterDom() {
 
 /* ---------- Journal ---------- */
 function renderJournal() {
-  const items = [...state.notificationArchive, ...JOURNAL].filter(j => j.workspace === state.workspace);
+  const all = [...state.notificationArchive, ...JOURNAL].filter(j => j.workspace === state.workspace);
+  const f = state.journalFilter;
+  const items = all.filter(j => f === 'all' || (f === 'read' && j.state === 'прочитано') || (f === 'resolved' && j.state === 'решено'));
   const days = [...new Set(items.map(i => i.day))];
-  return `<div class="page page--narrow">
+  return `<div class="page page--narrow page--journal">
     <header class="page-head">
-      <div class="page-head__text"><div class="page-head__eyebrow">Пространство: ${esc(getWorkspace(state.workspace).name)} · история без действий</div><h1 tabindex="-1">Журнал</h1><p class="page-head__sub">Здесь остаются решённые и прочитанные уведомления пространства. Активные решения живут в «Работе» и в колоколе.</p></div>
+      <div class="page-head__text"><div class="page-head__eyebrow">Пространство: ${esc(getWorkspace(state.workspace).name)} · история без действий · ${all.length} ${plural(all.length, 'запись', 'записи', 'записей')}</div><h1 tabindex="-1">Журнал</h1><p class="page-head__sub">Здесь остаются решённые и прочитанные уведомления пространства. Активные решения живут в «Работе» и в колоколе.</p></div>
       <div class="page-head__actions"><a class="btn btn--secondary" href="#/work">${icon('work')}К работе</a></div>
     </header>
+    <div class="filters journal-filters"><div class="segmented" role="group" aria-label="Фильтр журнала">${[['all','Все'],['read','Прочитано'],['resolved','Решено']].map(([id,label]) => `<button type="button" data-action="set-journal-filter" data-filter="${id}" aria-pressed="${f === id}">${label}<span class="segmented__count">${id === 'all' ? all.length : all.filter(x => id === 'read' ? x.state === 'прочитано' : x.state === 'решено').length}</span></button>`).join('')}</div><span class="filters__count">${items.length} ${plural(items.length, 'запись', 'записи', 'записей')}</span></div>
     ${items.length ? days.map(day => `<div class="section" style="margin-top:18px"><div class="section-head"><div class="section-head__title" style="font-size:12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--text-faint)">${esc(day)}</div></div>
       <div class="notif-list">${items.filter(i => i.day === day).map(j => `<a class="notif-row" href="${j.href}"><span class="notif-row__icon">${icon(j.icon)}</span><span class="notif-row__body"><span class="notif-row__title">${esc(j.title)}</span><span class="notif-row__meta">${esc(j.meta)}<span class="tag ${j.state === 'решено' ? 'tag--accent' : ''}">${esc(j.state)}</span></span></span><span class="notif-row__when">${esc(j.when)}</span></a>`).join('')}</div>
-    </div>`).join('') : `<div class="empty"><span class="empty__mark">${icon('inbox')}</span><div class="empty__title">Здесь пусто</div><p class="empty__text">В журнал попадают решённые уведомления. Активные — в колоколе и «Работе».</p></div>`}
+    </div>`).join('') : `<div class="empty"><span class="empty__mark">${icon('inbox')}</span><div class="empty__title">${all.length ? 'В этом фильтре пусто' : 'Здесь пусто'}</div><p class="empty__text">${all.length ? 'Снимите фильтр или откройте все записи.' : 'В журнал попадают решённые и прочитанные уведомления. Активные — в колоколе и «Работе».'}</p><div class="empty__actions">${all.length ? `<button class="btn btn--secondary" type="button" data-action="set-journal-filter" data-filter="all">Показать все</button>` : `<a class="btn btn--primary" href="#/work">К работе</a>`}</div></div>`}
   </div>`;
 }
 
-/* ---------- Workspace ---------- */
+/* ---------- Workspace ---------- *//* ---------- Workspace ---------- */
 function renderWorkspace() {
   const w = getWorkspace(state.workspace);
   const members = state.members[w.key] || [];
   const projects = workspaceProjects();
   const runners = workspaceRunners();
-  return `<div class="page">
+  const owner = canManageWorkspace();
+  const role = roleLabel();
+  const roleNotice = state.role === 'owner' ? '' : state.role === 'admin'
+    ? `Вы администратор инстанса. Настройки пространства меняет владелец; вам доступны агенты и диагностика.`
+    : state.role === 'editor'
+      ? `Вы редактор: создаёте интенты и отвечаете, но состав, роли, политику и опасную зону меняет владелец.`
+      : `Вы наблюдатель: настройки видны, изменения недоступны.`;
+  return `<div class="page page--workspace-settings">
     <header class="page-head">
-      <div class="page-head__text"><div class="page-head__eyebrow">Активное пространство · ${projects.length} ${plural(projects.length, 'проект', 'проекта', 'проектов')}</div><h1 tabindex="-1">${esc(w.name)}</h1><p class="page-head__sub">${esc(w.description)}</p></div>
-      <div class="page-head__actions">${!state.viewer ? `<button class="btn btn--primary" type="button" data-action="open-invite">${icon('users')}Пригласить</button>` : ''}<button class="btn btn--secondary" type="button" data-action="open-workspace">${icon('layers')}Сменить</button></div>
+      <div class="page-head__text"><div class="page-head__eyebrow">Пространство · ${projects.length} ${plural(projects.length, 'проект', 'проекта', 'проектов')} · ${esc(role)}</div><h1 tabindex="-1">${esc(w.name)}</h1><p class="page-head__sub">${esc(w.description)} Доступ наследуется проектами; один участник не заводится дважды.</p></div>
+      <div class="page-head__actions">${owner ? `<button class="btn btn--primary" type="button" data-action="open-invite">${icon('users')}Пригласить</button>` : ''}</div>
     </header>
-    <div class="workspace-overview">
+    ${roleNotice ? `<div class="banner ${state.role === 'viewer' ? 'banner--info' : 'banner--warning'}" role="status" style="margin-bottom:16px">${icon(state.role === 'viewer' ? 'eye' : 'lock', 'banner__icon')}<div class="banner__body"><div class="banner__title">${esc(role)}</div><div class="banner__text">${esc(roleNotice)}</div></div></div>` : ''}
+    <div class="workspace-settings">
       <div class="stack">
         <section class="card card--quiet">
-          <div class="section-head"><div class="section-head__title">Проекты пространства</div><div class="section-head__actions"><a class="btn btn--ghost btn--sm" href="#/projects">Все проекты →</a></div></div>
+          <div class="section-head"><div class="section-head__title">Основное</div><div class="section-head__meta">Название, ключ и описание видят все участники</div></div>
+          <div class="settings-form">
+            <div class="field"><label class="field__label" for="wsName">Название</label><input class="input" id="wsName" value="${esc(w.name)}" data-workspace-field="name" ${owner ? '' : 'disabled'}></div>
+            <div class="field"><label class="field__label" for="wsKey">Ключ</label><input class="input mono" id="wsKey" value="${esc(w.key)}" disabled><span class="field__help">Ключ используется в ссылках и не меняется.</span></div>
+            <div class="field field--wide"><label class="field__label" for="wsDescription">Описание</label><textarea class="input" id="wsDescription" rows="2" data-workspace-field="description" ${owner ? '' : 'disabled'}>${esc(w.description)}</textarea></div>
+          </div>
+          ${owner ? `<div class="row" style="margin-top:12px"><button class="btn btn--primary" type="button" data-action="save-workspace">${icon('check')}Сохранить</button><span class="caption">Изменения применяются к пространству.</span></div>` : `<div class="caption" style="margin-top:12px">Только владелец может изменить основные данные.</div>`}
+        </section>
+
+        <section class="card card--quiet">
+          <div class="section-head"><div class="section-head__title">Проекты пространства</div><div class="section-head__actions">${owner ? `<button class="btn btn--secondary btn--sm" type="button" data-action="open-project-create">${icon('plus')}Создать проект</button>` : `<a class="btn btn--ghost btn--sm" href="#/projects">Все проекты →</a>`}</div></div>
           <div class="project-list" style="border:0;background:transparent">
-            ${projects.map(p => { const st = projectStats(p.key); const runner = runners.find(r => r.project === p.key); return `<a class="project-row" href="#/projects/${p.key}" style="padding-left:0;padding-right:0"><span class="avatar avatar--project avatar--sm" aria-hidden="true">${esc(getProject(p.key).short)}</span><span class="project-row__body"><span class="project-row__name">${esc(p.name)}<span class="project-key">${esc(p.repo)}</span></span><span class="project-row__meta"><span>${st.active} в работе</span><span class="list-row__sep" aria-hidden="true"></span><span>${runner ? esc(runner.name) : 'нужен раннер'}</span></span></span><span class="row">${runner ? runnerStatus(runner) : `<span class="tag tag--warning">нужен раннер</span>`}${icon('chevronRight')}</span></a>`; }).join('')}
+            ${projects.map(p => { const st = projectStats(p.key); const runner = runners.find(r => r.project === p.key); return `<a class="project-row" href="#/projects/${p.key}" style="padding-left:0;padding-right:0">${projectAvatar(p.key, 'avatar--sm')}<div class="project-row__body"><div class="project-row__name">${esc(p.name)}<span class="project-key">${esc(p.repo)}</span></div><div class="project-row__meta"><span>${esc(p.branch)}</span><span class="list-row__sep" aria-hidden="true"></span><span>${st.active} в работе</span><span class="list-row__sep" aria-hidden="true"></span><span>${runner ? esc(runner.name) : 'нужен раннер'}</span></div></div><div class="project-row__end">${runner ? runnerStatus(runner) : `<span class="tag tag--warning">нужен раннер</span>`}${icon('chevronRight')}</div></a>`; }).join('') || `<div class="empty empty--compact"><span class="empty__mark">${icon('projects')}</span><div class="empty__title">Проектов пока нет</div><p class="empty__text">Создайте первый репозиторий и привяжите раннер.</p>${owner ? `<button class="btn btn--primary btn--sm" type="button" data-action="open-project-create">${icon('plus')}Создать проект</button>` : ''}</div>`}
           </div>
         </section>
+
         <section class="card card--quiet">
-          <div class="section-head"><div class="section-head__title">Участники пространства</div><div class="section-head__meta">${members.length} ${plural(members.length, 'участник', 'участника', 'участников')} · доступ наследуется проектами</div></div>
+          <div class="section-head"><div class="section-head__title">Участники пространства</div><div class="section-head__meta">${members.length} ${plural(members.length, 'участник', 'участника', 'участников')} · роли наследуются проектами</div><div class="section-head__actions">${owner ? `<button class="btn btn--ghost btn--sm" type="button" data-action="open-invite">${icon('plus')}Пригласить</button>` : ''}</div></div>
           <div class="table-wrap" style="border:0">
             <table class="data">
               <thead><tr><th scope="col">Участник</th><th scope="col">Роль</th><th scope="col">Активность</th><th scope="col"><span class="sr-only">Действия</span></th></tr></thead>
-              <tbody>${members.map((m, i) => `<tr><td data-label="Участник"><div class="table-person">${avatar(m.name, 'avatar--sm')}<div><div class="table-person__name">${esc(m.name)}${m.login === '@anton' ? ' <span class="caption">(вы)</span>' : ''}</div><div class="table-person__login">${esc(m.login)}</div></div></div></td><td data-label="Роль"><span class="chip">${esc(m.role)}</span></td><td data-label="Активность">${esc(m.active)}</td><td data-label="Действия">${!state.viewer && m.login !== '@anton' ? `<button class="icon-btn" type="button" data-action="member-menu" data-project="${w.key}" data-member="${i}" aria-label="Действия с участником ${esc(m.name)}">${icon('more')}</button>` : ''}</td></tr>`).join('')}</tbody>
+              <tbody>${members.map((m, i) => `<tr><td data-label="Участник"><div class="table-person">${avatar(m.name, 'avatar--sm')}<div><div class="table-person__name">${esc(m.name)}${m.login === '@anton' ? ' <span class="caption">(вы)</span>' : ''}</div><div class="table-person__login">${esc(m.login)} · ${esc(m.joined)}</div></div></div></td><td data-label="Роль"><span class="chip">${esc(m.login === '@anton' ? role : m.role)}</span></td><td data-label="Активность">${esc(m.active)}</td><td data-label="Действия">${owner && m.login !== '@anton' ? `<button class="icon-btn" type="button" data-action="member-menu" data-project="${w.key}" data-member="${i}" aria-label="Действия с участником ${esc(m.name)}">${icon('more')}</button>` : ''}</td></tr>`).join('')}</tbody>
             </table>
           </div>
         </section>
       </div>
+
       <aside class="stack">
         <section class="card card--quiet">
-          <div class="section-head"><div class="section-head__title">Политика</div></div>
-          <div class="fact-list">
-            <div class="fact-row"><span class="fact-row__label">Ваша роль</span><span class="fact-row__value">${esc(w.role)}</span></div>
-            <div class="fact-row"><span class="fact-row__label">Проектов</span><span class="fact-row__value">${projects.length}</span></div>
+          <div class="section-head"><div class="section-head__title">Политика раннеров</div></div>
+          <p class="caption" style="line-height:1.6;margin-bottom:10px">Новый проект получает раннер автоматически или ждёт явного подключения.</p>
+          <div class="segmented" role="group" aria-label="Политика раннеров">
+            <button type="button" data-action="set-workspace-policy" data-value="auto" aria-pressed="${(w.runnerPolicy || 'auto') === 'auto'}" ${owner ? '' : 'disabled'}>Автоматически</button>
+            <button type="button" data-action="set-workspace-policy" data-value="manual" aria-pressed="${w.runnerPolicy === 'manual'}" ${owner ? '' : 'disabled'}>Вручную</button>
+          </div>
+          <div class="fact-list" style="margin-top:14px">
+            <div class="fact-row"><span class="fact-row__label">Ваша роль</span><span class="fact-row__value">${esc(role)}</span></div>
             <div class="fact-row"><span class="fact-row__label">Раннеров</span><span class="fact-row__value">${runners.length} · ${onlineRunners().length} онлайн</span></div>
+            <div class="fact-row"><span class="fact-row__label">Интерактивный резерв</span><span class="fact-row__value">${Math.round(w.reserved * 100)}%</span></div>
             <div class="fact-row"><span class="fact-row__label">Создано</span><span class="fact-row__value">${esc(w.created)}</span></div>
           </div>
         </section>
+
         <section class="card card--quiet">
           <div class="section-head"><div class="section-head__title">Интерактивная ёмкость</div></div>
-          <p class="caption" style="line-height:1.6;margin-bottom:10px">Сколько слотов на каждом раннере держим под ответы и запуск. Остальное уходит сборкам.</p>
           <div class="segmented" role="group" aria-label="Резерв под ответы">
-            ${[10, 20, 30].map(n => `<button type="button" data-action="set-workspace-reserved" data-value="${n}" aria-pressed="${Math.round(w.reserved * 100) === n}">${n}%</button>`).join('')}
+            ${[10, 20, 30].map(n => `<button type="button" data-action="set-workspace-reserved" data-value="${n}" aria-pressed="${Math.round(w.reserved * 100) === n}" ${owner ? '' : 'disabled'}>${n}%</button>`).join('')}
           </div>
-          <div class="caption" style="margin-top:8px">Настройка просмотра пространства; в демо не влияет на очередь.</div>
+          <div class="caption" style="margin-top:8px">Слоты под ответы и запуск на каждом раннере. Остальное уходит сборкам.</div>
         </section>
+
         <section class="card card--quiet">
-          <div class="section-head"><div class="section-head__title">Раннеры</div></div>
+          <div class="section-head"><div class="section-head__title">Раннеры</div><div class="section-head__actions"><a class="health__link" href="#/runners">Все →</a></div></div>
           <div class="recent-list">${runners.map(r => `<div class="recent-row">${dot(r.status === 'offline' ? 'danger' : r.status === 'building' ? 'live' : 'success')}<span class="grow">${esc(r.name)} · ${esc(getProject(r.project).name)}</span><span class="caption">${r.busy}/${r.slots}</span></div>`).join('')}</div>
-          <a class="health__link" href="#/runners" style="display:inline-block;margin-top:10px">Открыть раннеры →</a>
         </section>
+
+        ${owner ? `<section class="card danger-zone">
+          <div class="section-head"><div class="section-head__title">Опасная зона</div></div>
+          <p class="caption" style="line-height:1.55">Архивирование остановит интенты и отвяжет проекты. Раннеры и код останутся на машинах.</p>
+          <button class="btn btn--danger-link" type="button" data-action="open-delete-workspace">${icon('alert')}Архивировать пространство</button>
+        </section>` : ''}
       </aside>
     </div>
   </div>`;
 }
 
-/* ---------- Settings ---------- */
+/* ---------- Settings ---------- *//* ---------- Settings ---------- */
 function switchHTML(id, checked, label, attrs = '') {
   return `<button class="switch" type="button" role="switch" aria-checked="${checked}" aria-label="${esc(label)}" data-action="toggle-switch" data-switch="${esc(id)}" ${attrs}><span class="switch__track"><span class="switch__knob"></span></span></button>`;
 }
@@ -2468,24 +2666,24 @@ function renderSettings() {
   const s = state.settings;
   return `<div class="page page--settings">
     <header class="page-head">
-      <div class="page-head__text"><div class="page-head__eyebrow">Профиль из Pocket ID</div><h1 tabindex="-1">Настройки</h1><p class="page-head__sub">Тема, язык, время и поведение приложения. Изменения сохраняются сразу.</p></div>
+      <div class="page-head__text"><div class="page-head__eyebrow">${esc(getWorkspace(state.workspace).name)} · ${esc(roleLabel())} · профиль из Pocket ID</div><h1 tabindex="-1">Настройки</h1><p class="page-head__sub">Тема, язык, время и поведение приложения. Изменения сохраняются сразу.</p></div>
     </header>
     <div class="settings-layout">
       <nav class="settings-nav" aria-label="Разделы настроек">
         <a href="#/settings" aria-current="page">Общие</a>
         <a href="#/settings/notifications">Уведомления</a>
-        <a href="#/agents">Агенты</a>
+        ${state.role === 'admin' ? `<a href="#/agents">Агенты</a>` : ''}
       </nav>
       <div>
         <section class="settings-section">
           <div class="settings-section__head"><div class="settings-section__title">Профиль</div><div class="settings-section__sub">Имя и аватар приходят из Pocket ID; в продукте они не редактируются.</div></div>
-          <div class="setting-row"><div class="row">${avatar('Антон Соколов', 'avatar--lg')}<div><div class="setting-row__label">Антон Соколов</div><div class="setting-row__desc mono">@anton · владелец «Платформы»</div></div></div><div class="setting-row__control"><button class="btn btn--secondary btn--sm" type="button" data-action="pocket-id">Открыть Pocket ID</button></div></div>
+          <div class="setting-row"><div class="row">${avatar('Антон Соколов', 'avatar--lg')}<div><div class="setting-row__label">Антон Соколов</div><div class="setting-row__desc mono">@anton · ${esc(roleLabel().toLowerCase())} «${esc(getWorkspace(state.workspace).name)}»</div></div></div><div class="setting-row__control"><button class="btn btn--secondary btn--sm" type="button" data-action="pocket-id">Открыть Pocket ID</button></div></div>
           <div class="setting-row"><div class="setting-row__body"><div class="setting-row__label">Часовой пояс</div><div class="setting-row__desc">Используется для времени в интерфейсе и тихих часов.</div></div><div class="setting-row__control"><button class="btn btn--secondary" type="button" data-action="open-tz" aria-haspopup="dialog" aria-expanded="${state.pop === 'tz'}">${icon('globe')}${esc(s.tz)}${icon('chevronDown')}</button></div></div>
         </section>
 
         <section class="settings-section">
           <div class="settings-section__head"><div class="settings-section__title">Пространство</div><div class="settings-section__sub">Активное пространство задаёт проекты, раннеры и участников.</div></div>
-          <div class="setting-row"><div class="setting-row__body"><div class="setting-row__label">${esc(getWorkspace(state.workspace).name)}</div><div class="setting-row__desc">${getWorkspace(state.workspace).projects.length} ${plural(getWorkspace(state.workspace).projects.length, 'проект', 'проекта', 'проектов')} · роль ${esc(getWorkspace(state.workspace).role)}. Доступ к проектам наследуется.</div></div><div class="setting-row__control"><a class="btn btn--secondary btn--sm" href="#/workspace">Открыть пространство ${icon('chevronRight')}</a></div></div>
+          <div class="setting-row"><div class="setting-row__body"><div class="setting-row__label">${esc(getWorkspace(state.workspace).name)}</div><div class="setting-row__desc">${getWorkspace(state.workspace).projects.length} ${plural(getWorkspace(state.workspace).projects.length, 'проект', 'проекта', 'проектов')} · роль ${esc(roleLabel())}. Доступ к проектам наследуется.</div></div><div class="setting-row__control"><a class="btn btn--secondary btn--sm" href="#/workspace">Открыть пространство ${icon('chevronRight')}</a></div></div>
         </section>
         <section class="settings-section">
           <div class="settings-section__head"><div class="settings-section__title">Интерфейс</div><div class="settings-section__sub">Обе темы равноправны; светлая не является фильтром.</div></div>
@@ -2528,7 +2726,7 @@ function renderNotificationSettings() {
       <nav class="settings-nav" aria-label="Разделы настроек">
         <a href="#/settings">Общие</a>
         <a href="#/settings/notifications" aria-current="page">Уведомления</a>
-        <a href="#/agents">Агенты</a>
+        ${state.role === 'admin' ? `<a href="#/agents">Агенты</a>` : ''}
       </nav>
       <div>
         <section class="settings-section">
@@ -2567,9 +2765,12 @@ function renderNotificationSettings() {
 
 /* ---------- Agents ---------- */
 function renderAgents() {
+  if (state.role !== 'admin') {
+    return `<div class="page"><header class="page-head"><div class="page-head__text"><div class="page-head__eyebrow">Администрирование · только администратор инстанса</div><h1 tabindex="-1">Агенты</h1><p class="page-head__sub">Каталог ролей, которые работают на раннере. Доступ к настройке есть только у администратора инстанса.</p></div></header><div class="admin-gate"><span class="empty__mark">${icon('lock')}</span><div class="empty__title">Нужны права администратора</div><p class="empty__text">Вы ${esc(roleLabel())}. Переключите роль на администратора в меню «Демо», чтобы увидеть каталог, навыки и редактирование.</p><div class="empty__actions"><button class="btn btn--primary" type="button" data-action="set-role" data-role="admin">${icon('key')}Войти как администратор</button><a class="btn btn--secondary" href="#/work">К работе</a></div></div></div>`;
+  }
   return `<div class="page">
     <header class="page-head">
-      <div class="page-head__text"><div class="page-head__eyebrow">Каталог · только администраторы</div><h1 tabindex="-1">Агенты</h1><p class="page-head__sub">Кто выполняет работу и какие навыки включены. Выключенный агент не теряет историю запусков.</p></div>
+      <div class="page-head__text"><div class="page-head__eyebrow">Администрирование · ${esc(roleLabel())} · ${state.agents.length} агентов</div><h1 tabindex="-1">Агенты</h1><p class="page-head__sub">Кто выполняет работу и какие навыки включены. Выключенный агент не теряет историю запусков.</p></div>
       ${!state.viewer ? `<div class="page-head__actions"><button class="btn btn--primary" type="button" data-action="new-agent">${icon('plus')}Добавить агента</button></div>` : ''}
     </header>
     <div class="work-list" style="background:var(--surface)">
@@ -2643,14 +2844,28 @@ function renderCLI() {
 <span class="out">infra    studio-mac      </span><span class="live">простаивает</span><span class="out">  0 из 4 · резерв 1 · heartbeat 8 с</span>
 <span class="bad">web      нет раннера     </span><span class="dim">           2 задачи ждут машину</span>
 <span class="dim">Очередь: 2 сборки · слоты для ответов и запуска свободны.</span>
-        </div>
+<span class="gap"></span>
+<span class="cmd">intentra memory --workspace platform --type decision</span>
+<span class="out">Экспорт Markdown сохраняется в docs/exports проекта</span>
+<span class="dim">  backend · свежо · INT-142 · ответ на вопрос 1</span>
+<span class="out">Публичный API меняется только с обратной совместимостью</span>
+<span class="dim">  api · свежо · INT-128 · приёмка</span>
+<span class="gap"></span>
+<span class="cmd">intentra help</span>
+<span class="out">work  open  answer  retry  runners  memory  help</span>
+<span class="dim">Флаги: --workspace, --json, --no-color. Паролей и токенов в выводе нет.</span>
+<span class="gap"></span>
+<span class="cmd">intentra work --workspace platform --json</span>
+<span class="out">{"workspace":"platform","projects":4,"attention":4,"queue":2}</span>
+</div>
       </div>
       <aside class="cli-side">
         <section class="cli-note"><div class="cli-note__title">${icon('work')}Создать</div><div class="cli-note__text"><span class="cli-cmd">intentra new "Выгрузка в Markdown" --workspace platform</span><br>Откроет интент и начнёт обсуждение.</div></section>
         <section class="cli-note"><div class="cli-note__title">${icon('eye')}Увидеть</div><div class="cli-note__text"><span class="cli-cmd">intentra work --workspace platform</span><br>Решения, проекты в scope и очередь. Статус всегда словами.</div></section>
         <section class="cli-note"><div class="cli-note__title">${icon('message')}Ответить</div><div class="cli-note__text"><span class="cli-cmd">intentra answer INT-142</span><br>Все вопросы сразу, рекомендация отмечена, «решите сами» доступно.</div></section>
         <section class="cli-note"><div class="cli-note__title">${icon('refresh')}Восстановить</div><div class="cli-note__text"><span class="cli-cmd">intentra retry INT-131</span><br>Повтор с последнего шага; причина падения названа.</div></section>
-        <section class="cli-note"><div class="cli-note__title">${icon('terminal')}Для машин</div><div class="cli-note__text"><span class="cli-cmd">--json</span> и <span class="cli-cmd">--no-color</span>; стабильные exit codes; ссылка на точный веб-адрес в каждой команде.</div></section>
+        <section class="cli-note"><div class="cli-note__title">${icon('memory')}Помнить</div><div class="cli-note__text"><span class="cli-cmd">intentra memory --type decision</span><br>Источник, свежесть и проект. Полное содержимое остаётся на раннере.</div></section>
+        <section class="cli-note"><div class="cli-note__title">${icon('terminal')}Для машин</div><div class="cli-note__text"><span class="cli-cmd">--json</span> и <span class="cli-cmd">--no-color</span>; стабильные exit codes; ссылка на точный веб-адрес в каждой команде. Паролей в выводе нет.</div></section>
       </aside>
     </div>
   </div>`;
@@ -2679,7 +2894,76 @@ function toastsHTML() {
   </div>`).join('')}</div>`;
 }
 
+function priorityTargetValue() {
+  if (!state.priorityTarget) return 'normal';
+  if (state.priorityTarget.kind === 'create') return state.createPriority;
+  const it = getIntent(state.priorityTarget.id);
+  return it ? it.priority : 'normal';
+}
+function priorityOptionsHTML() {
+  const current = priorityTargetValue();
+  const action = state.priorityTarget?.kind === 'create' ? 'set-create-priority' : 'set-priority';
+  const id = state.priorityTarget?.id || '';
+  return priorityLevels.map(k => `<button class="priority-option" type="button" role="menuitemradio" aria-checked="${current === k}" data-action="${action}" ${id ? `data-intent="${esc(id)}"` : ''} data-priority="${k}">
+    ${priorityIcon(k, 'priority-icon--menu')}
+    <span class="priority-option__body"><span class="priority-option__label">${esc(priorityWord(k))}</span><span class="priority-option__consequence">${esc(priorityConsequences[k])}</span></span>
+    ${current === k ? `<span class="priority-option__check">${icon('check')}</span>` : ''}
+  </button>`).join('');
+}
+function priorityPopover() {
+  const pos = state.priorityPos || {};
+  return `${popCatcher()}<div class="popover pop-priority" role="menu" aria-label="Приоритет" style="left:${Number(pos.left) || 12}px;top:${Number(pos.top) || 64}px;transform:none;width:300px">
+    <div class="pop-priority__head"><div class="label">Приоритет</div><div class="caption">Меняет порядок в очереди</div></div>
+    <div class="priority-options">${priorityOptionsHTML()}</div>
+  </div>`;
+}
+function prioritySheet() {
+  return `<section class="sheet priority-sheet" role="dialog" aria-modal="true" aria-labelledby="priorityTitle">
+    <div class="sheet__handle" aria-hidden="true"></div>
+    <div class="sheet__head"><h2 class="sheet__title" id="priorityTitle">Приоритет</h2><button class="icon-btn sheet__close" type="button" data-action="close-sheet" aria-label="Закрыть" style="margin-left:auto">${icon('close')}</button></div>
+    <div class="sheet__body"><p class="caption" style="margin-bottom:10px">Меняет порядок в очереди. Цвет и форма помогают, но выбор называет уровень словом.</p><div class="priority-options">${priorityOptionsHTML()}</div></div>
+    <div class="sheet__foot"><button class="btn btn--ghost" type="button" data-action="close-sheet">Отмена</button></div>
+  </section>`;
+}
+function placePriorityPopover(el) {
+  const appRect = document.getElementById('app').getBoundingClientRect();
+  const appEl = document.getElementById('app');
+  const scale = appRect.width / (appEl.offsetWidth || 1) || 1;
+  const r = el.getBoundingClientRect();
+  const width = 300, height = 292;
+  let left = (r.left - appRect.left) / scale;
+  let top = (r.bottom - appRect.top) / scale + 6;
+  left = Math.max(12, Math.min(left, (appEl.offsetWidth || 1440) - width - 12));
+  if (top + height > (appEl.offsetHeight || 900) - 12) top = Math.max(12, (r.top - appRect.top) / scale - height - 6);
+  state.priorityPos = { left, top };
+}
+function focusPriorityOption() {
+  const current = document.querySelector('.pop-priority .priority-option[aria-checked="true"], .priority-sheet .priority-option[aria-checked="true"]');
+  const first = document.querySelector('.pop-priority .priority-option, .priority-sheet .priority-option');
+  (current || first)?.focus({ preventScroll: true });
+}
+function focusPriorityTrigger() {
+  const t = state.priorityTarget;
+  const sel = t?.kind === 'create' ? '[data-priority-trigger="create"]' : `[data-priority-trigger="${t?.id || ''}"]`;
+  const el = [...document.querySelectorAll(sel)].find(node => node.offsetParent !== null);
+  el?.focus({ preventScroll: true });
+}
+function closePriority(returnFocus = true) {
+  state.pop = null; state.sheet = null; render();
+  if (returnFocus) setTimeout(focusPriorityTrigger, 30);
+}
+function openPriority(el, kind, id = '') {
+  if (state.viewer) return;
+  state.priorityTarget = { kind, id };
+  if (state.frame === 'phone') { state.sheet = 'priority'; state.pop = null; }
+  else { placePriorityPopover(el); state.pop = 'priority'; state.sheet = null; }
+  render();
+  setTimeout(focusPriorityOption, 30);
+}
+
+/* ---------- Overlays ---------- */
 function popoverHTML(route) {
+  if (state.pop === 'priority') return priorityPopover();
   if (state.pop === 'bell') return bellPopover();
   if (state.pop === 'user') return userPopover();
   if (state.pop === 'workspace') return workspacePopover();
@@ -2708,7 +2992,7 @@ function bellPopover() {
 
 function userPopover() {
   return `${popCatcher()}<div class="popover pop-user" role="menu" aria-label="Меню пользователя">
-    <div class="pop-user__head">${avatar('Антон Соколов', 'avatar--lg')}<div><div class="pop-user__name">Антон Соколов</div><div class="pop-user__login mono">@anton · владелец</div></div></div>
+    <div class="pop-user__head">${avatar('Антон Соколов', 'avatar--lg')}<div><div class="pop-user__name">Антон Соколов</div><div class="pop-user__login mono">@anton · ${esc(roleLabel().toLowerCase())}</div></div></div>
     <div class="menu" role="none">
       <a class="menu__item" role="menuitem" href="#/workspace">${icon('layers')}Пространство «${esc(getWorkspace(state.workspace).name)}»</a>
       <a class="menu__item" role="menuitem" href="#/settings">${icon('settings')}Настройки</a>
@@ -2748,9 +3032,9 @@ function scopePopover() {
   return `${popCatcher()}<div class="popover pop-project pop-scope" role="dialog" aria-label="Проекты интента">
     <div class="pop-project__head"><div class="label">Проекты интента</div><div class="caption">Задачи распределятся по выбранным проектам.</div></div>
     <div class="pop-project__list">
-      ${row('auto', 'Ассистент определит', 'Подтвердит состав в обсуждении', state.createScope === 'auto')}
-      ${row('all', `Все проекты (${projects.length})`, `Пространство «${w.name}»`, state.createScope === 'all')}
+      ${row('auto', 'Ассистент определит', 'Определит состав и подтвердит первым вопросом', state.createScope === 'auto')}
       ${projects.map(p => row(p.key, p.name, p.repo, state.createScope === p.key)).join('')}
+      ${row('all', `Все проекты (${projects.length})`, `Пространство «${w.name}» · явный выбор`, state.createScope === 'all')}
     </div>
   </div>`;
 }
@@ -2762,7 +3046,7 @@ function projectFilterPopover() {
     <div class="pop-project__list">
       <button class="pop-project__row" type="button" role="menuitemradio" aria-checked="${state.projectFilter === 'all'}" data-action="select-project-filter" data-project="all">
         <span class="avatar avatar--project">${esc(getWorkspace(state.workspace).short)}</span>
-        <span class="pop-project__body"><span class="pop-project__name">Все проекты (${projects.length})</span><span class="pop-project__meta">${esc(getWorkspace(state.workspace).name)}</span></span>
+        <span class="pop-project__body"><span class="pop-project__name">Все</span><span class="pop-project__meta">${esc(getWorkspace(state.workspace).name)} · ${projects.length} ${plural(projects.length, 'проект', 'проекта', 'проектов')}</span></span>
         ${state.projectFilter === 'all' ? `<span class="pop-project__check">${icon('check')}</span>` : ''}
       </button>
       ${projects.map(p => `<button class="pop-project__row" type="button" role="menuitemradio" aria-checked="${state.projectFilter === p.key}" data-action="select-project-filter" data-project="${p.key}">
@@ -2781,7 +3065,7 @@ function overflowPopover(route) {
     <div class="menu">
       <button class="menu__item" type="button" role="menuitem" data-action="copy-link">${icon('link')}Скопировать ссылку</button>
       <a class="menu__item" role="menuitem" href="#/intents/${esc(it.id)}?panel=plan">${icon('layers')}Открыть план</a>
-      ${!state.viewer ? `<div class="menu__sep" role="none"></div><button class="menu__item menu__item--danger" type="button" role="menuitem" data-action="open-cancel" data-intent="${esc(it.id)}">${icon('stop')}Отменить интент</button>` : ''}
+      ${!state.viewer ? `<div class="menu__sep" role="none"></div><button class="menu__item menu__item--danger" type="button" role="menuitem" data-action="open-cancel" data-intent="${esc(it.id)}">${icon('stop')}Отменить интент</button>${it.status === 'accepted' ? `<button class="menu__item menu__item--danger" type="button" role="menuitem" data-action="open-drop" data-intent="${esc(it.id)}">${icon('trash')}Удалить ветку</button>` : ''}` : ''}
     </div>
   </div>`;
 }
@@ -2813,6 +3097,27 @@ function dialogHTML() {
       </div>
     </div>`;
   }
+  if (state.dialog === 'delete-workspace') {
+    const w = getWorkspace(state.workspace);
+    return `<div class="overlay-layer overlay-layer--top"><div class="scrim" data-action="close-dialog" aria-hidden="true"></div>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="deleteWsTitle">
+        <h2 class="dialog__title" id="deleteWsTitle">Архивировать пространство?</h2>
+        <p class="dialog__text">«${esc(w.name)}» станет только для чтения. Интенты остановятся, проекты и раннеры останутся. Вернуть пространство можно в течение 30 дней.</p>
+        <div class="dialog__actions"><button class="btn btn--secondary" type="button" data-action="close-dialog">Оставить</button><button class="btn btn--danger" type="button" data-action="delete-workspace-confirm">Архивировать</button></div>
+      </div>
+    </div>`;
+  }
+  if (state.dialog === 'drop') {
+    const it = getIntent(state.dialogIntent);
+    if (!it) return '';
+    return `<div class="overlay-layer overlay-layer--top"><div class="scrim" data-action="close-dialog" aria-hidden="true"></div>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dropTitle">
+        <h2 class="dialog__title" id="dropTitle">Удалить ветку?</h2>
+        <p class="dialog__text">Ветка <span class="mono">${esc(it.branch || '—')}</span> будет удалена на раннере. История интента и память останутся. Это действие нельзя отменить.</p>
+        <div class="dialog__actions"><button class="btn btn--secondary" type="button" data-action="close-dialog">Оставить</button><button class="btn btn--danger" type="button" data-action="drop-confirm" data-intent="${esc(it.id)}">Удалить ветку</button></div>
+      </div>
+    </div>`;
+  }
   if (state.dialog === 'cancel') {
     const it = getIntent(state.dialogIntent);
     if (!it) return '';
@@ -2830,6 +3135,8 @@ function dialogHTML() {
 /* ---------- Sheets ---------- */
 function sheetHTML(route) {
   const withScrim = inner => `<div class="overlay-layer"><div class="scrim" data-action="close-sheet" aria-hidden="true"></div>${inner}</div>`;
+  if (state.sheet === 'priority') return withScrim(prioritySheet());
+  if (state.sheet === 'memory') return withScrim(memorySheet());
   if (state.sheet === 'runner') return withScrim(connectRunnerSheet());
   if (state.sheet === 'details') return withScrim(detailsSheet(route));
   if (state.sheet === 'invite') return withScrim(inviteSheet());
@@ -2837,6 +3144,31 @@ function sheetHTML(route) {
   if (state.sheet === 'member') return withScrim(memberSheet());
   if (state.sheet === 'more') return withScrim(moreSheet());
   return '';
+}
+
+function memorySheet() {
+  const m = state.memory[state.memoryIndex];
+  if (!m) return '';
+  const project = getProject(m.project);
+  const workspace = getWorkspace(m.workspace);
+  return `<aside class="side-sheet" role="dialog" aria-modal="true" aria-labelledby="memoryTitle">
+    <div class="side-sheet__head"><h2 class="sheet__title" id="memoryTitle">Почему так</h2><button class="icon-btn" type="button" data-action="close-sheet" aria-label="Закрыть" style="margin-left:auto">${icon('close')}</button></div>
+    <div class="side-sheet__body">
+      <div class="row" style="gap:6px;flex-wrap:wrap"><span class="tag ${m.type === 'Правило' ? 'tag--memory' : m.type === 'Факт' ? 'tag--info' : ''}">${esc(m.type)}</span>${freshnessBadge(m)}<span class="caption">${esc(m.date)}</span></div>
+      <p class="memory-detail__claim">${esc(m.text)}</p>
+      <div class="fact-list">
+        <div class="fact-row"><span class="fact-row__label">Источник</span><span class="fact-row__value"><a class="health__link" href="${memoryHref(m)}">${esc(m.source)} →</a></span></div>
+        <div class="fact-row"><span class="fact-row__label">Проект</span><span class="fact-row__value">${esc(project.name)} · ${esc(workspace.name)}</span></div>
+        <div class="fact-row"><span class="fact-row__label">Свежесть</span><span class="fact-row__value">${m.fresh ? 'Проверено на текущем коде' : m.freshness === 'устарело' ? 'Код изменился, нужна перепроверка' : 'Проверки не было'}</span></div>
+      </div>
+      <section class="panel__section" style="padding-left:0;padding-right:0">
+        <h3 class="panel__h3">Основание</h3>
+        <p class="caption" style="line-height:1.65">${m.why ? esc(m.why) : m.type === 'Правило' ? 'Правило выведено из принятого интента и повторяется в текущем коде. Если код изменится, свежесть станет «устарело».' : m.type === 'Факт' ? 'Факт подтверждён проверкой на текущем коде. Источник и дата указаны выше; полное содержимое остаётся на раннере.' : 'Решение записано из ответа на вопрос интента. Оно объясняет, почему план и проверки выглядят именно так.'}</p>
+      </section>
+      <div class="banner banner--info">${icon('info', 'banner__icon')}<div class="banner__body"><div class="banner__title">Что делать с устаревшим</div><div class="banner__text">Откройте источник, перепроверьте утверждение и обновите его новым решением. Память не удаляется молча.</div></div></div>
+    </div>
+    <div class="side-sheet__foot"><a class="btn btn--secondary" href="${memoryHref(m)}">Открыть источник</a><button class="btn btn--primary" type="button" data-action="close-sheet">Понятно</button></div>
+  </aside>`;
 }
 
 function connectRunnerSheet() {
@@ -2878,12 +3210,12 @@ function detailsSheet(route) {
 function inviteSheet() {
   return `<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
     <div class="sheet__handle" aria-hidden="true"></div>
-    <div class="sheet__head"><h2 class="sheet__title" id="inviteTitle">Пригласить в проект</h2><button class="icon-btn sheet__close" type="button" data-action="close-sheet" aria-label="Закрыть" style="margin-left:auto">${icon('close')}</button></div>
+    <div class="sheet__head"><h2 class="sheet__title" id="inviteTitle">Пригласить в пространство</h2><button class="icon-btn sheet__close" type="button" data-action="close-sheet" aria-label="Закрыть" style="margin-left:auto">${icon('close')}</button></div>
     <form data-form="invite">
       <div class="sheet__body">
-        <div class="field"><label class="field__label" for="inviteEmail">Почта</label><input class="input" id="inviteEmail" type="email" placeholder="name@example.com" required autocomplete="email"><span class="field__help">Приглашение придёт письмом; в продукте регистрации нет.</span></div>
+        <div class="field"><label class="field__label" for="inviteEmail">Почта</label><input class="input" id="inviteEmail" type="email" placeholder="name@example.com" required autocomplete="email"><span class="field__help">Приглашение придёт письмом; самостоятельной регистрации в продукте нет.</span></div>
         <div class="field" style="margin-top:14px"><span class="field__label">Роль</span><div class="segmented" role="group" aria-label="Роль приглашённого">${['Редактор', 'Наблюдатель'].map(r => `<button type="button" data-action="set-invite-role" data-role="${r}" aria-pressed="${state.inviteRole === r}">${r}</button>`).join('')}</div><span class="field__help">Редактор создаёт интенты и отвечает; наблюдатель только смотрит.</span></div>
-        <div class="banner banner--info" style="margin-top:16px">${icon('info', 'banner__icon')}<div class="banner__body">Владельцем проекта остаётесь вы. Приглашение не даёт доступа к вашим раннерам.</div></div>
+        <div class="banner banner--info" style="margin-top:16px">${icon('info', 'banner__icon')}<div class="banner__body">Владельцем пространства остаётесь вы. Приглашение не даёт доступа к вашим раннерам.</div></div>
       </div>
       <div class="sheet__foot"><button class="btn btn--ghost" type="button" data-action="close-sheet">Отмена</button><button class="btn btn--primary" type="submit">${icon('mail')}Отправить приглашение</button></div>
     </form>
@@ -2946,7 +3278,6 @@ function moreSheet() {
         <a class="more-item" href="#/workspace">${icon('users')}Участники</a>
         <a class="more-item" href="#/runners">${icon('runners')}Раннеры</a>
         <a class="more-item" href="#/projects">${icon('projects')}${getWorkspace(state.workspace).projects.length} ${plural(getWorkspace(state.workspace).projects.length, 'проект', 'проекта', 'проектов')}</a>
-        <button class="more-item" type="button" data-action="open-workspace">${icon('layers')}Сменить</button>
       </div>
       <div class="more-section-label">Тема</div>
       <div class="more-theme"><div class="segmented" role="group" aria-label="Тема">
@@ -3103,12 +3434,12 @@ function doAction(action, el) {
       if (classify(parseRoute().path).kind !== 'work') navigate('/work'); else render();
       break;
     case 'demo-intent':
-      state.viewer = false; state.scenario = 'normal';
+      state.viewer = false; state.role = 'owner'; state.scenario = 'normal';
       closeChromeMenus();
       navigate('/intents/' + el.dataset.intent);
       break;
     case 'viewer-demo':
-      state.viewer = true; state.scenario = 'normal';
+      state.viewer = true; state.role = 'viewer'; state.scenario = 'normal';
       closeChromeMenus();
       navigate('/intents/i-markdown');
       break;
@@ -3182,7 +3513,7 @@ function doAction(action, el) {
       state.workspace = w.key;
       state.project = w.projects[0];
       state.projectFilter = 'all';
-      state.createScope = 'all';
+      state.createScope = 'auto';
       state.pop = null;
       const current = classify(parseRoute().path);
       const keep = ['work', 'projects', 'runners', 'memory', 'notifications', 'workspace'].includes(current.kind);
@@ -3205,7 +3536,72 @@ function doAction(action, el) {
       syncWorkUrl();
       render();
       break;
+    case 'refresh-memory':
+      render();
+      toast('Свежесть проверена', 'Все утверждения сверены с текущим кодом.');
+      break;
+    case 'open-memory':
+      state.memoryIndex = Number(el.dataset.memoryIndex); state.sheet = 'memory'; render(); break;
+    case 'open-agent-new':
+      state.editingAgent = 'new'; state.sheet = 'agent'; render(); break;
+    case 'open-project-create':
+      navigate('/projects/new');
+      break;
+    case 'set-journal-filter':
+      state.journalFilter = el.dataset.filter; render(); break;
+    case 'set-projects-filter':
+      state.projectsFilter = el.dataset.filter; render(); break;
+    case 'set-project-runner-policy':
+      state.projectRunnerPolicy = el.dataset.value;
+      render();
+      break;
+    case 'save-workspace': {
+      if (!canManageWorkspace()) return;
+      const w = getWorkspace(state.workspace);
+      const name = $('#wsName')?.value?.trim();
+      const description = $('#wsDescription')?.value?.trim();
+      if (name) w.name = name;
+      if (description) w.description = description;
+      render();
+      toast('Пространство сохранено', 'Название и описание обновлены.');
+      break;
+    }
+    case 'set-workspace-policy':
+      if (!canManageWorkspace()) return;
+      getWorkspace(state.workspace).runnerPolicy = el.dataset.value;
+      render();
+      break;
+    case 'open-drop':
+      state.dialog = 'drop'; state.dialogIntent = intentId; render(); break;
+    case 'drop-confirm': {
+      const it = getIntent(el.dataset.intent); if (!it) return;
+      it.branch = null; state.dialog = null; render();
+      toast('Ветка удалена', 'История интента и память сохранены.');
+      break;
+    }
+    case 'open-delete-workspace':
+      if (!canManageWorkspace()) return;
+      state.dialog = 'delete-workspace'; render(); break;
+    case 'delete-workspace-confirm':
+      state.dialog = null; render();
+      toast('В демо пространство не архивируется', 'Действие показано, данные сохранены.');
+      break;
+    case 'request-access':
+      toast('Запрос отправлен', 'Владелец пространства увидит его в участниках.');
+      break;
+    case 'set-state':
+      state.surfaceStateOverride = el.dataset.state === 'normal' ? null : el.dataset.state;
+      render();
+      break;
+    case 'set-role':
+      state.role = el.dataset.role;
+      state.viewer = ['viewer', 'nonmember'].includes(state.role);
+      state.pop = null; state.sheet = null; state.palette = false;
+      render();
+      toast('Роль: ' + roleLabel(), state.role === 'nonmember' ? 'Доступ к пространству закрыт.' : 'Интерфейс показывает права этой роли.');
+      break;
     case 'toggle-viewer':
+      state.role = state.viewer ? 'owner' : 'viewer';
       state.viewer = !state.viewer; state.pop = null; state.sheet = null;
       render();
       toast(state.viewer ? 'Режим наблюдателя включён' : 'Режим наблюдателя выключен', state.viewer ? 'Действия скрыты, объяснение осталось.' : 'Снова доступны ответы и создание.');
@@ -3240,9 +3636,17 @@ function doAction(action, el) {
     case 'pause': pauseIntent(getIntent(intentId)); break;
     case 'resume': resumeIntent(getIntent(intentId)); break;
     case 'start': startIntent(getIntent(intentId)); break;
+    case 'open-priority':
+      openPriority(el, 'intent', el.dataset.intent || '');
+      break;
+    case 'open-create-priority':
+      openPriority(el, 'create');
+      break;
     case 'set-create-priority':
       state.createPriority = el.dataset.priority;
-      render();
+      state.pop = null; state.sheet = null; render();
+      announce('Приоритет: ' + priorityWord(state.createPriority));
+      setTimeout(focusPriorityTrigger, 30);
       break;
     case 'toggle-attention':
       state.attentionOpen = !state.attentionOpen;
@@ -3250,8 +3654,10 @@ function doAction(action, el) {
       break;
     case 'set-priority': {
       const it = getIntent(intentId); if (!it || state.viewer) return;
-      it.priority = el.dataset.priority; render();
-      announce('Приоритет: ' + priorityMeta[it.priority].label);
+      it.priority = el.dataset.priority;
+      state.pop = null; state.sheet = null; render();
+      announce('Приоритет: ' + priorityWord(it.priority));
+      setTimeout(focusPriorityTrigger, 30);
       break;
     }
     case 'send-message': submitComposer(intentId); break;
@@ -3394,6 +3800,25 @@ function onSubmit(e) {
   if (kind === 'create') createIntent();
   else if (kind === 'answers') submitAnswers(getIntent(form.dataset.intent));
   else if (kind === 'message') submitComposer(form.dataset.intent);
+  else if (kind === 'project-new') {
+    const name = form.querySelector('#projectName')?.value.trim() || '';
+    const key = (form.querySelector('#projectKey')?.value.trim() || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const repo = form.querySelector('#projectRepo')?.value.trim() || '';
+    const branch = form.querySelector('#projectBranch')?.value.trim() || 'main';
+    const description = form.querySelector('#projectDescription')?.value.trim() || 'Новый проект.';
+    if (!name || !key || !repo) { toast('Заполните обязательные поля', 'Название, ключ и репозиторий.'); return; }
+    if (PROJECTS.some(p => p.key === key)) { toast('Ключ занят', 'Выберите другой ключ проекта.'); return; }
+    const project = { key, name, short: key.slice(0, 3).toUpperCase(), workspace: state.workspace, role: roleLabel(), description, repo, branch, updated: 'только что', joined: 'только что' };
+    PROJECTS.push(project);
+    getWorkspace(state.workspace).projects.push(key);
+    state.sheet = null; state.dialog = null;
+    navigate('/projects/' + key);
+    toast('Проект создан', 'Подключите раннер, чтобы принимать задачи.');
+  }
+  else if (kind === 'register') {
+    const email = form.querySelector('#registerEmail')?.value || '';
+    toast('Pocket ID откроется', email ? 'Подтвердите вход на устройстве для ' + email : 'Подтвердите вход на устройстве.');
+  }
   else if (kind === 'invite') {
     const email = form.querySelector('#inviteEmail')?.value || '';
     state.sheet = null; render();
@@ -3410,6 +3835,19 @@ function onKeydown(e) {
     if (state.palette) state.pop = null;
     render();
     return;
+  }
+  if (state.pop === 'priority' || state.sheet === 'priority') {
+    if (e.key === 'Escape') { e.preventDefault(); closePriority(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const opts = [...document.querySelectorAll('.pop-priority .priority-option, .priority-sheet .priority-option')];
+      if (opts.length) {
+        e.preventDefault();
+        const at = opts.indexOf(document.activeElement);
+        const next = e.key === 'ArrowDown' ? (at + 1 + opts.length) % opts.length : (at - 1 + opts.length) % opts.length;
+        opts[next].focus({ preventScroll: true });
+      }
+      return;
+    }
   }
   if (e.key === 'Escape') {
     if (state.palette) { state.palette = false; render(); return; }
@@ -3483,6 +3921,7 @@ function submitAnswers(it) {
       it.checks.push({ name: 'deploy', tool: 'compose', project: 'infra', status: 'pending', exit: '—', dur: '—', attempt: '0' });
     }
   }
+  it.scopeConfirmed = true;
   if (!intentProjects(it).includes(it.activeProject)) it.activeProject = it.projects[0];
   it.decisions = it.questions.map(q => {
     if (draft[q.id] === 'own') return { q: q.title, a: texts[q.id].trim() };
@@ -3491,6 +3930,8 @@ function submitAnswers(it) {
   });
   resolveNotificationForIntent(it.id);
   it.status = 'working'; it.stageIndex = 4; it.progress = 54; it.statusAge = 'только что'; it.updated = 'только что';
+  it.runner = 'macbook-antona'; it.branch = 'intentra/markdown-export'; it.activeTask = 1;
+  it.job = { name: 'macbook-antona', detail: `Задача 2 из ${it.plan.length}: ${it.activeProject ? getProject(it.activeProject).name : 'backend'} · парсер Markdown`, elapsed: 'только что', project: it.activeProject || 'backend' };
   it.what = `Задача 2 из ${it.plan.length}: ${it.activeProject ? getProject(it.activeProject).name : 'backend'} · парсер Markdown. Работа продолжается после ответов.`;
   it.next = 'Дописать историю статусов, поднять endpoint и передать web на проверку.';
   it.answeredAt = 'сейчас';
@@ -3608,7 +4049,7 @@ function createIntent() {
       ? w.projects.slice()
       : [state.createScope];
   const intent = {
-    id, code: 'INT-146', title, statement: text, workspace: w.key, projects: scope, project: scope[0] || w.projects[0], activeProject: scope[0] || w.projects[0], author: 'Антон Соколов', created: 'только что', priority: state.createPriority,
+    id, code: 'INT-146', title, statement: text, workspace: w.key, projects: scope, scopeConfirmed: state.createScope !== 'auto', project: scope[0] || w.projects[0], activeProject: scope[0] || w.projects[0], author: 'Антон Соколов', created: 'только что', priority: state.createPriority,
     stageIndex: 0, status: 'draft', statusAge: 'только что', updated: 'только что',
     runner: null, branch: null, progress: 0, activeTask: 0,
     next: 'Обсудить рамку и начать работу.',
@@ -3735,6 +4176,8 @@ const app = document.getElementById('app');
 function render() {
   const route = classify(parseRoute().path);
   const params = parseRoute().params;
+  state.surfaceState = ['loading', 'empty', 'error', 'offline', 'stale', 'readonly', 'success'].includes(URLQ.get('state') || params.get('state')) ? (URLQ.get('state') || params.get('state')) : state.surfaceStateOverride;
+  if (state.surfaceState === 'readonly') { state.role = 'viewer'; state.viewer = true; }
   const workspaceParam = params.get('workspace');
   if (workspaceParam && WORKSPACES.some(w => w.key === workspaceParam)) state.workspace = workspaceParam;
   if (route.kind === 'intent') {
@@ -3756,7 +4199,13 @@ function render() {
   const oldMain = document.querySelector('.main');
   if (oldMain && state.currentKey) state.scrollPositions[state.currentKey] = oldMain.scrollTop;
   const scrollTop = samePath && oldMain ? oldMain.scrollTop : (state.scrollPositions[pathKey] || 0);
-  if (route.kind === 'login' || route.kind === 'landing') {
+  if (state.role === 'nonmember' && !['landing', 'login', 'register', 'auth-error', 'notfound'].includes(route.kind)) {
+    app.innerHTML = nonmemberScreen();
+    state.initialized = true;
+    applyTheme(); applyFrame();
+    return;
+  }
+  if (['login', 'landing', 'register', 'auth-error', 'public-notfound'].includes(route.kind)) {
     app.innerHTML = publicShell(route);
   } else if (route.kind === 'notfound') {
     app.innerHTML = shellContent({ ...route, kind: 'notfound' }, params);
@@ -3825,9 +4274,48 @@ function syncWorkUrl() {
   history.replaceState(null, '', '#/work?' + p.toString());
 }
 
+function publicFrame(inner) {
+  return `<header class="public__header"><a class="brand" href="#/" aria-label="Intentra — на главную">${brandLockup()}</a><div class="public__actions"><a class="btn btn--ghost" href="#/">На главную</a><a class="btn btn--secondary" href="#/login">Войти</a></div></header><main class="login-wrap">${inner}</main>`;
+}
+function registerScreen() {
+  return publicFrame(`<div class="login-card login-card--wide">
+    ${brandMark('login__mark')}
+    <div class="page-head__eyebrow">Новое пространство</div>
+    <h1>Создайте рабочее пространство</h1>
+    <p class="login-card__lead">Пароля нет. Pocket ID подтвердит почту, а вы назовёте пространство и пригласите команду.</p>
+    <form data-form="register" class="settings-form" style="margin-top:18px">
+      <div class="field field--wide"><label class="field__label" for="registerWorkspace">Название пространства</label><input class="input" id="registerWorkspace" name="workspace" required placeholder="Например, Продуктовая платформа"></div>
+      <div class="field field--wide"><label class="field__label" for="registerEmail">Рабочая почта</label><input class="input" id="registerEmail" name="email" type="email" required placeholder="name@example.com"></div>
+      <div class="banner banner--info field--wide">${icon('shield', 'banner__icon')}<div class="banner__body"><div class="banner__title">Без паролей и хранения личности</div><div class="banner__text">Pocket ID подтверждает вход. Intentra получает имя, почту и идентификатор сессии.</div></div></div>
+      <div class="project-create__foot field--wide"><a class="btn btn--ghost" href="#/login">Уже есть доступ</a><button class="btn btn--primary" type="submit">${icon('arrowRight')}Продолжить в Pocket ID</button></div>
+    </form>
+  </div>`);
+}
+function authErrorScreen() {
+  return publicFrame(`<div class="login-card">
+    ${brandMark('login__mark')}
+    <span class="status status--danger">${dot('danger')}<span class="status__text">Вход не завершён</span></span>
+    <h1 style="margin-top:12px">Pocket ID не подтвердил вход</h1>
+    <p class="login-card__lead">Ссылка могла истечь или устройство отменило подтверждение. Данные не потеряны; начните вход снова.</p>
+    <div class="login-card__actions"><a class="btn btn--primary btn--lg btn--block" href="#/login">Попробовать снова</a><a class="btn btn--ghost btn--block" href="#/work">Открыть демо</a></div>
+    <div class="caption" style="margin-top:14px">Код ошибки: <span class="mono">OIDC-CALLBACK-EXPIRED</span></div>
+  </div>`);
+}
+function publicNotFoundScreen() {
+  return publicFrame(`<div class="login-card">
+    ${brandMark('login__mark')}
+    <div class="page-head__eyebrow">404 · публичная страница</div>
+    <h1>Страница не найдена</h1>
+    <p class="login-card__lead">Ссылка устарела или в адресе опечатка. Вернитесь на главную или откройте демо.</p>
+    <div class="login-card__actions"><a class="btn btn--primary btn--lg btn--block" href="#/">На главную</a><a class="btn btn--secondary btn--block" href="#/work">Открыть демо</a></div>
+  </div>`);
+}
+
 function publicShell(route) {
-  const isLogin = route.kind === 'login';
-  if (isLogin) return `${skipLink()}<div class="public" id="main">${loginScreen()}</div>`;
+  if (route.kind === 'login') return `${skipLink()}<div class="public" id="main">${loginScreen()}</div>`;
+  if (route.kind === 'register') return `${skipLink()}<div class="public" id="main">${registerScreen()}</div>`;
+  if (route.kind === 'auth-error') return `${skipLink()}<div class="public" id="main">${authErrorScreen()}</div>`;
+  if (route.kind === 'public-notfound') return `${skipLink()}<div class="public" id="main">${publicNotFoundScreen()}</div>`;
   return `${skipLink()}<div class="public" id="main">${landingScreen()}</div>`;
 }
 

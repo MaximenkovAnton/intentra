@@ -6,6 +6,9 @@ updated: '2026-12-09'
 sources:
   - .working/target-model.md
   - .working/workspace-model-delta.md
+  - .working/review-round-2.md
+  - .working/light-theme.md
+  - .working/priority-chip.md
   - .memlog.md
   - .working/current-state-audit.md
   - .working/patterns-research.md
@@ -34,7 +37,7 @@ Intentra turns an intent into reviewed, verified work. A human states what is ne
 
 **The entities.** A **workspace** ("Пространство") is the active product/team context. It groups projects, runners and members, has a name, a key, the viewer's role and a project count, and scopes every product surface. A **project** ("Проект") is one repository with its own runner binding, branch policy and settings. An **intent** belongs to one workspace and has a **scope**: one or more of that workspace's projects. A **runner** is bound to one or more projects. **Membership** is workspace-level (owner / editor / viewer); projects inherit access. The **instance admin** is a separate flag and gets no project access without workspace membership.
 
-**The 2026-12-09 decisions (including the workspace delta).** Work is the active workspace's home: it merges the overview, the intent list and active notifications. The workspace switcher is the primary context control; the project filter is secondary inside Work. An intent is one route with a conversation timeline and a "Сейчас" aside; artifacts are panels, not tabs; the standalone Front Office page is removed. Questions are asked in one batch and answered in one pass; the assistant determines the intent's projects and confirms the scope in that batch. A notification is a pointer to a decision and leaves the active surfaces when the decision is answered or accepted. Phone root surfaces keep the bottom bar; detail surfaces use a back row and a sticky primary action; tablet uses the left icon rail. Terms are simplified: Front Office becomes "Обсуждение" and its actor "Ассистент"; gate becomes "проверка"; stage becomes "этап"; AC and DoD become plain words; "раннер" stays technical with a one-line explanation. Priority is a four-bar icon, not a word. Notification history is a separate Journal. The brand uses the ready PNG lockup and mark, not a generated logo and not "PULSE" text. The mockups are clickable HTML for every surface, and the landing is in scope as one screen. `AGENTS.md` already makes the mobile web and PWA first-class; this contract adds full capability parity.
+**The 2026-12-09 decisions (including the workspace delta).** Work is the active workspace's home: it merges the overview, the intent list and active notifications. The workspace switcher is the primary context control; the project filter is secondary inside Work. An intent is one route with a conversation timeline and a "Сейчас" aside; artifacts are panels, not tabs; the standalone Front Office page is removed. Questions are asked in one batch and answered in one pass; the assistant determines the intent's projects and asks the scope question first in that batch. A notification is a pointer to a decision and leaves the active surfaces when the decision is answered or accepted. Phone root surfaces keep the bottom bar; detail surfaces use a back row and a sticky primary action; tablet uses the left icon rail. Terms are simplified: Front Office becomes "Обсуждение" and its actor "Ассистент"; gate becomes "проверка"; stage becomes "этап"; AC and DoD become plain words; "раннер" stays technical with a one-line explanation. Priority is a chip with the glyph and the word in the header and composer; Work rows show the glyph with a tooltip. Notification history is a separate Journal. The brand uses the ready PNG lockup and mark, not a generated logo and not "PULSE" text. The mockups are clickable HTML for every surface, and the landing is in scope as one screen. `AGENTS.md` already makes the mobile web and PWA first-class; this contract adds full capability parity.
 
 **The four jobs and the secondary jobs.** Primary: create an intent; see where intents stand; open a notification and answer; find what failed and recover. Secondary: switch workspace and project; browse, filter and sort intents; discuss an idea and decide whether to start it; manage workspace membership; check runners and their load. Every primary job starts on Work and ends on one intent screen. A notification is never a second inbox.
 
@@ -42,7 +45,7 @@ Intentra turns an intent into reviewed, verified work. A human states what is ne
 
 1. One object, one place. The workspace is context, the intent is the object; an intent has one URL and one screen, and its questions, plans, failures and acceptance live in it.
 2. Plan before work. The human starts explicitly; the scope is confirmed in the batch; build starts only after a visible plan. A draft intent runs no stages and only discusses.
-3. Ask in one batch, answer in one pass, in place. The scope control is part of the batch; there is no interrogation and no per-question submit.
+3. Ask in one batch, answer in one pass, in place. The scope question is the first question in the batch; there is no interrogation and no per-question submit.
 4. Human first, depth behind "Детали" and panels. Plain words by default; ids, sha, events and stage ids on demand.
 5. Show the state machine honestly. Current stage, what happens now, what is next, what waits and the queue position; unknown is a value, not a spinner.
 6. Evidence ends the task. Acceptance shows the content-free summary and the checks; code stays on the runner.
@@ -62,7 +65,7 @@ Intentra turns an intent into reviewed, verified work. A human states what is ne
 | Rename, rotate or revoke a runner, pause its batch lane | — | — | — | runner owner only |
 | Agent and skill catalogue | — | — | — | instance admin only |
 
-**Interface system.** The Pulse token layer in `DESIGN.md` is the only source of visual values. Dark is the default; light is an equal mode; "Системная" follows the OS. Language is RU primary and EN mirror through `react-i18next`; dates and numbers use `Intl`; `document.documentElement.lang` follows the active locale. PWA install, offline read, push for decisions, reduced motion and WCAG 2.2 AA are part of the contract, not add-ons. The brand uses the ready assets in `apps/web/public/brand`: the lockup for the wide sidebar and public header, the mark for the rail and phone top bar, no generated mark and no "PULSE" text.
+**Interface system.** The Pulse token layer in `DESIGN.md` is the only source of visual values. Dark is the default; light is an equal mode with the final 2026-12-09 palette from `.working/light-theme.md`: muted cool-gray canvas `#E7EDF1`, off-white raised surfaces `#EEF3F6`, card `#F7F9FA`, inset `#DEE6EC`, stronger borders, darker mint, no pure white page or card. Its measured pairs are in `DESIGN.md`. "Системная" follows the OS. Language is RU primary and EN mirror through `react-i18next`; dates and numbers use `Intl`; `document.documentElement.lang` follows the active locale. PWA install, offline read, push for decisions, reduced motion and WCAG 2.2 AA are part of the contract, not add-ons. The brand uses the ready assets in `apps/web/public/brand`: the lockup for the wide sidebar and public header, the mark for the rail and phone top bar, no generated mark and no "PULSE" text.
 
 **Technical frame that shapes behaviour.** React 19 SPA, TanStack Router/Query, one SSE stream at `/api/events` (heartbeat 20 s, reconnect with `Last-Event-ID`, backoff 1–30 s), Web Push, OIDC Pocket ID without passwords. The active workspace and project are carried in the URL and the user profile. Mutations are optimistic where safe (an answer, a priority change, a mark-seen) and pending-then-confirmed where irreversible (acceptance, cancel, delete). The centre and runner split is the privacy boundary.
 
@@ -109,17 +112,17 @@ Redirects use `replace: true` and run before render. An unknown route is the pub
 
 | Range | Shell | Contents and rules |
 |---|---|---|
-| ≥1200, D | 240 px sidebar + 56 px top bar | Sidebar: workspace switcher at the top (primary), create button, Work, Projects, Runners, Memory, Settings; Agents for an instance admin. Top bar: search/palette trigger, bell, avatar. |
-| 768–1199, T | 72 px icon rail on the left + top bar | The workspace mark or avatar at the top of the rail, the create action, the same sections; icon tooltips on hover/focus and the same names in `aria-label`. The rail occupies the left grid area at every tablet width; it never renders at the bottom right. No bottom bar. |
+| ≥1200, D | 240 px sidebar + 56 px top bar | Sidebar: brand lockup at the top, create button, Work, Projects, Runners, Memory, Settings; Agents for an instance admin; the workspace switcher at the bottom, above the live-status footer. Top bar: search/palette trigger, bell, avatar. |
+| 768–1199, T | 72 px icon rail on the left + top bar | The create action and the same sections; the workspace switcher at the bottom of the rail, above the account/settings slots; icon tooltips on hover/focus and the same names in `aria-label`. The rail occupies the left grid area at every tablet width; it never renders at the bottom right. No bottom bar. |
 | <768, P | 5-slot bottom bar: Work, Projects, Runners, Memory, More | Root surfaces keep the bar. Detail surfaces (intent, project section, workspace settings, settings section) replace it with a back row and a sticky primary action. The composer sits above the safe area and the keyboard. |
 
-Shell rules: the workspace switcher is the primary context control at every width; the active workspace is visible in its chip and in the top bar. The project filter is a secondary control inside Work, never the primary switcher. The command palette is an accelerator, never the only path. The bell is a shortcut to active attention; its "Все" link opens the Journal. Counts update by SSE without reload; zero is hidden. The active section follows the route. The back row contains a 44 px back button, breadcrumbs and one overflow action menu. The sticky action repeats the primary action of the current state and a "Детали" button.
+Shell rules: the workspace switcher is the primary context control. There is one switcher per breakpoint: the bottom of the desktop sidebar, the bottom of the tablet rail, the phone top bar. The Work header is a non-interactive context label, and Projects has no "Сменить пространство" button. The project filter is a secondary control inside Work, never the primary switcher. The command palette is an accelerator, never the only path. The bell is a shortcut to active attention; its "Все" link opens the Journal. Counts update by SSE without reload; zero is hidden. The active section follows the route. The back row contains a 44 px back button, breadcrumbs and one overflow action menu. The sticky action repeats the primary action of the current state and a "Детали" button.
 
 ### Workspace switcher, project filter, palette, bell, More
 
-**Workspace switcher.** The primary context control. It shows the workspace avatar, name, key, the viewer's role and "N проектов"; the list is searchable and lists the workspaces the user belongs to. The trigger has `aria-haspopup`, `aria-expanded` and `aria-controls`. Choosing a workspace crossfades the Work content, persists the active workspace, updates `?workspace=`, closes the layer and returns focus to the trigger. It is not the project filter and never lists projects.
+**Workspace switcher.** The primary context control. On desktop it is a button at the bottom of the sidebar, above the live-status footer; on tablet it is the same button at the bottom of the icon rail, above the account/settings slots; on phone it is the top-bar chip. It shows the workspace avatar, name, key, the viewer's role and "N проектов"; the list is searchable and lists the workspaces the user belongs to. The trigger has `aria-haspopup`, `aria-expanded` and `aria-controls`. Choosing a workspace crossfades the Work content, persists the active workspace, updates `?workspace=`, closes the layer and returns focus to the trigger. The Work header context label is non-interactive, not a switcher; Projects has no "Сменить пространство" button. Workspace settings may offer "Сменить" only as a secondary link.
 
-**Project filter.** Secondary and local to Work. A chip row under the segments: "Все проекты (4)" by default, then one chip per project, with the selected chip using an accent border and tint. It scopes the list, the counts and the queue strip; it updates `?project=` and never changes the workspace. The composer default follows it: "Все проекты (N)", a chosen project, or "Ассистент определит". No native select.
+**Project filter.** Secondary and local to Work. A chip row under the segments: "Все" by default, then one chip per project, with the selected chip using an accent border and tint. It is a browse filter: it scopes the list, the counts and the queue strip, updates `?project=` and never changes the workspace or the intent scope. The composer default is separate: "Ассистент определит", with the explicit choices "Ассистент определит", each workspace project and "Все проекты (N)". No native select.
 
 **Command palette.** `⌘K`/`Ctrl+K` everywhere except inside an open modal layer; a top-bar trigger; a full-screen search sheet on phone. Groups: Actions, Go, Intents, Projects, Runners, Memory. The workspace is the context; the palette can switch it, but it never silently changes the workspace. Search is server-side with 150 ms debounce and 50 results; when search is unavailable, commands and local navigation remain with the line "Поиск недоступен — доступны команды". `↑/↓` move, `Enter` opens, `⌘/Ctrl+Enter` opens a new tab, `Esc` closes and returns focus. `Tab` stays inside the palette.
 
@@ -157,7 +160,7 @@ The voice is calm, exact, second person and active. No exclamation marks, no "у
 |---|---|
 | "Скажите, что нужно. Получите проверенный результат." | "Революция в разработке! 🚀" |
 | "Пространство «Платформа» · задачи распределятся по проектам." | "Project: platform; workspace: …" mixed in one line |
-| "Все проекты (4)" / "Ассистент определит" | A native select with four projects or a hidden default |
+| "Ассистент определит" (default) / "Все проекты (4)" (explicit choice) | A native select with four projects, or "Все проекты" as the default |
 | "Какие проекты затронуть? Рекомендуем backend + api + web." | "Выберите репозитории (multi-select)" |
 | "Ответ запомнится как правило пространства." | "Настройки успешно сохранены!" |
 | "Нужен раннер проекта web. Подключите машину — остальные проекты продолжают." | "Runner missing" / "Ошибка 503" |
@@ -199,7 +202,7 @@ One term per concept, mirrored in RU/EN.
 | Наблюдатель | Viewer | гость, читатель |
 | Владелец / Редактор пространства | Workspace owner / Editor | админ (for a workspace) |
 
-**Status words are always dot + word.** "Идёт исполнение", "Ждёт ответа", "Ждёт вас", "В работе", "В очереди", "На паузе", "Принят", "Возвращён в работу", "Отменён". Runners: "собирает", "простаивает", "подключается", "офлайн". Claims: "свежо", "устарело", "противоречит", "не проверено". Priority: the word appears in the tooltip and details ("Низкий", "Обычный", "Высокий", "Срочный"), never as a full word in rows or cards.
+**Status words are always dot + word.** "Идёт исполнение", "Ждёт ответа", "Ждёт вас", "В работе", "В очереди", "На паузе", "Принят", "Возвращён в работу", "Отменён". Runners: "собирает", "простаивает", "подключается", "офлайн". Claims: "свежо", "устарело", "противоречит", "не проверено". Priority: the chip shows the word in the header and composer ("Низкий", "Обычный", "Высокий", "Срочный"); rows show the glyph with the word in the tooltip and `aria-label`; the menu carries the label and the one-line consequence.
 
 **Numbers and time.** Duration "2 мин 14 с", "1 ч 40 мин"; date "27 ноября"; time "18:43"; relative "2 с назад"; diff "+186 / −24"; coverage "4 из 7". Numbers, ids, branches and sha use `{typography.mono-sm.fontSize}` with tabular numerals. At the first level ids are hidden behind "Детали".
 
@@ -209,13 +212,13 @@ One term per concept, mirrored in RU/EN.
 
 ## Questions
 
-The agent asks every material independent question in one batch. A batch has 1–4 questions by default; more only when the questions are truly independent, and the card shows the count. Each non-scope question has 2–4 visible options and a free-text "Свой вариант"; the scope control is the exception: it lists the detected project set as toggleable project chips with one recommended set, plus a free-text variant. Every option states its consequence in one line (reversible, cost, scope). One recommendation is marked with a text label and one reason: "Почему это рекомендуется: …". The recommendation is never preselected.
+The agent asks every material independent question in one batch. A batch has 1–4 questions by default; more only when the questions are truly independent, and the card shows the count. Each non-scope question has 2–4 visible options and a free-text "Свой вариант"; the scope question is the exception: it lists the detected project set as toggleable project chips with one recommended set, plus a free-text variant. Every option states its consequence in one line (reversible, cost, scope). One recommendation is marked with a text label and one reason: "Почему это рекомендуется: …". The recommendation is never preselected.
 
-**Scope question.** The assistant determines which projects the intent touches from the statement, the workspace and the project list. The batch always shows the scope control, pre-filled with the detected set and the header chips; the human can confirm or adjust it before submit. When the statement does not identify the projects, the control becomes the question "Какие проекты затронуть?" with the detected project chips (one recommended set) and a free-text path. The answer becomes a decision the plan follows. The human writes one intent; there are no per-project copies. If a selected project has no runner, the intent shows "Нужен раннер проекта X" and that project's tasks wait; the other projects continue.
+**Scope question.** The assistant determines which projects the intent touches from the statement, the workspace and the project list. The scope question is the first question in the batch: "Какие проекты затронуть?" with the detected project set recommended, never preselected; the human confirms or adjusts it with toggleable project chips and a free-text path. The composer default "Ассистент определит" seeds the detection; choosing a project or "Все проекты (N)" in the composer is an explicit seed, not the default. The intent header reads "Проекты: определит ассистент" until the answer; after it, the project chips. The plan distributes tasks only after the scope is confirmed. The human writes one intent; there are no per-project copies. If a selected project has no runner, the intent shows "Нужен раннер проекта X" and that project's tasks wait; the other projects continue.
 
 **Question first.** When the batch is open, the question card is the first card after the statement; the conversation follows it. The decision is not buried under history.
 
-**One card, one submit.** The question card holds every open question and the scope control (a question when the projects are unclear), numbered, with a progress line "Отвечено 0 из 2". "Ответить все" is enabled only when every question has an answer, and the disabled reason is visible. There is no per-question submit, no dialog per question and no page change.
+**One card, one submit.** The question card holds the scope question first and then every other open question, numbered, with a progress line "Отвечено 0 из 2". "Ответить все" is enabled only when every question has an answer, and the disabled reason is visible. There is no per-question submit, no dialog per question and no page change.
 
 **Unsure and default.** "Не знаю, решите сами" is a valid answer and records an intent decision the plan follows. A timed-out default is shown as a provisional decision ("Ответ не пришёл вовремя — применили рекомендацию: …") and is never silent. The card and the decision record name it as provisional.
 
@@ -226,8 +229,8 @@ The agent asks every material independent question in one batch. A batch has 1�
 | Question state | What the human sees | What they can do |
 |---|---|---|
 | Open, unanswered | Full card; progress 0 of N; submit disabled with the reason | Answer, "Позже", open "Детали" |
-| Scope pre-filled | The detected project chips with one recommended set; the scope row is part of the batch | Confirm, adjust, write a variant |
-| Scope unresolved | "Какие проекты затронуть?" with detected project chips | Confirm the recommended set, adjust, write a variant |
+| Scope question, detected | The first question, with the detected project chips and one recommended set (not preselected) | Confirm, adjust, write a variant |
+| Scope question, no clear set | "Какие проекты затронуть?" with all workspace projects and no recommendation | Choose, adjust, write a variant |
 | Partly answered | Progress k of N; the remaining questions highlighted | Finish, change answers, leave and return |
 | Submitting | Button `aria-busy`, answers locked, card keeps its height | Wait; no double submit |
 | Submitted | Collapsed summary of every answer and the time | Read; the card leaves when the stage moves on |
@@ -304,8 +307,8 @@ Behaviour, not appearance. Visual tokens are in `DESIGN.md`; the English key in 
 
 | EN key | Where | Behaviour |
 |---|---|---|
-| Workspace switcher | Sidebar (desktop), rail (tablet), top bar (phone), Work header | The primary context control. Shows the workspace avatar, name, key, role and project count; searchable; `aria-expanded`/`aria-controls`; selection persists, crossfades Work, updates `?workspace=`, closes the layer and returns focus. It never lists projects. |
-| Project filter | Work, under the segments | Secondary: a chip row "Все проекты (N)" plus one chip per project. Scopes the list, counts and queue strip; updates `?project=`; never changes the workspace. On phone it wraps and each chip is a 44 px target. |
+| Workspace switcher | Bottom of the sidebar (desktop), bottom of the rail (tablet), phone top bar | The primary context control, one per breakpoint. Shows the workspace avatar, name, key, role and project count; searchable; `aria-expanded`/`aria-controls`; selection persists, crossfades Work, updates `?workspace=`, closes the layer and returns focus. It never lists projects; the Work header is a label. |
+| Project filter | Work, under the segments | Secondary: a chip row "Все" plus one chip per project. A browse filter that scopes the list, counts and queue strip; updates `?project=`; never changes the workspace or the intent scope. On phone it wraps and each chip is a 44 px target. |
 | Nav shell | Every app surface | Active section follows the route, not local state. Switching sections keeps the active workspace. Counts update by SSE; zero is hidden. `aria-current="page"`; the rail names every icon in `aria-label`; the bottom bar labels are always visible. |
 | Breadcrumbs / back row | Surfaces below the first level | Every segment is a link except the current one. The intent breadcrumb starts with the workspace. On phone the back button is 44 px and the row replaces the bottom bar; the browser and system back return to the previous surface. |
 | Command palette | Overlay | Accelerator for navigation and actions; the workspace is the context and can be switched; `Tab` stays inside; `Esc` returns focus; when search fails, commands remain with the honest line. |
@@ -316,11 +319,11 @@ Behaviour, not appearance. Visual tokens are in `DESIGN.md`; the English key in 
 
 | EN key | Where | Behaviour |
 |---|---|---|
-| Work header | Work, top | "Работа", the workspace switcher chip ("Пространство: Платформа · 4 проекта"), a one-line system status ("2 ответа ждут · 1 исполнитель свободен") and the create action. The second line names the active project filter. |
-| Create composer | Work header | One calm block: label "Что нужно сделать?", context line "Пространство «Платформа» · задачи распределятся по проектам", scope chip "Все проекты (4)" or "Ассистент определит", priority icon control, "Создать". No native selects, no full priority words. Statement is required; an optional title can be added. Submit creates the intent and opens it. Offline keeps the draft and disables submit with the reason. |
-| Filter bar | Work | Segments "Все / Ждёт меня / В работе / В очереди / Завершённые" with counts; a project chip row under them ("Все проекты (4)" default); a search field. All visible, no "Filters" popover. The workspace is not changed by the project filter. On phone the segment row scrolls inside its track and the chip row wraps. |
+| Work header | Work, top | "Работа", a non-interactive workspace context label ("Пространство: Платформа · 4 проекта", no chevron), a one-line system status ("2 ответа ждут · 1 исполнитель свободен") and the create action. The second line names the active project filter ("Все" by default). The only switcher is the sidebar/rail bottom button or the phone top bar. |
+| Create composer | Work header | One calm block: label "Что нужно сделать?", context line "Пространство «Платформа» · задачи распределятся по проектам", scope chip default "Ассистент определит"; its menu offers "Ассистент определит", each workspace project and "Все проекты (4)" only as an explicit choice; priority chip (glyph + word); "Создать". No native selects, no full priority words. Statement is required; an optional title can be added. Submit creates the intent and opens it. Offline keeps the draft and disables submit with the reason. |
+| Filter bar | Work | Segments "Все / Ждёт меня / В работе / В очереди / Завершённые" with counts; a project chip row under them ("Все" default, then one chip per project); a search field. This is a browse filter, not the intent scope. All visible, no "Filters" popover. The workspace is not changed by the project filter. On phone the segment row scrolls inside its track and the chip row wraps. |
 | Attention card | Work, desktop rail first | One card per decision: questions (N), acceptance ready, failed check, runner offline that blocks a project, project without a runner. Names the workspace, the project(s), the intent, the age and one action. Acting or resolving removes it in place. |
-| Intent row | Work list, search | State dot + words, project chips (up to three and "+N"), priority icon, stage, time in state, author, inline pause/retry. The title is the only link; the action menu is a sibling with a 44 px target. Opening a row keeps filter, search and scroll. No full priority words. |
+| Intent row | Work list, search | State dot + words, project chips (up to three and "+N"), priority glyph button (tooltip/`aria-label`, 32/44 px hit, opens the menu), stage, time in state, author, inline pause/retry. The title is the only link; the action menu is a sibling with a 44 px target. Opening a row keeps filter, search and scroll. No full priority words. |
 | Queue strip | Work, owners | Queue per project, free slots, reserved interactive share and a link to Runners. Capacity in slots and jobs; the workspace total is the sum of the projects. The legend names batch, interactive and free; the promise is written in words. |
 | System health | Work, below the list | Last results, checks in the last day, runners online by project. Compact rows, not dashboard cards. A stale snapshot shows its as-of time and "Обновить". |
 
@@ -328,13 +331,13 @@ Behaviour, not appearance. Visual tokens are in `DESIGN.md`; the English key in 
 
 | EN key | Where | Behaviour |
 |---|---|---|
-| Intent header | Intent screen | Breadcrumb with the workspace, title, status dot + words, project scope chips ("backend", "api", "web"; "весь workspace" when all), priority icon, participants and the actions that apply: Начать, Пауза, Продолжить, Повторить, Принять. Cancel and drop are behind one overflow menu with a confirmation that names the consequence. The meta row wraps and never collides with the actions. |
+| Intent header | Intent screen | Breadcrumb with the workspace, title, status dot + words, project scope chips ("backend", "api", "web"; "весь workspace" when all), priority chip (glyph + word), participants and the actions that apply: Начать, Пауза, Продолжить, Повторить, Принять. Cancel and drop are behind one overflow menu with a confirmation that names the consequence. The meta row wraps and never collides with the actions. |
 | Attention banner | Intent, above the timeline | A single banner when questions are open: "2 вопроса ждут ответа. Ответьте на всё одной отправкой." Scrolls to the card and focuses its heading; disappears after submit. |
-| Scope control | Question card | The batch always shows the scope control, pre-filled with the detected project chips and one recommended set; it becomes the question "Какие проекты затронуть?" when the projects are unclear. It has a free-text path and "Не знаю, решите сами". The answer becomes a decision the plan follows; the human can adjust the scope in the batch. No per-project copies. |
+| Scope control | Question card | The scope question is the first question in the batch: "Какие проекты затронуть?" with the detected project set recommended, never preselected. It has toggleable project chips, a free-text path and "Не знаю, решите сами". The composer default "Ассистент определит" seeds it; the answer becomes a decision the plan follows. No per-project copies. |
 | Timeline | Intent | Durable cards, not an endless chat. When questions are open, the question card is the first card after the statement and the conversation follows it; otherwise the order is conversation, plan, progress, verification, acceptance. System cards collapse to one line and expand on demand. The composer is the last element. |
 | Conversation | Timeline card | One discussion card; collapses to a one-line summary on a working intent. Markdown is sanitised; "Печатает…" is an indicator, not a deadline. `Enter` sends, `Shift+Enter` makes a newline; a failed send keeps the text and offers "Повторить". |
-| Question card | Timeline | Every open question in one card, numbered, including the scope control (pre-filled; a question when the projects are unclear); each non-scope question has 2–4 options with a consequence line; the scope control uses toggleable project chips with one recommended set; one "Ответить все". The recommendation is marked, not preselected; "Не знаю, решите сами" is a valid answer. |
-| Question option | Question card | The whole row is the target; the selected option uses a 2 px accent border and a tint. Non-scope options only; the scope control uses project chips. A recommendation label is text, not a badge. Arrows move, `Space` selects. |
+| Question card | Timeline | The scope question is first, then every other open question, in one numbered card; each non-scope question has 2–4 options with a consequence line; the scope question uses toggleable project chips with one recommended set; one "Ответить все". The recommendation is marked, not preselected; "Не знаю, решите сами" is a valid answer. |
+| Question option | Question card | The whole row is the target; the selected option uses a 2 px accent border and a tint. Non-scope options only; the scope question uses project chips. A recommendation label is text, not a badge. Arrows move, `Space` selects. |
 | Plan / execution / checks | Timeline and panels | Grouped by project with a project heading ("backend", "api", "web"), its tasks/jobs, its progress and its checks. Each task names its project in details. No flat list that hides the project; no new page per project. |
 | Now card ("Сейчас") | Intent aside | Current stage, the active project and task, what is happening, what is next, time in state, queue position and reason, the lane promise, and the primary action ("Принять" when acceptance is ready). On tablet and phone it moves above the timeline and loses stickiness. |
 | Artifact panel | Intent overlay | Spec, Plan, Execution, Checks, Changed files, Acceptance. 760 px on desktop, full screen on tablet/phone. `?panel=` deep link; the task view is execution focused on `?task=`. Opening a panel pushes history, so Back closes it. No artifact tabs. |
@@ -359,15 +362,131 @@ Behaviour, not appearance. Visual tokens are in `DESIGN.md`; the English key in 
 |---|---|---|
 | Segmented | Work filters, theme, settings, Journal | One tab implementation for 2–5 exclusive choices. `role="group"`, `aria-pressed`; arrows move, `Enter/Space` choose. On phone it scrolls inside its own track with an edge mask; no colour-only active state. |
 | Project chip | Intent header, Work rows, scope question, project filter | A text chip with the project key; up to three chips plus "+N" on a row; the selected state uses an accent border and tint. Never colour-only; the key is text. On phone a chip is a 44 px target. |
-| Priority icon | Work rows, intent header, cards, details | Four bars, 1–4 filled; colour reinforces the level (low `text-faint`, normal `text-muted`, high `warning`, urgent `danger`). The full word is in the tooltip and `aria-label`; the bar count is a second encoding. On phone a 44 px hit area. No full priority word in the row. |
-| Priority control | Intent header, Work composer | Four icon segments with a selected ring, a tooltip per segment and an `aria-label` ("Приоритет: Высокий"). `←/→` move, `Enter/Space` select; the change is optimistic and announced. On phone each segment is at least 44 px. |
+| Priority icon | Work rows, cards, details | The row shows the glyph only: double chevron up (urgent, `danger`), single chevron up (high, `warning`), equals (normal, `text-muted`), single chevron down (low, `text-faint`). Tooltip and `aria-label`: "Приоритет: Высокий. Нажмите, чтобы изменить." 32 px desktop hit, 44 px on phone; the icon opens the same priority menu. The glyph is secondary to the word carried by the chip/menu. |
+| Priority chip | Intent header, Work composer | A compact chip with the glyph, the word and a small chevron: `[glyph] Высокий ⌄`; 32 px desktop / 44 px phone; `surface-muted` background, transparent border; hover raises the text and shows a `border-strong` border; focus adds the 2 px ring. The word is always visible, so no Jira knowledge is needed. It opens the priority menu; tooltip "Приоритет: Высокий. Нажмите, чтобы изменить." |
+| Priority menu | Priority chip, row icon | One desktop popover / phone bottom sheet with four options, each with glyph, label and one-line consequence: Срочный "Вперёд всей очереди", Высокий "Раньше обычных", Обычный "В порядке очереди", Низкий "После обычных". The current option has a check and `menuitemradio` checked; hover/focus highlights. `Enter`/`Space` opens, `↑/↓` moves, `Enter` selects, `Esc` closes and returns focus; selecting closes, returns focus to the chip/icon and announces "Приоритет: Высокий". Colour reinforces, never alone. |
+
 | Input / combobox | Forms, time zone, long pickers | Visible label, helper, error with `aria-invalid` + `aria-describedby`; focus moves to the first error. Time zone and long pickers are searchable comboboxes, never hundreds-item listboxes. The workspace switcher and project filter are custom lists and chips, not native selects. |
 | Switch / checkbox / radio | Settings, questions, channels | Native semantics, visible label, `Space` toggles, arrows move radio. A change applies immediately; an error rolls back and explains inline. |
-| Menu / tooltip / popover | Rows, header, rail | Trigger with `aria-haspopup`/`aria-expanded`/`aria-controls`; `Esc` and outside click close and return focus. A tooltip is never the only name; the priority word lives there and in `aria-label`. No popover over a dialog. |
+| Menu / tooltip / popover | Rows, header, rail | Trigger with `aria-haspopup`/`aria-expanded`/`aria-controls`; `Esc` and outside click close and return focus. A tooltip is never the only name; the priority chip/row icon's word lives there and in `aria-label`. No popover over a dialog. |
 | Table / card | Queue, workspace members, projects, runners | The Projects rows show the repository key, branch, runner, open intents and the caller's role. Rows never open on click; the row title is a link, actions are separate 44 px buttons. Sortable headers carry `aria-sort`; below 768 the same DOM becomes cards with `data-label` captions and no horizontal scroll. Pagination is "Показать ещё 50". |
 | Progress | Queue, execution | Determinate with `aria-valuenow` and a text version; indeterminate only when there is no estimate, with `aria-valuetext="Прогресс неизвестен"`. Paused stops animation and keeps the label. |
 
 Compositions: the nav shell (workspace switcher + nav items + count badge), Work home (composer + segmented + project filter + attention card + intent row + queue strip), intent screen (timeline + conversation + scope question + project groups + now card + panel), question flow (question card + option + one submit), queue view (project capacity + table + runner rows), PWA prompt.
+
+## Surface Specifications
+
+Work and Intent are the reference for the page header, content, states, roles and phone/tablet behavior. Every other surface gets the same bar. A surface is not done until its header, content, states, role variants, phone/tablet layout, focus/transition and evidence are in place. Unless stated otherwise, the route change is the 160 ms fade with focus on the `h1`, closing a layer returns focus to its trigger, and the phone uses the back row and sticky action. A screenshot is referenced by its `.working/shots/` name; "pending" means it is required from the mock handoff and was not in the last manifest.
+
+### Projects
+
+- **Header:** eyebrow "Пространство «Платформа»", title "Проекты", purpose "Репозитории пространства и их раннеры.", primary "Создать проект" (workspace owner), secondary "Обновить". No workspace switch button: the one switcher is the sidebar/rail bottom or the phone top bar.
+- **Content:** a search field and filters ("Все", "С раннером", "Без раннера", "Есть открытые интенты"); desktop table or phone cards with the repository key, branch, runner or "нет раннера", open intents, last activity, the caller's role and a health dot. The row title opens `/projects/:key`. "Создать проект" opens a sheet with name, key, repository, branch and default runner; workspace owner only.
+- **States:** loading = table/card skeleton; empty = "В пространстве пока нет проектов. Создайте первый репозиторий." + create (owner) or a read-only line; error = inline panel + "Повторить" (403 has no retry); offline = cached + banner; stale = "Обновлено N мин назад"; success = the new project appears and opens.
+- **Roles:** owner creates and edits; editor and viewer read; instance admin only with workspace membership; the runner owner sees the runner state but not the project settings.
+- **Phone/tablet:** table → cards below 768; search full width; create is 44 px; tablet keeps the table and hides secondary columns; no horizontal scroll.
+- **Evidence:** `projects-1440.png`, `projects-1024.png`, `projects-390.png`; project create is pending.
+
+### Workspace settings
+
+- **Header:** eyebrow "Пространство", title "Пространство «Платформа»", key and role; owner-only. A non-owner sees a read-only summary or the 403 panel "Нет доступа к этому пространству" with "К проектам"; no mutation controls.
+- **Content:** name and key inline forms; members table with roles and an "Пригласить" sheet (email or link, role); project list; default runner policy; reserved interactive share (default 20%, at least one slot, bounded by the runner); danger zone "Покинуть пространство" / "Удалить пространство" behind one confirmation that names the consequence. "Сменить пространство" is allowed only as a secondary link, not a second switcher.
+- **States:** loading = form/member skeleton; empty = "Пока один проект. Добавьте второй или пригласите участника."; error = inline + rollback; offline = changes wait, submit disabled with the reason; stale = as-of time; success = "Сохранено" toast, role update, member invited.
+- **Roles:** owner only; editor and viewer cannot open the page; instance admin without membership has no access; the last owner cannot be removed (guard).
+- **Phone/tablet:** the section nav becomes a segmented/scroll row under the header; the member table becomes cards; the danger zone is full width; the invite sheet is a bottom sheet on phone.
+- **Evidence:** `workspace-settings-1440/1024/390.png` and the invite sheet are pending; the members and project-settings desktop shots are `members-desktop.png`, `proj-settings-desktop.png`.
+
+### Project detail
+
+- **Header:** repository key, branch, runner, role and health; actions "Открыть раннер", "Настройки" (owner), "Обновить".
+- **Content:** overview (open intents, recent activity, health); access (workspace members with inherited roles; the project does not duplicate membership); settings (branch, project runner binding); runners (project-bound cards). Each tab is a designed surface, not a placeholder.
+- **States:** each section has its own loading, empty ("В проекте пока нет интентов"), error + retry, offline cached, stale as-of, viewer read-only and success.
+- **Roles:** owner edits; editor reads; viewer reads without mutation; the runner owner sees the runner; instance admin only with membership.
+- **Phone/tablet:** tabs become a segmented/scroll row; tables become cards; no horizontal scroll; settings save keeps focus.
+- **Evidence:** `project-desktop.png`, `proj-settings-desktop.png`, `proj-runners-desktop.png`, `members-desktop.png`; the 1440/1024/390 set is pending.
+
+### Runners
+
+- **Header:** workspace total and per-project capacity; "Подключить раннер" (workspace owner or runner owner), "Пауза сборок" (runner owner).
+- **Content:** capacity hero with batch, interactive and free slots; queue table per project (position, reason, wait, lane); runner rows grouped by project (name, owner, project, heartbeat, slots, reserved, current job, pause); connect sheet with the registration code, the command and the privacy line; "Нужен раннер проекта X" with a connect action.
+- **States:** loading/empty ("Ни одного раннера. Подключите машину, где лежит код.")/error + retry/offline cached with a frozen heartbeat/stale as-of/viewer read-only/success "Раннер подключён". A queued job is never idle; a paused batch is not a paused intent; offline after three missed beats (`[ASSUMPTION]` ≈45 s).
+- **Roles:** workspace owner manages the project registration token; the runner owner renames, rotates, revokes and pauses its batch; editor and viewer read; instance admin only with membership.
+- **Phone/tablet:** capacity and queue become cards; the connect sheet is a bottom sheet; pause and connect are 44 px; no horizontal scroll.
+- **Evidence:** `runners-1440/1024/390.png`; the connect sheet is `connect-runner-desktop.png`, the phone sheet is pending.
+
+### Memory
+
+- **Header:** workspace/project scope, title "Память", purpose "Решения, правила и проверенные факты."; search.
+- **Content:** search (250 ms debounce, max 12), type filter (decision/rule/fact/episode), claim rows with statement, date, source, freshness and conflict; the source link; "Почему так" detail sheet with the probe, expected result, verifier, commit and code reference; the degraded banner names the down service.
+- **States:** loading/empty ("Память пуста. Решения появятся после первой приёмки.")/error + retry/offline cached/stale or contradicted badge/degraded banner/read-only/success with results and applied filters.
+- **Roles:** all workspace members read and search; no mutation; the runner writes claims only through the internal API.
+- **Phone/tablet:** search full width; rows become cards; the detail sheet is a bottom sheet; no horizontal scroll; the type filter scrolls in its own track.
+- **Evidence:** `memory-desktop.png`; the 1440/1024/390 set and the detail sheet are pending.
+
+### Journal
+
+- **Header:** workspace history, title "Журнал", purpose "Решённые и прочитанные уведомления. Действий нет."; "К работе".
+- **Content:** filters "Все / Решённые / Прочитанные"; date groups; shared rows with kind icon, title, workspace · project(s), age and final state; opening an old item navigates; no action buttons.
+- **States:** loading/empty ("Здесь пусто. В журнал попадают решённые уведомления.")/error + retry/offline cached/stale as-of/read-only.
+- **Roles:** all workspace members read; no mutation; a viewer sees the same history.
+- **Phone/tablet:** rows become cards grouped by day; filters scroll in their track; no horizontal scroll.
+- **Evidence:** `journal-1440.png`, `journal-desktop.png`; the 1024/390 set is pending.
+
+### Settings and notification settings
+
+- **Header:** "Настройки", eyebrow "Профиль из Pocket ID", purpose "Тема, язык, время и поведение приложения."; secondary "Настройки уведомлений".
+- **Content:** profile (Pocket ID identity, name, avatar), time zone (searchable combobox), theme (dark/light/system), language, motion, density, PWA install; notification settings with the event matrix, channels (Web Push/Telegram/Email/in-app), quiet hours 22:00–08:00 (profile zone), push devices and permission states.
+- **States:** loading/error + retry/offline (changes wait, submit disabled with the reason)/stale/read-only? every member edits their own/success "Сохранено"; notification settings add permission denied, unavailable channel, no devices and quiet-hours saved.
+- **Roles:** every member edits their own settings; workspace settings are separate; the instance admin badge is a label, not a project role; notification settings are self-only.
+- **Phone/tablet:** the section nav becomes a segmented/scroll row; the forms stack; the time zone combobox opens a sheet; no horizontal scroll; 44 px controls.
+- **Evidence:** `settings-1440.png`, `notif-settings-desktop.png`, `notifications-settings.png`; the 1440/1024/390 set is pending.
+
+### Agents
+
+- **Header:** "Агенты", eyebrow "Каталог · только администраторы", purpose "Кто выполняет работу и какие навыки включены."; "Добавить агента" (admin).
+- **Content:** catalogue rows (name, role, skills, enabled, runs, updated), an enable switch, an edit sheet (name, role, description, skills, enabled), skills, create; a non-admin sees "Нужны права администратора интентра." and the page makes no admin request.
+- **States:** loading/empty ("Каталог пуст" + add)/error + retry/offline cached/stale/read-only? admin-only/success (enabled or edited).
+- **Roles:** instance admin only; non-admin forbidden; other roles no access; the switch is admin-only.
+- **Phone/tablet:** rows become cards; the edit sheet is a bottom sheet; the switch is 44 px; no horizontal scroll.
+- **Evidence:** `agents-1440.png`, `agents-desktop.png`; the edit sheet and 1024/390 set are pending.
+
+### Public
+
+- **Header:** public header with the real lockup, no app shell; landing, login, register, auth error, public 404.
+- **Content:** landing with the real loop, guarantees and CTA; login with Pocket ID and `returnTo`; register with the closed notice; auth error with cause and retry; 404 with "К проектам". The brand assets are the lockup/mark PNGs; no generated mark, no "PULSE" text.
+- **States:** landing static; login redirecting (spinner allowed), error, offline; register notice; auth error; 404; no fake metrics.
+- **Roles:** no auth; a signed-in visitor on `/` or `/login` goes to `/work`; no password fields.
+- **Phone/tablet:** single column, responsive header, 44 px CTAs, no horizontal scroll; the lockup scales with the brand tokens.
+- **Evidence:** `landing-1440.png`, `login-1440.png`; register, auth error and public 404 are pending.
+
+### Overlays
+
+- **Header:** each layer names its context: palette "Поиск или команда", bell "Уведомления", user menu "Профиль", workspace switcher "Пространство", More "Ещё", connect runner "Подключить раннер", accept "Принять результат?", cancel "Отменить интент?", invite "Пригласить участника", agent edit "Агент", time zone "Часовой пояс".
+- **Content:** palette groups and search; bell unseen rows; user menu (settings, "Пространство" for an owner, language/theme, sign out); workspace switcher at the bottom of the sidebar/rail and the phone top bar; More on phone; connect runner (480 px side sheet on desktop, bottom sheet on phone); accept/cancel/drop dialogs with the consequence; invite member; agent edit; time zone combobox; toasts (4 s success/info, persistent error).
+- **States:** loading/empty/error/offline/disabled; focus trap, `Esc`, focus return and Back closing the layer; one popover at a time; no nested dialogs.
+- **Roles:** actions follow the workspace role and the runner owner; connect runner and accept/invite are owner actions; agent edit is admin; time zone and user menu are self; palette/bell/More/workspace switcher are available to every member.
+- **Phone/tablet:** bottom sheets on phone, side sheets/dialogs on desktop, 44 px controls; the workspace switcher is one instance per breakpoint; the Work header is a label, not a control.
+- **Evidence:** `palette-1440.png`, `bell-1440.png`, `user-menu-1440.png`, `more-phone.png`, `connect-runner-desktop.png`, `accept-dialog-1440.png`, `workspace-menu-1440/1024/390.png`; invite, agent edit, time zone and the phone connect sheet are pending.
+
+### CLI
+
+- **Header:** the terminal transcript page: "CLI", "Терминал · тот же продукт", purpose "Четыре задачи теми же словами.".
+- **Content:** `intentra work --workspace`, `open`, `answer`, `retry`, `runners`, `memory`, `help`, `--json`, `--no-color`, stable exit codes and the exact web link; human-first status word and colour; no passwords or tokens. The transcript shows the four jobs and a failure.
+- **States:** success/failure/offline/auth; the CLI has no skeleton/empty UI, but every command names the next step and the exit code.
+- **Roles:** the same session and workspace role; a bearer token authenticates the CLI; no admin-only command is implied.
+- **Phone/tablet:** the transcript scrolls inside its code block, not the page; copy buttons are 44 px; no horizontal page scroll.
+- **Evidence:** `cli-1440.png`; the 1024/390 set is pending.
+
+### States per surface
+
+- **Loading:** a skeleton repeats the target geometry and appears after 120 ms; no bare spinner except the auth redirect.
+- **Empty:** title, one human sentence and one action; the action is hidden for a viewer and replaced with a readable line.
+- **Error:** what happened, the consequence, the next step and "Повторить"; a 403 has no retry, a later-page error keeps loaded rows.
+- **Offline:** cached data plus "Нет связи. Показаны последние загруженные данные."; drafts persist; submit waits for the network with a reason.
+- **Stale:** an as-of time and "Обновить"; a stale claim or version carries a date.
+- **Read-only:** no mutation controls; a plain explanation of the role; the same content.
+- **Success:** the result is visible in the row/card, not only in a toast.
+- **Global:** SSE reconnect, live updates off, push denied, PWA offline/update, 401, long job, no runner, interactive lane wait, question expired, scope unresolved, memory degraded, 5xx. The shell states are in the table below.
 
 ## State Patterns
 
@@ -390,7 +509,7 @@ Every surface defines loading, empty, error, offline, read-only, stale and succe
 
 | State | Trigger | What the human sees | What they can do | Exit |
 |---|---|---|---|---|
-| Workspace switch | The switcher changes the workspace | Work content crossfades; the header names the new workspace; the URL updates | Read; the project filter resets to "Все проекты" | The switcher closes; focus returns; the new workspace's list loads |
+| Workspace switch | The switcher changes the workspace | Work content crossfades; the header names the new workspace; the URL updates | Read; the project filter resets to "Все" | The switcher closes; focus returns; the new workspace's list loads |
 | SSE reconnect | `/api/events` drops | Thin banner: "Живые обновления приостановлены. Переподключаемся…"; data stays | Read; "Обновить" after 3 failures | Auto-reconnect 1→30 s with `Last-Event-ID`; banner disappears without a toast |
 | Live updates off | Browser or network blocks SSE | "Нет живых обновлений" on the intent aside and Work | "Обновить" | Polling 15 s until restored |
 | Push denied | Permission = denied | Settings channel off + "Разрешение выключено в браузере" + how to enable | Enable in browser/OS; use in-app | In-app always works; ask again only after a settings change |
@@ -402,7 +521,7 @@ Every surface defines loading, empty, error, offline, read-only, stale and succe
 | No runners | No online project runner | "Нет раннеров в проекте web. Работа в этом проекте не начнётся." + "Подключить" | Copy the command, open the sheet; other projects continue | Runner appears → live |
 | Interactive lane wait | Batch fills the slots | "Ответы и запуск идут вне очереди: полоса зарезервирована" | Answer, start, resume | The interactive job starts on its reserved slot |
 | Question expired | Timeout without an answer | "Ответ не пришёл вовремя — применили рекомендацию: …" + "допущение" | Read; a new question is needed to change it | Card becomes history |
-| Scope unresolved | The batch is open and the projects are unclear | "Какие проекты затронуть?" with detected chips | Confirm, adjust, "Не знаю, решите сами" | The answer becomes a decision; the plan follows |
+| Scope question | The batch is open; the assistant has a detected set or no clear set | "Какие проекты затронуть?" with project chips (one recommended set when detected) | Confirm, adjust, "Не знаю, решите сами" | The answer becomes a decision; the plan follows |
 | Memory degraded | FalkorDB/Qdrant/Ollama unavailable | "Память работает в упрощённом режиме: {причина}" | Search the available source | Banner disappears on recovery |
 | Stale claim | Code changed, claim not rechecked | "устарело" next to the statement | Open the source; wait for a check | Runner updates the claim |
 | Acceptance success | Owner accepted | "Принят", toast "Принято. Эпизод записан в память проекта." | Open memory or the branch link | — |
@@ -423,12 +542,12 @@ Every surface works fully from the keyboard; mouse and touch are alternatives, n
 | `Enter` | Activate the highlighted item; send in a single-line field | Palette, menu, question option, composer |
 | `Space` | Toggle a switch or checkbox; select a radio | Forms, settings, questions |
 | `Tab` / `Shift+Tab` | Reading order; inside the palette it stays between the field and the footer | Global |
-| `←` / `→` | Move the segmented control, priority control and radio group | Filters, priority, questions |
+| `←` / `→` | Move the segmented control, the priority menu and the radio group | Filters, priority, questions |
 | `Home` / `End` | First or last item in a list, menu or segmented group | Lists, menus |
 | `⌘/Ctrl+Enter` | Send a message or form; open a palette result in a new tab | Composer, forms, palette |
 | `?` | Show the shortcut help | Global when shortcuts are on |
 
-**Focus order.** Skip link "К содержимому" → workspace switcher → shell navigation → header (palette, bell) → page title and primary action → project filter → content → aside → composer. In a modal layer: first interactive element → content → actions; focus trap; return to the trigger on close. On route change focus moves to the `h1` (`tabindex="-1"`); on returning Back, scroll is restored. The order matches the visual order at every breakpoint.
+**Focus order.** Desktop/tablet: skip link "К содержимому" → sidebar/rail navigation → workspace switcher at the bottom → top bar (palette, bell, avatar) → page title and primary action → project filter → content → aside → composer. Phone: skip link → top bar (workspace chip, search, bell, avatar) → page title and primary action → filters → content → aside → composer. In a modal layer: first interactive element → content → actions; focus trap; return to the trigger on close. On route change focus moves to the `h1` (`tabindex="-1"`); on returning Back, scroll is restored. The order matches the visual order at every breakpoint.
 
 ### Touch
 
@@ -436,7 +555,7 @@ Every surface works fully from the keyboard; mouse and touch are alternatives, n
 - Phone bottom bar: 5 slots, the whole slot is the hit area, the active slot has a surface fill and a label. Height 64 px plus `env(safe-area-inset-bottom)`; `{spacing.bottom-bar-height-safe}` already includes the inset.
 - The sticky action on a detail surface is one primary button plus "Детали", inside the thumb zone, with `env(safe-area-inset-bottom)` and bottom padding equal to its height.
 - Sheets have a handle and a 44 px close button; swipe down or a scrim tap also closes. No hidden gestures: every gesture has a button.
-- Project chips and priority segments are 44 px targets on phone; the composer meta row wraps rather than colliding.
+- Project chips, the priority chip and the row priority icon are 44 px targets on phone; the composer meta row wraps rather than colliding.
 - Pull-to-refresh is an improvement, not the only path: root lists show "Обновить" when stale or offline. The gesture does not block scrolling and is disabled inside layers.
 
 ### Live updates
@@ -452,7 +571,7 @@ Every surface works fully from the keyboard; mouse and touch are alternatives, n
 - Work → intent preserves the filter, search and scroll; Back restores them. The workspace switcher's state is untouched by this navigation.
 - A sheet, dialog or panel pushes history: system Back and the browser Back close the layer, not the surface. A panel slides from the right on desktop and from the bottom on phone. This is checked on phone and in the installed PWA.
 - Answer submit: the question card collapses to its summary with a height/opacity transition; the Work card and the notification leave with a short fade; the stage continues in place.
-- Workspace switch: the Work content crossfades; the switcher closes and returns focus; the URL updates; the project filter resets to "Все проекты". Bell → question: the popover closes, the target question is scrolled into view and focused, and the row is already gone from the bell.
+- Workspace switch: the Work content crossfades; the switcher closes and returns focus; the URL updates; the project filter resets to "Все". Bell → question: the popover closes, the target question is scrolled into view and focused, and the row is already gone from the bell.
 - Reduced motion: all of the above become instant; scroll and focus still move correctly.
 - The phone bottom bar is hidden on detail surfaces and restored on the root; the active slot always matches the current section.
 
@@ -462,12 +581,13 @@ Every surface works fully from the keyboard; mouse and touch are alternatives, n
 
 ## Accessibility Floor
 
-- **Target: WCAG 2.2 AA** on every surface and both themes. Text ≥4.5:1; large text and non-text UI (field borders, icons, focus) ≥3:1. Every token pair is checked in `DESIGN.md`; a failing pair changes the value, not the wording.
-- **Priority is not colour-only:** the four-bar glyph encodes the level by bar count, the full word is in the tooltip and `aria-label`, and a change is announced "Приоритет: Высокий". The control's selected ring is not the only cue.
-- **Project scope is not colour-only:** project chips carry the project key as text; the scope control names the projects in words; "весь workspace" is text when all projects are selected.
+- **Target: WCAG 2.2 AA** on every surface and both themes. Text ≥4.5:1; large text and non-text UI (field borders, icons, focus) ≥3:1. Every token pair is checked in `DESIGN.md`; a failing pair changes the value, not the wording. The light theme has no pure white page/card and is measured on its actual canvas, raised and muted surfaces.
+- **Light palette:** muted cool-gray canvas `#E7EDF1`, shell `#EEF3F6`, card `#F7F9FA`, inset `#DEE6EC`, borders `#C5D1DA` / `#6F8492`, `accent` `#0C8F72`, `accent-strong` `#0A6C55`; the dark theme is unchanged. Final handoff: `.working/light-theme.md`.
+- **Priority is not colour-only:** the chip shows the glyph and the word; rows show the glyph with the word in the tooltip and `aria-label`; each menu option has a label and a one-line consequence; the current option is a checked `menuitemradio`; a change is announced "Приоритет: Высокий". Colour reinforces, never alone; no Jira knowledge is required.
+- **Project scope is not colour-only:** project chips carry the project key as text; the scope question names the projects in words; "весь workspace" is text when all projects are selected.
 - **Focus is always visible:** 2 px `{colors.focus}` with 2 px offset in both themes. `scroll-padding-top` = top bar + safe-area top + 2 px; `scroll-padding-bottom` = sticky bar + 16 px. Sticky bars never obscure a focused control.
 - **Keyboard completeness:** the workspace switcher, project filter, palette, segmented, priority, questions, sheets, dialogs, menus, popovers and tables work without a mouse; no keyboard traps; `Esc` closes the top layer and returns focus; the skip link is first.
-- **Screen readers:** one `h1` per surface; landmarks (`main`, `nav`, `aside` with `aria-label`); named icon buttons ("Уведомления, 2 новых", "Приоритет: Высокий"); `aria-current` on the active navigation; `aria-modal` + `aria-labelledby` on layers; table `caption` and `th scope`; decorative SVGs, dots and priority bars `aria-hidden` with a text name.
+- **Screen readers:** one `h1` per surface; landmarks (`main`, `nav`, `aside` with `aria-label`); named icon buttons ("Уведомления, 2 новых", "Приоритет: Высокий"); `aria-current` on the active navigation; `aria-modal` + `aria-labelledby` on layers; table `caption` and `th scope`; decorative SVGs, dots and priority glyphs `aria-hidden` with a text name.
 - **Live regions:** three polite regions as above; banners `role="status"`; form and action errors `role="alert"` in context; success/info toasts `role="status"`, error toasts `role="alert"`; timers are not announced.
 - **Status is never colour-only:** dot + word; the unread state is text plus weight, not a coloured dot alone; the diff `+/−` is labelled; every chart or progress bar has a text equivalent and a table alternative where it carries data.
 - **Layout and overlap:** at least 8 px between neighbouring interactive elements, no overlapping hit areas, the composer meta row wraps, the bottom bar and toasts never cover a control, and no page-level horizontal scroll. Audited at 1440, 1280, 1024, 768 and 390 px and 200% zoom.
@@ -482,19 +602,19 @@ Every surface works fully from the keyboard; mouse and touch are alternatives, n
 ### AA evidence (acceptance)
 
 1. **Token contrast:** a script reads the token layer, composites alpha and `color-mix()` over every declared surface and checks text ≥4.5:1 and UI ≥3:1 in both themes; it reruns on every token change.
-2. **Priority icon:** the four-bar glyph, the tooltip, the `aria-label` and the announced change agree; the bar count alone distinguishes low/normal/high/urgent; the control is keyboard-operable and 44 px on phone; the selected ring is visible in both themes and `forced-colors`.
-3. **Project scope:** the scope control names the projects; the header chips match the answer; "весь workspace" appears when all projects are selected; a project without a runner shows "Нужен раннер проекта X" and other projects continue.
+2. **Priority chip and menu:** the chip shows glyph + word; the row shows the glyph with the word in tooltip/`aria-label` and a 44 px phone hit; the menu has four options with glyph, label and consequence, `menuitemradio` checked, `Enter`/`Space` open, arrows move, `Enter` selects, `Esc` closes and returns focus; the change is announced; colour is never the only cue.
+3. **Project scope:** the first question names the projects; before the answer the intent header reads "Проекты: определит ассистент"; after it the chips match the answer; "весь workspace" appears when all projects are selected; a project without a runner shows "Нужен раннер проекта X" and other projects continue.
 4. **Workspace switch:** the switcher lists only workspaces the user belongs to; selection updates `?workspace=`, crossfades Work, resets the project filter, closes and returns focus; Back restores the previous workspace and scroll.
-5. **Layout audit:** at 1440, 1280, 1024, 768 and 390 px and 200% zoom, no overlapping interactive elements, at least 8 px between neighbours, no page-level horizontal scroll, the composer meta row wraps, the bottom bar and toasts cover no control.
+5. **Layout audit:** at 1440, 1280, 1024, 768, 720 and 390 px and 200% zoom, no overlapping interactive elements, at least 8 px between neighbours, no page-level horizontal scroll, the composer meta row wraps, the bottom bar and toasts cover no control.
 6. **Shortcuts (2.1.4):** `/` and `?` do not fire in inputs, textareas, comboboxes or contenteditable; the setting off disables them globally; the setting survives reload.
 7. **Language (3.1.1/3.1.2):** RU→EN changes `<html lang>`; every user-content container has a non-empty `lang`; no hard-coded Cyrillic in `aria-label`/`alt`/live regions in the EN build; plural forms for N = 1, 2, 5, 11, 21.
 8. **Live regions (4.1.3):** exactly one progress region, one question/decision region and one connectivity region; a burst of stage events and one question in 2 s announces the question and throttles progress; offline, SSE drop and memory degraded each announce once.
-9. **Keyboard:** skip link first; visible 2 px ring on every focusable; no trap outside layers; `Esc` closes the top layer and returns focus; `Tab` stays in the palette; segmented and priority move with arrows; route change focuses the `h1`.
+9. **Keyboard:** skip link first; visible 2 px ring on every focusable; no trap outside layers; `Esc` closes the top layer and returns focus; `Tab` stays in the palette; segmented and the priority menu move with arrows; route change focuses the `h1`.
 10. **Focus not obscured (2.4.11):** Tab through a long list at 390 px: the first, tenth and last items are not covered by the top bar, bottom bar or sticky action; repeat after `End` and with a simulated mobile keyboard.
-11. **Targets (2.5.8/2.5.1):** 390×844 and 320×568; effective targets ≥44×44, neighbours ≥8 px, every icon button has a name; checkbox, radio, switch, project chip and priority segment are included.
+11. **Targets (2.5.8/2.5.1):** 390×844 and 320×568; effective targets ≥44×44, neighbours ≥8 px, every icon button has a name; checkbox, radio, switch, project chip, priority chip and row priority icon are included.
 12. **Text spacing / 200% (1.4.12):** inject the WCAG text-spacing styles at 390 px and at 200% zoom (RU and EN); no clipped labels and no page horizontal scroll; controls use `min-height`.
 13. **Reduced motion:** under `reduce` no pulse, shimmer, route/panel slide or crossfade runs; skeletons and the progress track keep ≥3:1 and a visible outline; a stage change is still announced.
-14. **Forced colours:** `forced-colors: active` keeps skeleton placeholders, focus rings, field borders, priority bars and status text visible.
+14. **Forced colours:** `forced-colors: active` keeps skeleton placeholders, focus rings, field borders, priority glyphs and status text visible.
 15. **Forms:** label linked to field; requiredness in words; invalid submit focuses the summary; field gets `aria-invalid`, `aria-describedby` and `role="alert"`; radio group named; `autocomplete`/`type`/`inputmode` present.
 16. **State matrix:** one check per cell (10 surfaces + the global states): a skeleton appears only after 120 ms and sets `aria-busy`; empty = title + sentence + action; error = what/consequence/next + retry; offline = banner + cached data; viewer = no mutations + explanation; degraded banner dismisses; a later-page error keeps loaded rows.
 17. **PWA/push:** denied permission is not re-asked; the update toast defers on unsaved work with an explanation; after reload focus returns to the previous control (or the `h1`) and the scroll offset is restored; the install banner never steals focus.
@@ -509,10 +629,10 @@ The four primary flows map to the four jobs. Each has a protagonist, a real devi
 Role: workspace owner of "Дизайн-система". Device: PC, then phone. Job: create an intent that spans projects.
 
 1. Marina signs in through Pocket ID and lands on Work. The workspace switcher says "Пространство: Дизайн-система · 3 проекта"; the status line says "2 ответа ждут · 1 исполнитель свободен".
-2. She types in the composer: "Хочу шаблоны интентов для команды". The context line says "Пространство «Дизайн-система» · задачи распределятся по проектам"; the scope chip says "Все проекты (3)"; the priority icon shows "Обычный" in its tooltip.
+2. She types in the composer: "Хочу шаблоны интентов для команды". The context line says "Пространство «Дизайн-система» · задачи распределятся по проектам"; the scope chip says "Ассистент определит"; the priority chip says "Обычный".
 3. She presses "Создать". The intent screen opens with the statement card, the project chips ("tokens", "components", "docs") and the discussion card. The assistant confirms the detected projects.
-4. She presses "Начать работу". The batch includes the scope control pre-filled with the detected set; she confirms it, answers the other question and presses "Ответить все" once. The plan card groups tasks by project.
-5. **Climax:** one idea became one intent with a three-project scope and a grouped plan, without a copy of the task per repository and without leaving the screen. Decision: workspace above project; one intent, one scope; the scope control is in the batch and becomes a question when the projects are unclear.
+4. She presses "Начать работу". The batch asks the scope question first, with the detected set recommended; she confirms it, answers the other question and presses "Ответить все" once. The plan card groups tasks by project.
+5. **Climax:** one idea became one intent with a three-project scope and a grouped plan, without a copy of the task per repository and without leaving the screen. Decision: workspace above project; one intent, one scope; the scope question is first in the batch.
 6. On the phone later, Work shows the intent with three project chips; opening it shows the same timeline and the same "Сейчас". Error: offline keeps the draft and disables submit with the reason; the draft survives reload.
 
 ### Flow 2 — Anton, 34, team lead (see state)
@@ -520,10 +640,10 @@ Role: workspace owner of "Дизайн-система". Device: PC, then phone. 
 Role: workspace owner of "Платформа". Device: phone, then PC. Job: see where intents stand across projects.
 
 1. At 08:40 on the phone, the workspace switcher says "Платформа · 4 проекта"; Work says "3 ответа ждут · 2 исполнителя свободны". The "Требует вас" rail has one card per decision, each naming the workspace and the project(s).
-2. He switches to "Дизайн-система"; Work crossfades, the URL updates to `?workspace=design`, and the project filter resets to "Все проекты (3)".
-3. He taps "Ждёт меня" and the project chip "api". The queued row says "api · в очереди · примерно 8–12 минут"; the priority icon shows a high level, and its tooltip says "Высокий".
+2. He switches to "Дизайн-система"; Work crossfades, the URL updates to `?workspace=design`, and the project filter resets to "Все".
+3. He taps "Ждёт меня" and the project chip "api". The queued row says "api · в очереди · примерно 8–12 минут"; the row priority glyph has the tooltip "Приоритет: Высокий. Нажмите, чтобы изменить."; the intent header chip says "Высокий".
 4. He opens the intent. "Сейчас" says "api · задача 2 из 4 · ждёт свободный слот" and "Ответы и запуск идут вне очереди". The header shows the project chips.
-5. **Climax:** in under a minute he knows which workspace, which project and which decision need him, and the queue is honest. Decision: workspace is the primary context; project chips are the scope; status is dot + words and priority is an icon.
+5. **Climax:** in under a minute he knows which workspace, which project and which decision need him, and the queue is honest. Decision: workspace is the primary context; project chips are the scope; status is dot + words; priority is a chip in the header and a glyph in rows.
 6. On the PC he pauses batch work on one runner; the phone updates by SSE; the queue legend says "сборки на паузе · ответы идут". Back from the intent restores the filter, search and scroll. Error: if SSE drops, the banner says "Живые обновления приостановлены"; data stays and "Обновить" works.
 
 ### Flow 3 — Ilya, 38, workspace owner (answer)
@@ -575,7 +695,7 @@ Role: workspace owner of "Платформа". Device: PC. Job: accept on eviden
 | 768–1199 | Left rail 72 + top bar | One column; the aside sections move above the timeline; sheets centred at 480–560 | The rail is left-aligned in its grid area; workspace mark at the top; tooltips and `aria-label`; no bottom bar |
 | <768 | Bottom bar 5 slots on roots; back row + sticky action on details | One column, 358 px at 390, 16 px gutters | Tables become cards; the composer meta row wraps; the workspace switcher is in the top bar; no page horizontal scroll |
 
-**Phone.** No page-level horizontal scroll; the only sideways movement is the segmented filter track and long mono strings with a visible prefix and a copy button. The detail surfaces replace the bottom bar with a 56 px back row and a 52 px sticky action plus safe-area padding. The composer respects `visualViewport` so the keyboard never covers the input; its meta row wraps to two lines; project chips and priority segments are 44 px. Bottom sheets have a 44 px close button; the gesture is an alternative. In the installed PWA the top bar does not duplicate the system status bar.
+**Phone.** No page-level horizontal scroll; the only sideways movement is the segmented filter track and long mono strings with a visible prefix and a copy button. The detail surfaces replace the bottom bar with a 56 px back row and a 52 px sticky action plus safe-area padding. The composer respects `visualViewport` so the keyboard never covers the input; its meta row wraps to two lines; project chips, the priority chip and the row priority icon are 44 px. Bottom sheets have a 44 px close button; the gesture is an alternative. In the installed PWA the top bar does not duplicate the system status bar.
 
 **Tablet.** The 72 px rail is always on the left, never at the bottom right. It has the workspace mark, the create action and the same sections; labels appear on hover/focus and are always in `aria-label`. The intent is one column with the "Сейчас" sections above the timeline. Sheets are centred at 480–560 px. The workspace switcher opens from the rail.
 
@@ -587,7 +707,7 @@ Role: workspace owner of "Платформа". Device: PC. Job: accept on eviden
 
 ### Layout audit
 
-The explicit acceptance rules: at least 8 px between neighbouring interactive elements; no overlapping interactive elements; the composer meta row wraps instead of colliding; attention cards, queue strip and system-health rows have clear 16 px gaps; the intent header meta does not collide with the actions; the bottom bar and toasts never cover a control; no page-level horizontal scroll. Audit every surface at **1440, 1280, 1024, 768 and 390 px** and at **200% zoom**, in both themes and RU/EN. A failure is a defect, not a visual preference.
+The explicit acceptance rules: at least 8 px between neighbouring interactive elements; no overlapping interactive elements; the composer meta row wraps instead of colliding; attention cards, queue strip and system-health rows have clear 16 px gaps; the intent header meta does not collide with the actions; the bottom bar and toasts never cover a control; no page-level horizontal scroll. Audit every surface at **1440, 1280, 1024, 768, 720 and 390 px** and at **200% zoom**, in both themes and RU/EN. The 720 px frame is the 200% equivalent. A failure is a defect, not a visual preference.
 
 ## Inspiration & Anti-patterns
 
@@ -600,8 +720,8 @@ The explicit acceptance rules: at least 8 px between neighbouring interactive el
 - **From mobile OS:** a bottom sheet for a decision, safe area, Back closing a layer, 44 px targets.
 - **Rejected — project as the top-level context:** the workspace is the product/team context; a project is one repository inside it.
 - **Rejected — one intent per repository or per-project copies:** one intent has a scope and one plan; the plan is grouped by project.
-- **Rejected — a full priority word in rows:** the four-bar icon carries the level; the word is in the tooltip and `aria-label`.
-- **Rejected — a composer as a stack of selects:** one calm block with a context line, a scope chip, a priority icon and a button.
+- **Rejected — a full priority word in rows:** the row stays dense with the glyph and tooltip; the chip in the header/composer shows the word, and the menu carries the label and consequence.
+- **Rejected — a composer as a stack of selects:** one calm block with a context line, a scope chip, a priority chip and a button.
 - **Rejected — a generated logo or "PULSE" text:** the ready PNG lockup/mark, no recolour, no new mark.
 - **Rejected — overlapping blocks and a toast over the bottom bar:** 8 px between neighbours, no overlap, no covered control.
 - **Rejected — chat as the main screen:** the conversation is a timeline card inside the case, not an endless page.
@@ -609,26 +729,36 @@ The explicit acceptance rules: at least 8 px between neighbouring interactive el
 
 ## Mock Coverage
 
-The mock is a clickable HTML file at 1440/1024/390, both themes, demo data, no network. The workspace delta adds the workspace switch, the multi-project intent, the priority icon and the real brand assets. The demo menu exposes the states below. If the mock changes, this table is updated; a surface is never dropped silently.
+The mock is a clickable HTML file at 1440/1024/390, both themes, demo data, no network. The workspace delta adds the workspace switch, the multi-project intent, the priority chip + menu and the real brand assets. The design-depth round adds the workspace settings, project create, invite, runner connect, memory detail, agent edit, settings, notification settings, public and CLI screens. `.working/shots/manifest.json` is the authoritative screenshot list; `.working/shots/` also holds older desktop shots. "Pending" means the surface is in the contract and the mock handoff must add the shot. If the mock changes, this table is updated; a surface is never dropped silently.
 
-| IA surface | Mock screen or state | Notes |
+| Surface | Mock screen or state | Evidence and notes |
 |---|---|---|
-| Work | `/work` default; demo "Обычная работа", "Пусто", "Ошибка загрузки", "Офлайн" | Workspace "Платформа" (backend, api, web, infra); composer, workspace switcher, project filter, attention rail, list, queue strip, health |
-| Workspace switch | Switcher in the sidebar/top bar; "Платформа" ↔ "Дизайн-система" (tokens, components, docs) | Crossfade, URL update, project filter reset; the mock may show it as a menu |
-| Intent | `i-draft` (discussion), `i-markdown` (waiting answer; backend + api + web; later multi-project acceptance), `i-onboarding` (building, single project), `i-queue` (queued; web needs a runner), `i-failed` (check failed in api, single project), `i-mobile` (acceptance, single project), `i-search` (paused), `i-done` (accepted); "Наблюдатель" | Header project chips, scope control, priority icon, grouped plan/checks, "Нужен раннер проекта web" |
-| Panels | Demo "Панель спецификации", "Панель исполнения · задача", "Панель проверок", "Панель приёмки" | Plan/execution/checks group by project; changed files live inside acceptance in the mock; a separate `?panel=files` is spine-only |
-| Projects | `/projects`; project overview, members, settings, runners | Rows show the repository key, branch, runner, open intents, role; project creation is a workspace-owner action and spine-only in the mock |
-| Workspace settings | `/workspace` (owner) | Name, key, members and roles, project list, default runner policy, reserved share; spine-only if the mock does not render it |
-| Runners | `/runners` capacity by project, queue table, runner rows, pause batch | Queue per project and workspace total; "web · раннер не подключён" |
-| Memory | `/memory` list, search, type filter, freshness legend | Workspace-scoped, optional project filter |
-| Journal | `/notifications` with filters, date groups, empty state | Workspace-scoped history, not the active inbox |
-| Settings | `/settings` general and `/settings/notifications` | User preferences; workspace settings are separate at `/workspace` |
-| Agents | `/agents` catalogue with enable switches and edit sheet | Instance-admin surface |
-| Public | `/` landing, `/login`; CLI transcript at `/cli` | `/register`, `/auth/error`, public 404 are spine-only |
+| Work | `/work` default; demo "Обычная работа", "Пусто", "Ошибка загрузки", "Офлайн" | `work-1440/1024/390.png`, `work-empty.png`, `work-error.png`, `work-offline.png`; composer default "Ассистент определит"; priority chip; row priority glyph; non-interactive workspace label; project filter "Все" |
+| Workspace switch | Switcher at the bottom of the sidebar/rail and the phone top bar; "Платформа" ↔ "Дизайн-система" (tokens, components, docs) | `workspace-switch-1440/1024/390.png`, `workspace-menu-1440/1024/390.png`; one switcher per breakpoint; Work header is a label |
+| Intent | `i-draft` (discussion), `i-markdown` (waiting answer; backend + api + web; later multi-project acceptance), `i-onboarding` (building, single project), `i-queue` (queued; web needs a runner), `i-failed` (check failed in api, single project), `i-mobile` (acceptance, single project), `i-search` (paused), `i-done` (accepted); "Наблюдатель" | `intent-open-1440/1024/390.png`, `question-open-*`, `question-answered-*`, `plan-multi-*`, `panel-*`, `acceptance-multi-*`; scope question first; priority chip in the header, glyph in rows, priority menu; "Нужен раннер проекта web" |
+| Panels | Demo "Панель спецификации", "Панель исполнения · задача", "Панель проверок", "Панель приёмки" | `panel-1440/1024/390.png`, `plan-multi-*`, `acceptance-multi-*`; plan/execution/checks group by project; changed files live inside acceptance; a separate `?panel=files` is spine-only |
+| Projects | `/projects`; project overview, members, settings, runners | `projects-1440/1024/390.png`, `project-desktop.png`, `members-desktop.png`, `proj-settings-desktop.png`, `proj-runners-desktop.png`; no "Сменить пространство" button; project create pending |
+| Project create | Sheet from Projects | Pending `project-create-*`; workspace owner only; name, key, repo, branch, default runner |
+| Workspace settings | `/workspace` (owner) | Pending `workspace-settings-1440/1024/390.png`; name, key, members, roles, invite, project list, default runner policy, reserved share, danger zone; non-owner state pending |
+| Invite member | Sheet from Workspace settings | Pending `invite-*`; owner only; email or link and role |
+| Project detail | `/projects/:key`; overview, inherited access, settings, runners | `project-desktop.png`, `members-desktop.png`, `proj-settings-desktop.png`, `proj-runners-desktop.png`; the 1440/1024/390 set is pending; no duplicate membership |
+| Runners | `/runners` capacity by project, queue table, runner rows, pause batch | `runners-1440/1024/390.png`; `connect-runner-desktop.png`; queue per project and workspace total; "web · раннер не подключён" |
+| Runner connect | Side sheet on desktop, bottom sheet on phone | `connect-runner-desktop.png`; the phone shot is pending; code, command, privacy line |
+| Memory | `/memory` list, search, type filter, freshness legend | `memory-desktop.png`; the 1440/1024/390 set is pending; workspace-scoped, optional project filter |
+| Memory detail | "Почему так" sheet | Pending `memory-detail-*`; probe, expected result, verifier, commit, code reference |
+| Journal | `/notifications` with filters, date groups, empty state | `journal-1440.png`, `journal-desktop.png`; the 1024/390 set is pending; workspace-scoped history, not the active inbox |
+| Settings | `/settings` general and `/settings/notifications` | `settings-1440.png`, `settings-desktop.png`, `notif-settings-desktop.png`, `notifications-settings.png`; the 1440/1024/390 set is pending; user preferences, workspace settings separate |
+| Notification settings | Event matrix, channels, quiet hours, devices, permission states | `notif-settings-desktop.png`, `notifications-settings.png`; the 1440/1024/390 set is pending |
+| Agents | `/agents` catalogue with enable switches and edit sheet | `agents-1440.png`, `agents-desktop.png`; the edit sheet and 1024/390 set are pending; instance-admin surface |
+| Agent edit | Sheet from Agents | Pending `agent-edit-*`; admin only; name, role, description, skills, enabled |
+| Public | `/` landing, `/login`, `/register`, `/auth/error`, public 404 | `landing-1440.png`, `landing-desktop.png`, `login-1440.png`, `login-desktop.png`; register, auth error and 404 are pending; real lockup, no PULSE text |
+| Overlays | Palette, bell, user menu, workspace switcher, More, connect runner, accept/cancel/drop, invite, agent edit, time zone, toasts | `palette-1440.png`, `bell-1440.png`, `user-menu-1440.png`, `more-phone.png`, `connect-runner-desktop.png`, `accept-dialog-1440.png`, `workspace-menu-*`; priority menu, invite, agent edit, time zone and the phone connect sheet are pending |
+| CLI | `#/cli` transcript | `cli-1440.png`, `cli-desktop.png`; the 1024/390 set is pending; work, open, answer, retry, runners, memory, help, `--json` |
 | Brand | Lockup PNGs in the wide sidebar and public header; mark PNGs in the rail and phone top bar | `apps/web/public/brand`; no generated mark, no "PULSE" text |
-| Overlays | Palette, bell, workspace switcher, project filter, user menu, time zone combobox, More sheet, connect-runner sheet, details sheet, invite/member/agent sheets, accept and cancel dialogs, toasts | Changed-files separate panel, inline edit, 403, offline answer draft are spine-only |
+| Light theme | `work-light-1440.png`, `intent-light-390.png` | The final light palette from `.working/light-theme.md`: muted canvas, off-white surfaces, stronger borders, darker mint; other surfaces' light shots are pending |
+| States | Per-surface loading/empty/error/offline/stale/read-only/success | `work-empty/error/offline.png`, `lifecycle-*`, `layout-1280/768/720.png`; each surface's state shots are required by the surface specifications |
 
-Honest gaps in the mock: the UI is a single-file prototype with demo data and hash routes; it does not prove real SSE, push, PWA install, server-side RBAC, the workspace migration, the batch-answer API or the per-project dispatcher. Those are contract dependencies below, not mock claims.
+Honest gaps in the mock: the UI is a single-file prototype with demo data and hash routes; it does not prove real SSE, push, PWA install, server-side RBAC, the workspace migration, the batch-answer API or the per-project dispatcher. The light palette is applied from `.working/light-theme.md`; other surfaces' light shots are pending. Those are contract dependencies below, not mock claims.
 
 ## Implementation Dependencies
 
@@ -640,12 +770,12 @@ The later implementation task needs this contract and API work. This delta is a 
 4. **Plan-task and job project.** Plan tasks carry a project id; the planner distributes and groups by project; the job payload carries the project; the dispatcher chooses a runner bound to that project and reports a project without a runner instead of failing the intent.
 5. **Read models.** Work, intent, plan, execution, checks, acceptance, runners, notifications and the CLI include the workspace and project fields. The per-project queue and the workspace total come from the same read model.
 6. **Acceptance aggregation.** Acceptance shows the per-project check summary and one overall decision. A project without a runner blocks that project's checks and acceptance, not the whole intent.
-7. **Batched questions.** The contract and prompts must let one round carry several questions, including the scope control (a question when the projects are unclear); the answer endpoint accepts a batch and stores one decision per question. The intent payload exposes every open question with options, a consequence line, the recommendation, a free-text path, an "unsure" path and a provisional default.
+7. **Batched questions.** The contract and prompts must let one round carry several questions, including the scope question first; the answer endpoint accepts a batch and stores one decision per question. The intent payload exposes every open question with options, a consequence line, the recommendation, a free-text path, an "unsure" path and a provisional default.
 8. **Queue read model.** Expose queued jobs per project with position, reason, lane (`batch`/`interactive`), expected wait as a range or unknown, runner capacity and the reserved share. Work needs the honest "Ждёт свободный слот" state; Runners groups by project and sums the workspace.
 9. **Interactive lane reservation.** Add a job class and a reservation policy in the dispatcher: default 20% of concurrency, at least one slot, bounded by the runner and the workspace policy. Add a per-runner pause for batch work.
 10. **Notification lifecycle.** Workspace-scoped rows with the project(s), per-kind deep links, resolution on answer/accept or on the cause resolving, active versus history, one row per intent with an in-place question count, a push tag per intent, and the "seen" state separate from "resolved".
 11. **One intent screen.** Merge the office and the workspace; remove the tab routes and keep the redirects; add panel deep links (`?panel=`, `?task=`) and the task panel; one composer; one conversation read model and one batch answer endpoint. `/intents/:id` stays the single intent URL.
-12. **Shell, primitives and layout.** The workspace switcher, project filter and priority icon; one segmented control, one count badge, one button family, one dialog/sheet family, one toast; fix the tablet rail grid area; add the phone back row, sticky action, keyboard-aware composer and `visualViewport`; remove arrival toasts; prove the 8 px/no-overlap audit at 1440/1280/1024/768/390 and 200%.
+12. **Shell, primitives and layout.** The workspace switcher, project filter, priority chip and priority menu; one segmented control, one count badge, one button family, one dialog/sheet family, one toast; fix the tablet rail grid area; add the phone back row, sticky action, keyboard-aware composer and `visualViewport`; remove arrival toasts; prove the 8 px/no-overlap audit at 1440/1280/1024/768/390 and 200%.
 13. **Transitions.** The 160 ms route fade/translate, Work → intent preservation, panel slide from the right/bottom with Back closing the panel, the answer collapse/fade, the workspace crossfade, and instant reduced-motion variants.
 14. **Telemetry for the four jobs.** Measure time to create, time to see state, time to answer, time to recover and time to accept, with the workspace and project as dimensions. Add no analytics that collect content; privacy applies to telemetry too.
 
@@ -655,7 +785,7 @@ The later implementation task needs this contract and API work. This delta is a 
 
 | ID | Assumption | What it means for implementation |
 |---|---|---|
-| A1 | `[ASSUMPTION]` Work lists the active workspace's intents across all its projects by default; the project chip row scopes it; the composer defaults to "Все проекты (N)", a chosen project, or "Ассистент определит". | The workspace is the primary context; the project filter is local to Work. |
+| A1 | `[ASSUMPTION]` Work lists the active workspace's intents across all its projects by default; the project chip row "Все" scopes the browse list; the composer defaults to "Ассистент определит", with "Все проекты (N)" only as an explicit choice. | The workspace is the primary context; the project filter is local to Work and is not the intent scope. |
 | A2 | `[ASSUMPTION]` URLs: `?workspace=<key>` primary, `?project=<key>` secondary; panels use `?panel=`, a task uses `?task=`, a question uses `?q=`. | Deep links, Back and the workspace switch; no artifact tab routes. |
 | A3 | `[ASSUMPTION]` Draft answers and composer drafts live in local storage per intent; there is no offline mutation queue. | Submit retries when the connection returns; the draft survives reload. |
 | A4 | `[ASSUMPTION]` The interactive share is 20% by default, at least one slot, set by the workspace policy and bounded by the runner. | The dispatcher needs a policy; the UI shows the promise and the result. |
@@ -663,17 +793,19 @@ The later implementation task needs this contract and API work. This delta is a 
 | A6 | `[ASSUMPTION]` Notifications keep one row per intent, workspace-scoped, with the project(s); a new question updates the count in place. | The row carries the workspace, the project(s), the open-question count and the exact link. |
 | A7 | `[ASSUMPTION]` "Seen" is separate from "resolved": opening marks the notification seen and removes it from the bell and the badge; Work keeps the active card until the decision is answered, accepted or the cause resolves. The 2026-12-09 decision names opening as a reaction that removes the notification. | The bell badge is the unseen count; the Work attention count is the unresolved decisions; they may differ. |
 | A8 | `[ASSUMPTION]` Toast duration is 4 s for user-initiated success/info; errors and action toasts persist. | No arrival toast for a background event. |
-| A9 | `[ASSUMPTION]` Dark is the default; light is an equal mode; "Системная" follows the OS. | Both themes are tested at every breakpoint. |
+| A9 | `[ASSUMPTION]` Dark is the default; light is an equal mode with the final palette from `.working/light-theme.md` (muted canvas `#E7EDF1`, shell `#EEF3F6`, card `#F7F9FA`, inset `#DEE6EC`, stronger borders, darker mint, no pure white). "Системная" follows the OS. | Both themes are tested at every breakpoint; the measured light pairs are in `DESIGN.md`. |
 | A10 | `[ASSUMPTION]` Phone reference is 390×844; the minimum supported reflow is 320 px. | Both sizes are tested. |
 | A11 | `[ASSUMPTION]` Membership is workspace-level: owner, editor, viewer; projects inherit. Acceptance, rework, project creation, workspace members/settings and registration tokens are owner-only; editors create, discuss, start, answer, pause, retry and cancel; viewers read. The instance admin is separate. | UI hiding plus server-side RBAC; the workspace is the access boundary. |
 | A12 | `[ASSUMPTION]` The composer title is optional; when empty, the first sentence of the statement becomes the title, trimmed at 60 characters. | The create payload may omit the title; the server or the client derives it once. |
 | A13 | `[ASSUMPTION]` Notification retention is 90 days, matching the current inbox; the Journal is workspace-scoped. | The Journal reads the same retained rows. |
 | A14 | `[ASSUMPTION]` A timed-out question applies its default as a provisional decision and records it as an assumption. | The decision payload needs a `provisional` flag and the default source for display. |
-| A15 | `[ASSUMPTION]` The assistant determines the intent scope from the statement and the workspace; the batch always shows a scope control, pre-filled with the detected set; it becomes the question "Какие проекты затронуть?" when the projects are unclear; the human can always adjust it in the batch. | One intent, one scope; no per-project copies. |
+| A15 | `[ASSUMPTION]` The assistant determines the intent scope from the statement and the workspace; the scope question is the first question in the batch ("Какие проекты затронуть?" with the detected set recommended, not preselected); the composer defaults to "Ассистент определит"; "Все проекты (N)" is an explicit choice. The human can always adjust the scope in the batch. | One intent, one scope; no per-project copies; the plan waits for the scope answer. |
 | A16 | `[ASSUMPTION]` A project without a runner blocks only that project's tasks and checks; the other projects continue and acceptance waits for the project. | The dispatcher reports the project; the UI names it; no global stop. |
-| A17 | `[ASSUMPTION]` The workspace switcher is 360 px, 44 px trigger; the priority icon is a 16 px four-bar glyph; the brand lockup displays at 214×54 and the mark at 32×32 (28 px in the phone top bar). | Values from the mock and the 2x assets; the mock is the source for exact placement. |
+| A17 | `[ASSUMPTION]` The workspace switcher is 360 px with a 44 px trigger; priority is a chip + menu: the chip is 32/44 px with glyph + word, the menu is a 280 px popover (bottom sheet on phone) with four 40/48 px `menuitemradio` options, and Work rows use a 16 px glyph with a 32/44 px hit; the brand lockup displays at 214×54 and the mark at 32×32 (28 px in the phone top bar). | Values from the mock and the 2x assets; the mock is the source for exact placement. |
 | A18 | `[ASSUMPTION]` The layout audit is an acceptance test at 1440/1280/1024/768/390 and 200% zoom; 8 px between neighbours, no overlap, no page-level horizontal scroll. | A failure is a defect, not a preference. |
-| A19 | `[ASSUMPTION]` The scope control is part of the same batch, not a wizard; it becomes a question when the projects are unclear; the recommendation is a marked detected set, not a preselected answer. | The question card holds it with the other questions. |
+| A19 | `[ASSUMPTION]` The scope question is the first question in the same batch, not a wizard; the detected set is marked as recommended, not preselected. | The question card holds it before the other questions. |
+| A20 | `[ASSUMPTION]` The workspace switcher is one control per breakpoint: the bottom of the desktop sidebar, the bottom of the tablet rail, the phone top bar. The Work header is a non-interactive label; Projects has no "Сменить пространство" button; Workspace settings may show "Сменить" as a secondary link. | The mock has one switcher at each width; the focus order reaches it after the nav on desktop/tablet and in the top bar on phone. |
+| A21 | The light palette is the designer handoff `.working/light-theme.md`: muted canvas, off-white raised surfaces, deeper inset, stronger borders, darker mint, no pure white page/card; the measured pairs are in `DESIGN.md`. | The dark theme is unchanged; `surface-hover-dark` is the unchanged dark hover equivalent. |
 
 ### Real gaps
 
