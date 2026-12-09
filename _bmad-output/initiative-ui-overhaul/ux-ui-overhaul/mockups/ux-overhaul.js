@@ -4239,6 +4239,12 @@ function render() {
   if (main) main.scrollTop = scrollTop;
   state.currentKey = pathKey;
   state.currentPath = route.path;
+  const demoStatus = document.getElementById('demoStatus');
+  if (demoStatus) {
+    const head = app.querySelector('h1');
+    demoStatus.textContent = 'Экран: ' + (head ? head.innerText : (route.title || route.kind)) +
+      (state.panel ? ' · панель: ' + state.panel : '') + ' · ' + location.hash;
+  }
   if (route.kind === 'work') applyWorkFilterDom();
   if (state.palette) {
     const pi = document.getElementById('paletteInput');

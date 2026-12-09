@@ -152,9 +152,18 @@ html[data-motion="off"] *{ animation: none !important; transition: none !importa
 .proto-menu > summary{ list-style: none; cursor: pointer; }
 .proto-menu > summary::-webkit-details-marker{ display: none; }
 .proto-menu__panel{
-  position: absolute; right: 0; top: calc(100% + 8px); width: 268px; max-height: 74vh; overflow: auto;
-  display: grid; gap: 2px; padding: 8px; background: #0E131A; border: 1px solid #FFFFFF1F;
+  position: absolute; right: 0; top: calc(100% + 8px); width: min(900px, calc(100vw - 32px)); max-height: 82vh; overflow: auto;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 18px; padding: 12px 16px;
+  background: #0E131A; border: 1px solid #FFFFFF1F;
   border-radius: 14px; box-shadow: 0 24px 64px -24px rgba(0,0,0,.9); z-index: 120;
+}
+.proto-menu__section{ display: grid; align-content: start; gap: 2px; min-width: 0; }
+.proto-menu__status{
+  grid-column: 1 / -1; margin: 0 0 4px; padding: 6px 8px; border-bottom: 1px solid #FFFFFF14;
+  color: #7C8B9C; font: 11px/1.4 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@media (max-width: 900px){
+  .proto-menu__panel{ grid-template-columns: 1fr; width: calc(100vw - 24px); max-height: 80vh; }
 }
 .proto-menu__panel a, .proto-menu__panel button{
   display: flex; width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; color: #E8EEF5;
