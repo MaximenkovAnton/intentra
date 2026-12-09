@@ -15,6 +15,7 @@
     <span class="proto-chrome__mark" aria-hidden="true"><img src="brand/intentra-mark-dark.png" alt="" width="22" height="22"></span>
     <span class="proto-chrome__title">Intentra · UX overhaul</span>
     <span class="proto-chrome__note">кликабельный макет</span>
+    <span class="proto-chrome__status" id="demoStatus" aria-live="polite">Экран: Работа</span>
   </div>
 
   <div class="proto-chrome__group" role="group" aria-label="Кадр">
@@ -34,7 +35,6 @@
     <details class="proto-menu" id="demoMenu">
       <summary class="proto-btn">Демо <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
       <div class="proto-menu__panel" role="dialog" aria-label="Демо-сценарии">
-        <div class="proto-menu__status" id="demoStatus">Экран: Работа</div>
         <section class="proto-menu__section">
           <div class="proto-menu__label">Экран работы</div>
           <button type="button" data-action="scenario" data-scenario="normal">Обычная работа</button>
@@ -43,7 +43,7 @@
           <button type="button" data-action="scenario" data-scenario="offline">Офлайн</button>
         </section>
         <section class="proto-menu__section">
-          <div class="proto-menu__label">Варианты интента</div>
+          <div class="proto-menu__label">Варианты интента · пункты ниже</div>
           <button type="button" data-action="demo-intent" data-intent="i-draft">Черновик · обсуждение</button>
           <button type="button" data-action="demo-intent" data-intent="i-markdown">Ждёт ответа</button>
           <button type="button" data-action="demo-intent" data-intent="i-onboarding">Идёт исполнение</button>
@@ -74,7 +74,7 @@
           <button type="button" data-action="set-state" data-state="success">Успех</button>
         </section>
         <section class="proto-menu__section">
-          <div class="proto-menu__label">Глубина</div>
+          <div class="proto-menu__label">Глубина · панели ниже</div>
           <button type="button" data-action="demo-panel" data-panel="spec">Панель спецификации</button>
           <button type="button" data-action="demo-panel" data-panel="plan">Панель плана</button>
           <button type="button" data-action="demo-panel" data-panel="execution" data-task="t2">Панель исполнения · задача</button>
@@ -82,7 +82,7 @@
           <button type="button" data-action="demo-panel" data-panel="acceptance">Панель приёмки</button>
         </section>
         <section class="proto-menu__section">
-          <div class="proto-menu__label">Служебное</div>
+          <div class="proto-menu__label">Служебное · страницы ниже</div>
           <a href="#/cli">CLI-транскрипт</a>
           <a href="#/">Публичный лендинг</a>
           <a href="#/login">Вход</a>

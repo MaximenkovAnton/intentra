@@ -3446,6 +3446,7 @@ function doAction(action, el) {
       state.viewer = false; state.role = 'owner'; state.scenario = 'normal';
       closeChromeMenus();
       navigate('/intents/' + el.dataset.intent);
+      setTimeout(() => { const it = getIntent(el.dataset.intent); if (it) toast('Демо: ' + it.title, 'Открыт экран интента'); }, 180);
       break;
     case 'viewer-demo':
       state.viewer = true; state.role = 'viewer'; state.scenario = 'normal';
@@ -3468,6 +3469,8 @@ function doAction(action, el) {
         markdownDemo.next = 'Ответить на вопросы и передать задачи в работу.';
       }
       navigate('/intents/i-markdown?panel=' + panel + (el.dataset.task ? '&task=' + el.dataset.task : ''));
+      const panelLabel = { spec: 'Спецификация', plan: 'План', execution: 'Исполнение', checks: 'Проверки', acceptance: 'Приёмка' }[panel] || panel;
+      setTimeout(() => toast('Демо: панель «' + panelLabel + '»', 'Открыта поверх интента'), 180);
       break;
     }
 
