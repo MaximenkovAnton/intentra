@@ -885,6 +885,9 @@ function navigate(path) {
   const next = path.startsWith('#') ? path : '#' + path;
   if (location.hash === next) { render(); return; }
   location.hash = next;
+  // The hashchange event normally re-renders; render now as well so a demo-menu
+  // action cannot be swallowed by a menu close or a missed event in file://.
+  render();
 }
 function classify(path) {
   const parts = path.split('/').filter(Boolean);
@@ -3403,6 +3406,7 @@ function onClick(e) {
   if (anchor) {
     if (state.pop) state.pop = null;
     if (state.palette) state.palette = false;
+    closeChromeMenus();
     if (location.hash === anchor.getAttribute('href')) render();
   }
 
