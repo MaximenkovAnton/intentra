@@ -3443,10 +3443,24 @@ function doAction(action, el) {
       closeChromeMenus();
       navigate('/intents/i-markdown');
       break;
-    case 'demo-panel':
+    case 'demo-panel': {
       closeChromeMenus();
-      navigate('/intents/i-markdown?panel=' + el.dataset.panel + (el.dataset.task ? '&task=' + el.dataset.task : ''));
+      const panel = el.dataset.panel;
+      if (panel === 'acceptance') {
+        navigate('/intents/i-release?panel=acceptance');
+        break;
+      }
+      const markdownDemo = getIntent('i-markdown');
+      if (markdownDemo) {
+        markdownDemo.scopeConfirmed = true;
+        if (!markdownDemo.projects || !markdownDemo.projects.length) markdownDemo.projects = ['backend', 'api', 'web'];
+        if (!markdownDemo.activeProject) markdownDemo.activeProject = 'backend';
+        markdownDemo.what = 'Состав проектов подтверждён. План распределён; осталось ответить на вопросы.';
+        markdownDemo.next = 'Ответить на вопросы и передать задачи в работу.';
+      }
+      navigate('/intents/i-markdown?panel=' + panel + (el.dataset.task ? '&task=' + el.dataset.task : ''));
       break;
+    }
 
     /* overlays */
     case 'open-palette':

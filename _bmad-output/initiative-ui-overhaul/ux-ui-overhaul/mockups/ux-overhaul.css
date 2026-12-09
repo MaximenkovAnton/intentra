@@ -2496,3 +2496,39 @@ html[data-motion="off"] .panel__surface, html[data-motion="off"] .answers-summar
   .composer--create .composer__submit{ margin-left: auto; grid-column: auto; grid-row: auto; }
   .pop-priority{ display: none; }
 }
+
+/* Light primary actions use the darker accent fill with an off-white label. */
+html[data-theme="light"] .btn--primary{
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--surface);
+  box-shadow: none;
+}
+html[data-theme="light"] .btn--primary:hover:not(:disabled){ filter: brightness(1.08); }
+html[data-theme="light"] .rail__create,
+html[data-theme="light"] .message--user .message__text,
+html[data-theme="light"] .skip-link{
+  background: var(--accent-strong);
+  color: var(--surface);
+}
+html[data-theme="light"] .stage-rail__node--done .stage-rail__mark{ color: var(--surface); }
+
+/* Demo menu: every group visible at review widths. */
+.proto-menu__panel{
+  width: 780px; max-width: calc(100vw - 24px); max-height: calc(100vh - 78px);
+  grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 10px; padding: 12px;
+}
+.proto-menu__section{
+  display: grid; gap: 2px; align-content: start; padding: 8px; border: 1px solid #FFFFFF14;
+  border-radius: 10px; background: #0A0E13;
+}
+.proto-menu__section .proto-menu__label{ margin: 0 2px 5px; }
+@media (min-width: 900px) and (max-width: 1100px){
+  .proto-menu__panel{ width: calc(100vw - 24px); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 899px){
+  .proto-menu__panel{ width: 620px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px){
+  .proto-menu__panel{ left: 8px; right: 8px; width: auto; grid-template-columns: 1fr; max-height: calc(100vh - 70px); }
+}
