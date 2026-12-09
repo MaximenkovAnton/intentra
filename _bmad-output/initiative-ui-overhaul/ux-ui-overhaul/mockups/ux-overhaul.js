@@ -3407,6 +3407,11 @@ function onClick(e) {
     if (state.pop) state.pop = null;
     if (state.palette) state.palette = false;
     closeChromeMenus();
+    if (!anchor.dataset.action) {
+      e.preventDefault();
+      navigate(anchor.getAttribute('href'));
+      return;
+    }
     if (location.hash === anchor.getAttribute('href')) render();
   }
 
