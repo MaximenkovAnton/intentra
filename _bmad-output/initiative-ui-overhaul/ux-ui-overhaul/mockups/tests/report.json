@@ -1,0 +1,3584 @@
+{
+  "generatedAt": "2026-12-09T18:53:45.534Z",
+  "mock": "ux-overhaul.html",
+  "chrome": "/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome",
+  "totals": {
+    "cases": 165,
+    "passed": 165,
+    "failed": 0,
+    "warnings": 60
+  },
+  "contrast": {
+    "rows": [
+      {
+        "theme": "dark",
+        "name": "text/bg",
+        "ratio": 17.27,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "text/surface",
+        "ratio": 15.96,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "muted/bg",
+        "ratio": 9.46,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "muted/surface",
+        "ratio": 8.74,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "faint/bg",
+        "ratio": 5.79,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "faint/surface",
+        "ratio": 5.35,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "accent/bg",
+        "ratio": 14,
+        "min": 3,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "accent/surface",
+        "ratio": 12.94,
+        "min": 3,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "accent-ink/accent",
+        "ratio": 13.27,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "accent-strong/bg",
+        "ratio": 9.71,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "accent-strong/surface",
+        "ratio": 8.97,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "info/surface",
+        "ratio": 11.09,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "memory/surface",
+        "ratio": 7.48,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "warning/surface",
+        "ratio": 10.1,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "danger/surface",
+        "ratio": 7.58,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "success/surface",
+        "ratio": 12.94,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "dark",
+        "name": "focus/bg",
+        "ratio": 14,
+        "min": 3,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "text/bg",
+        "ratio": 13.56,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "text/surface",
+        "ratio": 15.16,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "muted/bg",
+        "ratio": 6.08,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "muted/surface",
+        "ratio": 6.8,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "faint/bg",
+        "ratio": 4.95,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "faint/surface",
+        "ratio": 5.53,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "accent/bg",
+        "ratio": 3.43,
+        "min": 3,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "accent/surface",
+        "ratio": 3.83,
+        "min": 3,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "accent/on-muted",
+        "ratio": 3.21,
+        "min": 3,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "accent-strong/bg",
+        "ratio": 5.41,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "accent-strong/surface",
+        "ratio": 6.05,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "accent-strong/on-muted",
+        "ratio": 5.06,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "surface/accent-strong",
+        "ratio": 6.05,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "info/surface",
+        "ratio": 6.64,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "memory/surface",
+        "ratio": 6.84,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "warning/surface",
+        "ratio": 6.05,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "danger/surface",
+        "ratio": 6.92,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "success/surface",
+        "ratio": 6.18,
+        "min": 4.5,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "focus/bg",
+        "ratio": 5.41,
+        "min": 3,
+        "pass": true
+      },
+      {
+        "theme": "light",
+        "name": "border-strong/surface",
+        "ratio": 3.69,
+        "min": 3,
+        "pass": true
+      }
+    ],
+    "failures": []
+  },
+  "catalog": {
+    "failures": [],
+    "links": 405,
+    "expected": 405
+  },
+  "failures": [],
+  "warnings": [
+    {
+      "id": "work",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "work-empty",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "work-error",
+      "smallCount": 3,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "work-offline",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "work-tablet",
+      "smallCount": 3,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 874,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "work-light",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "projects",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "backend",
+          "w": 66,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "api",
+          "w": 24,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "web",
+          "w": 32,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "infra",
+          "w": 37,
+          "h": 22,
+          "cls": "project-row__title"
+        }
+      ]
+    },
+    {
+      "id": "projects-phone",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "backend",
+          "w": 64,
+          "h": 21,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "api",
+          "w": 23,
+          "h": 21,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "web",
+          "w": 31,
+          "h": 21,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "infra",
+          "w": 36,
+          "h": 21,
+          "cls": "project-row__title"
+        }
+      ]
+    },
+    {
+      "id": "projects-light",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "backend",
+          "w": 66,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "api",
+          "w": 24,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "web",
+          "w": 32,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "infra",
+          "w": 37,
+          "h": 22,
+          "cls": "project-row__title"
+        }
+      ]
+    },
+    {
+      "id": "project-backend",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Открыть память →",
+          "w": 118,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "project-tokens",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Открыть память →",
+          "w": 118,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "workspace",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "button",
+          "name": "Архивировать пространство",
+          "w": 238,
+          "h": 18,
+          "cls": "btn btn--danger-link"
+        }
+      ]
+    },
+    {
+      "id": "workspace-design",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "button",
+          "name": "Архивировать пространство",
+          "w": 238,
+          "h": 18,
+          "cls": "btn btn--danger-link"
+        }
+      ]
+    },
+    {
+      "id": "workspace-phone",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 44,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "workspace-light",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "button",
+          "name": "Архивировать пространство",
+          "w": 238,
+          "h": 18,
+          "cls": "btn btn--danger-link"
+        }
+      ]
+    },
+    {
+      "id": "runners",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 176,
+          "h": 15,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 234,
+          "h": 15,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "runners-target",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 176,
+          "h": 15,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 234,
+          "h": 15,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "INT-142 · ответ на вопрос 1 →",
+          "w": 177,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-128 · приёмка →",
+          "w": 120,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "ADR-0003 · граница приватности →",
+          "w": 214,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-119 · журнал →",
+          "w": 115,
+          "h": 18,
+          "cls": "memory-row__source"
+        }
+      ]
+    },
+    {
+      "id": "memory-phone",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "INT-142 · ответ на вопрос 1 →",
+          "w": 177,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-128 · приёмка →",
+          "w": 120,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "ADR-0003 · граница приватности →",
+          "w": 214,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-119 · журнал →",
+          "w": 115,
+          "h": 18,
+          "cls": "memory-row__source"
+        }
+      ]
+    },
+    {
+      "id": "settings-notifications",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Настройки",
+          "w": 68,
+          "h": 19,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "landing",
+      "smallCount": 6,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Как это работает",
+          "w": 119,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Приватность",
+          "w": 89,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "CLI",
+          "w": 20,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Работа",
+          "w": 42,
+          "h": 18,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "CLI",
+          "w": 18,
+          "h": 18,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Память",
+          "w": 45,
+          "h": 18,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "landing-phone",
+      "smallCount": 3,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Работа",
+          "w": 42,
+          "h": 18,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "CLI",
+          "w": 18,
+          "h": 18,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Память",
+          "w": 45,
+          "h": 18,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "landing-light",
+      "smallCount": 6,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Как это работает",
+          "w": 119,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Приватность",
+          "w": 89,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "CLI",
+          "w": 20,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Работа",
+          "w": 42,
+          "h": 18,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "CLI",
+          "w": 18,
+          "h": 18,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Память",
+          "w": 45,
+          "h": 18,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "role-editor",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "role-viewer",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 224,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 276,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "role-admin",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "overlay-palette",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "overlay-bell",
+      "smallCount": 10,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "overlay-user",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "overlay-workspace",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "overlay-scope",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "overlay-project-filter",
+      "smallCount": 9,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Выгрузка интентов в Markdown",
+          "w": 233,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Онбординг нового участника",
+          "w": 217,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 252,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Ретраи раннера после обрыва",
+          "w": 185,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 190,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Релиз 2026.12: выкладка и миграции",
+          "w": 214,
+          "h": 22,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Журнал",
+          "w": 51,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "a",
+          "name": "Раннеры и очередь →",
+          "w": 310,
+          "h": 19,
+          "cls": "queue-strip__link"
+        },
+        {
+          "tag": "a",
+          "name": "Журнал →",
+          "w": 64,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "overlay-runner",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 176,
+          "h": 15,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 234,
+          "h": 15,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "overlay-invite",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "button",
+          "name": "Архивировать пространство",
+          "w": 238,
+          "h": 18,
+          "cls": "btn btn--danger-link"
+        }
+      ]
+    },
+    {
+      "id": "overlay-member",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "button",
+          "name": "Архивировать пространство",
+          "w": 238,
+          "h": 18,
+          "cls": "btn btn--danger-link"
+        }
+      ]
+    },
+    {
+      "id": "flow-skip-public",
+      "smallCount": 6,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Как это работает",
+          "w": 119,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Приватность",
+          "w": 89,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "CLI",
+          "w": 20,
+          "h": 20,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Работа",
+          "w": 42,
+          "h": 18,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "CLI",
+          "w": 18,
+          "h": 18,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Память",
+          "w": 45,
+          "h": 18,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "projects-state-offline",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "backend",
+          "w": 66,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "api",
+          "w": 24,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "web",
+          "w": 32,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "infra",
+          "w": 37,
+          "h": 22,
+          "cls": "project-row__title"
+        }
+      ]
+    },
+    {
+      "id": "projects-state-stale",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "backend",
+          "w": 66,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "api",
+          "w": 24,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "web",
+          "w": 32,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "infra",
+          "w": 37,
+          "h": 22,
+          "cls": "project-row__title"
+        }
+      ]
+    },
+    {
+      "id": "projects-state-readonly",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "backend",
+          "w": 66,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "api",
+          "w": 24,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "web",
+          "w": 32,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "infra",
+          "w": 37,
+          "h": 22,
+          "cls": "project-row__title"
+        }
+      ]
+    },
+    {
+      "id": "projects-state-success",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "backend",
+          "w": 66,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "api",
+          "w": 24,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "web",
+          "w": 32,
+          "h": 22,
+          "cls": "project-row__title"
+        },
+        {
+          "tag": "a",
+          "name": "infra",
+          "w": 37,
+          "h": 22,
+          "cls": "project-row__title"
+        }
+      ]
+    },
+    {
+      "id": "project-state-offline",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Открыть память →",
+          "w": 118,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "project-state-stale",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Открыть память →",
+          "w": 118,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "project-state-readonly",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Открыть память →",
+          "w": 118,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "project-state-success",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Открыть память →",
+          "w": 118,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "workspace-state-offline",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "button",
+          "name": "Архивировать пространство",
+          "w": 238,
+          "h": 18,
+          "cls": "btn btn--danger-link"
+        }
+      ]
+    },
+    {
+      "id": "workspace-state-stale",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "button",
+          "name": "Архивировать пространство",
+          "w": 238,
+          "h": 18,
+          "cls": "btn btn--danger-link"
+        }
+      ]
+    },
+    {
+      "id": "workspace-state-readonly",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        }
+      ]
+    },
+    {
+      "id": "workspace-state-success",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Все →",
+          "w": 36,
+          "h": 19,
+          "cls": "health__link"
+        },
+        {
+          "tag": "button",
+          "name": "Архивировать пространство",
+          "w": 238,
+          "h": 18,
+          "cls": "btn btn--danger-link"
+        }
+      ]
+    },
+    {
+      "id": "runners-state-offline",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 176,
+          "h": 15,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 234,
+          "h": 15,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "runners-state-stale",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 176,
+          "h": 15,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 234,
+          "h": 15,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "runners-state-readonly",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 176,
+          "h": 15,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 234,
+          "h": 15,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "runners-state-success",
+      "smallCount": 2,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Поиск по памяти проекта",
+          "w": 176,
+          "h": 15,
+          "cls": ""
+        },
+        {
+          "tag": "a",
+          "name": "Сжатие скриншотов при загрузке",
+          "w": 234,
+          "h": 15,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "memory-state-offline",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "INT-142 · ответ на вопрос 1 →",
+          "w": 177,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-128 · приёмка →",
+          "w": 120,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "ADR-0003 · граница приватности →",
+          "w": 214,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-119 · журнал →",
+          "w": 115,
+          "h": 18,
+          "cls": "memory-row__source"
+        }
+      ]
+    },
+    {
+      "id": "memory-state-stale",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "INT-142 · ответ на вопрос 1 →",
+          "w": 177,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-128 · приёмка →",
+          "w": 120,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "ADR-0003 · граница приватности →",
+          "w": 214,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-119 · журнал →",
+          "w": 115,
+          "h": 18,
+          "cls": "memory-row__source"
+        }
+      ]
+    },
+    {
+      "id": "memory-state-readonly",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "INT-142 · ответ на вопрос 1 →",
+          "w": 177,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-128 · приёмка →",
+          "w": 120,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "ADR-0003 · граница приватности →",
+          "w": 214,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-119 · журнал →",
+          "w": 115,
+          "h": 18,
+          "cls": "memory-row__source"
+        }
+      ]
+    },
+    {
+      "id": "memory-state-success",
+      "smallCount": 4,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "INT-142 · ответ на вопрос 1 →",
+          "w": 177,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-128 · приёмка →",
+          "w": 120,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "ADR-0003 · граница приватности →",
+          "w": 214,
+          "h": 18,
+          "cls": "memory-row__source"
+        },
+        {
+          "tag": "a",
+          "name": "INT-119 · журнал →",
+          "w": 115,
+          "h": 18,
+          "cls": "memory-row__source"
+        }
+      ]
+    },
+    {
+      "id": "settings-notifications-state-offline",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Настройки",
+          "w": 68,
+          "h": 19,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "settings-notifications-state-stale",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Настройки",
+          "w": 68,
+          "h": 19,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "settings-notifications-state-readonly",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Настройки",
+          "w": 68,
+          "h": 19,
+          "cls": ""
+        }
+      ]
+    },
+    {
+      "id": "settings-notifications-state-success",
+      "smallCount": 1,
+      "samples": [
+        {
+          "tag": "a",
+          "name": "Настройки",
+          "w": 68,
+          "h": 19,
+          "cls": ""
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "work",
+      "label": "Работа",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "work-empty",
+      "label": "Работа · пусто",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 2
+    },
+    {
+      "id": "work-error",
+      "label": "Работа · ошибка загрузки",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 3
+    },
+    {
+      "id": "work-offline",
+      "label": "Работа · офлайн",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "work-phone",
+      "label": "Работа · телефон",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 0
+    },
+    {
+      "id": "work-tablet",
+      "label": "Работа · планшет",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 3
+    },
+    {
+      "id": "work-light",
+      "label": "Работа · светлая",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "intent-draft",
+      "label": "Черновик · обсуждение",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Шаблоны интентов для команды",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-waiting",
+      "label": "Ждёт ответа",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-onboarding",
+      "label": "Идёт исполнение",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Онбординг нового участника",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-queue",
+      "label": "Ждёт свободный слот",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Сжатие скриншотов при загрузке",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-failed",
+      "label": "Сбой проверки",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Ретраи раннера после обрыва",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-acceptance",
+      "label": "Готова приёмка",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Мобильная навигация: рельс и нижний бар",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-paused",
+      "label": "Пауза",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Поиск по памяти проекта",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-done",
+      "label": "Принят",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Тёмная тема в PWA",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-release",
+      "label": "Релиз · несколько проектов",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Релиз 2026.12: выкладка и миграции",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-viewer",
+      "label": "Наблюдатель",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-phone",
+      "label": "Интент · телефон",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "intent-light",
+      "label": "Интент · светлая",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "panel-spec",
+      "label": "Панель спецификации",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "panel-plan",
+      "label": "Панель плана",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "panel-execution",
+      "label": "Панель исполнения · задача",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "panel-checks",
+      "label": "Панель проверок",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "panel-acceptance",
+      "label": "Панель приёмки",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Релиз 2026.12: выкладка и миграции",
+      "smallCount": 0
+    },
+    {
+      "id": "panel-spec-phone",
+      "label": "Спецификация · телефон",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "projects",
+      "label": "Список проектов",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Проекты",
+      "smallCount": 4
+    },
+    {
+      "id": "projects-phone",
+      "label": "Проекты · телефон",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Проекты",
+      "smallCount": 4
+    },
+    {
+      "id": "projects-light",
+      "label": "Проекты · светлая",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Проекты",
+      "smallCount": 4
+    },
+    {
+      "id": "project-new",
+      "label": "Новый проект · владелец",
+      "ok": true,
+      "kind": "project-new",
+      "h1": "Новый проект",
+      "smallCount": 0
+    },
+    {
+      "id": "project-new-editor",
+      "label": "Новый проект · редактор",
+      "ok": true,
+      "kind": "project-new",
+      "h1": "Новый проект",
+      "smallCount": 0
+    },
+    {
+      "id": "project-backend",
+      "label": "Проект backend · обзор",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 1
+    },
+    {
+      "id": "project-backend-members",
+      "label": "Проект backend · доступ",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 0
+    },
+    {
+      "id": "project-backend-settings",
+      "label": "Проект backend · настройки",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 0
+    },
+    {
+      "id": "project-backend-runners",
+      "label": "Проект backend · раннеры",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 0
+    },
+    {
+      "id": "project-tokens",
+      "label": "Проект tokens · второе пространство",
+      "ok": true,
+      "kind": "project",
+      "h1": "tokens",
+      "smallCount": 1
+    },
+    {
+      "id": "project-phone",
+      "label": "Проект · телефон",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 0
+    },
+    {
+      "id": "workspace",
+      "label": "Пространство «Платформа»",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 2
+    },
+    {
+      "id": "workspace-design",
+      "label": "Пространство «Дизайн-система»",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Дизайн-система",
+      "smallCount": 2
+    },
+    {
+      "id": "workspace-phone",
+      "label": "Пространство · телефон",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 1
+    },
+    {
+      "id": "workspace-light",
+      "label": "Пространство · светлая",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 2
+    },
+    {
+      "id": "runners",
+      "label": "Раннеры",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеры",
+      "smallCount": 2
+    },
+    {
+      "id": "runners-phone",
+      "label": "Раннеры · телефон",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеры",
+      "smallCount": 0
+    },
+    {
+      "id": "runners-target",
+      "label": "Раннеры · офлайн-раннер (цель уведомления)",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеры",
+      "smallCount": 2
+    },
+    {
+      "id": "memory",
+      "label": "Память",
+      "ok": true,
+      "kind": "memory",
+      "h1": "Память",
+      "smallCount": 4
+    },
+    {
+      "id": "memory-phone",
+      "label": "Память · телефон",
+      "ok": true,
+      "kind": "memory",
+      "h1": "Память",
+      "smallCount": 4
+    },
+    {
+      "id": "journal",
+      "label": "Журнал",
+      "ok": true,
+      "kind": "notifications",
+      "h1": "Журнал",
+      "smallCount": 0
+    },
+    {
+      "id": "journal-phone",
+      "label": "Журнал · телефон",
+      "ok": true,
+      "kind": "notifications",
+      "h1": "Журнал",
+      "smallCount": 0
+    },
+    {
+      "id": "settings",
+      "label": "Настройки",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Настройки",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-phone",
+      "label": "Настройки · телефон",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Настройки",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-light",
+      "label": "Настройки · светлая",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Настройки",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-notifications",
+      "label": "Уведомления",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Уведомления",
+      "smallCount": 1
+    },
+    {
+      "id": "agents-admin",
+      "label": "Агенты · администратор",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Агенты",
+      "smallCount": 0
+    },
+    {
+      "id": "agents-owner",
+      "label": "Агенты · владелец (закрыто)",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Агенты",
+      "smallCount": 0
+    },
+    {
+      "id": "cli",
+      "label": "CLI",
+      "ok": true,
+      "kind": "cli",
+      "h1": "CLI",
+      "smallCount": 0
+    },
+    {
+      "id": "landing",
+      "label": "Лендинг",
+      "ok": true,
+      "kind": "landing",
+      "h1": "Скажите, что нужно. Получите проверенный код.",
+      "smallCount": 6
+    },
+    {
+      "id": "landing-phone",
+      "label": "Лендинг · телефон",
+      "ok": true,
+      "kind": "landing",
+      "h1": "Скажите, что нужно. Получите проверенный код.",
+      "smallCount": 3
+    },
+    {
+      "id": "landing-light",
+      "label": "Лендинг · светлая",
+      "ok": true,
+      "kind": "landing",
+      "h1": "Скажите, что нужно. Получите проверенный код.",
+      "smallCount": 6
+    },
+    {
+      "id": "login",
+      "label": "Вход",
+      "ok": true,
+      "kind": "login",
+      "h1": "Вход в Intentra",
+      "smallCount": 0
+    },
+    {
+      "id": "register",
+      "label": "Регистрация закрыта",
+      "ok": true,
+      "kind": "register",
+      "h1": "Регистрация закрыта",
+      "smallCount": 0
+    },
+    {
+      "id": "auth-error",
+      "label": "Ошибка входа",
+      "ok": true,
+      "kind": "auth-error",
+      "h1": "Pocket ID не подтвердил вход",
+      "smallCount": 0
+    },
+    {
+      "id": "public-404",
+      "label": "Публичная 404",
+      "ok": true,
+      "kind": "public-notfound",
+      "h1": "Страница не найдена",
+      "smallCount": 0
+    },
+    {
+      "id": "notfound",
+      "label": "404 внутри приложения",
+      "ok": true,
+      "kind": "notfound",
+      "smallCount": 0
+    },
+    {
+      "id": "role-nonmember",
+      "label": "Не участник",
+      "ok": true,
+      "kind": "work",
+      "h1": "Нет доступа к пространству",
+      "smallCount": 0
+    },
+    {
+      "id": "role-editor",
+      "label": "Редактор",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "role-viewer",
+      "label": "Наблюдатель",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "role-admin",
+      "label": "Администратор инстанса",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "overlay-palette",
+      "label": "Командная палитра",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "overlay-bell",
+      "label": "Колокол",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 10
+    },
+    {
+      "id": "overlay-user",
+      "label": "Меню пользователя",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "overlay-workspace",
+      "label": "Переключатель пространства",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "overlay-scope",
+      "label": "Область интента",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "overlay-project-filter",
+      "label": "Фильтр проектов",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 9
+    },
+    {
+      "id": "overlay-overflow",
+      "label": "Переполнение",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "overlay-tz",
+      "label": "Часовой пояс",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Настройки",
+      "smallCount": 0
+    },
+    {
+      "id": "overlay-more",
+      "label": "Ещё · телефон",
+      "ok": true,
+      "kind": "work",
+      "h1": "Работа",
+      "smallCount": 0
+    },
+    {
+      "id": "overlay-runner",
+      "label": "Подключить раннер",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеры",
+      "smallCount": 2
+    },
+    {
+      "id": "overlay-invite",
+      "label": "Пригласить участника",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 2
+    },
+    {
+      "id": "overlay-member",
+      "label": "Роль участника",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 2
+    },
+    {
+      "id": "overlay-agent",
+      "label": "Редактор агента",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Агенты",
+      "smallCount": 0
+    },
+    {
+      "id": "overlay-details",
+      "label": "Детали интента",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "overlay-accept",
+      "label": "Приёмка",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Мобильная навигация: рельс и нижний бар",
+      "smallCount": 0
+    },
+    {
+      "id": "overlay-cancel",
+      "label": "Отмена интента",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "flow-start-draft",
+      "label": "flow-start-draft",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Шаблоны интентов для команды",
+      "smallCount": 0
+    },
+    {
+      "id": "flow-answer-scope",
+      "label": "flow-answer-scope",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Выгрузка интентов в Markdown",
+      "smallCount": 0
+    },
+    {
+      "id": "flow-focus-trap",
+      "label": "flow-focus-trap",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Мобильная навигация: рельс и нижний бар",
+      "smallCount": 0
+    },
+    {
+      "id": "flow-skip-link",
+      "label": "flow-skip-link",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Мобильная навигация: рельс и нижний бар",
+      "smallCount": 0
+    },
+    {
+      "id": "flow-skip-public",
+      "label": "flow-skip-public",
+      "ok": true,
+      "kind": "landing",
+      "h1": "Скажите, что нужно. Получите проверенный код.",
+      "smallCount": 6
+    },
+    {
+      "id": "flow-focus-close",
+      "label": "flow-focus-close",
+      "ok": true,
+      "kind": "intent",
+      "h1": "Мобильная навигация: рельс и нижний бар",
+      "smallCount": 0
+    },
+    {
+      "id": "projects-state-loading",
+      "label": "Проекты · loading",
+      "ok": true,
+      "kind": "projects",
+      "smallCount": 0
+    },
+    {
+      "id": "projects-state-empty",
+      "label": "Проекты · empty",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Проектов пока нет",
+      "smallCount": 0
+    },
+    {
+      "id": "projects-state-error",
+      "label": "Проекты · error",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "projects-state-offline",
+      "label": "Проекты · offline",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Проекты",
+      "smallCount": 4
+    },
+    {
+      "id": "projects-state-stale",
+      "label": "Проекты · stale",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Проекты",
+      "smallCount": 4
+    },
+    {
+      "id": "projects-state-readonly",
+      "label": "Проекты · readonly",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Проекты",
+      "smallCount": 4
+    },
+    {
+      "id": "projects-state-success",
+      "label": "Проекты · success",
+      "ok": true,
+      "kind": "projects",
+      "h1": "Проекты",
+      "smallCount": 4
+    },
+    {
+      "id": "project-state-loading",
+      "label": "Проект backend · loading",
+      "ok": true,
+      "kind": "project",
+      "smallCount": 0
+    },
+    {
+      "id": "project-state-empty",
+      "label": "Проект backend · empty",
+      "ok": true,
+      "kind": "project",
+      "h1": "Пока пусто",
+      "smallCount": 0
+    },
+    {
+      "id": "project-state-error",
+      "label": "Проект backend · error",
+      "ok": true,
+      "kind": "project",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "project-state-offline",
+      "label": "Проект backend · offline",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 1
+    },
+    {
+      "id": "project-state-stale",
+      "label": "Проект backend · stale",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 1
+    },
+    {
+      "id": "project-state-readonly",
+      "label": "Проект backend · readonly",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 1
+    },
+    {
+      "id": "project-state-success",
+      "label": "Проект backend · success",
+      "ok": true,
+      "kind": "project",
+      "h1": "backend",
+      "smallCount": 1
+    },
+    {
+      "id": "project-new-state-loading",
+      "label": "Новый проект · loading",
+      "ok": true,
+      "kind": "project-new",
+      "smallCount": 0
+    },
+    {
+      "id": "project-new-state-empty",
+      "label": "Новый проект · empty",
+      "ok": true,
+      "kind": "project-new",
+      "h1": "Пока пусто",
+      "smallCount": 0
+    },
+    {
+      "id": "project-new-state-error",
+      "label": "Новый проект · error",
+      "ok": true,
+      "kind": "project-new",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "project-new-state-offline",
+      "label": "Новый проект · offline",
+      "ok": true,
+      "kind": "project-new",
+      "h1": "Новый проект",
+      "smallCount": 0
+    },
+    {
+      "id": "project-new-state-stale",
+      "label": "Новый проект · stale",
+      "ok": true,
+      "kind": "project-new",
+      "h1": "Новый проект",
+      "smallCount": 0
+    },
+    {
+      "id": "project-new-state-readonly",
+      "label": "Новый проект · readonly",
+      "ok": true,
+      "kind": "project-new",
+      "h1": "Новый проект",
+      "smallCount": 0
+    },
+    {
+      "id": "project-new-state-success",
+      "label": "Новый проект · success",
+      "ok": true,
+      "kind": "project-new",
+      "h1": "Новый проект",
+      "smallCount": 0
+    },
+    {
+      "id": "workspace-state-loading",
+      "label": "Пространство · loading",
+      "ok": true,
+      "kind": "workspace",
+      "smallCount": 0
+    },
+    {
+      "id": "workspace-state-empty",
+      "label": "Пространство · empty",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Пространство пустое",
+      "smallCount": 0
+    },
+    {
+      "id": "workspace-state-error",
+      "label": "Пространство · error",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "workspace-state-offline",
+      "label": "Пространство · offline",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 2
+    },
+    {
+      "id": "workspace-state-stale",
+      "label": "Пространство · stale",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 2
+    },
+    {
+      "id": "workspace-state-readonly",
+      "label": "Пространство · readonly",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 1
+    },
+    {
+      "id": "workspace-state-success",
+      "label": "Пространство · success",
+      "ok": true,
+      "kind": "workspace",
+      "h1": "Платформа",
+      "smallCount": 2
+    },
+    {
+      "id": "runners-state-loading",
+      "label": "Раннеры · loading",
+      "ok": true,
+      "kind": "runners",
+      "smallCount": 0
+    },
+    {
+      "id": "runners-state-empty",
+      "label": "Раннеры · empty",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеров пока нет",
+      "smallCount": 0
+    },
+    {
+      "id": "runners-state-error",
+      "label": "Раннеры · error",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "runners-state-offline",
+      "label": "Раннеры · offline",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеры",
+      "smallCount": 2
+    },
+    {
+      "id": "runners-state-stale",
+      "label": "Раннеры · stale",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеры",
+      "smallCount": 2
+    },
+    {
+      "id": "runners-state-readonly",
+      "label": "Раннеры · readonly",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеры",
+      "smallCount": 2
+    },
+    {
+      "id": "runners-state-success",
+      "label": "Раннеры · success",
+      "ok": true,
+      "kind": "runners",
+      "h1": "Раннеры",
+      "smallCount": 2
+    },
+    {
+      "id": "memory-state-loading",
+      "label": "Память · loading",
+      "ok": true,
+      "kind": "memory",
+      "smallCount": 0
+    },
+    {
+      "id": "memory-state-empty",
+      "label": "Память · empty",
+      "ok": true,
+      "kind": "memory",
+      "h1": "Память пока пуста",
+      "smallCount": 0
+    },
+    {
+      "id": "memory-state-error",
+      "label": "Память · error",
+      "ok": true,
+      "kind": "memory",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "memory-state-offline",
+      "label": "Память · offline",
+      "ok": true,
+      "kind": "memory",
+      "h1": "Память",
+      "smallCount": 4
+    },
+    {
+      "id": "memory-state-stale",
+      "label": "Память · stale",
+      "ok": true,
+      "kind": "memory",
+      "h1": "Память",
+      "smallCount": 4
+    },
+    {
+      "id": "memory-state-readonly",
+      "label": "Память · readonly",
+      "ok": true,
+      "kind": "memory",
+      "h1": "Память",
+      "smallCount": 4
+    },
+    {
+      "id": "memory-state-success",
+      "label": "Память · success",
+      "ok": true,
+      "kind": "memory",
+      "h1": "Память",
+      "smallCount": 4
+    },
+    {
+      "id": "journal-state-loading",
+      "label": "Журнал · loading",
+      "ok": true,
+      "kind": "notifications",
+      "smallCount": 0
+    },
+    {
+      "id": "journal-state-empty",
+      "label": "Журнал · empty",
+      "ok": true,
+      "kind": "notifications",
+      "h1": "Журнал пуст",
+      "smallCount": 0
+    },
+    {
+      "id": "journal-state-error",
+      "label": "Журнал · error",
+      "ok": true,
+      "kind": "notifications",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "journal-state-offline",
+      "label": "Журнал · offline",
+      "ok": true,
+      "kind": "notifications",
+      "h1": "Журнал",
+      "smallCount": 0
+    },
+    {
+      "id": "journal-state-stale",
+      "label": "Журнал · stale",
+      "ok": true,
+      "kind": "notifications",
+      "h1": "Журнал",
+      "smallCount": 0
+    },
+    {
+      "id": "journal-state-readonly",
+      "label": "Журнал · readonly",
+      "ok": true,
+      "kind": "notifications",
+      "h1": "Журнал",
+      "smallCount": 0
+    },
+    {
+      "id": "journal-state-success",
+      "label": "Журнал · success",
+      "ok": true,
+      "kind": "notifications",
+      "h1": "Журнал",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-state-loading",
+      "label": "Настройки · loading",
+      "ok": true,
+      "kind": "settings",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-state-empty",
+      "label": "Настройки · empty",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Пока пусто",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-state-error",
+      "label": "Настройки · error",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-state-offline",
+      "label": "Настройки · offline",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Настройки",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-state-stale",
+      "label": "Настройки · stale",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Настройки",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-state-readonly",
+      "label": "Настройки · readonly",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Настройки",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-state-success",
+      "label": "Настройки · success",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Настройки",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-notifications-state-loading",
+      "label": "Уведомления · loading",
+      "ok": true,
+      "kind": "settings",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-notifications-state-empty",
+      "label": "Уведомления · empty",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Пока пусто",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-notifications-state-error",
+      "label": "Уведомления · error",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "settings-notifications-state-offline",
+      "label": "Уведомления · offline",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Уведомления",
+      "smallCount": 1
+    },
+    {
+      "id": "settings-notifications-state-stale",
+      "label": "Уведомления · stale",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Уведомления",
+      "smallCount": 1
+    },
+    {
+      "id": "settings-notifications-state-readonly",
+      "label": "Уведомления · readonly",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Уведомления",
+      "smallCount": 1
+    },
+    {
+      "id": "settings-notifications-state-success",
+      "label": "Уведомления · success",
+      "ok": true,
+      "kind": "settings",
+      "h1": "Уведомления",
+      "smallCount": 1
+    },
+    {
+      "id": "agents-state-loading",
+      "label": "Агенты · loading",
+      "ok": true,
+      "kind": "agents",
+      "smallCount": 0
+    },
+    {
+      "id": "agents-state-empty",
+      "label": "Агенты · empty",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Агентов пока нет",
+      "smallCount": 0
+    },
+    {
+      "id": "agents-state-error",
+      "label": "Агенты · error",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "agents-state-offline",
+      "label": "Агенты · offline",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Агенты",
+      "smallCount": 0
+    },
+    {
+      "id": "agents-state-stale",
+      "label": "Агенты · stale",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Агенты",
+      "smallCount": 0
+    },
+    {
+      "id": "agents-state-readonly",
+      "label": "Агенты · readonly",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Агенты",
+      "smallCount": 0
+    },
+    {
+      "id": "agents-state-success",
+      "label": "Агенты · success",
+      "ok": true,
+      "kind": "agents",
+      "h1": "Агенты",
+      "smallCount": 0
+    },
+    {
+      "id": "cli-state-loading",
+      "label": "CLI · loading",
+      "ok": true,
+      "kind": "cli",
+      "smallCount": 0
+    },
+    {
+      "id": "cli-state-empty",
+      "label": "CLI · empty",
+      "ok": true,
+      "kind": "cli",
+      "h1": "Пока пусто",
+      "smallCount": 0
+    },
+    {
+      "id": "cli-state-error",
+      "label": "CLI · error",
+      "ok": true,
+      "kind": "cli",
+      "h1": "Не удалось загрузить",
+      "smallCount": 0
+    },
+    {
+      "id": "cli-state-offline",
+      "label": "CLI · offline",
+      "ok": true,
+      "kind": "cli",
+      "h1": "CLI",
+      "smallCount": 0
+    },
+    {
+      "id": "cli-state-stale",
+      "label": "CLI · stale",
+      "ok": true,
+      "kind": "cli",
+      "h1": "CLI",
+      "smallCount": 0
+    },
+    {
+      "id": "cli-state-readonly",
+      "label": "CLI · readonly",
+      "ok": true,
+      "kind": "cli",
+      "h1": "CLI",
+      "smallCount": 0
+    },
+    {
+      "id": "cli-state-success",
+      "label": "CLI · success",
+      "ok": true,
+      "kind": "cli",
+      "h1": "CLI",
+      "smallCount": 0
+    }
+  ]
+}

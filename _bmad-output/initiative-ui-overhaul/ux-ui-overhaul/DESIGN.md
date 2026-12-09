@@ -1,7 +1,7 @@
 ---
 name: Intentra Pulse
 description: 'The Intentra visual contract: a calm living control room in graphite and electric mint. A workspace groups projects, runners and members; an intent spans one or more projects. Dark theme is the default; light is an equal mode. Behaviour lives in EXPERIENCE.md.'
-status: draft
+status: final
 updated: '2026-12-09'
 sources:
   - .working/target-model.md
@@ -13,8 +13,8 @@ sources:
   - .working/current-state-audit.md
   - .working/patterns-research.md
   - mockups/ux-overhaul.html
-  - mockups/ux-overhaul.css
-  - mockups/ux-overhaul.js
+  - mockups/screens.html
+  - mockups/tests/run.mjs
   # Prior Pulse contract (2026-11-27); both files are rewritten in place.
   - EXPERIENCE.md
   - DESIGN.md
@@ -175,6 +175,7 @@ components:
     text: "{typography.body-sm.fontSize}", text-color: "{colors.text-muted}"}
   button-primary: {
     background: "{colors.accent}", foreground: "{colors.accent-contrast}", border: "1px solid #FFFFFF38",
+    light-background: "{colors.accent-strong}", light-foreground: "{colors.surface}", light-border: "{colors.accent-strong}",
     inner-highlight: "inset 0 1px 0 #FFFFFF59", radius: "{rounded.sm}", radius-lg: "{rounded.md}", height-sm: "32px",
     height: "40px", height-mobile: "44px", height-lg-mobile: "52px", padding-x: "18px",
     font-size: "{typography.body-sm.fontSize}", font-weight: "600", gap: "{spacing.2}", hover-filter: "brightness(1.06)",
@@ -405,7 +406,7 @@ The workspace model changes the composition, not the identity. A workspace ("П�
 
 The audience is dual: a professional developer and a person with no programming experience. The default surface is human-first: large steps, plain words, status as text. Engineering depth (changed files, stage ids, branches, sha) lives in panels and in the "Детали" layer. Privacy is visible at the point of doubt, not only on the landing: next to acceptance and changed files there is always one calm sentence that the centre does not receive code.
 
-The composition reference is the clickable mock at [mockups/ux-overhaul.html](mockups/ux-overhaul.html) with [mockups/ux-overhaul.css](mockups/ux-overhaul.css) and [mockups/ux-overhaul.js](mockups/ux-overhaul.js): 1440, 1024 and 390 frames, both themes, with workspace "Платформа" (backend, api, web, infra) and "Дизайн-система" (tokens, components, docs). The mock is an illustration of direction; this contract wins on conflict. Values come from the token layer in the frontmatter, not from the mock CSS.
+The composition reference is the clickable mock at [mockups/ux-overhaul.html](mockups/ux-overhaul.html), self-contained: 1440, 1024 and 390 frames, both themes, with workspace "Платформа" (backend, api, web, infra) and "Дизайн-система" (tokens, components, docs). [mockups/screens.html](mockups/screens.html) lists every screen and state as a direct link. The mock is an illustration of direction; this contract wins on conflict. Values come from the token layer in the frontmatter, not from the mock CSS.
 
 **Brand assets.** The product uses the ready assets in `apps/web/public/brand`: `intentra-lockup-dark.png` and `intentra-lockup-light.png` for the wide sidebar and the public header, and `intentra-mark-dark.png` and `intentra-mark-light.png` for the rail, the phone top bar and favicon-sized contexts. The assets are 2x PNGs (`428×108` lockup, `256×256` mark), displayed at half size; they are never recoloured, redrawn or replaced by a generated mark. There is no "PULSE" text beside the logo; Pulse is the internal design-system name, not a visible product word. The assistant presence orb is a separate live element and is not a logo.
 
@@ -426,6 +427,7 @@ The palette has three layers and five meanings. Layers: page canvas, raised chro
 - **`accent`.** Light `#0C8F72`: 3.43:1 on `bg`, 3.83:1 on `surface`, 3.21:1 on `surface-muted`; the dark ink `#04120E` on it is 4.72:1. Dark `#4FF0C2` is 14.00:1 on `bg`. Light text uses `accent-strong`, never `accent`.
 - **`accent-strong`.** Light `#0A6C55`: 5.41:1 on `bg`, 6.05:1 on `surface`, 5.06:1 on `surface-muted`; dark `#1FCBA0` 8.97 / 8.34. Text, links, active labels and the 2 px navigation bar use it.
 - **`accent-contrast`.** The handoff calls it `accent-ink`; the contract keeps `accent-contrast` as the token name. `#04120E` on the light and dark mint fill (4.72:1 light, 13.27:1 dark). White on mint is forbidden.
+- **Primary action in light.** The light `button-primary` uses `accent-strong` `#0A6C55` as the fill and `surface` `#F7F9FA` as the label (6.05:1), not `accent` with dark ink; the dark theme keeps `accent` with `accent-contrast`. The mock applies the same override. This resolves the token/handoff contradiction.
 - **`info`.** Light `#0B5F86` 5.94:1 on `bg`, 6.64:1 on `surface`, 5.55:1 on `surface-muted`; dark `#56D8F2` 12.01:1.
 - **`memory`.** Light `#5B3FBF` 6.11:1 on `bg`, 6.84:1 on `surface`, 5.72:1 on `surface-muted`; dark `#A995FF` 8.10:1.
 - **`warning`.** Light `#8A5200` 5.41:1 on `bg`, 6.05:1 on `surface`, 5.06:1 on `surface-muted`; dark `#F2B35E` 10.93:1.
@@ -665,7 +667,7 @@ One component, one English key; Russian names in EXPERIENCE map to it.
 
 | Component | Anatomy | Behaviour |
 |---|---|---|
-| Intent header | Breadcrumb with the workspace, `h1`, status dot + words, scope label/chips, priority chip, participants, actions | The header names the workspace. Before the scope is confirmed it reads "Проекты: определит ассистент"; after confirmation it shows the project chips ("backend", "api", "web"; "весь workspace" when all). The plan distributes tasks only after confirmation. Actions that apply now: Начать, Пауза, Продолжить, Повторить, Принять. Cancel and drop sit behind one overflow action with a confirmation that states the consequence. The meta row does not collide with the actions; it wraps. |
+| Intent header | Breadcrumb with the workspace, `h1`, status dot + words, scope label/chips, priority chip, participants, actions | The header names the workspace. Before the scope is confirmed it reads "Проекты: определит ассистент"; after confirmation it shows the project chips ("backend", "api", "web"; "всё пространство" when all). The plan distributes tasks only after confirmation. Actions that apply now: Начать, Пауза, Продолжить, Повторить, Принять. Cancel and drop sit behind one overflow action with a confirmation that states the consequence. The meta row does not collide with the actions; it wraps. |
 | Attention banner | `{components.banner.warning-*}` with a "К вопросам" action | Single banner above the timeline: "2 вопроса ждут ответа. Ответьте на всё одной отправкой." Scrolls to the question card and sets focus to its heading. Disappears when the batch is submitted. One banner per surface. |
 | Timeline | Vertical stack of `{components.timeline-card.*}` with `{spacing.4}` gap | Durable cards, not an endless chat. When questions are open, the question card is the first card after the statement and the conversation follows it; otherwise the order is conversation, plan, progress, verification, acceptance. System cards collapse to one line and expand on demand. The composer is the last element. One intent, one screen; project grouping is a section, not a page. |
 | Conversation | `{components.card.*}` + avatar + message bubbles: user `{colors.accent}` with `{colors.accent-contrast}`, assistant `{colors.surface-muted}` with `{colors.text}` | One discussion card holds the messages; on a working intent it collapses to a one-line summary. Markdown is sanitised. "Печатает…" is an indicator, not a time promise. `Enter` sends, `Shift+Enter` makes a newline; a failed send keeps the text and offers "Повторить". |
@@ -707,7 +709,7 @@ Every non-Work surface uses the shared page header, the shared row/card/table an
 | Surface | Header | Content pattern | Primary / secondary |
 |---|---|---|---|
 | Projects | `{components.page-header.*}`, workspace context, "Создать проект" | Search + filter row; repository rows/cards (key, branch, runner, open intents, last activity, role, health); empty state | Open a project; create (owner) |
-| Workspace settings | Header with "Пространство", key; owner badge | `{components.settings-nav.*}`; name/key form; member table; invite; project list; runner policy; reserved share; `{components.danger-zone.*}` | Save; invite; leave/delete behind danger zone |
+| Workspace settings | Header with "Пространство", key, role chip; the owner edits, editors and viewers read a summary | `{components.settings-nav.*}`; name/key form; member table; invite; project list; runner policy; reserved share; `{components.danger-zone.*}`; the read-only summary hides the forms and actions | Save; invite; leave/delete behind danger zone (owner) |
 | Project detail | Header with the repository key, branch, runner and role | Tabs: overview, inherited access, settings, runners; shared table/card; no duplicate membership | Open runner; edit settings (owner) |
 | Runners | Header with workspace total and per-project capacity | Capacity hero, queue table, runner rows grouped by project, connect sheet; "Нужен раннер проекта X" | Connect; pause batch; open job |
 | Memory | Header with workspace and project scope | Search, type filter, claim rows with freshness/source, "Почему так" sheet; degraded banner | Search; open source |
