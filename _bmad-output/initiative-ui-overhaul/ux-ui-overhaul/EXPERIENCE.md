@@ -290,7 +290,7 @@ A human can pause batch work on a runner; the pause is visible on the runner car
 
 A runner works only in the project directories listed in its local configuration. The runner declares those project keys in `hello`; the centre never sees a path or a file. The web shows bindings as project names, never the machine's contents.
 
-**Binding sync.** On `hello`, the centre adds `project_runners` rows for the declared projects where the runner owner has editor or owner role in the project's workspace, and removes rows whose project is no longer declared. It never binds a project the runner owner cannot access. A runner cannot receive code it does not have: a job for an unconfigured project is declined with "offer names no workspace", and the binding is shown as stale.
+**Binding sync.** On `hello`, the centre adds `project_runners` rows for the declared projects where the runner owner has editor or owner role in the project's workspace. A project that disappears from the declaration is marked stale (`stale_at`), not deleted: the row stays for the read model and is excluded from dispatch and group eligibility. A returned key clears the mark; the row is deleted only when the runner owner loses access, the runner is revoked or the project is deleted. It never binds a project the runner owner cannot access. A runner cannot receive code it does not have: a job for an unconfigured project is declined with "offer names no workspace", and the binding is shown as stale in the runner's project list and in the intent group reason.
 
 **Default dispatch.** Without a pin the dispatcher uses any online runner bound to the job's project, by load. There is no workspace-level auto/manual policy.
 

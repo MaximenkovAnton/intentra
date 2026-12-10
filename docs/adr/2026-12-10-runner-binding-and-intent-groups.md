@@ -25,9 +25,12 @@ A hard pin that waits forever is dangerous, so it needs a visible escape.
 
 1. **Bindings come from the runner config.** On `hello`, the centre adds `project_runners` rows for
    the declared project keys where the runner owner has editor or owner role in the project's
-   workspace, and removes rows whose project is no longer declared. It never binds a project the
-   runner owner cannot access. The web shows project names from these bindings; it never receives a
-   path, a directory listing or any other runner file information.
+   workspace. A key that disappears from the declaration marks its row stale (`stale_at`) instead of
+   deleting it: the row stays for the read model and is excluded from dispatch and group eligibility.
+   A returned key clears the mark. A row is deleted only when the runner owner loses access, the
+   runner is revoked or the project is deleted. The web shows project names and a stale flag from
+   these bindings; it never receives a path, a directory listing or any other runner file
+   information.
 2. **No workspace runner policy.** There is no auto/manual setting and no "default runner" on
    project create. Project creation offers "connect a runner now" or "later". Dispatch is automatic
    among the online runners bound to the job's project.
@@ -46,6 +49,8 @@ A hard pin that waits forever is dangerous, so it needs a visible escape.
 
 ## Consequences
 
+- `project_runners` gains `stale_at` (nullable). Active rows have `stale_at = null`; the
+  migration backfills every existing row as active and deletes nothing.
 - The runner's own configuration is the consent: it can only receive work for projects it has
   locally. The code never leaves the machine, and the centre cannot inspect the machine.
 - Binding sync runs on every `hello`, so a reconfigured runner adds or loses bindings on its next
@@ -55,9 +60,9 @@ A hard pin that waits forever is dangerous, so it needs a visible escape.
   job's project to its group and then to the pinned runner or the automatic set.
 - A pin can delay one group indefinitely. That is acceptable because it is deliberate, visible and
   escapable; no timer switches it silently.
-- Tests must cover the role check on sync, the removal on a missing key, group validation (one group
-  per project, runner bound to all group projects), the pinned waiting path and the continue-on-auto
-  action.
+- Tests must cover the role check on sync, the stale mark on a missing key and its clearing on
+  return, group validation (one group per project, runner bound to all group projects), the pinned
+  waiting path and the continue-on-auto action.
 
 ## Alternatives
 

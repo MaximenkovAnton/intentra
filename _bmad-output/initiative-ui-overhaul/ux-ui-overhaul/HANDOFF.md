@@ -102,8 +102,9 @@ updates its row in `docs/capabilities/` and the affected e2e tests in the same d
 3. **Intent scope, workspace projects and runner bindings.** Add `intents.workspace_id` and the
    project list, the optional scope seed, workspace-scoped project create (connect a runner now or
    later, no machine picker), settings, invite and owner-only acceptance. Sync `project_runners` on
-   `hello`: add the declared projects where the runner owner has editor or owner role, remove the
-   missing ones, never expose a path; surface a stale binding.
+   `hello`: add the declared projects where the runner owner has editor or owner role; a missing key
+   marks the row stale (`stale_at`) and keeps it for the read model; delete only on loss of access, a
+   revoked runner or a deleted project; never expose a path.
    Acceptance: one intent reads back two or three projects from every read model; a non-owner project
    create returns 403. Files: `packages/contracts/src/intent.ts`, `read-models.ts`,
    `apps/api/src/intents/service.ts`, `routes/*`, web API types.
