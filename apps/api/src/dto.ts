@@ -52,10 +52,14 @@ export function toProjectDto(project: ProjectRow): Project {
     createdBy: project.createdBy,
     createdAt: iso(project.createdAt),
     archivedAt: isoOrNull(project.archivedAt),
+    workspaceId: project.workspaceId,
   };
 }
 
-export function toMemberDto(member: ProjectMemberRow, user: UserRow): Member {
+export function toMemberDto(
+  member: Pick<ProjectMemberRow, 'userId' | 'role' | 'createdAt'>,
+  user: UserRow,
+): Member {
   return {
     userId: member.userId,
     email: user.email,

@@ -21,6 +21,9 @@
       "name": "members"
     },
     {
+      "name": "workspaces"
+    },
+    {
       "name": "intents"
     },
     {
@@ -128,6 +131,13 @@
               "null"
             ],
             "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "activeWorkspace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
           }
         },
         "required": [
@@ -139,7 +149,8 @@
           "isAdmin",
           "theme",
           "timezone",
-          "activeProject"
+          "activeProject",
+          "activeWorkspace"
         ]
       },
       "LogoutResponse": {
@@ -358,6 +369,13 @@
                       "null"
                     ],
                     "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  },
+                  "activeWorkspace": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
                   }
                 },
                 "required": [
@@ -369,7 +387,8 @@
                   "isAdmin",
                   "theme",
                   "timezone",
-                  "activeProject"
+                  "activeProject",
+                  "activeWorkspace"
                 ]
               }
             },
@@ -411,6 +430,10 @@
           "defaultBranch": {
             "type": "string"
           },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "createdBy": {
             "type": "string",
             "format": "uuid"
@@ -434,6 +457,7 @@
           "description",
           "repoUrl",
           "defaultBranch",
+          "workspaceId",
           "createdBy",
           "createdAt",
           "archivedAt"
@@ -473,6 +497,10 @@
                 "defaultBranch": {
                   "type": "string"
                 },
+                "workspaceId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "createdBy": {
                   "type": "string",
                   "format": "uuid"
@@ -496,6 +524,7 @@
                 "description",
                 "repoUrl",
                 "defaultBranch",
+                "workspaceId",
                 "createdBy",
                 "createdAt",
                 "archivedAt"
@@ -518,6 +547,10 @@
         "type": "object",
         "properties": {
           "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "workspaceKey": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{1,31}$"
           },
@@ -688,6 +721,189 @@
         "required": [
           "email",
           "role"
+        ]
+      },
+      "WorkspaceRef": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "editor",
+              "viewer"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "role"
+        ]
+      },
+      "Workspace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "createdAt"
+        ]
+      },
+      "WorkspaceDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "editor",
+              "viewer"
+            ]
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "projects": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "members": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "projects",
+              "members"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "createdAt",
+          "role",
+          "counts"
+        ]
+      },
+      "WorkspaceList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "editor",
+                    "viewer"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "role"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateWorkspaceInput": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ]
+      },
+      "UpdateWorkspaceInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "SetActiveWorkspaceInput": {
+        "type": "object",
+        "properties": {
+          "workspaceKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          }
+        },
+        "required": [
+          "workspaceKey"
         ]
       },
       "Runner": {
@@ -6408,6 +6624,13 @@
                   "null"
                 ],
                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
+              },
+              "activeWorkspace": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z][a-z0-9-]{1,31}$"
               }
             },
             "required": [
@@ -6419,7 +6642,64 @@
               "isAdmin",
               "theme",
               "timezone",
-              "activeProject"
+              "activeProject",
+              "activeWorkspace"
+            ]
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "editor",
+                    "viewer"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "role"
+              ]
+            }
+          },
+          "activeWorkspace": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "editor",
+                  "viewer"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "role"
             ]
           },
           "activeProject": {
@@ -6514,6 +6794,8 @@
         },
         "required": [
           "user",
+          "workspaces",
+          "activeWorkspace",
           "activeProject",
           "projects"
         ]
@@ -11286,6 +11568,13 @@
                                 "null"
                               ],
                               "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            },
+                            "activeWorkspace": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
                             }
                           },
                           "required": [
@@ -11297,7 +11586,8 @@
                             "isAdmin",
                             "theme",
                             "timezone",
-                            "activeProject"
+                            "activeProject",
+                            "activeWorkspace"
                           ]
                         }
                       },
@@ -11625,6 +11915,13 @@
                         "null"
                       ],
                       "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "activeWorkspace": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
                     }
                   },
                   "required": [
@@ -11636,7 +11933,8 @@
                     "isAdmin",
                     "theme",
                     "timezone",
-                    "activeProject"
+                    "activeProject",
+                    "activeWorkspace"
                   ]
                 }
               }
@@ -11789,6 +12087,13 @@
                         "null"
                       ],
                       "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "activeWorkspace": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
                     }
                   },
                   "required": [
@@ -11800,7 +12105,8 @@
                     "isAdmin",
                     "theme",
                     "timezone",
-                    "activeProject"
+                    "activeProject",
+                    "activeWorkspace"
                   ]
                 }
               }
@@ -11922,7 +12228,7 @@
         "tags": [
           "read-models"
         ],
-        "summary": "Current user with the accessible projects, roles and per-project counts",
+        "summary": "Current user with the workspace memberships, the active workspace and the accessible projects",
         "security": [
           {
             "session": []
@@ -11933,7 +12239,7 @@
         ],
         "responses": {
           "200": {
-            "description": "User and project context",
+            "description": "User, workspace and project context",
             "content": {
               "application/json": {
                 "schema": {
@@ -11989,6 +12295,13 @@
                             "null"
                           ],
                           "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "activeWorkspace": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
                         }
                       },
                       "required": [
@@ -12000,7 +12313,64 @@
                         "isAdmin",
                         "theme",
                         "timezone",
-                        "activeProject"
+                        "activeProject",
+                        "activeWorkspace"
+                      ]
+                    },
+                    "workspaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "editor",
+                              "viewer"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name",
+                          "role"
+                        ]
+                      }
+                    },
+                    "activeWorkspace": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "owner",
+                            "editor",
+                            "viewer"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name",
+                        "role"
                       ]
                     },
                     "activeProject": {
@@ -12095,6 +12465,8 @@
                   },
                   "required": [
                     "user",
+                    "workspaces",
+                    "activeWorkspace",
                     "activeProject",
                     "projects"
                   ]
@@ -12104,6 +12476,1450 @@
           },
           "401": {
             "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "read-models"
+        ],
+        "summary": "Persist the selected active workspace and return the recomputed context",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "workspaceKey": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
+                "required": [
+                  "workspaceKey"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "User, workspace and project context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "avatarUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "locale": {
+                          "type": "string",
+                          "enum": [
+                            "ru",
+                            "en"
+                          ]
+                        },
+                        "isAdmin": {
+                          "type": "boolean"
+                        },
+                        "theme": {
+                          "type": "string",
+                          "enum": [
+                            "light",
+                            "dark",
+                            "system"
+                          ]
+                        },
+                        "timezone": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "activeProject": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "activeWorkspace": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "email",
+                        "name",
+                        "avatarUrl",
+                        "locale",
+                        "isAdmin",
+                        "theme",
+                        "timezone",
+                        "activeProject",
+                        "activeWorkspace"
+                      ]
+                    },
+                    "workspaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "editor",
+                              "viewer"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name",
+                          "role"
+                        ]
+                      }
+                    },
+                    "activeWorkspace": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "owner",
+                            "editor",
+                            "viewer"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name",
+                        "role"
+                      ]
+                    },
+                    "activeProject": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "owner",
+                            "editor",
+                            "viewer"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name",
+                        "role"
+                      ]
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "editor",
+                              "viewer"
+                            ]
+                          },
+                          "counts": {
+                            "type": "object",
+                            "properties": {
+                              "intents": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "members": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "runners": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "openEscalations": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "intents",
+                              "members",
+                              "runners",
+                              "openEscalations"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "key",
+                          "name",
+                          "role",
+                          "counts"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "workspaces",
+                    "activeWorkspace",
+                    "activeProject",
+                    "projects"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The workspace is not a membership of the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Workspaces the caller is a member of, ordered by key",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace memberships",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "editor",
+                              "viewer"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name",
+                          "role"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Create a workspace; the instance admin only",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "key",
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created workspace with the caller as owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "editor",
+                        "viewer"
+                      ]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "projects": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "members": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "projects",
+                        "members"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "name",
+                    "createdAt",
+                    "role",
+                    "counts"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workspace key already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Workspace summary with the caller role and counts",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "editor",
+                        "viewer"
+                      ]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "projects": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "members": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "projects",
+                        "members"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "name",
+                    "createdAt",
+                    "role",
+                    "counts"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Rename a workspace; the owner only",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated workspace summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "editor",
+                        "viewer"
+                      ]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "projects": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "members": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "projects",
+                        "members"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "name",
+                    "createdAt",
+                    "role",
+                    "counts"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}/members": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Workspace members",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "email": {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "editor",
+                              "viewer"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "email",
+                          "name",
+                          "role",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Invite a workspace member or raise an existing role; the owner only",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "owner",
+                      "editor",
+                      "viewer"
+                    ]
+                  }
+                },
+                "required": [
+                  "email",
+                  "role"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Member added or raised",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "editor",
+                        "viewer"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "email",
+                    "name",
+                    "role",
+                    "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Member already has the same or a higher role",
             "content": {
               "application/json": {
                 "schema": {
@@ -13342,6 +15158,10 @@
                           "defaultBranch": {
                             "type": "string"
                           },
+                          "workspaceId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "createdBy": {
                             "type": "string",
                             "format": "uuid"
@@ -13365,6 +15185,7 @@
                           "description",
                           "repoUrl",
                           "defaultBranch",
+                          "workspaceId",
                           "createdBy",
                           "createdAt",
                           "archivedAt"
@@ -13446,6 +15267,10 @@
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{1,31}$"
                   },
+                  "workspaceKey": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -13514,6 +15339,10 @@
                     "defaultBranch": {
                       "type": "string"
                     },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "createdBy": {
                       "type": "string",
                       "format": "uuid"
@@ -13537,6 +15366,7 @@
                     "description",
                     "repoUrl",
                     "defaultBranch",
+                    "workspaceId",
                     "createdBy",
                     "createdAt",
                     "archivedAt"
@@ -13714,6 +15544,10 @@
                     "defaultBranch": {
                       "type": "string"
                     },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "createdBy": {
                       "type": "string",
                       "format": "uuid"
@@ -13737,6 +15571,7 @@
                     "description",
                     "repoUrl",
                     "defaultBranch",
+                    "workspaceId",
                     "createdBy",
                     "createdAt",
                     "archivedAt"
@@ -13911,6 +15746,10 @@
                     "defaultBranch": {
                       "type": "string"
                     },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "createdBy": {
                       "type": "string",
                       "format": "uuid"
@@ -13934,6 +15773,7 @@
                     "description",
                     "repoUrl",
                     "defaultBranch",
+                    "workspaceId",
                     "createdBy",
                     "createdAt",
                     "archivedAt"

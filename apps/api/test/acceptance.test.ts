@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Evidence, Intent, IntentStatus, NotificationList, Plan } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -18,7 +19,6 @@ import {
   intents,
   jobs,
   notifications,
-  projectMembers,
   requirements,
   specs,
   stages,
@@ -204,9 +204,9 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
   const reloadIntent = async (intentId: string): Promise<IntentRow> =>
     first(await harness.db.select().from(intents).where(eq(intents.id, intentId)), 'intent');
 
-  const addMember = async (projectId: string, role: 'editor' | 'viewer'): Promise<UserRow> => {
+  const addMember = async (project: ProjectRow, role: 'editor' | 'viewer'): Promise<UserRow> => {
     const user = await seedUser(harness.db, { name: role });
-    await harness.db.insert(projectMembers).values({ projectId, userId: user.id, role });
+    await addWorkspaceMember(harness.db, project.workspaceId, user.id, role);
     return user;
   };
 
@@ -372,8 +372,8 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
 
   it('verify outcomes create acceptance and gate-failed notifications', async () => {
     const { owner, project } = await setup();
-    const editor = await addMember(project.id, 'editor');
-    const viewer = await addMember(project.id, 'viewer');
+    const editor = await addMember(project, 'editor');
+    const viewer = await addMember(project, 'viewer');
 
     const passing = await seedSpec({
       projectId: project.id,
@@ -428,7 +428,7 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
 
   it('accepting or reworking resolves the acceptance notification', async () => {
     const { owner, project, headers } = await setup();
-    const editor = await addMember(project.id, 'editor');
+    const editor = await addMember(project, 'editor');
 
     const awaiting = await seedSpec({
       projectId: project.id,

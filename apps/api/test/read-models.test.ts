@@ -17,14 +17,17 @@ import type {
   Today,
 } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
   seedSession,
   seedUser,
+  seedWorkspace,
   sha256,
   type Harness,
+  type WorkspaceRow,
 } from './harness.js';
 import { captureQueries } from './query-count.js';
 import { bindRunner, seedRunner } from './release-helpers.js';
@@ -39,7 +42,6 @@ import {
   intents,
   jobs,
   memoryClaims,
-  projectMembers,
   projectRunners,
   projects,
   requirements,
@@ -47,6 +49,7 @@ import {
   specs,
   stages,
   users,
+  workspaceMembers,
   type IntentRow,
   type ProjectRow,
   type RunnerRow,
@@ -69,6 +72,10 @@ interface Fixture {
   readonly beta: ProjectRow;
   readonly gamma: ProjectRow;
   readonly omega: ProjectRow;
+  readonly alphaWorkspace: WorkspaceRow;
+  readonly betaWorkspace: WorkspaceRow;
+  readonly gammaWorkspace: WorkspaceRow;
+  readonly omegaWorkspace: WorkspaceRow;
   readonly runnerA: RunnerRow;
   readonly runnerB: RunnerRow;
   readonly runnerC: RunnerRow;
@@ -102,24 +109,46 @@ async function seedBaseFixture(db: Harness['db']): Promise<Fixture> {
   const nobody = await seedUser(db, { name: 'Nobody' });
 
   // A.4 projects with explicit createdAt (Today's scope chain reads them).
+  const alphaWorkspace = await seedWorkspace(db, 'alpha', 'Alpha');
+  const betaWorkspace = await seedWorkspace(db, 'beta', 'Beta');
+  const gammaWorkspace = await seedWorkspace(db, 'gamma', 'Gamma');
+  const omegaWorkspace = await seedWorkspace(db, 'omega', 'Omega');
   const alpha = first(
     await db
       .insert(projects)
-      .values({ key: 'alpha', name: 'Alpha', createdBy: member.id, createdAt: ago(4 * DAY) })
+      .values({
+        key: 'alpha',
+        name: 'Alpha',
+        createdBy: member.id,
+        workspaceId: alphaWorkspace.id,
+        createdAt: ago(4 * DAY),
+      })
       .returning(),
     'alpha',
   );
   const beta = first(
     await db
       .insert(projects)
-      .values({ key: 'beta', name: 'Beta', createdBy: member.id, createdAt: ago(3 * DAY) })
+      .values({
+        key: 'beta',
+        name: 'Beta',
+        createdBy: member.id,
+        workspaceId: betaWorkspace.id,
+        createdAt: ago(3 * DAY),
+      })
       .returning(),
     'beta',
   );
   const gamma = first(
     await db
       .insert(projects)
-      .values({ key: 'gamma', name: 'Alpha Gamma', createdBy: stranger.id, createdAt: ago(2 * DAY) })
+      .values({
+        key: 'gamma',
+        name: 'Alpha Gamma',
+        createdBy: stranger.id,
+        workspaceId: gammaWorkspace.id,
+        createdAt: ago(2 * DAY),
+      })
       .returning(),
     'gamma',
   );
@@ -130,6 +159,7 @@ async function seedBaseFixture(db: Harness['db']): Promise<Fixture> {
         key: 'omega',
         name: 'Alpha Omega',
         createdBy: member.id,
+        workspaceId: omegaWorkspace.id,
         createdAt: ago(DAY),
         archivedAt: ago(12 * HOUR),
       })
@@ -137,14 +167,12 @@ async function seedBaseFixture(db: Harness['db']): Promise<Fixture> {
     'omega',
   );
 
-  await db.insert(projectMembers).values([
-    { projectId: alpha.id, userId: member.id, role: 'owner' },
-    { projectId: alpha.id, userId: alphaOnly.id, role: 'owner' },
-    { projectId: beta.id, userId: member.id, role: 'editor' },
-    { projectId: beta.id, userId: stranger.id, role: 'owner' },
-    { projectId: gamma.id, userId: stranger.id, role: 'owner' },
-    { projectId: omega.id, userId: member.id, role: 'viewer' },
-  ]);
+  await addWorkspaceMember(db, alphaWorkspace.id, member.id, 'owner');
+  await addWorkspaceMember(db, alphaWorkspace.id, alphaOnly.id, 'owner');
+  await addWorkspaceMember(db, betaWorkspace.id, member.id, 'editor');
+  await addWorkspaceMember(db, betaWorkspace.id, stranger.id, 'owner');
+  await addWorkspaceMember(db, gammaWorkspace.id, stranger.id, 'owner');
+  await addWorkspaceMember(db, omegaWorkspace.id, member.id, 'viewer');
 
   // A.4 runners and their project bindings.
   const runnerA = first(
@@ -643,6 +671,10 @@ async function seedBaseFixture(db: Harness['db']): Promise<Fixture> {
     beta,
     gamma,
     omega,
+    alphaWorkspace,
+    betaWorkspace,
+    gammaWorkspace,
+    omegaWorkspace,
     runnerA,
     runnerB,
     runnerC,
@@ -748,9 +780,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
     expect(staleContext.activeProject).toBeNull();
     expect(staleContext.user.activeProject).toBeNull();
 
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: fixture.alpha.id, userId: fixture.admin.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, fixture.alphaWorkspace.id, fixture.admin.id, 'viewer');
     const memberPage = (await get(adminHeaders, '/api/intents')).json<IntentSummaryList>();
     expect(new Set(memberPage.items.map((item) => item.project.key))).toEqual(new Set(['alpha']));
     const memberContext = (await get(adminHeaders, '/api/me/context')).json<MeContext>();
@@ -1062,9 +1092,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
 
   it('returns the owner name, telemetry and adapters in the project runner list', async () => {
     const anton = await seedUser(harness.db, { name: 'Anton' });
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: fixture.alpha.id, userId: anton.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, fixture.alphaWorkspace.id, anton.id, 'viewer');
     const seeded = await seedRunner(harness.db, { ownerUserId: anton.id });
     await bindRunner(harness.db, fixture.alpha.id, seeded.runner.id);
     await harness.db
@@ -1341,8 +1369,13 @@ describe.skipIf(!hasDatabase)('read models', () => {
 
       // Removing the beta membership stops beta frames while alpha keeps arriving.
       await harness.db
-        .delete(projectMembers)
-        .where(and(eq(projectMembers.projectId, fixture.beta.id), eq(projectMembers.userId, fixture.member.id)));
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, fixture.betaWorkspace.id),
+            eq(workspaceMembers.userId, fixture.member.id),
+          ),
+        );
       const betaAfterRemoval = harness.events.publish({
         type: 'intent.updated',
         projectId: fixture.beta.id,
@@ -1426,7 +1459,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
     await budget('/api/intents', 1, 6);
     // 11: the runner rows resolve their update state against the release pool (AC-RM-14 budget +1).
     await budget('/api/today', 1, 11);
-    await budget('/api/me/context', 1, 4);
+    await budget('/api/me/context', 1, 5);
     // 8: runner detail now resolves the update state (release pool + last event) for the update cell.
     await budget(`/api/runners/${fixture.runnerA.id}`, 1, 8);
     // 8: the merged session guard touches the session row once per request (AC-RM-14 budget +1).

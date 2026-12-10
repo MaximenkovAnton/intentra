@@ -10,12 +10,14 @@ import type {
   NotificationUnreadCount,
 } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
   seedSession,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
 import { captureQueries } from './query-count.js';
@@ -24,8 +26,8 @@ import {
   intents,
   notificationPreferences,
   notifications,
-  projectMembers,
   projects,
+  workspaceMembers,
   type IntentRow,
   type NotificationRow,
   type ProjectRow,
@@ -62,15 +64,17 @@ async function seedAlpha(db: Harness['db']): Promise<Fixture> {
   const editor = await seedUser(db, { name: 'Editor' });
   const viewer = await seedUser(db, { name: 'Viewer' });
   const stranger = await seedUser(db, { name: 'Stranger' });
+  const workspace = await seedWorkspace(db, 'alpha', 'Alpha');
   const project = first(
-    await db.insert(projects).values({ key: 'alpha', name: 'Alpha', createdBy: owner.id }).returning(),
+    await db
+      .insert(projects)
+      .values({ key: 'alpha', name: 'Alpha', createdBy: owner.id, workspaceId: workspace.id })
+      .returning(),
     'alpha project',
   );
-  await db.insert(projectMembers).values([
-    { projectId: project.id, userId: owner.id, role: 'owner' },
-    { projectId: project.id, userId: editor.id, role: 'editor' },
-    { projectId: project.id, userId: viewer.id, role: 'viewer' },
-  ]);
+  await addWorkspaceMember(db, workspace.id, owner.id, 'owner');
+  await addWorkspaceMember(db, workspace.id, editor.id, 'editor');
+  await addWorkspaceMember(db, workspace.id, viewer.id, 'viewer');
   const intent = first(
     await db
       .insert(intents)
@@ -467,11 +471,11 @@ describe.skipIf(!hasDatabase)('notifications', () => {
     expect(await unreadCountOf(fixture.viewer)).toBe(0);
 
     await harness.db
-      .delete(projectMembers)
+      .delete(workspaceMembers)
       .where(
         and(
-          eq(projectMembers.projectId, fixture.project.id),
-          eq(projectMembers.userId, fixture.owner.id),
+          eq(workspaceMembers.workspaceId, fixture.project.workspaceId),
+          eq(workspaceMembers.userId, fixture.owner.id),
         ),
       );
 
@@ -513,9 +517,7 @@ describe.skipIf(!hasDatabase)('notifications', () => {
     expect(inbox[0]?.project).toBeNull();
     expect(inbox.map((item) => item.id)).not.toContain(privateRow.id);
 
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: fixture.project.id, userId: admin.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, fixture.project.workspaceId, admin.id, 'viewer');
     expect(await unreadCountOf(admin)).toBe(2);
     expect((await notificationsOf(admin)).map((item) => item.id).sort()).toEqual(
       [runnerRow.id, privateRow.id].sort(),

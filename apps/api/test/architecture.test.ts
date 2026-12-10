@@ -11,6 +11,7 @@ const CONTRACTS = join(REPO_ROOT, 'packages/contracts/src');
 const WEB_CHANNELS = join(REPO_ROOT, 'apps/web/src/channels');
 const NOTIFICATION_SETTINGS_PAGE = join(REPO_ROOT, 'apps/web/src/pages/NotificationSettingsPage.tsx');
 const AGENT_PROMPT = join(REPO_ROOT, 'apps/api/src/agents/prompt.ts');
+const API_SRC = join(REPO_ROOT, 'apps/api/src');
 
 const readSources = async (root: string): Promise<readonly { path: string; text: string }[]> => {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
@@ -131,5 +132,19 @@ describe('module boundaries', () => {
     const source = await readFile(AGENT_PROMPT, 'utf8');
     expect(source.length).toBeGreaterThan(0);
     expect(source).not.toContain('../db/');
+  });
+
+  it('writes membership only through workspace_members', async () => {
+    const sources = await readSources(API_SRC);
+    expect(sources.length).toBeGreaterThan(20);
+
+    const write = (name: string): RegExp => new RegExp(`\\.(insert|update|delete)\\(\\s*${name}\\b`);
+    const normalized = sources.map((source) => ({ path: source.path, text: source.text.replace(/\s+/g, ' ') }));
+
+    const offenders = normalized.filter((source) => write('projectMembers').test(source.text));
+    expect(offenders.map((source) => source.path)).toEqual([]);
+
+    const workspaceWrites = normalized.filter((source) => write('workspaceMembers').test(source.text));
+    expect(workspaceWrites.map((source) => source.path).length).toBeGreaterThan(0);
   });
 });

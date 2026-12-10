@@ -4,6 +4,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { JobPayloadSchema, type IntentCard, type IntentPriority, type JobPayload, type Plan } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -26,7 +27,6 @@ import {
   intents,
   jobs,
   notifications,
-  projectMembers,
   projects,
   requirements,
   runners,
@@ -2528,7 +2528,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
   ] as const)('refuses $action to a $role', async ({ role, action, expected }) => {
     const { owner, project } = await setupProject();
     const member = await seedUser(harness.db);
-    await harness.db.insert(projectMembers).values({ projectId: project.id, userId: member.id, role });
+    await addWorkspaceMember(harness.db, project.workspaceId, member.id, role);
     const cookie = authCookie(await seedSession(harness.db, member.id));
     const intent = await seedAwaitingIntent(project, owner.id);
     const response = await harness.app.inject({
@@ -3935,9 +3935,9 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const { owner, cookie } = await setupProject();
     const alpha = await seedProject(harness.db, owner.id, 'alpha');
     const otherOwner = await seedUser(harness.db, { name: 'Other Alpha Owner' });
-    await harness.db.insert(projectMembers).values({ projectId: alpha.id, userId: otherOwner.id, role: 'owner' });
+    await addWorkspaceMember(harness.db, alpha.workspaceId, otherOwner.id, 'owner');
     const viewer = await seedUser(harness.db, { name: 'Alpha Viewer' });
-    await harness.db.insert(projectMembers).values({ projectId: alpha.id, userId: viewer.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, alpha.workspaceId, viewer.id, 'viewer');
 
     const runner = await registerRunner(cookie, 'build-box', 'alpha');
     const mock = await createMockRunner(runner.runnerId, runner.token);

@@ -9,6 +9,8 @@ export type AuditAction =
   | 'project.create'
   | 'project.update'
   | 'project.archive'
+  | 'workspace.create'
+  | 'workspace.update'
   | 'member.add'
   | 'member.remove'
   | 'runner.registration_token.create'

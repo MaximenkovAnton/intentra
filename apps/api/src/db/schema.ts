@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  pgView,
   primaryKey,
   text,
   timestamp,
@@ -45,6 +46,17 @@ import type {
 const createdAt = () => timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
+export const workspaces = pgTable(
+  'workspaces',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('workspaces_key_uq').on(table.key)],
+);
+
 export const users = pgTable(
   'users',
   {
@@ -60,6 +72,9 @@ export const users = pgTable(
     activeProjectId: uuid('active_project_id').references((): AnyPgColumn => projects.id, {
       onDelete: 'set null',
     }),
+    activeWorkspaceId: uuid('active_workspace_id').references((): AnyPgColumn => workspaces.id, {
+      onDelete: 'set null',
+    }),
     isAdmin: boolean('is_admin').notNull().default(false),
     status: text('status').notNull().default('active'),
     createdAt: createdAt(),
@@ -69,6 +84,27 @@ export const users = pgTable(
     uniqueIndex('users_email_uq').on(table.email),
     check('users_theme_check', sql`${table.theme} in ('light', 'dark', 'system')`),
     index('users_active_project_idx').on(table.activeProjectId),
+    index('users_active_workspace_idx').on(table.activeWorkspaceId),
+  ],
+);
+
+export const workspaceMembers = pgTable(
+  'workspace_members',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role').$type<ProjectRole>().notNull(),
+    direct: boolean('direct').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId] }),
+    index('workspace_members_user_idx').on(table.userId),
+    index('workspace_members_workspace_created_idx').on(table.workspaceId, table.createdAt),
   ],
 );
 
@@ -119,6 +155,9 @@ export const projects = pgTable(
   'projects',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
     key: text('key').notNull(),
     name: text('name').notNull(),
     description: text('description'),
@@ -132,30 +171,19 @@ export const projects = pgTable(
   },
   (table) => [
     uniqueIndex('projects_key_uq').on(table.key),
+    index('projects_workspace_idx').on(table.workspaceId),
     index('projects_created_at_idx').on(table.createdAt),
     index('projects_created_by_idx').on(table.createdBy),
     index('projects_name_trgm_idx').using('gin', table.name.op('gin_trgm_ops')),
   ],
 );
 
-export const projectMembers = pgTable(
-  'project_members',
-  {
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    role: text('role').$type<ProjectRole>().notNull(),
-    createdAt: createdAt(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.projectId, table.userId] }),
-    index('project_members_user_idx').on(table.userId),
-    index('project_members_project_created_idx').on(table.projectId, table.createdAt),
-  ],
-);
+export const projectMembers = pgView('project_members', {
+  projectId: uuid('project_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  role: text('role').$type<ProjectRole>().notNull(),
+  createdAt: createdAt(),
+}).existing();
 
 export const runners = pgTable(
   'runners',
@@ -843,6 +871,8 @@ export type AgentSkillRow = typeof agentSkills.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type CliLoginFlowRow = typeof cliLoginFlows.$inferSelect;
+export type WorkspaceRow = typeof workspaces.$inferSelect;
+export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
 export type ProjectMemberRow = typeof projectMembers.$inferSelect;
 export type RunnerRow = typeof runners.$inferSelect;

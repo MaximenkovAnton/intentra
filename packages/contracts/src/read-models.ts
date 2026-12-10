@@ -11,6 +11,7 @@ import {
 import { JobStatusSchema, StageKindSchema, StageSchema, StageStatusSchema } from './job.js';
 import { ProjectRoleSchema } from './member.js';
 import { RunnerSchema } from './runner.js';
+import { WorkspaceRefSchema } from './workspace.js';
 
 export const ProjectRefSchema = z.object({
   key: ProjectKeySchema,
@@ -41,6 +42,8 @@ export type MeContextProject = z.infer<typeof MeContextProjectSchema>;
 
 export const MeContextSchema = z.object({
   user: MeSchema,
+  workspaces: z.array(WorkspaceRefSchema),
+  activeWorkspace: WorkspaceRefSchema.nullable(),
   activeProject: ContextProjectRefSchema.nullable(),
   projects: z.array(MeContextProjectSchema),
 });

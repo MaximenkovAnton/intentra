@@ -43,12 +43,15 @@ const me = {
   theme: 'dark',
   timezone: 'Europe/Berlin',
   activeProject: 'alpha',
+  activeWorkspace: 'default',
 };
 
 const projectRef = { key: 'alpha', name: 'Alpha' };
 
 const meContext = {
   user: me,
+  workspaces: [{ key: 'default', name: 'Пространство', role: 'owner' }],
+  activeWorkspace: { key: 'default', name: 'Пространство', role: 'owner' },
   activeProject: { key: 'alpha', name: 'Alpha', role: 'owner' },
   projects: [
     {

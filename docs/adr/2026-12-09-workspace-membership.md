@@ -44,10 +44,18 @@ non-member gets the 403 panel.
 **D8.** The instance admin creates workspaces; the migration seeds the default one; `/register`
 stays closed and there is no public self-service creation in this phase.
 
+The implementation keeps `workspace_members is the source of truth`: `project_members` is a
+read-only derived view that joins `projects` and `workspace_members`, so PostgreSQL rejects any
+write to it, and no route writes it. `workspace_members.direct` records a direct workspace
+invitation; a project-route removal removes the membership only when the user has no other
+non-archived project in the workspace and was not invited directly, and answers `409 CONFLICT`
+otherwise.
+
 ## Consequences
 
-- Access widens inside the workspace. The migration test asserts the role mapping, and the release
-  notes state the widening.
+- Access widens inside the workspace: a member of any project at 0014 reads every project of the
+  default workspace at the single role D1 assigns. The migration test asserts the role mapping,
+  and the release notes state the widening.
 - `project_members` stays a derived compatibility view for one release.
 - Project keys are globally unique in this phase. The old `/projects/:key` routes keep working
   without a workspace, and per-workspace keys need a later migration.
@@ -68,3 +76,16 @@ stays closed and there is no public self-service creation in this phase.
   the workspace summary, and the contract chose the read-only summary (F7).
 - Open workspace creation to any user through `/register`. Rejected: registration stays closed in
   this phase, and the instance admin creates workspaces.
+
+## Rollback
+
+`apps/api/drizzle/rollback/0015_workspace_model.down.sql` copies the `project_members` view rows
+back at the workspace role, restores `project_members` as a base table with its constraints and
+indexes, and drops `workspace_members`, `projects.workspace_id`, `users.active_workspace_id` and
+`workspaces`. The rehearsal is `apps/api/test/migrate.test.ts`.
+
+The rollback cannot restore the per-project roles that D1 collapsed: every restored row carries the
+workspace role, so a user who was owner of one project and viewer of another comes back as owner of
+both. Every workspace other than the default loses its name and its membership. A rollback returns
+the installation to project-level membership at the collapsed role, not to the exact rows it had
+before 0015.

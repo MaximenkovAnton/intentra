@@ -1,15 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { MemoryStage } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
   seedSession,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
-import { decisions, intents, outbox, projectMembers, projects, requirements, specs } from '../src/db/schema.js';
+import { decisions, intents, outbox, projects, requirements, specs } from '../src/db/schema.js';
 import { buildContextPack } from '../src/memory/context-pack.js';
 import { DegradedRegistry } from '../src/memory/degraded.js';
 import { memoryId } from '../src/memory/id.js';
@@ -84,6 +86,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
 
   const seed = async () => {
     const user = await seedUser(harness.db);
+    const workspace = await seedWorkspace(harness.db, 'memory', 'Memory');
     await harness.db.insert(projects).values({
       id: PROJECT_ID,
       key: 'memory',
@@ -92,8 +95,9 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       repoUrl: null,
       defaultBranch: 'main',
       createdBy: user.id,
+      workspaceId: workspace.id,
     });
-    await harness.db.insert(projectMembers).values({ projectId: PROJECT_ID, userId: user.id, role: 'owner' });
+    await addWorkspaceMember(harness.db, workspace.id, user.id, 'owner');
     cookie = authCookie(await seedSession(harness.db, user.id));
     return user;
   };

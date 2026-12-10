@@ -12,11 +12,30 @@ import {
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
 import { currentProject, currentUser } from '../auth/rbac.js';
+import type { AuthUser } from '../auth/session.js';
+import type { Database } from '../db/client.js';
+import type { WorkspaceMembership } from '../read-models/context.js';
+import { effectiveWorkspace, workspaceMemberships } from '../read-models/context.js';
 import { HttpError, isPgUniqueViolation } from '../errors.js';
 import { toProjectDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
 import { projectMembers, projects } from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
+
+const resolveCreateWorkspace = async (
+  db: Database,
+  user: AuthUser,
+  workspaceKey: string | undefined,
+): Promise<WorkspaceMembership> => {
+  const memberships = await workspaceMemberships(db, user.id);
+  const selected =
+    workspaceKey === undefined
+      ? effectiveWorkspace(memberships, user.activeWorkspace)
+      : (memberships.find((membership) => membership.key === workspaceKey) ?? null);
+  if (selected === null) throw new HttpError('FORBIDDEN', 'Forbidden');
+  if (selected.role !== 'owner') throw new HttpError('FORBIDDEN', 'Forbidden');
+  return selected;
+};
 
 export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
@@ -64,12 +83,19 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       preHandler: [guards.requireUser],
       schema: {
         body: CreateProjectInputSchema,
-        response: { 201: ProjectSchema, 400: ApiErrorSchema, 409: ApiErrorSchema },
+        response: {
+          201: ProjectSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
       },
     },
     async (request, reply) => {
       const user = currentUser(request);
       const body = request.body;
+      const workspace = await resolveCreateWorkspace(deps.db, user, body.workspaceKey);
       try {
         const project = await deps.db.transaction(async (tx) => {
           const [created] = await tx
@@ -81,10 +107,10 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
               repoUrl: body.repoUrl ?? null,
               defaultBranch: body.defaultBranch,
               createdBy: user.id,
+              workspaceId: workspace.id,
             })
             .returning();
           if (!created) throw new HttpError('INTERNAL', 'Project insert returned no row');
-          await tx.insert(projectMembers).values({ projectId: created.id, userId: user.id, role: 'owner' });
           return created;
         });
         await recordAudit(deps.db, {

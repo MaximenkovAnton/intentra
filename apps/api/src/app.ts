@@ -26,6 +26,7 @@ import { registerTelegramWebhookRoutes } from './routes/telegram-webhook.js';
 import { registerEmailUnsubscribeRoutes } from './routes/email-unsubscribe.js';
 import { registerReadModelRoutes } from './routes/read-models.js';
 import { registerWorkflowRoutes } from './routes/workflows.js';
+import { registerWorkspaceRoutes } from './routes/workspaces.js';
 import { createOrchestrator } from './orchestrator/service.js';
 
 export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstance> {
@@ -60,6 +61,8 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   app.decorateRequest('authKind', null);
   app.decorateRequest('project', null);
   app.decorateRequest('runner', null);
+  app.decorateRequest('workspace', null);
+  app.decorateRequest('workspaceRole', null);
   registerErrorHandler(app);
 
   const expectedOrigin = new URL(deps.config.publicUrl).origin;
@@ -101,6 +104,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   registerEmailUnsubscribeRoutes(app, deps);
   registerProjectRoutes(app, deps, guards);
   registerMemberRoutes(app, deps, guards);
+  registerWorkspaceRoutes(app, deps, guards);
   registerMemoryRoutes(app, deps, guards);
   registerRunnerRoutes(app, deps, guards);
   registerAdminReleaseRoutes(app, deps);

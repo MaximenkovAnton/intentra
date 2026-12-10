@@ -24,6 +24,9 @@ describe('OpenAPI 3.1 document', () => {
     '/api/projects',
     '/api/projects/{key}',
     '/api/projects/{key}/members',
+    '/api/workspaces',
+    '/api/workspaces/{key}',
+    '/api/workspaces/{key}/members',
     '/api/runners',
     '/api/runners/register',
     '/api/runners/ws',
@@ -424,7 +427,20 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(73);
+    expect(sessionOperations).toHaveLength(80);
+    expect(document.paths?.['/api/workspaces']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces']?.post).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}']?.patch).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/members']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/members']?.post).toBeDefined();
+    expect(document.paths?.['/api/me/context']?.patch).toBeDefined();
+    expect(document.components?.schemas?.Workspace).toBeDefined();
+    expect(document.components?.schemas?.WorkspaceDetail).toBeDefined();
+    expect(document.components?.schemas?.WorkspaceList).toBeDefined();
+    expect(document.components?.schemas?.CreateWorkspaceInput).toBeDefined();
+    expect(document.components?.schemas?.UpdateWorkspaceInput).toBeDefined();
+    expect(document.components?.schemas?.SetActiveWorkspaceInput).toBeDefined();
     expect(document.paths?.['/api/intents/{id}']?.patch).toBeDefined();
     expect(document.components?.schemas?.IntentPriority).toBeDefined();
     expect(document.components?.schemas?.UpdateIntentInput).toBeDefined();

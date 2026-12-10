@@ -12,6 +12,7 @@ import {
   type SkillMaterial,
 } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -28,7 +29,6 @@ import {
   agents,
   intents,
   jobs,
-  projectMembers,
   skills,
   specs,
   type IntentRow,
@@ -404,7 +404,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     const owner = await seedUser(harness.db, { name: 'Owner' });
     const project = await seedProject(harness.db, owner.id, 'acme');
     const viewer = await seedUser(harness.db, { name: 'Viewer' });
-    await harness.db.insert(projectMembers).values({ projectId: project.id, userId: viewer.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.id, 'viewer');
     const headers = authCookie(await seedSession(harness.db, viewer.id));
     const [intent] = await harness.db
       .insert(intents)

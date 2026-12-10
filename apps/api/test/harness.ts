@@ -16,7 +16,15 @@ import type { ChannelTransportOverrides } from '../src/channels/transports.js';
 import { createOidcService, type OidcService } from '../src/auth/oidc.js';
 import { createSession, SESSION_COOKIE } from '../src/auth/session.js';
 import { provisionUser } from '../src/auth/provisioning.js';
-import { projectMembers, projects, users, type ProjectRow, type UserRow } from '../src/db/schema.js';
+import type { ProjectRole } from '@intentra/contracts';
+import {
+  projects,
+  users,
+  workspaceMembers,
+  workspaces,
+  type ProjectRow,
+  type UserRow,
+} from '../src/db/schema.js';
 import { createReleaseService } from '../src/services/releases.js';
 import {
   createReleaseArtifacts,
@@ -219,17 +227,65 @@ export async function seedSession(db: Database, userId: string): Promise<string>
   return session.token;
 }
 
+export type WorkspaceRow = typeof workspaces.$inferSelect;
+export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
+
+export async function seedWorkspace(
+  db: Database,
+  key = 'default',
+  name = 'Пространство',
+): Promise<WorkspaceRow> {
+  const [workspace] = await db.insert(workspaces).values({ key, name }).returning();
+  if (!workspace) throw new Error('seedWorkspace: insert returned no row');
+  return workspace;
+}
+
+export async function addWorkspaceMember(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  role: ProjectRole = 'owner',
+  direct = false,
+): Promise<WorkspaceMemberRow> {
+  const [member] = await db
+    .insert(workspaceMembers)
+    .values({ workspaceId, userId, role, direct })
+    .returning();
+  if (!member) throw new Error('addWorkspaceMember: insert returned no row');
+  return member;
+}
+
+export async function seedProjectInWorkspace(
+  db: Database,
+  workspaceId: string,
+  createdBy: string,
+  key = 'intentra',
+  name = 'Intentra',
+): Promise<ProjectRow> {
+  const [project] = await db
+    .insert(projects)
+    .values({
+      key,
+      name,
+      description: null,
+      repoUrl: null,
+      defaultBranch: 'main',
+      createdBy,
+      workspaceId,
+    })
+    .returning();
+  if (!project) throw new Error('seedProjectInWorkspace: insert returned no row');
+  return project;
+}
+
 export async function seedProject(
   db: Database,
   ownerId: string,
   key = 'intentra',
 ): Promise<ProjectRow> {
-  const [project] = await db
-    .insert(projects)
-    .values({ key, name: 'Intentra', description: null, repoUrl: null, defaultBranch: 'main', createdBy: ownerId })
-    .returning();
-  if (!project) throw new Error('seedProject: insert returned no row');
-  await db.insert(projectMembers).values({ projectId: project.id, userId: ownerId, role: 'owner' });
+  const workspace = await seedWorkspace(db, key, 'Intentra');
+  const project = await seedProjectInWorkspace(db, workspace.id, ownerId, key);
+  await addWorkspaceMember(db, workspace.id, ownerId, 'owner');
   return project;
 }
 

@@ -1,7 +1,8 @@
-import { sql } from 'drizzle-orm';
-import type { ContextRole, MeContext, MeContextProject } from '@intentra/contracts';
-import type { Database } from '../db/client.js';
+import { asc, eq, sql } from 'drizzle-orm';
+import type { ContextRole, MeContext, MeContextProject, WorkspaceRef } from '@intentra/contracts';
+import type { Database, QueryExecutor } from '../db/client.js';
 import type { AuthUser } from '../auth/session.js';
+import { workspaceMembers, workspaces } from '../db/schema.js';
 
 type ProjectContextRow = {
   readonly id: string;
@@ -16,6 +17,47 @@ type ProjectContextRow = {
 
 const roleOf = (value: unknown): ContextRole =>
   value === 'owner' || value === 'editor' || value === 'viewer' ? value : 'viewer';
+
+export interface WorkspaceMembership {
+  readonly id: string;
+  readonly key: string;
+  readonly name: string;
+  readonly role: ContextRole;
+}
+
+export async function workspaceMemberships(
+  db: QueryExecutor,
+  userId: string,
+): Promise<readonly WorkspaceMembership[]> {
+  const rows = await db
+    .select({
+      id: workspaces.id,
+      key: workspaces.key,
+      name: workspaces.name,
+      role: workspaceMembers.role,
+    })
+    .from(workspaceMembers)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+    .where(eq(workspaceMembers.userId, userId))
+    .orderBy(asc(workspaces.key));
+  return rows.map((row) => ({
+    id: row.id,
+    key: row.key,
+    name: row.name,
+    role: roleOf(row.role),
+  }));
+}
+
+export const effectiveWorkspace = (
+  memberships: readonly WorkspaceMembership[],
+  activeWorkspace: string | null,
+): WorkspaceMembership | null => {
+  const stored =
+    activeWorkspace === null
+      ? null
+      : (memberships.find((membership) => membership.key === activeWorkspace) ?? null);
+  return stored ?? memberships.at(0) ?? null;
+};
 
 export async function meContext(db: Database, user: AuthUser): Promise<MeContext> {
   const result = await db.execute<ProjectContextRow>(sql`
@@ -48,6 +90,17 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
       openEscalations: Number(row.open_escalations),
     },
   }));
+  const memberships = await workspaceMemberships(db, user.id);
+  const workspaceRefs: WorkspaceRef[] = memberships.map((membership) => ({
+    key: membership.key,
+    name: membership.name,
+    role: membership.role,
+  }));
+  const effective = effectiveWorkspace(memberships, user.activeWorkspace);
+  const activeWorkspace: WorkspaceRef | null =
+    effective === null
+      ? null
+      : { key: effective.key, name: effective.name, role: effective.role };
   const stored =
     user.activeProject === null
       ? null
@@ -65,7 +118,10 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
       theme: user.theme,
       timezone: user.timezone,
       activeProject,
+      activeWorkspace: user.activeWorkspace,
     },
+    workspaces: workspaceRefs,
+    activeWorkspace,
     activeProject: active === null ? null : { key: active.key, name: active.name, role: active.role },
     projects,
   };

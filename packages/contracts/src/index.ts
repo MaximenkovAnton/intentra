@@ -5,6 +5,7 @@ export * from './errors.js';
 export * from './auth.js';
 export * from './project.js';
 export * from './member.js';
+export * from './workspace.js';
 export * from './runner.js';
 export * from './runner-ws.js';
 export * from './adapter.js';

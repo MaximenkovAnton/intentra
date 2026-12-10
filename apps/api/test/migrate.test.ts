@@ -2,9 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { FastifyRequest } from 'fastify';
 import { describe, expect, it } from 'vitest';
+import { createGuards } from '../src/auth/rbac.js';
+import type { AuthUser } from '../src/auth/session.js';
+import { loadConfig } from '../src/config.js';
+import { createDatabase } from '../src/db/client.js';
 import { openMigrationDatabase } from '../src/db/migrate.js';
-import { hasDatabase, TEST_DATABASE_URL } from './harness.js';
+import { baseEnv, hasDatabase, TEST_DATABASE_URL } from './harness.js';
 
 const drizzleDir = fileURLToPath(new URL('../drizzle', import.meta.url));
 const schemaPath = fileURLToPath(new URL('../src/db/schema.ts', import.meta.url));
@@ -799,6 +804,16 @@ const firstId = async (pool: MigrationPool, sql: string, params: unknown[]): Pro
   return id;
 };
 
+const defaultWorkspaceId = async (pool: MigrationPool): Promise<string> => {
+  await pool.query(
+    `insert into workspaces (key, name) values ('default', 'Пространство') on conflict (key) do nothing`,
+  );
+  const result = await pool.query<{ id: string }>(`select id from workspaces where key = 'default'`);
+  const id = result.rows[0]?.id;
+  if (id === undefined) throw new Error('the default workspace is missing');
+  return id;
+};
+
 describe.skipIf(!hasDatabase)('workflow model migration', () => {
   it('creates intents.workflow_id and the task_runs table on a fresh database', async () => {
     const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
@@ -910,10 +925,11 @@ describe.skipIf(!hasDatabase)('workflow model migration', () => {
         `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
         [`subject-${randomUUID()}`, `${randomUUID()}@example.com`, 'Task run'],
       );
+      const workspaceId = await defaultWorkspaceId(pool);
       const projectId = await firstId(
         pool,
-        `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
-        [`key-${randomUUID().slice(0, 8)}`, 'Task run project', userId],
+        `insert into projects (key, name, created_by, workspace_id) values ($1, $2, $3, $4) returning id`,
+        [`key-${randomUUID().slice(0, 8)}`, 'Task run project', userId, workspaceId],
       );
       const intentId = await firstId(
         pool,
@@ -947,10 +963,11 @@ describe.skipIf(!hasDatabase)('workflow model migration', () => {
         `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
         [`subject-${randomUUID()}`, `${randomUUID()}@example.com`, 'Backfill'],
       );
+      const workspaceId = await defaultWorkspaceId(pool);
       const projectId = await firstId(
         pool,
-        `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
-        [`key-${randomUUID().slice(0, 8)}`, 'Backfill project', userId],
+        `insert into projects (key, name, created_by, workspace_id) values ($1, $2, $3, $4) returning id`,
+        [`key-${randomUUID().slice(0, 8)}`, 'Backfill project', userId, workspaceId],
       );
       const intentId = await firstId(
         pool,
@@ -1049,10 +1066,11 @@ describe.skipIf(!hasDatabase)('intent priority migration', () => {
         `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
         [`subject-${randomUUID()}`, `${randomUUID()}@example.com`, 'Priority backfill'],
       );
+      const workspaceId = await defaultWorkspaceId(pool);
       const projectId = await firstId(
         pool,
-        `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
-        [`key-${randomUUID().slice(0, 8)}`, 'Priority project', userId],
+        `insert into projects (key, name, created_by, workspace_id) values ($1, $2, $3, $4) returning id`,
+        [`key-${randomUUID().slice(0, 8)}`, 'Priority project', userId, workspaceId],
       );
       const intentId = await firstId(
         pool,
@@ -1138,10 +1156,11 @@ describe.skipIf(!hasDatabase)('intent pause migration', () => {
         `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
         [`subject-${randomUUID()}`, `${randomUUID()}@example.com`, 'Pause backfill'],
       );
+      const workspaceId = await defaultWorkspaceId(pool);
       const projectId = await firstId(
         pool,
-        `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
-        [`key-${randomUUID().slice(0, 8)}`, 'Pause project', userId],
+        `insert into projects (key, name, created_by, workspace_id) values ($1, $2, $3, $4) returning id`,
+        [`key-${randomUUID().slice(0, 8)}`, 'Pause project', userId, workspaceId],
       );
       const intentId = await firstId(
         pool,
@@ -1155,6 +1174,405 @@ describe.skipIf(!hasDatabase)('intent pause migration', () => {
         [intentId],
       );
       expect(row.rows[0]?.paused_at).toBeNull();
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+const workspaceMigrationTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0015_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0015_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const workspaceUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${workspaceMigrationTag()}.sql`), 'utf8');
+
+const workspaceDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0015_workspace_model.down.sql'), 'utf8');
+
+const relkindOf = async (pool: MigrationPool, relation: string): Promise<string | null> => {
+  const result = await pool.query<{ relkind: string }>(
+    `select relkind::text as relkind from pg_class where oid = to_regclass($1)`,
+    [`public.${relation}`],
+  );
+  return result.rows[0]?.relkind ?? null;
+};
+
+const columnExists = async (
+  pool: MigrationPool,
+  table: string,
+  column: string,
+): Promise<boolean> => {
+  const result = await pool.query<{ count: string }>(
+    `select count(*)::text as count
+       from information_schema.columns
+      where table_schema = 'public' and table_name = $1 and column_name = $2`,
+    [table, column],
+  );
+  return Number(result.rows[0]?.count ?? '0') > 0;
+};
+
+const resetTo0014 = async (pool: MigrationPool): Promise<void> => {
+  if (!(await tableExists(pool, 'workspaces'))) return;
+  for (const statement of downStatements(workspaceDownSql())) await pool.query(statement);
+};
+
+const apply0015 = async (pool: MigrationPool): Promise<void> => {
+  for (const statement of upStatements(workspaceUpSql())) await pool.query(statement);
+};
+
+interface SeededUser {
+  readonly id: string;
+  readonly email: string;
+}
+
+interface SeededProject {
+  readonly id: string;
+  readonly key: string;
+}
+
+const seedMigrationUser = async (pool: MigrationPool, label: string): Promise<SeededUser> => {
+  const suffix = randomUUID().slice(0, 8);
+  const email = `${label}-${suffix}@example.com`;
+  const id = await firstId(
+    pool,
+    `insert into users (idp_subject, email, name) values ($1, $2, $3) returning id`,
+    [`subject-${label}-${suffix}`, email, label],
+  );
+  return { id, email };
+};
+
+const seedPreMigrationProject = async (
+  pool: MigrationPool,
+  label: string,
+  createdBy: string,
+): Promise<SeededProject> => {
+  const key = `${label}-${randomUUID().slice(0, 8)}`;
+  const id = await firstId(
+    pool,
+    `insert into projects (key, name, created_by) values ($1, $2, $3) returning id`,
+    [key, label, createdBy],
+  );
+  return { id, key };
+};
+
+const authUserOf = (user: SeededUser): AuthUser => ({
+  id: user.id,
+  email: user.email,
+  name: 'Migration test user',
+  avatarUrl: null,
+  locale: 'ru',
+  isAdmin: false,
+  theme: 'dark',
+  timezone: null,
+  activeProject: null,
+  activeWorkspace: null,
+});
+
+const guardRequest = (user: AuthUser, key: string): FastifyRequest =>
+  ({ user, params: { key } }) as unknown as FastifyRequest;
+
+describe.skipIf(!hasDatabase)('workspace model migration', () => {
+  it('adds the workspace tables, the two columns and the project_members view', async () => {
+    const upSql = workspaceUpSql();
+    expect(upStatements(upSql)[0]).toBe("SET lock_timeout = '10s';");
+
+    const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+      entries: { tag: string }[];
+    };
+    expect(journal.entries.some((entry) => /^0015_/.test(entry.tag))).toBe(true);
+    expect(existsSync(join(drizzleDir, 'meta', '0015_snapshot.json'))).toBe(true);
+
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      expect(await tableExists(pool, 'workspaces')).toBe(true);
+      expect(await tableExists(pool, 'workspace_members')).toBe(true);
+      expect(await relkindOf(pool, 'project_members')).toBe('v');
+
+      const columns = await pool.query<CatalogueColumn>(
+        `select column_name, udt_name, is_nullable, column_default
+           from information_schema.columns
+          where table_schema = 'public'
+            and ((table_name = 'projects' and column_name = 'workspace_id')
+              or (table_name = 'users' and column_name = 'active_workspace_id'))
+          order by table_name, column_name`,
+      );
+      expect(columns.rows).toEqual([
+        { column_name: 'workspace_id', udt_name: 'uuid', is_nullable: 'NO', column_default: null },
+        {
+          column_name: 'active_workspace_id',
+          udt_name: 'uuid',
+          is_nullable: 'YES',
+          column_default: null,
+        },
+      ]);
+
+      const viewColumns = await pool.query<{ column_name: string }>(
+        `select column_name
+           from information_schema.columns
+          where table_schema = 'public' and table_name = 'project_members'
+          order by ordinal_position`,
+      );
+      expect(viewColumns.rows.map((column) => column.column_name)).toEqual([
+        'project_id',
+        'user_id',
+        'role',
+        'created_at',
+      ]);
+
+      const indexes = await indexDefs(pool, [
+        'workspaces_key_uq',
+        'workspace_members_user_idx',
+        'workspace_members_workspace_created_idx',
+        'projects_workspace_idx',
+        'users_active_workspace_idx',
+      ]);
+      expect(indexes.size).toBe(5);
+      expect(indexes.get('workspaces_key_uq')).toContain('CREATE UNIQUE INDEX');
+      expect(indexes.get('workspace_members_user_idx')).toContain('(user_id)');
+      expect(indexes.get('workspace_members_workspace_created_idx')).toContain(
+        '(workspace_id, created_at)',
+      );
+      expect(indexes.get('projects_workspace_idx')).toContain('(workspace_id)');
+      expect(indexes.get('users_active_workspace_idx')).toContain('(active_workspace_id)');
+
+      const foreignKeys = await pool.query<{ conname: string; confdeltype: string }>(
+        `select conname, confdeltype::text as confdeltype
+           from pg_constraint
+          where contype = 'f' and conname = any($1::text[])
+          order by conname`,
+        [
+          [
+            'projects_workspace_id_workspaces_id_fk',
+            'users_active_workspace_id_workspaces_id_fk',
+            'workspace_members_user_id_users_id_fk',
+            'workspace_members_workspace_id_workspaces_id_fk',
+          ],
+        ],
+      );
+      expect(foreignKeys.rows).toEqual([
+        { conname: 'projects_workspace_id_workspaces_id_fk', confdeltype: 'r' },
+        { conname: 'users_active_workspace_id_workspaces_id_fk', confdeltype: 'n' },
+        { conname: 'workspace_members_user_id_users_id_fk', confdeltype: 'c' },
+        { conname: 'workspace_members_workspace_id_workspaces_id_fk', confdeltype: 'c' },
+      ]);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('creates one default workspace and attaches every project', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await resetTo0014(pool);
+      const owner = await seedMigrationUser(pool, 'attach-owner');
+      const alpha = await seedPreMigrationProject(pool, 'attach-alpha', owner.id);
+      const beta = await seedPreMigrationProject(pool, 'attach-beta', owner.id);
+
+      await apply0015(pool);
+
+      const [workspace] = (
+        await pool.query<{ id: string; key: string; name: string }>(
+          `select id, key, name from workspaces`,
+        )
+      ).rows;
+      if (!workspace) throw new Error('migration did not create the default workspace');
+      expect(workspace.key).toBe('default');
+      expect(workspace.name).toBe('Пространство');
+      const workspaceCount = await pool.query<{ count: string }>(
+        `select count(*)::text as count from workspaces`,
+      );
+      expect(workspaceCount.rows[0]?.count).toBe('1');
+
+      const unattached = await pool.query<{ count: string }>(
+        `select count(*)::text as count from projects where workspace_id is null`,
+      );
+      expect(unattached.rows[0]?.count).toBe('0');
+      const attached = await pool.query<{ key: string }>(
+        `select key from projects where workspace_id = $1 and key = any($2::text[]) order by key`,
+        [workspace.id, [alpha.key, beta.key]],
+      );
+      expect(attached.rows.map((row) => row.key)).toEqual([alpha.key, beta.key]);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('maps owner, editor, viewer and no membership by D1', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await resetTo0014(pool);
+      const owner = await seedMigrationUser(pool, 'd1-owner');
+      const editor = await seedMigrationUser(pool, 'd1-editor');
+      const viewer = await seedMigrationUser(pool, 'd1-viewer');
+      const outsider = await seedMigrationUser(pool, 'd1-outsider');
+      const ownerProject = await seedPreMigrationProject(pool, 'd1-owner-project', owner.id);
+      const editorProject = await seedPreMigrationProject(pool, 'd1-editor-project', owner.id);
+      const viewerProject = await seedPreMigrationProject(pool, 'd1-viewer-project', owner.id);
+      await pool.query(
+        `insert into project_members (project_id, user_id, role) values
+           ($1, $4, 'owner'), ($1, $5, 'editor'),
+           ($2, $5, 'editor'),
+           ($3, $4, 'viewer'), ($3, $6, 'viewer')`,
+        [ownerProject.id, editorProject.id, viewerProject.id, owner.id, editor.id, viewer.id],
+      );
+
+      await apply0015(pool);
+
+      const [workspace] = (
+        await pool.query<{ id: string }>(`select id from workspaces where key = 'default'`)
+      ).rows;
+      if (!workspace) throw new Error('migration did not create the default workspace');
+      const members = await pool.query<{ email: string; role: string; direct: boolean }>(
+        `select u.email, wm.role, wm.direct
+           from workspace_members wm
+           join users u on u.id = wm.user_id
+          where wm.user_id = any($1::uuid[])
+          order by u.email`,
+        [[owner.id, editor.id, viewer.id, outsider.id]],
+      );
+      const roleByEmail = new Map(members.rows.map((row) => [row.email, row.role]));
+      expect(roleByEmail.get(owner.email)).toBe('owner');
+      expect(roleByEmail.get(editor.email)).toBe('editor');
+      expect(roleByEmail.get(viewer.email)).toBe('viewer');
+      expect(roleByEmail.has(outsider.email)).toBe(false);
+      expect(members.rows.every((row) => row.direct === false)).toBe(true);
+
+      const direct = await pool.query<{ count: string }>(
+        `select count(*)::text as count from workspace_members where direct`,
+      );
+      expect(direct.rows[0]?.count).toBe('0');
+
+      const users = await pool.query<{ id: string; active_workspace_id: string | null }>(
+        `select id, active_workspace_id from users where id = any($1::uuid[])`,
+        [[owner.id, editor.id, viewer.id, outsider.id]],
+      );
+      const activeByUser = new Map(users.rows.map((row) => [row.id, row.active_workspace_id]));
+      for (const member of [owner, editor, viewer]) {
+        expect(activeByUser.get(member.id)).toBe(workspace.id);
+      }
+      expect(activeByUser.get(outsider.id)).toBeNull();
+      const outsiderMemberships = await pool.query<{ count: string }>(
+        `select count(*)::text as count from workspace_members where user_id = $1`,
+        [outsider.id],
+      );
+      expect(outsiderMemberships.rows[0]?.count).toBe('0');
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('widens access to every project of the workspace', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    const { db, pool: guardedPool } = createDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await resetTo0014(pool);
+      const viewer = await seedMigrationUser(pool, 'widen-viewer');
+      const alpha = await seedPreMigrationProject(pool, 'widen-alpha', viewer.id);
+      const beta = await seedPreMigrationProject(pool, 'widen-beta', viewer.id);
+      await pool.query(
+        `insert into project_members (project_id, user_id, role) values ($1, $2, 'viewer')`,
+        [alpha.id, viewer.id],
+      );
+
+      await apply0015(pool);
+
+      const guards = createGuards(db, loadConfig(baseEnv()), () => new Date());
+      const user = authUserOf(viewer);
+      for (const key of [alpha.key, beta.key]) {
+        const request = guardRequest(user, key);
+        await guards.projectAccess('viewer')(request);
+        expect(request.project?.key).toBe(key);
+      }
+      const allowed = await guards.allowedProjectIds(user);
+      expect(allowed).toContain(alpha.id);
+      expect(allowed).toContain(beta.id);
+      const roles = await pool.query<{ role: string }>(
+        `select role from project_members where project_id = any($1::uuid[]) and user_id = $2 order by role`,
+        [[alpha.id, beta.id], viewer.id],
+      );
+      expect(roles.rows.map((row) => row.role)).toEqual(['viewer', 'viewer']);
+    } finally {
+      await guardedPool.end();
+      await pool.end();
+    }
+  });
+
+  it('rejects writes to the project_members view', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await resetTo0014(pool);
+      const writer = await seedMigrationUser(pool, 'view-writer');
+      const project = await seedPreMigrationProject(pool, 'view-project', writer.id);
+      await pool.query(
+        `insert into project_members (project_id, user_id, role) values ($1, $2, 'viewer')`,
+        [project.id, writer.id],
+      );
+
+      await apply0015(pool);
+
+      expect(await relkindOf(pool, 'project_members')).toBe('v');
+      const rows = await pool.query<{ count: string }>(
+        `select count(*)::text as count from project_members where project_id = $1`,
+        [project.id],
+      );
+      expect(Number(rows.rows[0]?.count)).toBeGreaterThan(0);
+      await expect(
+        pool.query(
+          `insert into project_members (project_id, user_id, role) values ($1, $2, 'viewer')`,
+          [project.id, writer.id],
+        ),
+      ).rejects.toThrow(/cannot insert into view/);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('rehearses the rollback and restores a project_members table', async () => {
+    const { pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await resetTo0014(pool);
+      const owner = await seedMigrationUser(pool, 'rollback-owner');
+      const member = await seedMigrationUser(pool, 'rollback-member');
+      const first = await seedPreMigrationProject(pool, 'rollback-first', owner.id);
+      const second = await seedPreMigrationProject(pool, 'rollback-second', owner.id);
+      await pool.query(
+        `insert into project_members (project_id, user_id, role) values
+           ($1, $3, 'owner'), ($1, $4, 'editor'), ($2, $4, 'viewer')`,
+        [first.id, second.id, owner.id, member.id],
+      );
+
+      await apply0015(pool);
+
+      const viewRows = await pool.query<{ count: string }>(
+        `select count(*)::text as count from project_members`,
+      );
+      const downSql = workspaceDownSql();
+      const down = downStatements(downSql);
+      expect(down[0]).toBe("SET lock_timeout = '10s';");
+      for (const statement of down) await pool.query(statement);
+
+      expect(await relkindOf(pool, 'project_members')).toBe('r');
+      const tableRows = await pool.query<{ count: string }>(
+        `select count(*)::text as count from project_members`,
+      );
+      expect(tableRows.rows[0]?.count).toBe(viewRows.rows[0]?.count);
+      expect(await tableExists(pool, 'workspace_members')).toBe(false);
+      expect(await tableExists(pool, 'workspaces')).toBe(false);
+      expect(await columnExists(pool, 'projects', 'workspace_id')).toBe(false);
+      expect(await columnExists(pool, 'users', 'active_workspace_id')).toBe(false);
+
+      for (const statement of upStatements(workspaceUpSql())) await pool.query(statement);
+      const reapplied = await pool.query<{ count: string; key: string }>(
+        `select count(*)::text as count, min(key) as key from workspaces`,
+      );
+      expect(reapplied.rows[0]?.count).toBe('1');
+      expect(reapplied.rows[0]?.key).toBe('default');
     } finally {
       await pool.end();
     }

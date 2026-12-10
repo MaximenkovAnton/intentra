@@ -3,21 +3,22 @@ import { describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import type { CreateEscalationInput, NotificationKind } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   createHarness,
   hasDatabase,
   resetDatabase,
+  seedProjectInWorkspace,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
 import {
   escalations,
   intents,
-  projectMembers,
   notificationDeliveries,
   notificationPreferences,
   notificationSettings,
   notifications,
-  projects,
   pushSubscriptions,
   telegramLinks,
   users,
@@ -137,11 +138,9 @@ interface SeededBase {
 
 const seedBase = async (harness: Harness): Promise<SeededBase> => {
   const owner = await seedUser(harness.db, { name: 'Owner' });
-  const [project] = await harness.db
-    .insert(projects)
-    .values({ key: 'alpha', name: 'Alpha', createdBy: owner.id })
-    .returning();
-  if (project === undefined) throw new Error('project seed failed');
+  const workspace = await seedWorkspace(harness.db, 'alpha', 'Alpha');
+  const project = await seedProjectInWorkspace(harness.db, workspace.id, owner.id, 'alpha', 'Alpha');
+  await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
   const [intent] = await harness.db
     .insert(intents)
     .values({
@@ -153,7 +152,6 @@ const seedBase = async (harness: Harness): Promise<SeededBase> => {
     })
     .returning();
   if (intent === undefined) throw new Error('intent seed failed');
-  await harness.db.insert(projectMembers).values({ projectId: project.id, userId: owner.id, role: 'owner' });
   return { owner, project, intent };
 };
 

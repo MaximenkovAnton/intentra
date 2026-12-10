@@ -23,7 +23,9 @@ tests:
 
 ## Data
 
-`GET /api/me/context` carries the accessible projects with the caller's role and counts
-(`members`, `runners`, `intents`, `openEscalations`); project creation uses `POST /api/projects`.
-The switcher persists the chosen project with `PATCH /api/auth/me` and global surfaces re-read
-their read models. The list never calls `GET /api/projects`, so there is no per-project N+1.
+`GET /api/me/context` carries the accessible projects with the caller's workspace role and
+counts (`members`, `runners`, `intents`, `openEscalations`); the role is the workspace membership
+(`owner`, `editor`, `viewer`), inherited by every project of the workspace. Project creation uses
+`POST /api/projects` with an optional `workspaceKey` and is owner-only. The switcher persists the
+chosen project with `PATCH /api/auth/me` and global surfaces re-read their read models. The list
+never calls `GET /api/projects`, so there is no per-project N+1.

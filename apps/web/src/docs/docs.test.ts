@@ -611,6 +611,34 @@ describe("repository documentation", () => {
     expect(changelog).toContain("docs/adr/2026-12-06-intent-index-priority-author.md")
   })
 
+  it("records the workspace model, the projection and the rollback note", () => {
+    const index = readDoc("docs/capabilities/index.md")
+    const adr = readDoc("docs/adr/2026-12-09-workspace-membership.md")
+    const overview = readDoc("docs/architecture/overview.md")
+    const projectWorkspace = readDoc("docs/capabilities/web-project-workspace.md")
+
+    expect(index).toContain("| Workspace model:")
+    expect(adr).toContain("## Rollback")
+    expect(adr).toContain("workspace_members is the source of truth")
+    expect(adr).toContain("apps/api/drizzle/rollback/0015_workspace_model.down.sql")
+    expect(adr).toContain("Access widens inside the workspace")
+    expect(overview).toContain("workspace_members")
+    expect(overview).toContain("read-only derived view")
+    expect(overview).toContain("POST /api/workspaces")
+    expect(projectWorkspace).toContain("workspace membership")
+
+    const row = index.split(/\r?\n/).find((line) => line.startsWith("| Workspace model:"))
+    expect(row).toBeDefined()
+    const paths = [...(row ?? "").matchAll(/`((?:apps|packages|docs)\/[^`]+)`/g)].map(
+      (match) => match[1] ?? "",
+    )
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) {
+      expect(existsSync(join(repoRoot, path)), `${path} from the workspace row`).toBe(true)
+    }
+    expect(existsSync(join(repoRoot, "docs/adr/2026-12-09-workspace-membership.md"))).toBe(true)
+  })
+
   it("keeps the relative links of the documented files intact", () => {
     const docs = [
       "docs/adr/2026-11-29-intentra-administrator-and-agent-team.md",

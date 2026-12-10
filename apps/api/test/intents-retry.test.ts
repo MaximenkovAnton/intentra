@@ -4,6 +4,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import { JobPayloadSchema } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -17,7 +18,7 @@ import {
 import { frontOfficePrompt } from '../src/prompts/templates.js';
 import { writeArtifact } from '../src/intents/artifacts.js';
 import { INTENT_CARD } from './fixtures.js';
-import { auditLog, intents, jobs, projectMembers, projects, stages } from '../src/db/schema.js';
+import { auditLog, intents, jobs, projects, stages } from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
 import { createIntent, transitionIntent, type Actor, type IntentDeps } from '../src/intents/service.js';
 
@@ -57,10 +58,8 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
     const project = await seedProject(harness.db, owner.user.id, key);
     const editor = await session();
     const viewer = await session();
-    await harness.db.insert(projectMembers).values([
-      { projectId: project.id, userId: editor.user.id, role: 'editor' },
-      { projectId: project.id, userId: viewer.user.id, role: 'viewer' },
-    ]);
+    await addWorkspaceMember(harness.db, project.workspaceId, editor.user.id, 'editor');
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.user.id, 'viewer');
     return { owner, editor, viewer, project };
   };
 

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { desc, eq } from 'drizzle-orm';
 import { PROTOCOL_VERSION } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -18,7 +19,6 @@ import {
   auditLog,
   intents,
   jobs,
-  projectMembers,
   projectRunners,
   projects,
   releases,
@@ -129,9 +129,7 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
   it('refuses registration with a token issued by a removed member', async () => {
     const { admin, project, cookie } = await setup();
     const second = await seedUser(harness.db, { name: 'Second Owner' });
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: project.id, userId: second.id, role: 'owner' });
+    await addWorkspaceMember(harness.db, project.workspaceId, second.id, 'owner');
     const secondCookie = authCookie(await seedSession(harness.db, second.id));
     const token1 = await createRegistrationToken(cookie);
     const removed = await harness.app.inject({
@@ -185,9 +183,7 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     const runner = await seedRunner(harness.db, { ownerUserId: runnerOwner.id });
     await bindRunner(harness.db, project.id, runner.runner.id);
     const member = await seedUser(harness.db, { name: 'Member' });
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: project.id, userId: member.id, role: 'editor' });
+    await addWorkspaceMember(harness.db, project.workspaceId, member.id, 'editor');
     const memberCookie = authCookie(await seedSession(harness.db, member.id));
 
     const listed = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: memberCookie });
@@ -204,9 +200,7 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     const runner = await seedRunner(harness.db, { ownerUserId: runnerOwner.id });
     await bindRunner(harness.db, project.id, runner.runner.id);
     const member = await seedUser(harness.db, { name: 'Member' });
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: project.id, userId: member.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, project.workspaceId, member.id, 'viewer');
 
     const ownerCookie = authCookie(await seedSession(harness.db, runnerOwner.id));
     const ownerList = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: ownerCookie });

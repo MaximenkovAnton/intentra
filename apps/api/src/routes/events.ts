@@ -46,7 +46,11 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
       const reloadAllowed = async (): Promise<Set<string> | null> => {
         const authenticated = await findSession(deps.db, token, deps.now());
         if (!authenticated) return null;
-        const current = toAuthUser(authenticated.user, authenticated.activeProjectKey);
+        const current = toAuthUser(
+          authenticated.user,
+          authenticated.activeProjectKey,
+          authenticated.activeWorkspaceKey,
+        );
         return new Set(await guards.allowedProjectIds(current));
       };
 

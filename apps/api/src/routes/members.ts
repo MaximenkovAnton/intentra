@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   AddMemberInputSchema,
   ApiErrorSchema,
@@ -14,8 +14,17 @@ import { currentProject, currentUser } from '../auth/rbac.js';
 import { HttpError, isPgUniqueViolation } from '../errors.js';
 import { toMemberDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
-import { projectMembers, projectRunners, projects, runners, users } from '../db/schema.js';
+import {
+  projectMembers,
+  projectRunners,
+  projects,
+  runners,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
+import { upsertWorkspaceMember } from '../services/workspace-members.js';
 
 export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
@@ -40,17 +49,23 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards
       const conditions = [eq(projectMembers.projectId, project.id)];
       if (cursor) conditions.push(afterCreatedAt(projectMembers.createdAt, projectMembers.userId, cursor));
       const rows = await deps.db
-        .select({ member: projectMembers, user: users, cursorAt: createdAtText(projectMembers.createdAt) })
+        .select({
+          userId: projectMembers.userId,
+          role: projectMembers.role,
+          createdAt: projectMembers.createdAt,
+          user: users,
+          cursorAt: createdAtText(projectMembers.createdAt),
+        })
         .from(projectMembers)
         .innerJoin(users, eq(users.id, projectMembers.userId))
         .where(and(...conditions))
         .orderBy(desc(projectMembers.createdAt), desc(projectMembers.userId))
         .limit(limit + 1);
       const { page, nextCursor } = pageOf(rows, limit, (row) =>
-        encodeCursor({ createdAt: row.cursorAt, id: row.member.userId }),
+        encodeCursor({ createdAt: row.cursorAt, id: row.userId }),
       );
       return {
-        items: page.map((row) => toMemberDto(row.member, row.user)),
+        items: page.map((row) => toMemberDto(row, row.user)),
         nextCursor,
       };
     },
@@ -75,14 +90,29 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request, reply) => {
       const actor = currentUser(request);
       const project = currentProject(request);
-      const [target] = await deps.db.select().from(users).where(eq(users.email, request.body.email)).limit(1);
+      const [target] = await deps.db
+        .select()
+        .from(users)
+        .where(eq(users.email, request.body.email))
+        .limit(1);
       if (!target) throw new HttpError('NOT_FOUND', 'User has not signed in yet');
       try {
-        const [member] = await deps.db
-          .insert(projectMembers)
-          .values({ projectId: project.id, userId: target.id, role: request.body.role })
-          .returning();
-        if (!member) throw new HttpError('INTERNAL', 'Member insert returned no row');
+        const result = await deps.db.transaction(async (tx) => {
+          await tx
+            .select({ id: workspaces.id })
+            .from(workspaces)
+            .where(eq(workspaces.id, project.workspaceId))
+            .for('update');
+          return upsertWorkspaceMember(tx, {
+            workspaceId: project.workspaceId,
+            userId: target.id,
+            role: request.body.role,
+            direct: false,
+          });
+        });
+        if (result.kind === 'conflict') {
+          throw new HttpError('CONFLICT', 'User already has this role or a higher role');
+        }
         await recordAudit(deps.db, {
           actorKind: 'user',
           actorId: actor.id,
@@ -91,7 +121,7 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards
           meta: { userId: target.id, role: request.body.role },
         });
         reply.status(201);
-        return toMemberDto(member, target);
+        return toMemberDto(result.member, target);
       } catch (error: unknown) {
         if (isPgUniqueViolation(error)) throw new HttpError('CONFLICT', 'User is already a member');
         throw error;
@@ -112,27 +142,56 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards
       const actor = currentUser(request);
       const project = currentProject(request);
       const removed = await deps.db.transaction(async (tx) => {
-        await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, project.id)).for('update');
+        const [workspace] = await tx
+          .select()
+          .from(workspaces)
+          .where(eq(workspaces.id, project.workspaceId))
+          .for('update');
+        if (!workspace) throw new HttpError('NOT_FOUND', 'Workspace not found');
         const [member] = await tx
           .select()
-          .from(projectMembers)
-          .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.userId, request.params.userId)))
+          .from(workspaceMembers)
+          .where(
+            and(
+              eq(workspaceMembers.workspaceId, workspace.id),
+              eq(workspaceMembers.userId, request.params.userId),
+            ),
+          )
           .limit(1);
         if (!member) throw new HttpError('NOT_FOUND', 'Member not found');
-        if (member.role === 'owner') {
-          const owners = await tx
-            .select({ userId: projectMembers.userId })
-            .from(projectMembers)
-            .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.role, 'owner')));
-          if (owners.length <= 1) throw new HttpError('CONFLICT', 'Cannot remove the last project owner');
+        const owners = await tx
+          .select({ userId: workspaceMembers.userId })
+          .from(workspaceMembers)
+          .where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.role, 'owner')));
+        if (member.role === 'owner' && owners.length <= 1) {
+          throw new HttpError('CONFLICT', 'Cannot remove the last workspace owner');
+        }
+        if (member.direct) {
+          throw new HttpError('CONFLICT', 'Access is workspace-level; remove the member in the workspace settings');
+        }
+        const [projectCount] = await tx
+          .select({ value: sql<number>`count(*)::int` })
+          .from(projects)
+          .where(and(eq(projects.workspaceId, workspace.id), isNull(projects.archivedAt)));
+        if ((projectCount?.value ?? 0) > 1) {
+          throw new HttpError('CONFLICT', 'Access is workspace-level; remove the member in the workspace settings');
         }
         await tx
-          .delete(projectMembers)
-          .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.userId, request.params.userId)));
+          .delete(workspaceMembers)
+          .where(
+            and(
+              eq(workspaceMembers.workspaceId, workspace.id),
+              eq(workspaceMembers.userId, request.params.userId),
+            ),
+          );
         await tx
           .update(users)
           .set({ activeProjectId: null })
           .where(and(eq(users.id, request.params.userId), eq(users.activeProjectId, project.id)));
+        await tx
+          .update(users)
+          .set({ activeWorkspaceId: null })
+          .where(and(eq(users.id, request.params.userId), eq(users.activeWorkspaceId, workspace.id)));
         await tx.delete(projectRunners).where(
           and(
             eq(projectRunners.projectId, project.id),

@@ -20,6 +20,16 @@ import {
 } from './project.js';
 import { AddMemberInputSchema, MemberListSchema, MemberSchema } from './member.js';
 import {
+  CreateWorkspaceInputSchema,
+  SetActiveWorkspaceInputSchema,
+  UpdateWorkspaceInputSchema,
+  WorkspaceDetailSchema,
+  WorkspaceKeySchema,
+  WorkspaceListSchema,
+  WorkspaceRefSchema,
+  WorkspaceSchema,
+} from './workspace.js';
+import {
   CreateRegistrationTokenInputSchema,
   RegisterRunnerInputSchema,
   RegisterRunnerResponseSchema,
@@ -138,6 +148,7 @@ import {
 } from './release.js';
 
 const ProjectParams = z.object({ key: ProjectKeySchema });
+const WorkspaceParams = z.object({ key: WorkspaceKeySchema });
 const RunnerParams = z.object({ id: IdSchema });
 const MemberParams = z.object({ key: ProjectKeySchema, userId: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
@@ -186,6 +197,13 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('Member', MemberSchema);
   registry.register('MemberList', MemberListSchema);
   registry.register('AddMemberInput', AddMemberInputSchema);
+  registry.register('WorkspaceRef', WorkspaceRefSchema);
+  registry.register('Workspace', WorkspaceSchema);
+  registry.register('WorkspaceDetail', WorkspaceDetailSchema);
+  registry.register('WorkspaceList', WorkspaceListSchema);
+  registry.register('CreateWorkspaceInput', CreateWorkspaceInputSchema);
+  registry.register('UpdateWorkspaceInput', UpdateWorkspaceInputSchema);
+  registry.register('SetActiveWorkspaceInput', SetActiveWorkspaceInputSchema);
   registry.register('Runner', RunnerListSchema.shape.items.element);
   registry.register('RunnerList', RunnerListSchema);
   registry.register('RegisterRunnerInput', RegisterRunnerInputSchema);
@@ -394,11 +412,114 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/me/context',
     tags: ['read-models'],
-    summary: 'Current user with the accessible projects, roles and per-project counts',
+    summary: 'Current user with the workspace memberships, the active workspace and the accessible projects',
     security: sessionAuth,
     responses: {
-      200: { description: 'User and project context', content: { 'application/json': { schema: MeContextSchema } } },
+      200: { description: 'User, workspace and project context', content: { 'application/json': { schema: MeContextSchema } } },
       401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/me/context',
+    tags: ['read-models'],
+    summary: 'Persist the selected active workspace and return the recomputed context',
+    security: sessionAuth,
+    request: { body: { content: { 'application/json': { schema: SetActiveWorkspaceInputSchema } } } },
+    responses: {
+      200: { description: 'User, workspace and project context', content: { 'application/json': { schema: MeContextSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('The workspace is not a membership of the caller'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces',
+    tags: ['workspaces'],
+    summary: 'Workspaces the caller is a member of, ordered by key',
+    security: sessionAuth,
+    responses: {
+      200: { description: 'Workspace memberships', content: { 'application/json': { schema: WorkspaceListSchema } } },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces',
+    tags: ['workspaces'],
+    summary: 'Create a workspace; the instance admin only',
+    security: sessionAuth,
+    request: { body: { content: { 'application/json': { schema: CreateWorkspaceInputSchema } } } },
+    responses: {
+      201: {
+        description: 'Created workspace with the caller as owner',
+        content: { 'application/json': { schema: WorkspaceDetailSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      409: errorResponse('Workspace key already exists'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}',
+    tags: ['workspaces'],
+    summary: 'Workspace summary with the caller role and counts',
+    security: sessionAuth,
+    request: { params: WorkspaceParams },
+    responses: {
+      200: { description: 'Workspace summary', content: { 'application/json': { schema: WorkspaceDetailSchema } } },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/workspaces/{key}',
+    tags: ['workspaces'],
+    summary: 'Rename a workspace; the owner only',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceParams,
+      body: { content: { 'application/json': { schema: UpdateWorkspaceInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Updated workspace summary', content: { 'application/json': { schema: WorkspaceDetailSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/members',
+    tags: ['workspaces'],
+    summary: 'Workspace members',
+    security: sessionAuth,
+    request: { params: WorkspaceParams, query: CursorQuery },
+    responses: {
+      200: { description: 'Workspace members', content: { 'application/json': { schema: MemberListSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces/{key}/members',
+    tags: ['workspaces'],
+    summary: 'Invite a workspace member or raise an existing role; the owner only',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceParams,
+      body: { content: { 'application/json': { schema: AddMemberInputSchema } } },
+    },
+    responses: {
+      201: { description: 'Member added or raised', content: { 'application/json': { schema: MemberSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('User not found'),
+      409: errorResponse('Member already has the same or a higher role'),
     },
   });
   registry.registerPath({
@@ -1588,6 +1709,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'auth' },
       { name: 'projects' },
       { name: 'members' },
+      { name: 'workspaces' },
       { name: 'intents' },
       { name: 'spec' },
       { name: 'runners' },

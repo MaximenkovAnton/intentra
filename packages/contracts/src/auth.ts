@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
+import { WorkspaceKeySchema } from './workspace.js';
 
 export const LocaleSchema = z.enum(['ru', 'en']);
 export type Locale = z.infer<typeof LocaleSchema>;
@@ -21,6 +22,7 @@ export const MeSchema = UserSchema.extend({
   theme: ThemeSchema,
   timezone: z.string().nullable(),
   activeProject: ProjectKeySchema.nullable(),
+  activeWorkspace: WorkspaceKeySchema.nullable(),
 });
 export type Me = z.infer<typeof MeSchema>;
 

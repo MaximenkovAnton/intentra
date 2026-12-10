@@ -4,12 +4,14 @@ import { and, eq } from 'drizzle-orm';
 import type { SseEvent } from '@intentra/contracts';
 import { NotificationCreatedDataSchema, NotificationReadDataSchema } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
   seedSession,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
 import { openEventStream } from './sse.js';
@@ -17,7 +19,6 @@ import {
   escalations,
   intents,
   notifications,
-  projectMembers,
   projects,
   type IntentRow,
   type ProjectRow,
@@ -56,14 +57,16 @@ interface Fixture {
 async function seedFixture(db: Harness['db']): Promise<Fixture> {
   const recipient = await seedUser(db, { name: 'Recipient' });
   const viewer = await seedUser(db, { name: 'Viewer' });
+  const workspace = await seedWorkspace(db, 'alpha', 'Alpha');
   const project = first(
-    await db.insert(projects).values({ key: 'alpha', name: 'Alpha', createdBy: recipient.id }).returning(),
+    await db
+      .insert(projects)
+      .values({ key: 'alpha', name: 'Alpha', createdBy: recipient.id, workspaceId: workspace.id })
+      .returning(),
     'alpha project',
   );
-  await db.insert(projectMembers).values([
-    { projectId: project.id, userId: recipient.id, role: 'owner' },
-    { projectId: project.id, userId: viewer.id, role: 'viewer' },
-  ]);
+  await addWorkspaceMember(db, workspace.id, recipient.id, 'owner');
+  await addWorkspaceMember(db, workspace.id, viewer.id, 'viewer');
   const intent = first(
     await db
       .insert(intents)
