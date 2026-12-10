@@ -4983,7 +4983,7 @@ function renderProjectCreate() {
       <div class="field"><label class="field__label" for="projectKey">Ключ</label><input class="input mono" id="projectKey" name="key" required placeholder="billing"><span class="field__help">Латиница, цифры и дефис. Ключ не меняется.</span></div>
       <div class="field field--wide"><label class="field__label" for="projectRepo">Репозиторий</label><input class="input mono" id="projectRepo" name="repo" required placeholder="intentra/billing"></div>
       <div class="field"><label class="field__label" for="projectBranch">Ветка по умолчанию</label><input class="input mono" id="projectBranch" name="branch" value="main"></div>
-      <div class="field"><label class="field__label" for="projectRunnerPolicy">Раннер</label><div class="segmented" role="group" aria-label="Раннер проекта"><button type="button" data-action="set-project-runner-policy" data-value="auto" aria-pressed="${state.projectRunnerPolicy !== 'manual'}">Подключить позже</button><button type="button" data-action="set-project-runner-policy" data-value="manual" aria-pressed="${state.projectRunnerPolicy === 'manual'}">Раннер уже есть</button></div></div>
+      <div class="field"><span class="field__label">Раннер</span><span class="caption">Подключим после создания: сейчас или позже. Машина должна иметь директорию проекта.</span></div>
       <div class="field field--wide"><label class="field__label" for="projectDescription">Описание</label><textarea class="input" id="projectDescription" name="description" rows="2" placeholder="Что делает проект"></textarea></div>
       ${state.createError ? `<div class="field__error field--wide" role="alert">${esc(state.createError)}</div>` : ''}
       <div class="project-create__foot field--wide"><span class="caption">Проект появится в пространстве «${esc(w.name)}».</span><button class="btn btn--primary" type="submit">${icon('plus')}Создать проект</button></div>
@@ -5365,12 +5365,8 @@ function renderWorkspace() {
 
       <aside class="stack">
         <section class="card card--quiet">
-          <div class="section-head"><div class="section-head__title">Политика раннеров</div></div>
-          <p class="caption" style="line-height:1.6;margin-bottom:10px">Новый проект получает раннер автоматически или ждёт явного подключения.</p>
-          <div class="segmented" role="group" aria-label="Политика раннеров">
-            <button type="button" data-action="set-workspace-policy" data-value="auto" aria-pressed="${(w.runnerPolicy || 'auto') === 'auto'}" ${owner ? '' : 'disabled'}>Автоматически</button>
-            <button type="button" data-action="set-workspace-policy" data-value="manual" aria-pressed="${w.runnerPolicy === 'manual'}" ${owner ? '' : 'disabled'}>Вручную</button>
-          </div>
+          <div class="section-head"><div class="section-head__title">Раннеры</div></div>
+          <p class="caption" style="line-height:1.6;margin-bottom:10px">Раннер объявляет проекты, для которых у машины есть директория. Привязки обновляются при подключении; отдельной политики нет.</p>
           <div class="fact-list" style="margin-top:14px">
             <div class="fact-row"><span class="fact-row__label">Ваша роль</span><span class="fact-row__value">${esc(role)}</span></div>
             <div class="fact-row"><span class="fact-row__label">Раннеров</span><span class="fact-row__value">${runners.length} · ${onlineRunners().length} онлайн</span></div>

@@ -76,6 +76,14 @@ redirects.
 D10: a runner-offline notification opens `/runners?runner=<id>`, scrolls the row into view and
 highlights it; there is no runner sheet.
 
+D11: runner bindings come from the project keys the runner declares in `hello`, validated by the
+runner owner's editor or owner role; the web shows bindings, never paths or files. There is no
+workspace runner policy and no machine picker in project create.
+
+D12: intent runner groups live in the intent details advanced block; a group pins one runner bound to
+all its projects; a pinned runner is not replaced silently; the intent offers continue-on-auto,
+choose another runner, or split the group.
+
 ## Implementation order
 
 The ten slices follow the feasibility review and are ordered by what unblocks the rest. Each slice
@@ -91,8 +99,11 @@ updates its row in `docs/capabilities/` and the affected e2e tests in the same d
    and `/api/workspaces`. Acceptance: the migration maps every user by D1, no access outside the
    rule, a migration test passes. Files: `packages/contracts/src/workspace.ts`,
    `apps/api/src/db/schema.ts`, a new migration, `auth/rbac.ts`, `routes/workspaces.ts`, tests.
-3. **Intent scope and workspace projects.** Add `intents.workspace_id` and the project list, the
-   optional scope seed, workspace-scoped project create, settings, invite and owner-only acceptance.
+3. **Intent scope, workspace projects and runner bindings.** Add `intents.workspace_id` and the
+   project list, the optional scope seed, workspace-scoped project create (connect a runner now or
+   later, no machine picker), settings, invite and owner-only acceptance. Sync `project_runners` on
+   `hello`: add the declared projects where the runner owner has editor or owner role, remove the
+   missing ones, never expose a path; surface a stale binding.
    Acceptance: one intent reads back two or three projects from every read model; a non-owner project
    create returns 403. Files: `packages/contracts/src/intent.ts`, `read-models.ts`,
    `apps/api/src/intents/service.ts`, `routes/*`, web API types.
@@ -105,12 +116,14 @@ updates its row in `docs/capabilities/` and the affected e2e tests in the same d
    prompt and the runner protocol/adapters. Acceptance: one intake produces one batch with the scope
    question first; one POST stores one decision per question; a mock runner asks and answers a batch;
    the old single-question path still works.
-6. **Project-bound planning, dispatch and acceptance.** Add `projectId` to plan tasks and jobs, the
-   per-project dispatcher and the per-project acceptance summary. Acceptance: a three-project plan
+6. **Project-bound planning, dispatch, runner groups and acceptance.** Add `projectId` to plan
+   tasks and jobs, `intent_runner_groups` (one group per project, default one auto group), a group
+   pin to a runner bound to all its projects, the per-project dispatcher and the per-project
+   acceptance summary. Acceptance: a three-project plan
    groups by project; a job goes only to a runner bound to its project; a project without a runner
    keeps its tasks queued while others run; the overall acceptance waits for every project.
-7. **Queue and interactive lane.** Add the lane, the reservation formula, the workspace policy, the
-   runner batch pause and the queue read model. Acceptance: interactive work does not wait behind batch when a reservation exists; batch fills only unreserved slots; capacity 1 reserves nothing, a running batch job finishes first and interactive runs before the next batch job; the queue shows position and a
+7. **Queue and interactive lane.** Add the lane, the reservation formula, the workspace reservation
+   policy (not a runner policy), the runner batch pause and the queue read model. Acceptance: interactive work does not wait behind batch when a reservation exists; batch fills only unreserved slots; capacity 1 reserves nothing, a running batch job finishes first and interactive runs before the next batch job; the queue shows position and a
    range or "unknown"; no timer invents progress.
 8. **Work home and create.** Add `/work`, the redirects, the composer, the project filter, the
    attention cards, the intent rows with the priority glyph and the queue strip. Acceptance: create
@@ -118,12 +131,14 @@ updates its row in `docs/capabilities/` and the affected e2e tests in the same d
    `/intents` redirect; the layout and a11y tests pass.
 9. **One intent screen and the Journal.** Merge the office and the tabs into the single screen: the
    timeline, the batch question card, the conversation, the "Сейчас" aside, the panels and the
-   per-project acceptance. Add the Journal over resolved and read rows and the per-kind targets.
+   per-project acceptance. Add the advanced runner groups in "Детали" (split the scope, pin a
+   group, continue on auto). Add the Journal over resolved and read rows and the per-kind targets.
    Acceptance: a panel deep link opens on load and Back closes the panel; a batch answer collapses
    the card and leaves Work and the bell; the Journal has no actions.
 10. **Remaining surfaces, PWA and proof.** Workspace settings, invite, project create, project
-    detail, runners capacity and queue, memory scope, settings combobox, agents polish, public and
-    CLI pages, push tag, docs, capabilities and the evidence run. Acceptance: every surface in the
+    detail, runners capacity and queue with the project bindings of each runner, memory scope,
+    settings combobox, agents polish, public and CLI pages, push tag, docs, capabilities and the
+    evidence run. Acceptance: every surface in the
     map exists at 1440/1024/390 in both themes and role variants; all repository gates pass; the
     18 AA evidence items have a fresh result.
 

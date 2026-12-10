@@ -81,7 +81,7 @@ Every surface is available at every breakpoint class. The phone column says whet
 | Intent | `/intents/:id` | The whole case: workspace, project scope, conversation, questions, state, plan, checks, acceptance | Answer, start, pause, retry, accept | detail |
 | Intent task | `/intents/:id?panel=execution&task=<taskId>` | One plan task inside the same intent screen; the legacy `/intents/:id/tasks/:taskId` redirects here | Back to the intent | detail |
 | Projects | `/projects`, `/projects/:key` | The active workspace's repositories; a project's settings and runner binding | Open a project; create a project (workspace owner) | root; project section detail |
-| Workspace settings | `/workspace` | Workspace name, key, members and roles, project list, default runner policy, reserved interactive share | Invite, change role, configure | detail |
+| Workspace settings | `/workspace` | Workspace name, key, members and roles, project list, reserved interactive share | Invite, change role, configure | detail |
 | Runners | `/runners?workspace=<key>&project=<key>` | Capacity by project, the queue, the reserved interactive lane and the workspace total | Connect, pause batch, inspect a job | root |
 | Memory | `/memory?workspace=<key>&project=<key>` | Claims and decisions; search; freshness; scoped to the workspace and optionally one project | Search, open a source | root |
 | Settings | `/settings`, `/settings/notifications` | User profile, language, theme, motion, time zone, channels, PWA | Change a preference | detail |
@@ -286,6 +286,18 @@ A human can pause batch work on a runner; the pause is visible on the runner car
 | Runner offline | "Раннер офлайн. Работа ждёт машину с 18:42." | Open the runner row, reconnect |
 | Runner batch paused | "Сборки на паузе · ответы и запуск идут" | Resume batch, answer |
 
+## Runner binding and intent groups
+
+A runner works only in the project directories listed in its local configuration. The runner declares those project keys in `hello`; the centre never sees a path or a file. The web shows bindings as project names, never the machine's contents.
+
+**Binding sync.** On `hello`, the centre adds `project_runners` rows for the declared projects where the runner owner has editor or owner role in the project's workspace, and removes rows whose project is no longer declared. It never binds a project the runner owner cannot access. A runner cannot receive code it does not have: a job for an unconfigured project is declined with "offer names no workspace", and the binding is shown as stale.
+
+**Default dispatch.** Without a pin the dispatcher uses any online runner bound to the job's project, by load. There is no workspace-level auto/manual policy.
+
+**Intent groups (advanced).** In the intent's "Детали" the owner or editor can split the project scope into runner groups and pin a group to one runner. A group can contain one or more projects; a runner is eligible only when it is bound to every project of the group. The default is one group "Авто" with all projects. Changes are recorded in the intent events; a viewer reads them. The block is hidden from the main flow.
+
+**Pinned failure.** A pinned runner is not replaced silently. If it is offline or no longer bound to every project of the group, the affected jobs wait, the intent shows the reason ("Ждёт раннер X · офлайн 12 мин" or "Раннер больше не знает проект web"), and the advanced block offers "Продолжить на авто", "Выбрать другой раннер", "Разбить группу". Other groups continue. The queue reason names the pinned runner.
+
 ## CLI
 
 The CLI mirrors the four jobs with the same words as the UI: `intentra work --workspace <key>` (attention and intents), `intentra open <id>`, `intentra answer <id>` (one batch, flags or prompts), `intentra start|pause|resume|retry <id>`, `intentra runners --workspace <key>`, `intentra notifications --workspace <key>`, `intentra memory --workspace <key>`, `intentra projects --workspace <key>`, `intentra login`. Human-first output by default: a status word and colour, the exact web target, and a one-line next step. `--json` for machines, `--no-color` for logs, stable exit codes, and no password or token in output. Help, `schema`, `agent-guide`, completions and the REPL use the same terms and the same status words. The workspace is the default context from the login or the profile; a command never silently switches it.
@@ -318,7 +330,7 @@ Behaviour, not appearance. Visual tokens are in `DESIGN.md`; the English key in 
 | Breadcrumbs / back row | Surfaces below the first level | Every segment is a link except the current one. The intent breadcrumb starts with the workspace. On phone the back button is 44 px and the row replaces the bottom bar; the browser and system back return to the previous surface. |
 | Command palette | Overlay | Accelerator for navigation and actions; the workspace is the context and can be switched; `Tab` stays inside; `Esc` returns focus; when search fails, commands remain with the honest line. |
 | Notification bell | Top bar | Unseen active notifications in the workspace; badge = unseen; an opened item leaves the bell and the badge but stays in Work until resolved; "Все" opens the Journal; on phone a bottom sheet with a 44 px close. |
-| Workspace settings | `/workspace` | Members see it; the owner edits name, key, members and roles, project list, default runner policy and the reserved interactive share; editors and viewers read the summary. It uses the same forms, member table and dialogs as the rest of the product. |
+| Workspace settings | `/workspace` | Members see it; the owner edits name, key, members and roles, project list and the reserved interactive share; editors and viewers read the summary. It uses the same forms, member table and dialogs as the rest of the product. |
 
 ### Work
 
@@ -386,7 +398,7 @@ Work and Intent are the reference for the page header, content, states, roles an
 ### Projects
 
 - **Header:** eyebrow "Пространство «Платформа»", title "Проекты", purpose "Репозитории пространства и их раннеры.", primary "Создать проект" (workspace owner), secondary "Обновить". No workspace switch button: the one switcher is the sidebar/rail bottom or the phone top bar.
-- **Content:** a search field and filters ("Все", "С раннером", "Без раннера", "Есть открытые интенты"); desktop table or phone cards with the repository key, branch, runner or "нет раннера", open intents, last activity, the caller's role and a health dot. The row title opens `/projects/:key`. "Создать проект" opens a sheet with name, key, repository, branch and default runner; workspace owner only.
+- **Content:** a search field and filters ("Все", "С раннером", "Без раннера", "Есть открытые интенты"); desktop table or phone cards with the repository key, branch, runner or "нет раннера", open intents, last activity, the caller's role and a health dot. The row title opens `/projects/:key`. "Создать проект" opens a sheet with name, key, repository and branch; a runner is connected after creation, now or later; workspace owner only.
 - **States:** loading = table/card skeleton; empty = "В пространстве пока нет проектов. Создайте первый репозиторий." + create (owner) or a read-only line; error = inline panel + "Повторить" (403 has no retry); offline = cached + banner; stale = "Обновлено N мин назад"; success = the new project appears and opens.
 - **Roles:** owner creates and edits; editor and viewer read; instance admin only with workspace membership; the runner owner sees the runner state but not the project settings.
 - **Phone/tablet:** table → cards below 768; search full width; create is 44 px; tablet keeps the table and hides secondary columns; no horizontal scroll.
@@ -395,7 +407,7 @@ Work and Intent are the reference for the page header, content, states, roles an
 ### Workspace settings
 
 - **Header:** eyebrow "Пространство", title "Пространство «Платформа»", key and role. A member sees the page: the owner edits, the editor and viewer see a read-only summary; a non-member sees the 403 panel "Нет доступа к этому пространству" with "К проектам". No mutation controls for non-owners.
-- **Content:** name and key inline forms; members table with roles and an "Пригласить" sheet (email or link, role); project list; default runner policy; reserved interactive share (default 20%, at least one slot when capacity > 1, bounded by the runner); danger zone "Покинуть пространство" / "Удалить пространство" behind one confirmation that names the consequence. "Сменить пространство" is allowed only as a secondary link, not a second switcher.
+- **Content:** name and key inline forms; members table with roles and an "Пригласить" sheet (email or link, role); project list; reserved interactive share (default 20%, at least one slot when capacity > 1, bounded by the runner); danger zone "Покинуть пространство" / "Удалить пространство" behind one confirmation that names the consequence. "Сменить пространство" is allowed only as a secondary link, not a second switcher.
 - **States:** loading = form/member skeleton; empty = "Пока один проект. Добавьте второй или пригласите участника."; error = inline + rollback; offline = changes wait, submit disabled with the reason; stale = as-of time; success = "Сохранено" toast, role update, member invited.
 - **Roles:** owner edits; editor and viewer read the summary; instance admin without membership has no access; the last owner cannot be removed (guard).
 - **Phone/tablet:** the section nav becomes a segmented/scroll row under the header; the member table becomes cards; the danger zone is full width; the invite sheet is a bottom sheet on phone.
@@ -740,11 +752,11 @@ The mock is a clickable HTML file at 1440/1024/390, both themes, demo data, no n
 |---|---|---|
 | Work | `/work` default; demo "Обычная работа", "Пусто", "Ошибка загрузки", "Офлайн" | `work-1440/1024/390.png`, `work-empty.png`, `work-error.png`, `work-offline.png`; composer default "Ассистент определит"; priority chip; row priority glyph; non-interactive workspace label; project filter "Все" |
 | Workspace switch | Switcher at the bottom of the sidebar/rail and the phone top bar; "Платформа" ↔ "Дизайн-система" (tokens, components, docs) | `workspace-switch-1440/1024/390.png`, `workspace-menu-1440/1024/390.png`; one switcher per breakpoint; Work header is a label |
-| Intent | `i-draft` (discussion), `i-markdown` (waiting answer; backend + api + web; later multi-project acceptance), `i-onboarding` (building, single project), `i-queue` (queued; web needs a runner), `i-failed` (check failed in api, single project), `i-mobile` (acceptance, single project), `i-search` (paused), `i-done` (accepted); "Наблюдатель" | `intent-open-1440/1024/390.png`, `question-open-*`, `question-answered-*`, `plan-multi-*`, `panel-*`, `acceptance-multi-*`; scope question first; priority chip in the header, glyph in rows, priority menu; "Нужен раннер проекта web" |
+| Intent | `i-draft` (discussion), `i-markdown` (waiting answer; backend + api + web; later multi-project acceptance), `i-onboarding` (building, single project), `i-queue` (queued; web needs a runner), `i-failed` (check failed in api, single project), `i-mobile` (acceptance, single project), `i-search` (paused), `i-done` (accepted); "Наблюдатель" | `intent-open-1440/1024/390.png`, `question-open-*`, `question-answered-*`, `plan-multi-*`, `panel-*`, `acceptance-multi-*`; scope question first; priority chip in the header, glyph in rows, priority menu; "Нужен раннер проекта web"; the advanced runner groups in "Детали" are pending |
 | Panels | Demo "Панель спецификации", "Панель исполнения · задача", "Панель проверок", "Панель приёмки" | `panel-1440/1024/390.png`, `plan-multi-*`, `acceptance-multi-*`; plan/execution/checks group by project; changed files live inside acceptance; a separate `?panel=files` is spine-only |
 | Projects | `/projects`; project overview, members, settings, runners | `projects-1440/1024/390.png`, `project-desktop.png`, `members-desktop.png`, `proj-settings-desktop.png`, `proj-runners-desktop.png`; no "Сменить пространство" button; project create pending |
-| Project create | Sheet from Projects | Pending `project-create-*`; workspace owner only; name, key, repo, branch, default runner |
-| Workspace settings | `/workspace` (members; owner edits, others read) | Pending `workspace-settings-1440/1024/390.png`; name, key, members, roles, invite, project list, default runner policy, reserved share, danger zone; read-only member summary; non-member 403 |
+| Project create | Sheet from Projects | Pending `project-create-*`; workspace owner only; name, key, repo, branch; connect a runner now or later |
+| Workspace settings | `/workspace` (members; owner edits, others read) | Pending `workspace-settings-1440/1024/390.png`; name, key, members, roles, invite, project list, reserved share, danger zone; read-only member summary; non-member 403 |
 | Invite member | Sheet from Workspace settings | Pending `invite-*`; owner only; email or link and role |
 | Project detail | `/projects/:key`; overview, inherited access, settings, runners | `project-desktop.png`, `members-desktop.png`, `proj-settings-desktop.png`, `proj-runners-desktop.png`; the 1440/1024/390 set is pending; no duplicate membership |
 | Runners | `/runners` capacity by project, queue table, runner rows, pause batch | `runners-1440/1024/390.png`; `connect-runner-desktop.png`; queue per project and workspace total; "web · раннер не подключён" |
@@ -784,7 +796,9 @@ The later implementation task needs this contract and API work. This delta is a 
 13. **Transitions.** The 160 ms route fade/translate, Work → intent preservation, panel slide from the right/bottom with Back closing the panel, the answer collapse/fade, the workspace crossfade, and instant reduced-motion variants.
 14. **Workspace creation.** The instance admin creates workspaces; the migration seeds one default workspace; `/register` stays closed and there is no public self-service creation in this phase. The switcher lists memberships and has no create item.
 15. **Token migration.** Land the DESIGN token values in `apps/web/src/styles/tokens.css`, the theme colours and the token tests before the screen work; the current light palette and the dialog widths do not match the contract.
-16. **Telemetry for the four jobs.** Measure time to create, time to see state, time to answer, time to recover and time to accept, with the workspace and project as dimensions. Add no analytics that collect content; privacy applies to telemetry too.
+16. **Runner binding sync.** Parse the `hello` project keys, validate the runner owner's role, add and remove `project_runners`, and surface a stale binding. Never expose a path or a runner file. The web shows project names only.
+17. **Intent runner groups.** Add `intent_runner_groups` and their projects, enforce one group per project, validate that the pinned runner is bound to every project of the group, dispatch by group, and add the advanced details block with continue-on-auto, choose another runner and split group.
+18. **Telemetry for the four jobs.** Measure time to create, time to see state, time to answer, time to recover and time to accept, with the workspace and project as dimensions. Add no analytics that collect content; privacy applies to telemetry too.
 
 ## Decisions & Gaps
 
@@ -804,6 +818,8 @@ These decisions close the blocking findings of the final reviews. They are bindi
 | D8 | The instance admin creates workspaces; the migration seeds the default one; `/register` stays closed and there is no public self-service creation in this phase. | The switcher lists memberships only; no create item. |
 | D9 | The task deep link is `?panel=execution&task=<taskId>`; `/intents/:id/tasks/:taskId` redirects to it. | One canonical URL in the router, the tests and the docs. |
 | D10 | A runner-offline notification targets the runner row: `/runners?runner=<id>` scrolls the row into view and highlights it. There is no runner sheet. | No new sheet to design or build; the row owns the actions. |
+| D11 | Runner bindings come from the project keys the runner declares in `hello`, validated by the runner owner's editor or owner role in the project's workspace; the centre shows bindings, never paths or files. There is no workspace runner policy and no machine picker in project create. | A runner cannot claim a project its owner cannot access; a job for a project the runner has not configured is declined and visible. |
+| D12 | Intent runner groups live in the intent details advanced block. A group contains one or more projects and may pin one runner bound to all of them; the default is one auto group. A pinned runner is not replaced silently; the intent offers continue-on-auto, choose another runner, or split the group. | Dispatch is automatic by default; a deliberate pin waits and stays visible; the main flow stays free of runner choices. |
 
 ### Assumptions fixed in the contract
 
