@@ -338,7 +338,7 @@ describe("repository documentation", () => {
     expect(index).toContain("| 11 | `web-pwa` | status: delivered | `pulse-pwa` |")
     expect(index).toContain("| 12 | `web-agent-team` | status: delivered | `web-agent-team` |")
     expect(webUi).toContain("/agents")
-    expect(webUi).toContain("seven sections")
+    expect(webUi).toContain("seven-section order")
     expect(capability).toContain("status: delivered")
     expect(capability).toContain("owner: pulse-pwa")
     for (const entry of [
@@ -382,6 +382,46 @@ describe("repository documentation", () => {
     ]) {
       expect(adr, `the PWA ADR must contain ${literal}`).toContain(literal)
     }
+  })
+
+  it("records the light palette, the work start and the removed arrival toasts", () => {
+    const webUi = readDoc("docs/development/web-ui.md")
+    const design = readDoc("docs/capabilities/web-design-system.md")
+    const paletteAdrPath = "docs/adr/2026-12-10-light-palette-and-token-inventory.md"
+    const toastAdrPath = "docs/adr/2026-12-10-arrival-toasts-removed.md"
+
+    for (const adrPath of [paletteAdrPath, toastAdrPath]) {
+      expect(existsSync(join(repoRoot, adrPath)), `${adrPath} must exist`).toBe(true)
+      const adr = readDoc(adrPath)
+      expect(adr, `${adrPath} must be accepted`).toContain("Status: accepted")
+      expect(adr, `${adrPath} must name the superseded decision`).toContain("Supersedes")
+      expect(adr, `${adrPath} must carry a rollback`).toContain("## Rollback")
+    }
+
+    const paletteAdr = readDoc(paletteAdrPath)
+    expect(paletteAdr).toContain("# 2026-12-10: Light palette and token inventory")
+    expect(paletteAdr).toContain(
+      "Supersedes: docs/adr/2026-11-27-pulse-design-foundation.md decision 1 (the token inventory) only; the rest of that ADR stays accepted",
+    )
+    expect(paletteAdr).toContain("41 colour entries")
+    expect(paletteAdr).toContain("--color-surface-hover")
+    expect(paletteAdr).toContain("--color-accent-strong")
+    expect(paletteAdr).toContain("--duration-route")
+
+    const toastAdr = readDoc(toastAdrPath)
+    expect(toastAdr).toContain("# 2026-12-10: Arrival toasts removed")
+    expect(toastAdr).toContain(
+      "Supersedes: docs/adr/2026-11-28-in-app-notifications.md decision 6 (the arrival toasts) only; the rest of that ADR stays accepted",
+    )
+    expect(toastAdr).toContain("The bell and the Journal are the arrival surfaces")
+
+    expect(webUi).toContain('start_url: "/work"')
+    expect(webUi).toContain("#E7EDF1")
+    expect(webUi).not.toContain("Arrival toasts")
+
+    expect(design).toContain("41-entry")
+    expect(design).toContain("43")
+    expect(design).not.toContain("2026-12-10-design-foundation-and-shell.md")
   })
 
   it("documents the end-to-end and accessibility evidence and the CI jobs", () => {

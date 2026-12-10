@@ -10,14 +10,18 @@ an intent that reached `awaiting_acceptance`, a verify job that failed a gate, a
 offline while holding jobs. The shell carries the bell in the top bar at every breakpoint with the
 `99+` badge and a 360 px popover, the «Ещё» sheet also lists the inbox on the phone, and
 `/notifications` is the
-lazy inbox with «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with
-rollback, arrival toasts for escalation and acceptance, and the skeleton/empty/error/degraded/offline
-states. Rows survive a restart, resolve on their decision (answered or expired escalation, accepted
+lazy inbox (the Journal) with «Все / Непрочитанные», date grouping, one shared row, optimistic
+mark-read with rollback, and the skeleton/empty/error/degraded/offline states. The bell and the
+Journal are the only arrival surfaces: a `notification.created` frame updates the bell and the
+badge only, and the shell hosts no background toast. The `Toast`/`ToastStack` primitive stays for
+user-initiated feedback and the PWA update prompt. Rows survive a restart, resolve on their decision (answered or expired escalation, accepted
 or reworked acceptance) and are cleaned up after a fixed 90-day window. This capability owns
 acceptance criteria `AC-NT-01`…`AC-NT-28`, and with `pulse-channels` the channel criteria
-`AC-CH-01`…`AC-CH-30`; the in-app decisions are recorded in
+`AC-CH-01`…`AC-CH-30`; the slice-4 shell criterion it covers is AC-5 (the bell and the Journal
+remain, the toast entry point and its claim are gone). The in-app decisions are recorded in
 `docs/adr/2026-11-28-in-app-notifications.md`,
-the channel decisions in `docs/adr/2026-11-28-notification-channels.md`, and both are proven by the API,
+the channel decisions in `docs/adr/2026-11-28-notification-channels.md`, the toast decision in
+`docs/adr/2026-12-10-arrival-toasts-removed.md`, and both are proven by the API,
 contract and web tests below.
 
 ## Entry points
@@ -26,7 +30,6 @@ entry points:
 - `apps/web/src/pages/NotificationsPage.tsx`
 - `apps/web/src/components/shell/NotificationBell.tsx`
 - `apps/web/src/components/shell/NotificationRow.tsx`
-- `apps/web/src/components/shell/NotificationToasts.tsx`
 - `apps/api/src/routes/notifications.ts`
 - `apps/api/src/read-models/notifications.ts`
 - `apps/api/src/notifications/service.ts`

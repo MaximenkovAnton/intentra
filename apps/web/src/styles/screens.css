@@ -990,3 +990,107 @@
   }
 }
 
+.design-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  inline-size: 100%;
+  max-inline-size: 100%;
+  padding: var(--space-4);
+}
+
+.design-gallery__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-inline-size: var(--content-max-width);
+}
+
+.design-gallery__title {
+  font-size: var(--font-h1-size);
+  font-weight: var(--font-h1-weight);
+  line-height: var(--font-h1-line);
+}
+
+.design-gallery__lead {
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+}
+
+.design-gallery__section,
+.design-gallery__section-body,
+.design-gallery__state,
+.design-gallery__theme,
+.design-gallery__viewport {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.design-gallery__section-title {
+  font-size: var(--font-h2-size);
+  font-weight: var(--font-h2-weight);
+  line-height: var(--font-h2-line);
+}
+
+.design-gallery__themes,
+.design-gallery__viewports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.design-gallery__theme {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.design-gallery__viewport {
+  flex: 0 1 auto;
+  max-inline-size: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.design-gallery__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.design-gallery__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.design-gallery__state-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.design-gallery__state-label {
+  color: var(--color-text-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-label-size);
+  font-weight: var(--font-label-weight);
+  letter-spacing: var(--font-label-tracking);
+  text-transform: uppercase;
+}
+
+
+.p-intent-composer {
+  padding-block-end: var(--keyboard-inset, 0px);
+}

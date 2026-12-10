@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
+import type { SetActiveWorkspaceInput } from "@intentra/contracts"
 import { api, expectNoContent, unwrapResponse } from "./client"
 import { queryKeys } from "./queries"
 import type {
@@ -62,6 +63,17 @@ export const meContextQueryOptions = queryOptions<MeContext>({
 })
 
 export const useMeContext = () => useQuery(meContextQueryOptions)
+
+export const useSetActiveWorkspace = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: SetActiveWorkspaceInput) =>
+      unwrapResponse(api.PATCH("/api/me/context", { body: input })),
+    onSuccess: (context) => {
+      queryClient.setQueryData<MeContext>(readModelKeys.meContext, context)
+    },
+  })
+}
 
 export const workflowsQueryOptions = queryOptions<WorkflowList>({
   queryKey: readModelKeys.workflows,

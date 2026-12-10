@@ -119,16 +119,15 @@ describe("AppShell", () => {
     expect(sidebar).not.toBeNull()
     const sidebarLinks = within(sidebar as HTMLElement).getAllByRole("link")
     expect(sidebarLinks[0]).toHaveAccessibleName("Intentra")
-    expect(sidebarLinks[0]).toHaveAttribute("href", "/overview")
+    expect(sidebarLinks[0]).toHaveAttribute("href", "/work")
     expect(sidebarLinks.slice(1).map((link) => link.getAttribute("href"))).toEqual([
-      "/overview",
-      "/intents",
+      "/work",
       "/projects",
       "/runners",
       "/memory",
       "/settings",
     ])
-    for (const label of ["Обзор", "Интенты", "Проекты", "Runner’ы", "Память", "Настройки"]) {
+    for (const label of ["Работа", "Проекты", "Runner’ы", "Память", "Настройки"]) {
       expect(within(sidebar as HTMLElement).getByRole("link", { name: label })).toBeInTheDocument()
     }
 
@@ -161,18 +160,18 @@ describe("AppShell", () => {
     }
   })
 
-  it("points the home navigation and every brand at overview", async () => {
+  it("points the home navigation and every brand at work", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
     const firstLink = document.querySelector(".p-nav__link")
-    expect(firstLink).toHaveTextContent("Обзор")
-    expect(firstLink).toHaveAttribute("href", "/overview")
-    expect(document.querySelector(".p-shell__brand")).toHaveAttribute("href", "/overview")
-    expect(document.querySelector(".p-shell__rail-brand")).toHaveAttribute("href", "/overview")
-    expect(document.querySelector(".p-topbar__mark")).toHaveAttribute("href", "/overview")
+    expect(firstLink).toHaveTextContent("Работа")
+    expect(firstLink).toHaveAttribute("href", "/work")
+    expect(document.querySelector(".p-shell__brand")).toHaveAttribute("href", "/work")
+    expect(document.querySelector(".p-shell__rail-brand")).toHaveAttribute("href", "/work")
+    expect(document.querySelector(".p-topbar__mark")).toHaveAttribute("href", "/work")
   })
 
   it("adds the agent team entry for an instance admin only", async () => {
@@ -183,9 +182,8 @@ describe("AppShell", () => {
 
     const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     expect(within(sidebar).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/overview",
-      "/overview",
-      "/intents",
+      "/work",
+      "/work",
       "/projects",
       "/runners",
       "/memory",
@@ -196,7 +194,7 @@ describe("AppShell", () => {
       within(sidebar).getByRole("link", { name: "Команда агентов" }),
     ).toHaveAttribute("href", "/agents")
     const rail = document.querySelector(".p-shell__rail") as HTMLElement
-    expect(rail.querySelectorAll(".p-rail-nav__link")).toHaveLength(7)
+    expect(rail.querySelectorAll(".p-rail-nav__link")).toHaveLength(6)
     const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
     expect(bottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
     expect(within(bottom).queryByRole("link", { name: "Команда агентов" })).toBeNull()
@@ -206,13 +204,13 @@ describe("AppShell", () => {
     await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
     const regularSidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
-    expect(within(regularSidebar).getAllByRole("link")).toHaveLength(7)
+    expect(within(regularSidebar).getAllByRole("link")).toHaveLength(6)
     expect(
       within(regularSidebar).queryByRole("link", { name: "Команда агентов" }),
     ).toBeNull()
   })
 
-  it("orders the sidebar and drops the demo notes", async () => {
+  it("lists the workspace sections and puts create above them", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
@@ -221,17 +219,27 @@ describe("AppShell", () => {
     const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     const links = within(sidebar).getAllByRole("link")
     expect(links[0]).toHaveAccessibleName("Intentra")
-    expect(links[0]).toHaveAttribute("href", "/overview")
+    expect(links[0]).toHaveAttribute("href", "/work")
     expect(links.slice(1).map((link) => link.getAttribute("href"))).toEqual([
-      "/overview",
-      "/intents",
+      "/work",
       "/projects",
       "/runners",
       "/memory",
       "/settings",
     ])
+    expect(links.slice(1).map((link) => link.textContent)).toEqual([
+      "Работа",
+      "Проекты",
+      "Runner’ы",
+      "Память",
+      "Настройки",
+    ])
     const action = sidebar.querySelector(".p-shell__action")
     expect(action?.lastElementChild).toHaveAccessibleName("Новое намерение")
+    const nav = sidebar.querySelector("nav")
+    expect(action?.compareDocumentPosition(nav as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
     expect(sidebar.textContent).not.toMatch(/демо|UX-мок|аудит отдельно/i)
   })
 
@@ -307,7 +315,7 @@ describe("AppShell", () => {
     expect(FakeEventSource.instances).toHaveLength(1)
   })
 
-  it("toasts only escalation and acceptance arrivals", async () => {
+  it("does not host arrival toasts for background events", async () => {
     await i18n.changeLanguage("ru")
     stubEventSource()
     installShellApi()
@@ -317,42 +325,68 @@ describe("AppShell", () => {
     const source = FakeEventSource.instances[0]
     if (source === undefined) throw new Error("expected the user EventSource")
 
-    const frames: Arrival[] = [
-      { kind: "escalation", title: "Alpha rollout", sequence: 1 },
-      { kind: "acceptance", title: "Хранить интенты", sequence: 2 },
-      { kind: "gate_failed", title: "Гейт сборки", sequence: 3 },
-      { kind: "runner_offline", title: "build-box", sequence: 4 },
-      { kind: "escalation", title: "Согласовать релиз", sequence: 5 },
-      { kind: "escalation", title: "Ответить по памяти", sequence: 6 },
-    ]
-    const expectedCounts = [1, 2, 2, 2, 3, 3]
-
-    frames.forEach((frame, index) => {
-      act(() => {
-        source.emit("notification.created", arrivalFrame(frame))
-      })
-      expect(toastCount(), `toast count after frame ${String(index + 1)}`).toBe(
-        expectedCounts[index],
+    act(() => {
+      source.emit(
+        "notification.created",
+        arrivalFrame({ kind: "escalation", title: "Alpha rollout", sequence: 1 }),
       )
     })
 
-    const toasts = Array.from(document.querySelectorAll<HTMLElement>(".p-toast"))
-    expect(toasts).toHaveLength(3)
-    for (const toast of toasts) {
-      expect(toast).toHaveAttribute("role", "status")
+    expect(toastCount()).toBe(0)
+    const shell = readFileSync(
+      resolve(process.cwd(), "src/components/shell/AppShell.tsx"),
+      "utf8",
+    )
+    expect(shell).not.toContain("NotificationToasts")
+    expect(shell).not.toContain("notifications.toasts")
+  })
+
+  it("tracks the visual viewport on the document element", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const viewport = {
+      height: 400,
+      offsetTop: 0,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
     }
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport })
+    const innerHeight = vi.spyOn(window, "innerHeight", "get").mockReturnValue(700)
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
 
-    const first = toasts[0]
-    expect(first?.textContent).toContain("Требует ответа")
-    expect(first?.textContent).toContain("Alpha rollout")
-    expect(within(first as HTMLElement).getByRole("button", { name: "Открыть" })).toBeInTheDocument()
+    const root = document.documentElement
+    expect(root.style.getPropertyValue("--visual-viewport-height")).toBe("400px")
+    expect(root.style.getPropertyValue("--keyboard-inset")).toBe("300px")
 
-    const acceptance = toasts.find((toast) => toast.textContent?.includes("Хранить интенты"))
-    expect(acceptance).toBeDefined()
+    cleanup()
+    expect(root.style.getPropertyValue("--visual-viewport-height")).toBe("")
+    expect(root.style.getPropertyValue("--keyboard-inset")).toBe("")
+    innerHeight.mockRestore()
+    Reflect.deleteProperty(window, "visualViewport")
+  })
+
+  it("places the workspace switcher in the sidebar, the rail and the phone top bar", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    const triggers = document.querySelectorAll(".p-workspace-switcher__trigger")
+    expect(triggers).toHaveLength(3)
+    const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
+    const rail = document.querySelector(".p-shell__rail") as HTMLElement
+    const topbar = document.querySelector(".p-topbar") as HTMLElement
+    expect(sidebar.querySelectorAll(".p-workspace-switcher__trigger")).toHaveLength(1)
+    expect(rail.querySelectorAll(".p-workspace-switcher__trigger")).toHaveLength(1)
+    expect(topbar.querySelectorAll(".p-workspace-switcher__trigger")).toHaveLength(1)
+    expect(sidebar.querySelector(".p-workspace-switcher")).not.toBeNull()
+    expect(rail.querySelector(".p-workspace-switcher")).not.toBeNull()
+    expect(topbar.querySelector(".p-workspace-switcher")).not.toBeNull()
+    expect(topbar.firstElementChild).toHaveClass("p-workspace-switcher")
     expect(
-      within(acceptance as HTMLElement).getByRole("button", { name: "Открыть" }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+      document.querySelector(".p-shell__main")?.querySelector(".p-workspace-switcher"),
+    ).toBeNull()
   })
 
   it("revokes the browser push before the logout request", async () => {

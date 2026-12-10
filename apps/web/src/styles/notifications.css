@@ -147,14 +147,6 @@
   text-transform: uppercase;
 }
 
-.p-notification-toasts {
-  display: contents;
-}
-
-.p-notification-toasts .p-toast {
-  border-color: var(--color-accent-strong);
-}
-
 @media (max-width: 767px) {
   .p-notification-popover {
     width: auto;

@@ -4,6 +4,7 @@ import { BrandLockup } from "../../ui/brand"
 import { PlusIcon } from "../../ui/icons"
 import { Button } from "../../ui/primitives"
 import { NAV_SECTIONS, visibleSections } from "./navigation"
+import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
 type SidebarProps = {
   onNewIntent: () => void
@@ -15,9 +16,14 @@ export const Sidebar = ({ onNewIntent, isAdmin }: SidebarProps) => {
 
   return (
     <aside className="p-shell__sidebar">
-      <Link className="p-shell__brand" to="/overview" aria-label={t("app.name")}>
+      <Link className="p-shell__brand" to="/work" aria-label={t("app.name")}>
         <BrandLockup />
       </Link>
+      <div className="p-shell__action">
+        <Button size="sm" icon={<PlusIcon />} onClick={onNewIntent}>
+          {t("shell.newIntent")}
+        </Button>
+      </div>
       <nav aria-label={t("nav.primary")}>
         <ul className="p-nav">
           {visibleSections(NAV_SECTIONS, isAdmin).map((section) => (
@@ -34,11 +40,7 @@ export const Sidebar = ({ onNewIntent, isAdmin }: SidebarProps) => {
           ))}
         </ul>
       </nav>
-      <div className="p-shell__action">
-        <Button size="sm" icon={<PlusIcon />} onClick={onNewIntent}>
-          {t("shell.newIntent")}
-        </Button>
-      </div>
+      <WorkspaceSwitcherHost />
     </aside>
   )
 }

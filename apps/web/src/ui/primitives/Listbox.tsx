@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import type { KeyboardEvent } from "react"
 import { CheckIcon, ChevronDownIcon } from "../icons/icons"
+import { useListboxDisclosure } from "./useListboxDisclosure"
 
 export type ListboxOption = {
   value: string
@@ -41,40 +42,13 @@ export const Listbox = ({
   const valueId = `${fieldId}-value`
   const hintId = hint === undefined ? undefined : `${fieldId}-hint`
   const errorId = error === undefined ? undefined : `${fieldId}-error`
-  const [open, setOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const { open, setOpen, close } = useListboxDisclosure(rootRef, triggerRef)
   const selectedIndex = options.findIndex((option) => option.value === value)
   const selected = selectedIndex === -1 ? undefined : options[selectedIndex]
-
-  useEffect(() => {
-    if (!open) return
-    const handlePointerDown = (event: PointerEvent) => {
-      if (rootRef.current?.contains(event.target as Node) !== true) setOpen(false)
-    }
-    document.addEventListener("pointerdown", handlePointerDown)
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown)
-    }
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    const handleEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      if (rootRef.current?.contains(event.target as Node) !== true) return
-      event.preventDefault()
-      event.stopPropagation()
-      setOpen(false)
-      triggerRef.current?.focus()
-    }
-    window.addEventListener("keydown", handleEscape, { capture: true })
-    return () => {
-      window.removeEventListener("keydown", handleEscape, { capture: true })
-    }
-  }, [open])
 
   useEffect(() => {
     if (!open || activeIndex < 0) return
@@ -91,8 +65,7 @@ export const Listbox = ({
     const option = options[index]
     if (option === undefined) return
     onValueChange(option.value)
-    setOpen(false)
-    triggerRef.current?.focus()
+    close()
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

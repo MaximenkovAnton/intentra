@@ -9,6 +9,7 @@ export const en: typeof ru = {
     skipToContent: "Skip to content",
     cancel: "Cancel",
     close: "Close",
+    back: "Back",
     save: "Save",
     notAvailable: "Not available",
     staleData: "No connection. Showing the last loaded data.",
@@ -17,6 +18,7 @@ export const en: typeof ru = {
   },
   nav: {
     primary: "Primary navigation",
+    work: "Work",
     overview: "Overview",
     intents: "Intents",
     projects: "Projects",
@@ -32,6 +34,7 @@ export const en: typeof ru = {
     login: "Sign in",
     authError: "Sign-in error",
     notFound: "Page not found",
+    work: "Work",
     intents: "Intents",
     projects: "Projects",
     runners: "Runners",
@@ -1126,15 +1129,10 @@ export const en: typeof ru = {
       gateFailed: "Gate failed",
       runnerOffline: "Runner offline",
     },
-    toasts: {
-      escalation: "Escalation: {{title}} — requires an answer",
-      acceptance: "Awaiting acceptance: {{title}}",
-    },
   },
   more: {
     title: "More",
     open: "More",
-    projects: "Projects",
     notifications: "Notifications",
     settings: "Settings",
     agents: "Agent team",
@@ -1153,7 +1151,41 @@ export const en: typeof ru = {
   },
   shell: {
     newIntent: "New intent",
-    projectToast: "Project: {{name}}",
+  },
+  workspace: {
+    switcher: {
+      trigger: "Workspace",
+      searchPlaceholder: "Workspace name or key",
+      empty: "Nothing found. Try another name.",
+      close: "Close",
+      roles: {
+        owner: "Owner",
+        editor: "Editor",
+        viewer: "Viewer",
+      },
+    },
+  },
+  priority: {
+    levels: {
+      urgent: "Urgent",
+      high: "High",
+      normal: "Normal",
+      low: "Low",
+    },
+    consequences: {
+      urgent: "Ahead of the whole queue",
+      high: "Before normal work",
+      normal: "In queue order",
+      low: "After normal work",
+    },
+    menuLabel: "Priority: {{label}}. Press to change.",
+    chipLabel: "Priority: {{label}}",
+  },
+  work: {
+    filter: {
+      all: "All",
+      label: "Projects",
+    },
   },
   settings: {
     title: "Settings",

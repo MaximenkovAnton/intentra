@@ -3,7 +3,7 @@
   "short_name": "Intentra",
   "description": "Intentra — управление интентами и раннерами",
   "lang": "ru",
-  "start_url": "/overview",
+  "start_url": "/work",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#05070A",

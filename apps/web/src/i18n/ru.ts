@@ -7,6 +7,7 @@ const resource = {
     skipToContent: "Перейти к содержимому",
     cancel: "Отмена",
     close: "Закрыть",
+    back: "Назад",
     save: "Сохранить",
     notAvailable: "Нет данных",
     staleData: "Нет связи. Показаны последние загруженные данные.",
@@ -15,6 +16,7 @@ const resource = {
   },
   nav: {
     primary: "Основная навигация",
+    work: "Работа",
     overview: "Обзор",
     intents: "Интенты",
     projects: "Проекты",
@@ -30,6 +32,7 @@ const resource = {
     login: "Вход",
     authError: "Ошибка входа",
     notFound: "Страница не найдена",
+    work: "Работа",
     intents: "Интенты",
     projects: "Проекты",
     runners: "Runner’ы",
@@ -1127,15 +1130,10 @@ const resource = {
       gateFailed: "Гейт не пройден",
       runnerOffline: "Runner офлайн",
     },
-    toasts: {
-      escalation: "Эскалация: {{title}} — Требует ответа",
-      acceptance: "Ждёт приёмки: {{title}}",
-    },
   },
   more: {
     title: "Ещё",
     open: "Ещё",
-    projects: "Проекты",
     notifications: "Уведомления",
     settings: "Настройки",
     agents: "Команда агентов",
@@ -1154,7 +1152,41 @@ const resource = {
   },
   shell: {
     newIntent: "Новое намерение",
-    projectToast: "Проект: {{name}}",
+  },
+  workspace: {
+    switcher: {
+      trigger: "Пространство",
+      searchPlaceholder: "Название или ключ пространства",
+      empty: "Ничего не нашлось. Попробуйте другое название.",
+      close: "Закрыть",
+      roles: {
+        owner: "Владелец",
+        editor: "Редактор",
+        viewer: "Наблюдатель",
+      },
+    },
+  },
+  priority: {
+    levels: {
+      urgent: "Срочный",
+      high: "Высокий",
+      normal: "Обычный",
+      low: "Низкий",
+    },
+    consequences: {
+      urgent: "Вперёд всей очереди",
+      high: "Раньше обычных",
+      normal: "В порядке очереди",
+      low: "После обычных",
+    },
+    menuLabel: "Приоритет: {{label}}. Нажмите, чтобы изменить.",
+    chipLabel: "Приоритет: {{label}}",
+  },
+  work: {
+    filter: {
+      all: "Все",
+      label: "Проекты",
+    },
   },
   settings: {
     title: "Настройки",

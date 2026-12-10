@@ -72,16 +72,16 @@ describe("CommandPalette", () => {
     expect(searchCalls(fetchMock)[0]?.[0]).toBeDefined()
   })
 
-  it("lists overview as the first navigation command and opens it", async () => {
+  it("lists work as the first navigation command and opens it", async () => {
     await i18n.changeLanguage("ru")
     const { user, router } = await mount(undefined, false, "/intents")
     const { dialog } = await openPalette(user)
 
     const navigation = within(dialog).getByRole("group", { name: "Перейти" })
-    expect(within(navigation).getAllByRole("option")[0]).toHaveAccessibleName("Обзор")
-    await user.click(within(navigation).getByRole("option", { name: "Обзор" }))
+    expect(within(navigation).getAllByRole("option")[0]).toHaveAccessibleName("Работа")
+    await user.click(within(navigation).getByRole("option", { name: "Работа" }))
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/overview")
+      expect(router.state.location.pathname).toBe("/work")
     })
   })
 
@@ -129,7 +129,7 @@ describe("CommandPalette", () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
 
     expect(searchCalls(fetchMock)).toHaveLength(0)
-    expect(within(dialog).getByRole("option", { name: "Обзор" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: "Работа" })).toBeInTheDocument()
   })
 
   it("navigates to the selected project hit", async () => {
@@ -159,7 +159,7 @@ describe("CommandPalette", () => {
 
     await user.type(input, "alp")
     expect(await within(dialog).findByText("Поиск недоступен — доступны команды.")).toBeInTheDocument()
-    expect(within(dialog).getByRole("option", { name: "Обзор" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: "Работа" })).toBeInTheDocument()
     expect(within(dialog).getAllByRole("option").length).toBeGreaterThan(0)
   })
 

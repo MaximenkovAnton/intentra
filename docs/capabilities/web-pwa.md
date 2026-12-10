@@ -10,8 +10,11 @@ The installable, offline-capable shell of the web SPA. It ships the web app mani
 navigation fallback, offline page, runtime asset cache, `SKIP_WAITING`, `pushsubscriptionchange`),
 the install surface in «Ещё» and `/settings` (with the iOS instruction), the update toast that
 defers on unsaved work and restores focus/scroll, the persisted read cache of the root screens,
-and the cache clearing on sign-out, 401 and account switch. It owns acceptance criteria
-`AC-PWA-01`…`AC-PWA-21`; decisions are recorded in
+and the cache clearing on sign-out, 401 and account switch. The manifest declares
+`start_url=/work`, and the offline page copy is unchanged.
+It owns acceptance criteria
+`AC-PWA-01`…`AC-PWA-21`; the slice-4 criterion it covers is AC-6 (the installed app opens `/work`
+and serves the existing self-contained offline page). Decisions are recorded in
 `docs/adr/2026-11-28-pwa-offline-shell.md`, and the
 deployed nginx headers/CSP plus the built-image e2e prove the production contract.
 
