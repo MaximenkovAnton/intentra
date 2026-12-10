@@ -8,6 +8,7 @@ export type PopoverProps = {
   children: ReactNode
   label: string
   closeLabel: string
+  triggerLabel?: string | null
   role?: "dialog" | "group"
   className?: string
   open?: boolean
@@ -21,6 +22,7 @@ export const Popover = ({
   children,
   label,
   closeLabel,
+  triggerLabel,
   role = "dialog",
   className,
   open: controlledOpen,
@@ -33,7 +35,10 @@ export const Popover = ({
     onOpenChange?.(next)
   }
   const isDialog = role === "dialog"
-  const labelledTrigger = cloneElement(trigger as LabelledTrigger, { "aria-label": label })
+  const labelledTrigger =
+    triggerLabel === null
+      ? (trigger as LabelledTrigger)
+      : cloneElement(trigger as LabelledTrigger, { "aria-label": triggerLabel ?? label })
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen} modal={isDialog}>
       <PopoverPrimitive.Trigger asChild>{labelledTrigger}</PopoverPrimitive.Trigger>

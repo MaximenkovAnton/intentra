@@ -23,9 +23,6 @@ export const MoreSheet = ({ open, onOpenChange, onOpenSearch, onLogout, isAdmin 
       closeLabel={t("common.close")}
     >
       <nav className="p-more" aria-label={t("more.title")}>
-        <Link className="p-more__link" to="/projects" onClick={() => onOpenChange(false)}>
-          {t("more.projects")}
-        </Link>
         <Link className="p-more__link" to="/notifications" onClick={() => onOpenChange(false)}>
           {t("more.notifications")}
         </Link>

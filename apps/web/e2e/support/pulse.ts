@@ -582,28 +582,49 @@ export const installPulseApi = async (
     state.signedIn = true
     return route.fulfill({ status: 302, headers: { location: "/overview" } })
   })
-  await page.route("**/api/me/context*", (route) =>
-    json(
-      route,
-      noProjects
-        ? {
-            user: { ...user, isAdmin, activeProject: null },
-            activeProject: null,
-            projects: [],
-          }
-        : {
-            user: { ...user, isAdmin },
-            activeProject: { key: "alpha", name: "Alpha", role },
-            projects: [
-              {
-                ...project,
-                role,
-                counts: { intents: 1, members: 1, runners: 1, openEscalations: 1 },
-              },
-            ],
-          },
-    ),
-  )
+  const platformWorkspace: { key: string; name: string; role: Role } = {
+    key: "platform",
+    name: "Платформа",
+    role,
+  }
+  const designWorkspace: { key: string; name: string; role: Role } = {
+    key: "design",
+    name: "Дизайн-система",
+    role: "editor",
+  }
+  const contextWorkspaces = [platformWorkspace, designWorkspace]
+  const contextWith = (activeWorkspace: { key: string; name: string; role: Role }) => ({
+    user: { ...user, isAdmin },
+    workspaces: contextWorkspaces,
+    activeWorkspace,
+    activeProject: { key: "alpha", name: "Alpha", role },
+    projects: [
+      {
+        ...project,
+        role,
+        counts: { intents: 1, members: 1, runners: 1, openEscalations: 1 },
+      },
+    ],
+  })
+  await page.route("**/api/me/context*", (route) => {
+    if (noProjects) {
+      return json(route, {
+        user: { ...user, isAdmin, activeProject: null },
+        workspaces: [],
+        activeWorkspace: null,
+        activeProject: null,
+        projects: [],
+      })
+    }
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as { workspaceKey?: string }
+      const selected = contextWorkspaces.find(
+        (workspace) => workspace.key === body.workspaceKey,
+      )
+      return json(route, contextWith(selected ?? platformWorkspace))
+    }
+    return json(route, contextWith(platformWorkspace))
+  })
   await page.route("**/api/memory/health", (route) =>
     json(route, {
       degraded: false,

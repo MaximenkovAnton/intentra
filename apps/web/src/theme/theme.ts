@@ -9,7 +9,7 @@ export const THEME_STORAGE_KEY = "intentra.theme"
 export const THEME_QUERY = "(prefers-color-scheme: dark)"
 
 export const THEME_COLORS = {
-  light: "#F5F8FA",
+  light: "#E7EDF1",
   dark: "#05070A",
 } as const satisfies Record<ResolvedTheme, string>
 

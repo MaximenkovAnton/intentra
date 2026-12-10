@@ -7,9 +7,14 @@ the generated `openapi-fetch` client (`src/api/schema.d.ts`), keeps server state
 and subscribes to `/api/events` for live updates.
 
 Mobile web and the PWA are first-class targets: every screen ships with full parity between
-desktop and phone. The shell switches at 767/768 px (bottom bar instead of sidebar/rail) and at
-1199/1200 px (72 px icon rail instead of the 240 px sidebar), with the top bar at 56 px and
-`env(safe-area-inset-bottom)` under the bottom bar.
+desktop and phone. At 1200 px and above the shell shows the 240 px sidebar; at 768 to 1199 px the
+72 px icon rail sits in the left grid area (rail x 0 with width 72, main column x 72 and the
+`"topbar topbar" "rail main"` template); below 768 px the bottom bar replaces both with five slots
+(«Работа», «Проекты», «Runner’ы», «Память», «Ещё»). The workspace switcher is the primary context
+control and appears once per breakpoint: the bottom of the sidebar, the bottom of the rail and the
+phone top bar. The top bar is 56 px and `env(safe-area-inset-bottom)` sits under the bottom bar.
+The composer follows the phone keyboard through `apps/web/src/hooks/useVisualViewport.ts`, which
+writes `--visual-viewport-height` and `--keyboard-inset` on the document root.
 
 ## Layouts and routing
 
@@ -36,6 +41,7 @@ These are the routes registered in `src/router.tsx`:
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
+| `/work` (`?project=`) | Work home until slice 8: renders the existing Overview page (`OverviewPage`) with the `h1` «Обзор», keeps `?project=`, and is the brand and Work navigation target; slice 8 replaces the component and adds the redirects from `/overview`, `/today` and `/intents` | `GET /api/today` and one `GET /api/intents?status=accepted` (the Overview reads) |
 | `/today` (`?project=`) | legacy redirect to /overview, keeping `?project=` | — |
 | `/intents` (`?q=`, `?status=`, `?project=`, `?stage=`, `?author=`) | global intents index: one list grouped В работе → В очереди → Завершённые (dropped rows count as done), a sticky panel with a title search, the three group filters, a project listbox, a stage listbox, an author listbox and «Новое намерение», and an 8+4 reveal from a scroll sentinel; `?status=` holds the three group ids; `?project=` scopes it to one project; `?author=` is `me` (canonicalized away), `all` or a user id and defaults to the current user; the queued group orders by priority rank descending, then `createdAt` and `id`; a row shows the priority badge and the author | `GET /api/intents` (all accessible projects; `?project=`/`?stage=` narrow; the cursor pages are accumulated client-side), `POST /api/projects/:key/intents` |
 | `/overview` (`?project=`) | canonical authenticated home: «Требует внимания» (escalations and awaiting acceptance), «В работе» (building/verifying title + ten dots), «Состояние системы» (the four real runner states) and «Последние результаты» (the three latest accepted) | `GET /api/today` and one `GET /api/intents?status=accepted` |
@@ -147,12 +153,19 @@ is a statement count, not a latency SLO, and a per-row loop fails it.
 
 ## Shell and preferences
 
-`AppShell` composes the full-width top bar (brand lockup, command palette trigger, notification
+`AppShell` composes the full-width top bar (command palette trigger, notification
 bell, account menu), the
-sidebar (seven sections for an instance admin, six otherwise, plus «Новый интент»), the 72 px
-rail with icon tooltips, the bottom bar with
-five slots (Сегодня, Интенты, Runner’ы, Память, «Ещё») and three permanent polite live regions.
-The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
+sidebar (the brand lockup, «Новое намерение» above the sections, the Work, Projects, Runners,
+Memory and Settings sections plus Agents for an instance admin) with the workspace switcher at its
+bottom, the 72 px rail with icon tooltips in the left grid area
+carrying the same sections and the switcher at its bottom, the bottom bar with five slots
+(«Работа», «Проекты», «Runner’ы», «Память», «Ещё») and three permanent polite live regions. The
+workspace switcher is the primary context control: exactly one visible trigger per breakpoint (the
+bottom of the sidebar, the bottom of the rail and the phone top bar). It shows the workspace
+avatar, name and role from `GET /api/me/context` and no project count, because no read model
+exposes one; a choice is persisted with `PATCH /api/me/context` `{ workspaceKey }`, replaces the
+cached context, closes the layer and returns focus to the trigger. It is not written into
+`?workspace=` because no route reads it yet. The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
 `Ctrl+Enter` new-tab, `Escape` and a Tab trap; it stays closed while the «Ещё» sheet or the avatar
 menu is open. The top bar carries the notification bell with the `99+` badge and a 360 px popover
 at every breakpoint; on the phone the «Ещё» sheet also lists the inbox. The account menu holds the
@@ -243,9 +256,9 @@ actually changed `readAt`, and resolving a row publishes no frame; the four stat
 The shell owns the single `EventSource` for the whole tab. The top bar renders the bell at every
 breakpoint: badge `99+`, a 360 px popover of five `sort=unread_first` rows, «Отметить всё
 прочитанным», «Все уведомления →» and `Esc` returning focus; on the phone the «Ещё» sheet also
-lists the inbox. Arrival toasts
-cover only `escalation` and `acceptance` (with «Открыть»); gate-failed and runner-offline arrivals
-only move the badge, and the toast stack caps at 3.
+lists the inbox. Background events do not toast: a `notification.created` frame moves the bell and
+the badge only, and the toast stack serves user-initiated feedback alone (max 3, 4 s for a
+success or info message without an action).
 
 The inbox renders a skeleton while loading, «Новых уведомлений нет…» when empty, an inline error
 with «Повторить» on a cold failure, and the cached last page with «Журнал уведомлений недоступен —
@@ -351,7 +364,9 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   intent deep links, titles and `h1` focus), `src/auth/returnTo.test.ts`,
   `src/components/{SignedInRedirect,SessionExpiryRedirect}.test.tsx`,
   `src/pages/{LandingPage,RegistrationPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
-  `src/components/shell/{AppShell,TopBar,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
+  `src/components/shell/{AppShell,TopBar,BottomBar,WorkspaceSwitcherHost,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
+  `src/hooks/useVisualViewport.test.ts`,
+  `src/ui/primitives/{Segmented,Combobox,InlineEdit,Priority,Panel,BackRow,StickyAction}.test.tsx`,
   `src/pages/AgentsPage.test.tsx`, `src/components/agents/{AgentFormSheet,SkillFormSheet}.test.tsx`,
   `src/pages/intentWorkflow.test.ts` (catalog workflow lookup, the rail states and the task step
   order), `src/motion/motion.test.tsx`, and the doc/design gates
@@ -378,10 +393,12 @@ Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
 
 ## PWA, offline and install
 
-The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url: "/overview"`,
+The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url: "/work"`,
 `scope: "/"`, `display: "standalone"`, both theme colours and one self-contained SVG icon declared
 as `purpose: any` and `purpose: maskable`. `index.html` links the manifest and carries a default
-`theme-color`; `applyTheme` rewrites it to `#F5F8FA`/`#05070A` when the resolved theme changes.
+`theme-color`; `applyTheme` rewrites it to `#E7EDF1`/`#05070A` when the resolved theme changes.
+An installed app starts at `/work`, which renders the existing Overview page until slice 8 ships
+the Work page.
 
 `public/sw.js` is the single worker for push (`pulse-channels`) and lifecycle (`pulse-pwa`). The
 build injects the precache list from `dist/.vite/manifest.json`, the shell files and the four
@@ -436,6 +453,7 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 | `e2e/pulse-overview.spec.ts` | the three Overview zones from the today and accepted read models and the 390 px scroll containment |
 | `e2e/pulse-navigation.spec.ts` | `/projects/:key/intents` → `/intents?project=key`, `/projects/:key/memory` → `/memory?project=key`, deep-linked intent tabs, the ignored `?office=1` parameter, and the public 404 |
 | `e2e/pulse-states.spec.ts` | empty Overview with the create-project action, Overview error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
+| `e2e/pulse-layout.spec.ts` | the layout audit on the Work shell at 1440, 1280, 1024, 768, 390 and 720 px: no page-level horizontal scroll, no overlapping interactive elements and at least 8 px between neighbouring interactive elements |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
 | `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/workspace tabs/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
@@ -461,7 +479,25 @@ iOS install remains the documented manual checklist.
 ## Shell contract (UX refresh)
 
 The authenticated shell keeps the Intentra brand at the top of the sidebar (desktop lockup, the
-768–1199 px rail uses the mark), puts «Новое намерение» at the bottom of the sidebar and the rail,
-and has no brand in the desktop topbar; the phone topbar carries the mark. The wide search trigger
-shows the `/` shortcut (Ctrl+K stays an alias and is not displayed; `/` never hijacks an input or
-textarea). The layout is proved at 390/768/1200 px by `apps/web/e2e/pulse-shell.spec.ts`.
+768–1199 px rail uses the mark), puts «Новое намерение» above the sections in the sidebar and the
+rail, and has no brand in the desktop topbar; the phone topbar carries the mark and the workspace
+chip first. The sections are Work, Projects, Runners, Memory and Settings, plus Agents for an
+instance admin; `/overview` and `/intents` stay routable but leave the primary navigation. The
+workspace switcher sits at the bottom of the sidebar, at the bottom of
+the rail above the account and settings slots, and in the phone top bar, rendered from
+`apps/web/src/components/shell/WorkspaceSwitcherHost.tsx` with the presentational
+`apps/web/src/ui/primitives/WorkspaceSwitcher.tsx`; exactly one is visible per breakpoint. At
+768–1199 px the rail occupies the left grid area: rail x 0 with width 72 and the main column at
+x 72 under `grid-template-areas: "topbar topbar" "rail main"`. The phone bottom bar has five slots
+(«Работа», «Проекты», «Runner’ы», «Память», «Ещё»), and a background event updates the bell and the
+badge only, with no toast. The composer follows the phone keyboard through
+`apps/web/src/hooks/useVisualViewport.ts`, which writes `--visual-viewport-height` and
+`--keyboard-inset`. The wide search trigger shows the `/` shortcut (Ctrl+K stays an alias and is
+not displayed; `/` never hijacks an input or textarea). The design foundation is recorded in
+[`docs/adr/2026-12-10-light-palette-and-token-inventory.md`](../adr/2026-12-10-light-palette-and-token-inventory.md),
+the toast removal in
+[`docs/adr/2026-12-10-arrival-toasts-removed.md`](../adr/2026-12-10-arrival-toasts-removed.md)
+and the PWA start in
+[`docs/adr/2026-11-28-pwa-offline-shell.md`](../adr/2026-11-28-pwa-offline-shell.md). The layout is
+proved at 390/768/1200 px by `apps/web/e2e/pulse-shell.spec.ts` and at the six audit widths by
+`apps/web/e2e/pulse-layout.spec.ts`.

@@ -159,8 +159,8 @@ test("walks the keyboard from the skip link through the palette and back to the 
     page.getByRole("button", { name: "Поиск по Intentra и её возможностям…" }).first(),
   ).toBeFocused()
 
-  await page.getByRole("link", { name: "Интенты", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "Интенты", level: 1 })).toBeVisible()
+  await page.getByRole("link", { name: "Работа", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.tagName ?? ""))
     .toBe("H1")

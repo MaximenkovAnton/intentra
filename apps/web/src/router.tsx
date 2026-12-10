@@ -217,6 +217,14 @@ const todayRoute = createRoute({
   },
 })
 
+const workRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/work",
+  validateSearch: projectSearch,
+  staticData: { titleKey: "titles.work" },
+  component: lazyRouteComponent(() => import("./pages/OverviewPage"), "OverviewPage"),
+})
+
 const notificationsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/notifications",
@@ -456,6 +464,7 @@ export const routeTree = rootRoute.addChildren([
   authenticatedRoute.addChildren([
     overviewRoute,
     todayRoute,
+    workRoute,
     notificationsRoute,
     intentsRoute,
     intentRoute.addChildren([

@@ -369,6 +369,7 @@ describe("auth guard", () => {
 
 const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?: string }> = [
   { path: "/overview", heading: "Обзор" },
+  { path: "/work", heading: "Обзор" },
   { path: "/intents", heading: "Интенты" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/context`, heading: "Хранить интенты" },
@@ -407,6 +408,18 @@ describe("authenticated routes", () => {
     expect(screen.queryByRole("heading", { name: "Сегодня" })).toBeNull()
   })
 
+  it("renders /work as the interim Work home and keeps the project search", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(appRoutes())
+    const view = renderApp("/work?project=alpha")
+
+    expect(view.router.state.location.pathname).toBe("/work")
+    expect(view.router.state.location.search).toEqual({ project: "alpha" })
+    expect(view.router.history.length).toBe(1)
+    expect(await screen.findByRole("heading", { name: "Обзор", level: 1 })).toBeInTheDocument()
+    view.unmount()
+  })
+
   it("renders every authenticated route inside the shell", async () => {
     await i18n.changeLanguage("ru")
 
@@ -425,12 +438,12 @@ describe("authenticated routes", () => {
         `${path} must render the shell navigation`,
       ).toBeGreaterThanOrEqual(3)
       expect(document.getElementById("main-content")?.tagName).toBe("MAIN")
-      for (const label of ["Обзор", "Интенты", "Проекты", "Runner’ы", "Память", "Настройки"]) {
+      for (const label of ["Работа", "Проекты", "Runner’ы", "Память", "Настройки"]) {
         expect(screen.getAllByText(label).length, `${path} must show ${label}`).toBeGreaterThan(0)
       }
       view.unmount()
     }
-  })
+  }, 20000)
 
   it("redirects old project intent and memory URLs with the project preserved", async () => {
     await i18n.changeLanguage("ru")

@@ -187,6 +187,33 @@ const RETIRED_KEYS = [
   "channels.matrix.inApp",
   "channels.matrix.toggle",
   "channels.quietHours.timezone",
+  "notifications.toasts.escalation",
+  "notifications.toasts.acceptance",
+]
+
+const DESIGN_FOUNDATION_KEYS = [
+  "nav.work",
+  "titles.work",
+  "common.back",
+  "workspace.switcher.trigger",
+  "workspace.switcher.searchPlaceholder",
+  "workspace.switcher.empty",
+  "workspace.switcher.close",
+  "workspace.switcher.roles.owner",
+  "workspace.switcher.roles.editor",
+  "workspace.switcher.roles.viewer",
+  "priority.levels.urgent",
+  "priority.levels.high",
+  "priority.levels.normal",
+  "priority.levels.low",
+  "priority.consequences.urgent",
+  "priority.consequences.high",
+  "priority.consequences.normal",
+  "priority.consequences.low",
+  "priority.menuLabel",
+  "priority.chipLabel",
+  "work.filter.all",
+  "work.filter.label",
 ]
 
 const read = (resource: unknown, path: string): unknown =>
@@ -216,6 +243,14 @@ describe("i18n resources", () => {
   it.each(locales)("retires the matrix keys in %s", (locale, resource) => {
     const present = RETIRED_KEYS.filter((key) => read(resource, key) !== undefined)
     expect(present, locale).toEqual([])
+  })
+
+  it.each(locales)("carries the design foundation keys in %s", (locale, resource) => {
+    const missing = DESIGN_FOUNDATION_KEYS.filter((key) => {
+      const value = read(resource, key)
+      return typeof value !== "string" || value.trim() === ""
+    })
+    expect(missing, locale).toEqual([])
   })
 
   it("carries the front-office keys in en", () => {

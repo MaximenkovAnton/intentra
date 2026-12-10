@@ -4,6 +4,7 @@ import { Logo } from "../../ui/brand"
 import { PlusIcon } from "../../ui/icons"
 import { Tooltip } from "../../ui/primitives"
 import { NAV_SECTIONS, visibleSections } from "./navigation"
+import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
 type RailProps = {
   onNewIntent: () => void
@@ -15,9 +16,19 @@ export const Rail = ({ onNewIntent, isAdmin }: RailProps) => {
 
   return (
     <nav className="p-shell__rail" aria-label={t("nav.primary")}>
-      <Link className="p-shell__rail-brand" to="/overview" aria-label={t("app.name")}>
+      <Link className="p-shell__rail-brand" to="/work" aria-label={t("app.name")}>
         <Logo />
       </Link>
+      <Tooltip content={t("shell.newIntent")}>
+        <button
+          type="button"
+          className="p-shell__rail-action"
+          aria-label={t("shell.newIntent")}
+          onClick={onNewIntent}
+        >
+          <PlusIcon />
+        </button>
+      </Tooltip>
       <ul className="p-rail-nav">
         {visibleSections(NAV_SECTIONS, isAdmin).map((section) => (
           <li key={section.to}>
@@ -34,16 +45,7 @@ export const Rail = ({ onNewIntent, isAdmin }: RailProps) => {
           </li>
         ))}
       </ul>
-      <Tooltip content={t("shell.newIntent")}>
-        <button
-          type="button"
-          className="p-shell__rail-action"
-          aria-label={t("shell.newIntent")}
-          onClick={onNewIntent}
-        >
-          <PlusIcon />
-        </button>
-      </Tooltip>
+      <WorkspaceSwitcherHost />
     </nav>
   )
 }

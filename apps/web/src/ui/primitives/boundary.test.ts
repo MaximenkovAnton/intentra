@@ -34,7 +34,7 @@ const forbiddenSpecifier = (specifier: string): boolean => {
   if (specifier === "@tanstack/react-router" || specifier.startsWith("@tanstack/react-router/")) {
     return true
   }
-  return ["api", "pages", "router", "i18n"].some((segment) =>
+  return ["api", "components", "pages", "router", "i18n"].some((segment) =>
     new RegExp(`(^|/)${segment}(/|$)`).test(specifier),
   )
 }
@@ -80,6 +80,19 @@ describe("keeps Radix inside primitives and data out of them", () => {
     const typeOnlyReExport = `export type { StageKindValue } from "../../api/types"`
     expect(valueImportSpecifiers(typeOnlyReExport).filter(forbiddenSpecifier)).toEqual([])
     expect(typeImportSpecifiers(typeOnlyReExport)).toEqual(["../../api/types"])
+  })
+
+  it("keeps app components out of the primitive imports", () => {
+    expect(forbiddenSpecifier("../../components/shell/WorkspaceSwitcher")).toBe(true)
+    expect(forbiddenSpecifier("../../components/intent/IntentRow")).toBe(true)
+    expect(forbiddenSpecifier("../icons/icons")).toBe(false)
+    const offenders = primitiveFiles.flatMap((file) => {
+      const source = read(file)
+      return [...valueImportSpecifiers(source), ...typeImportSpecifiers(source)]
+        .filter((specifier) => /(^|\/)components(\/|$)/.test(specifier))
+        .map((specifier) => `${file}: ${specifier}`)
+    })
+    expect(offenders).toEqual([])
   })
 
   it("keeps user-facing strings out of primitive source", () => {

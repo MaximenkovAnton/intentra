@@ -2,11 +2,11 @@ import { Outlet, useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import type { MouseEvent, ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import type { NotificationArrival } from "../../api/events"
 import { useShellEvents } from "../../api/events"
 import { useLogout } from "../../api/queries"
 import { useMeContext } from "../../api/readModels"
 import { revokeChannelPush } from "../../channels/push"
+import { useVisualViewport } from "../../hooks/useVisualViewport"
 import { PwaUpdateToast } from "../pwa/PwaUpdateToast"
 import { readCache } from "../../pwa/readCache"
 import { clearRuntimeCaches } from "../../pwa/runtime"
@@ -15,8 +15,6 @@ import { BottomBar } from "./BottomBar"
 import { CommandPalette } from "./CommandPalette"
 import { LiveRegions } from "./LiveRegions"
 import { MoreSheet } from "./MoreSheet"
-import { NotificationToasts } from "./NotificationToasts"
-import type { NotificationArrivalEntry } from "./NotificationToasts"
 import { Rail } from "./Rail"
 import { ShellStreamProvider } from "./ShellStreamContext"
 import { Sidebar } from "./Sidebar"
@@ -52,17 +50,10 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
-  const [arrivals, setArrivals] = useState<NotificationArrivalEntry[]>([])
   const paletteTriggerRef = useRef<HTMLButtonElement>(null)
-  const arrivalKey = useRef(0)
 
-  const handleNotification = (notification: NotificationArrival) => {
-    arrivalKey.current += 1
-    const entry: NotificationArrivalEntry = { key: arrivalKey.current, arrival: notification }
-    setArrivals((current) => [...current, entry].slice(-20))
-  }
-
-  const streamStatus = useShellEvents(handleNotification)
+  useVisualViewport()
+  const streamStatus = useShellEvents()
 
   const isAdmin = context.data?.user.isAdmin === true
   const projects = context.data?.projects ?? []
@@ -160,7 +151,6 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
         </main>
         <BottomBar onOpenMore={() => setMoreOpen(true)} />
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} isAdmin={isAdmin} />
-        <NotificationToasts arrivals={arrivals} />
         <PwaUpdateToast />
         <MoreSheet
           open={moreOpen}

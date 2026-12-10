@@ -104,6 +104,7 @@ describe("capability map", () => {
 
     expect(rows).toHaveLength(12)
     expect(rows.map((row) => row.id)).toEqual([...CAPABILITY_IDS])
+    expect(read(indexPath)).toContain("| 12 |")
 
     for (const row of rows) {
       const filePath = `docs/capabilities/${row.file}`
@@ -172,6 +173,13 @@ describe("capability map", () => {
 
     const shellTests = read("docs/capabilities/web-app-shell.md")
     expect(shellTests).toContain("apps/web/e2e/pulse-shell.spec.ts")
+    expect(shellTests).toContain("WorkspaceSwitcherHost.tsx")
+    expect(shellTests).toContain("apps/web/src/ui/primitives/WorkspaceSwitcher.tsx")
+    expect(shellTests).toContain("useVisualViewport.ts")
+    expect(shellTests).not.toContain("NotificationToasts")
+
+    const pwaMarkdown = read("docs/capabilities/web-pwa.md")
+    expect(pwaMarkdown).toContain("start_url=/work")
 
     const designSystem = rows.find((row) => row.id === "web-design-system")
     expect(designSystem?.status).toBe("status: delivered")
@@ -207,6 +215,41 @@ describe("capability map", () => {
       expect(delivered, `web-design-system.md must record the ${slot} slot`).toContain(slot)
     }
     expect(delivered).toContain("apps/web/src/components/intent/IntentRow.test.tsx")
+
+    for (const path of [
+      "apps/web/src/ui/primitives/PriorityIcon.tsx",
+      "apps/web/src/ui/primitives/PriorityChip.tsx",
+      "apps/web/src/ui/primitives/PriorityMenu.tsx",
+      "apps/web/src/ui/primitives/Segmented.tsx",
+      "apps/web/src/ui/primitives/Panel.tsx",
+      "apps/web/src/ui/primitives/Combobox.tsx",
+      "apps/web/src/ui/primitives/InlineEdit.tsx",
+      "apps/web/src/ui/primitives/ProjectChip.tsx",
+      "apps/web/src/ui/primitives/ProjectFilter.tsx",
+      "apps/web/src/ui/primitives/BackRow.tsx",
+      "apps/web/src/ui/primitives/StickyAction.tsx",
+      "apps/web/src/ui/primitives/useFocusReturn.ts",
+      "apps/web/src/ui/primitives/WorkspaceSwitcher.tsx",
+      "apps/web/src/components/shell/WorkspaceSwitcherHost.tsx",
+      "apps/web/src/hooks/useVisualViewport.ts",
+      "apps/web/e2e/pulse-layout.spec.ts",
+    ]) {
+      expect(delivered, `web-design-system.md must name ${path}`).toContain(path)
+      expect(existsInRepo(path), `${path} must exist for web-design-system.md`).toBe(true)
+    }
+    for (const path of [
+      "apps/web/src/components/shell/WorkspaceSwitcherHost.test.tsx",
+      "apps/web/src/hooks/useVisualViewport.test.ts",
+    ]) {
+      expect(delivered, `web-design-system.md must name the test ${path}`).toContain(path)
+      expect(existsInRepo(path), `${path} must exist for web-design-system.md`).toBe(true)
+    }
+    expect(delivered).toContain("41-entry")
+    expect(delivered).toContain("43")
+    expect(delivered).toContain("apps/web/src/ui/primitives/WorkspaceSwitcher.tsx")
+    expect(delivered).toContain("apps/web/src/components/shell/WorkspaceSwitcherHost.tsx")
+    expect(delivered).not.toContain("2026-12-10-design-foundation-and-shell.md")
+    expect(delivered).toContain("2026-12-10-light-palette-and-token-inventory.md")
 
     const workspaceSurface = read("docs/capabilities/web-intent-workspace.md")
     for (const path of [
@@ -258,7 +301,6 @@ describe("capability map", () => {
       "apps/web/src/pages/NotificationsPage.tsx",
       "apps/web/src/components/shell/NotificationBell.tsx",
       "apps/web/src/components/shell/NotificationRow.tsx",
-      "apps/web/src/components/shell/NotificationToasts.tsx",
       "apps/api/src/routes/notifications.ts",
       "apps/api/src/read-models/notifications.ts",
       "apps/api/src/notifications/service.ts",
@@ -271,9 +313,12 @@ describe("capability map", () => {
     ]) {
       expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
     }
+    expect(markdown).not.toContain("NotificationToasts")
+    expect(markdown).not.toContain("arrival toast")
 
     const shell = read("docs/capabilities/web-app-shell.md")
     expect(shell).not.toContain("There is no bell")
+    expect(shell).not.toContain("NotificationToasts")
 
     const runners = read("docs/capabilities/web-runners.md")
     expect(runners).toContain("/runners?runner=")
