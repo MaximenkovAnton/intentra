@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type {
   ActiveJobRef,
   AdapterDescriptor,
@@ -105,22 +105,25 @@ export async function runnerDetail(
     .limit(1);
   if (!row) return { kind: 'not-found' };
   const runner = row.runner;
-  const visibleRows =
+  const bindingRows =
     allowedProjectIds.length === 0
       ? []
       : await db
-          .select({ projectId: projects.id, key: projects.key, createdAt: projects.createdAt })
+          .select({ projectId: projects.id, key: projects.key, staleAt: projectRunners.staleAt })
           .from(projectRunners)
           .innerJoin(projects, eq(projectRunners.projectId, projects.id))
           .where(
             and(
               eq(projectRunners.runnerId, runnerId),
               inArray(projectRunners.projectId, allowedProjectIds),
+              isNull(projects.archivedAt),
             ),
           )
           .orderBy(asc(projects.key));
-  if (visibleRows.length === 0 && runner.ownerUserId !== ownerUserId) return { kind: 'forbidden' };
-  const visibleProjectIds = visibleRows.map((row) => row.projectId);
+  if (bindingRows.length === 0 && runner.ownerUserId !== ownerUserId) return { kind: 'forbidden' };
+  const activeRows = bindingRows.filter((binding) => binding.staleAt === null);
+  const staleRows = bindingRows.filter((binding) => binding.staleAt !== null);
+  const visibleProjectIds = activeRows.map((binding) => binding.projectId);
   const jobRows =
     visibleProjectIds.length === 0
       ? []
@@ -147,7 +150,8 @@ export async function runnerDetail(
     detail: {
       runner: toRunnerDto(runner, view),
       ownerName: row.ownerName,
-      projectKeys: visibleRows.map((row) => row.key),
+      projectKeys: activeRows.map((binding) => binding.key),
+      staleProjectKeys: staleRows.map((binding) => binding.key),
       activeJob: activeJobRef(selection.activeJob),
       lastJob: activeJobRef(selection.lastJob),
       heartbeat: {
@@ -188,6 +192,7 @@ type RunnerSummaryRow = {
   readonly update_reason: string | null;
   readonly update_created_at: string | Date | null;
   readonly project_keys: string[];
+  readonly stale_project_keys: string[];
   readonly job_id: string | null;
   readonly job_intent_id: string | null;
   readonly job_status: JobStatus | null;
@@ -229,6 +234,7 @@ const runnerSummaryOf = (row: RunnerSummaryRow, update: RunnerUpdate): RunnerSum
           createdAt: isoOrNull(row.update_created_at) ?? '',
         },
   projectKeys: row.project_keys,
+  staleProjectKeys: row.stale_project_keys,
   activeJob:
     row.job_id === null ||
     row.job_intent_id === null ||
@@ -264,7 +270,8 @@ const runnerSummaryRows = async (
       r.memory_used_bytes::double precision as memory_used_bytes,
       r.memory_total_bytes::double precision as memory_total_bytes,
       r.status, r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
-      array_agg(distinct p.key order by p.key) as project_keys,
+      coalesce(array_agg(distinct p.key order by p.key) filter (where pr.stale_at is null), '{}'::text[]) as project_keys,
+      coalesce(array_agg(distinct p.key order by p.key) filter (where pr.stale_at is not null), '{}'::text[]) as stale_project_keys,
       j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,
       j.started_at as job_started_at, j.intent_title as job_intent_title, j.stage_kind as job_stage_kind,
       u.from_version as update_from_version, u.to_version as update_to_version,
@@ -357,6 +364,7 @@ const globalRunnerRows = async (
       r.memory_total_bytes::double precision as memory_total_bytes,
       r.status, r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
       coalesce(vk.project_keys, '{}'::text[]) as project_keys,
+      coalesce(vk.stale_project_keys, '{}'::text[]) as stale_project_keys,
       j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,
       j.started_at as job_started_at, j.intent_title as job_intent_title, j.stage_kind as job_stage_kind,
       u.from_version as update_from_version, u.to_version as update_to_version,
@@ -365,7 +373,9 @@ const globalRunnerRows = async (
     from runners r
     join users owner_user on owner_user.id = r.owner_user_id
     left join lateral (
-      select array_agg(distinct p.key order by p.key) as project_keys
+      select
+        coalesce(array_agg(distinct p.key order by p.key) filter (where pr.stale_at is null), '{}'::text[]) as project_keys,
+        coalesce(array_agg(distinct p.key order by p.key) filter (where pr.stale_at is not null), '{}'::text[]) as stale_project_keys
       from project_runners pr
       join projects p on p.id = pr.project_id
       where pr.runner_id = r.id

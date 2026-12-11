@@ -28,6 +28,7 @@ const INTENT_ID = '00000000-0000-4000-8000-000000000003';
 const RUNNER_ID = '00000000-0000-4000-8000-000000000004';
 const JOB_ID = '00000000-0000-4000-8000-000000000005';
 const STAGE_ID = '00000000-0000-4000-8000-000000000006';
+const WORKSPACE_ID = '00000000-0000-4000-8000-000000000007';
 const ESCALATION_ID = '00000000-0000-4000-8000-000000000007';
 const SPEC_ID = '00000000-0000-4000-8000-000000000008';
 const CREATED_AT = '2026-11-27T22:30:00.000Z';
@@ -75,7 +76,10 @@ const activeJob = {
 
 const intentSummary = {
   id: INTENT_ID,
+  workspaceId: WORKSPACE_ID,
+  workspaceKey: 'default',
   project: projectRef,
+  projects: [projectRef],
   title: 'Alpha rollout',
   status: 'awaiting_acceptance',
   priority: 'high',
@@ -121,6 +125,7 @@ const runnerSummary = {
   ...runner,
   ownerName: 'Anton',
   projectKeys: ['alpha'],
+  staleProjectKeys: [],
   activeJob,
 };
 
@@ -166,7 +171,10 @@ const today = {
 
 const intent = {
   id: INTENT_ID,
+  workspaceId: WORKSPACE_ID,
+  workspaceKey: 'default',
   projectId: PROJECT_ID,
+  projects: [projectRef],
   title: 'Alpha rollout',
   statement: 'Roll out alpha',
   status: 'awaiting_acceptance',
@@ -191,7 +199,10 @@ const stage = {
 
 const intentOverview = {
   intent,
+  workspaceId: WORKSPACE_ID,
+  workspaceKey: 'default',
   project: projectRef,
+  projects: [projectRef],
   stages: [stage],
   activeJob,
   lastEvent: {
@@ -208,6 +219,7 @@ const runnerDetail = {
   runner,
   ownerName: 'Anton',
   projectKeys: ['alpha'],
+  staleProjectKeys: [],
   activeJob,
   lastJob: null,
   heartbeat: { lastSeenAt: '2026-11-27T22:29:57.000Z', ageMs: 3000 },
@@ -235,6 +247,8 @@ const specVersions = {
 const searchHit = {
   id: PROJECT_ID,
   kind: 'project',
+  workspaceId: WORKSPACE_ID,
+  projectKeys: ['alpha'],
   title: 'Alpha',
   subtitle: null,
   projectKey: 'alpha',

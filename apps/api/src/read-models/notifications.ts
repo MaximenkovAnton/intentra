@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type {
   NotificationItem,
   NotificationKind,
@@ -9,7 +10,9 @@ import type {
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
+import { intentProjectKeys } from '../intents/scope.js';
 import {
+  intents,
   notificationPreferences,
   notifications,
   projectMembers,
@@ -45,25 +48,39 @@ const visibility = (
 
 const unreadOnly = (): SQL => and(isNull(notifications.readAt), isNull(notifications.resolvedAt)) as SQL;
 
+interface NotificationItemRow {
+  readonly notification: NotificationRow;
+  readonly projectKey: string | null;
+  readonly projectName: string | null;
+  readonly intentWorkspaceId: string | null;
+  readonly anchorWorkspaceId: string | null;
+}
+
 const itemOf = (
-  row: NotificationRow,
-  projectKey: string | null,
-  projectName: string | null,
-): NotificationItem => ({
-  id: row.id,
-  kind: row.kind,
-  status: statusOf(row),
-  title: row.title,
-  project:
-    row.projectId === null || projectKey === null || projectName === null
-      ? null
-      : { key: projectKey, name: projectName },
-  intentId: row.intentId,
-  runnerId: row.runnerId,
-  createdAt: row.createdAt.toISOString(),
-  readAt: row.readAt === null ? null : row.readAt.toISOString(),
-  resolvedAt: row.resolvedAt === null ? null : row.resolvedAt.toISOString(),
-});
+  row: NotificationItemRow,
+  scopeKeys: ReadonlyMap<string, readonly string[]>,
+): NotificationItem => {
+  const { notification } = row;
+  const intentId = notification.intentId;
+  return {
+    id: notification.id,
+    kind: notification.kind,
+    status: statusOf(notification),
+    title: notification.title,
+    workspaceId:
+      intentId === null ? null : (row.intentWorkspaceId ?? row.anchorWorkspaceId),
+    project:
+      notification.projectId === null || row.projectKey === null || row.projectName === null
+        ? null
+        : { key: row.projectKey, name: row.projectName },
+    projectKeys: intentId === null ? [] : [...(scopeKeys.get(intentId) ?? [])],
+    intentId,
+    runnerId: notification.runnerId,
+    createdAt: notification.createdAt.toISOString(),
+    readAt: notification.readAt === null ? null : notification.readAt.toISOString(),
+    resolvedAt: notification.resolvedAt === null ? null : notification.resolvedAt.toISOString(),
+  };
+};
 
 async function countUnreadRows(db: Database, predicate: SQL): Promise<number> {
   const rows = await db
@@ -132,20 +149,29 @@ export async function listNotifications(
           desc(notifications.id),
         ]
       : [desc(notifications.createdAt), desc(notifications.id)];
+  const anchorProjects = alias(projects, 'anchor_projects');
   const rows = await db
     .select({
       notification: notifications,
       projectKey: projects.key,
       projectName: projects.name,
+      intentWorkspaceId: intents.workspaceId,
+      anchorWorkspaceId: anchorProjects.workspaceId,
       cursorAt: createdAtText(notifications.createdAt),
     })
     .from(notifications)
     .leftJoin(projects, eq(notifications.projectId, projects.id))
+    .leftJoin(intents, eq(notifications.intentId, intents.id))
+    .leftJoin(anchorProjects, eq(intents.projectId, anchorProjects.id))
     .where(and(...conditions))
     .orderBy(...order)
     .limit(filter.query.limit + 1);
   const { page, nextCursor } = pageOf(rows, filter.query.limit, (row) =>
     encodeCursor({ createdAt: row.cursorAt, id: row.notification.id }),
+  );
+  const scopeKeys = await intentProjectKeys(
+    db,
+    page.flatMap((row) => (row.notification.intentId === null ? [] : [row.notification.intentId])),
   );
   const unreadCount = await countUnread(
     db,
@@ -154,7 +180,7 @@ export async function listNotifications(
     filter.now,
   );
   return {
-    items: page.map((row) => itemOf(row.notification, row.projectKey, row.projectName)),
+    items: page.map((row) => itemOf(row, scopeKeys)),
     nextCursor: filter.query.sort === 'unread_first' ? null : nextCursor,
     unreadCount,
   };

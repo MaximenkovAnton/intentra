@@ -176,12 +176,12 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
   });
 
   it('lets an owner add and remove members and refuses to remove the last owner', async () => {
-    const { owner, viewer } = await setupProject();
-    const token = await seedSession(harness.db, owner.id);
+    const { owner, viewer, workspace } = await setupProject();
+    const headers = await headersFor(owner.id);
     const list = await harness.app.inject({
       method: 'GET',
       url: '/api/projects/acme/members',
-      headers: authCookie(token),
+      headers,
     });
     expect(list.statusCode).toBe(200);
     expect(list.json<{ items: { role: string }[] }>().items.map((item) => item.role).sort()).toEqual([
@@ -190,25 +190,68 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
       'viewer',
     ]);
 
-    const removeViewer = await harness.app.inject({
+    const before = await harness.db
+      .select()
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.workspaceId, workspace.id));
+    const deprecatedRemove = await harness.app.inject({
       method: 'DELETE',
       url: `/api/projects/acme/members/${viewer.id}`,
-      headers: authCookie(token),
+      headers,
+    });
+    expect(deprecatedRemove.statusCode).toBe(403);
+    expect(deprecatedRemove.json()).toMatchObject({ code: 'FORBIDDEN' });
+    const deprecatedAdd = await harness.app.inject({
+      method: 'POST',
+      url: '/api/projects/acme/members',
+      headers,
+      payload: { email: 'invitee@example.com', role: 'editor' },
+    });
+    expect(deprecatedAdd.statusCode).toBe(403);
+    expect(
+      await harness.db
+        .select()
+        .from(workspaceMembers)
+        .where(eq(workspaceMembers.workspaceId, workspace.id)),
+    ).toEqual(before);
+
+    const promoted = await harness.app.inject({
+      method: 'PATCH',
+      url: `/api/workspaces/acme/members/${viewer.id}`,
+      headers,
+      payload: { role: 'editor' },
+    });
+    expect(promoted.statusCode).toBe(200);
+    expect(promoted.json<{ role: string }>().role).toBe('editor');
+
+    const removeViewer = await harness.app.inject({
+      method: 'DELETE',
+      url: `/api/workspaces/acme/members/${viewer.id}`,
+      headers,
     });
     expect(removeViewer.statusCode).toBe(204);
 
+    const demoteOwner = await harness.app.inject({
+      method: 'PATCH',
+      url: `/api/workspaces/acme/members/${owner.id}`,
+      headers,
+      payload: { role: 'editor' },
+    });
+    expect(demoteOwner.statusCode).toBe(409);
+    expect(demoteOwner.json()).toMatchObject({ code: 'CONFLICT' });
+
     const removeOwner = await harness.app.inject({
       method: 'DELETE',
-      url: `/api/projects/acme/members/${owner.id}`,
-      headers: authCookie(token),
+      url: `/api/workspaces/acme/members/${owner.id}`,
+      headers,
     });
     expect(removeOwner.statusCode).toBe(409);
     expect(removeOwner.json()).toMatchObject({ code: 'CONFLICT' });
 
     const addBack = await harness.app.inject({
       method: 'POST',
-      url: '/api/projects/acme/members',
-      headers: authCookie(token),
+      url: '/api/workspaces/acme/members',
+      headers,
       payload: { email: viewer.email, role: 'editor' },
     });
     expect(addBack.statusCode).toBe(201);
@@ -219,23 +262,23 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
 
     const duplicate = await harness.app.inject({
       method: 'POST',
-      url: '/api/projects/acme/members',
-      headers: authCookie(token),
+      url: '/api/workspaces/acme/members',
+      headers,
       payload: { email: viewer.email, role: 'viewer' },
     });
     expect(duplicate.statusCode).toBe(409);
 
     const unknownEmail = await harness.app.inject({
       method: 'POST',
-      url: '/api/projects/acme/members',
-      headers: authCookie(token),
+      url: '/api/workspaces/acme/members',
+      headers,
       payload: { email: 'nobody@example.com', role: 'viewer' },
     });
     expect(unknownEmail.statusCode).toBe(404);
   });
 
   it('keeps one owner when two owner removals race', async () => {
-    const { owner, workspace, project } = await setupProject();
+    const { owner, workspace } = await setupProject();
     const secondOwner = await seedUser(harness.db, { name: 'Second Owner' });
     await addWorkspaceMember(harness.db, workspace.id, secondOwner.id, 'owner');
     const headers = authCookie(await seedSession(harness.db, owner.id));
@@ -243,10 +286,17 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     const observer = await harness.pool.connect();
     await client.query('begin');
     await client.query('select 1 from workspaces where id = $1 for update', [workspace.id]);
-    await client.query('select 1 from projects where id = $1 for update', [project.id]);
     const removals = Promise.all([
-      harness.app.inject({ method: 'DELETE', url: `/api/projects/acme/members/${owner.id}`, headers }),
-      harness.app.inject({ method: 'DELETE', url: `/api/projects/acme/members/${secondOwner.id}`, headers }),
+      harness.app.inject({
+        method: 'DELETE',
+        url: `/api/workspaces/acme/members/${owner.id}`,
+        headers,
+      }),
+      harness.app.inject({
+        method: 'DELETE',
+        url: `/api/workspaces/acme/members/${secondOwner.id}`,
+        headers,
+      }),
     ]);
     try {
       await waitForLockWaiters(observer, 2);
@@ -273,12 +323,13 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     const headers = authCookie(await seedSession(harness.db, owner.id));
     const removed = await harness.app.inject({
       method: 'DELETE',
-      url: `/api/projects/acme/members/${viewer.id}`,
+      url: `/api/workspaces/acme/members/${viewer.id}`,
       headers,
     });
     expect(removed.statusCode).toBe(204);
     const [row] = await harness.db.select().from(users).where(eq(users.id, viewer.id));
     expect(row?.activeProjectId).toBeNull();
+    expect(row?.activeWorkspaceId).toBeNull();
   });
 
   it("unbinds the removed member's runners from the project", async () => {
@@ -291,7 +342,7 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     const headers = authCookie(await seedSession(harness.db, owner.id));
     const removed = await harness.app.inject({
       method: 'DELETE',
-      url: `/api/projects/acme/members/${viewer.id}`,
+      url: `/api/workspaces/acme/members/${viewer.id}`,
       headers,
     });
     expect(removed.statusCode).toBe(204);
@@ -453,14 +504,31 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     expect(viewerWorkspaceRename.statusCode).toBe(403);
   });
 
-  it('adds a project member as a workspace membership', async () => {
+  it('adds a workspace member and keeps the project write deprecated', async () => {
     const { owner, workspace } = await setupProject();
     const invitee = await seedUser(harness.db, { email: 'invitee@example.com', name: 'Invitee' });
     const headers = await headersFor(owner.id);
 
-    const added = await harness.app.inject({
+    const deprecated = await harness.app.inject({
       method: 'POST',
       url: '/api/projects/acme/members',
+      headers,
+      payload: { email: invitee.email, role: 'editor' },
+    });
+    expect(deprecated.statusCode).toBe(403);
+    expect(deprecated.json()).toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      await harness.db
+        .select()
+        .from(workspaceMembers)
+        .where(
+          and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, invitee.id)),
+        ),
+    ).toHaveLength(0);
+
+    const added = await harness.app.inject({
+      method: 'POST',
+      url: '/api/workspaces/acme/members',
       headers,
       payload: { email: invitee.email, role: 'editor' },
     });
@@ -477,25 +545,25 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
         and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, invitee.id)),
       );
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ role: 'editor', direct: false });
+    expect(rows[0]).toMatchObject({ role: 'editor', direct: true });
 
     const sameRole = await harness.app.inject({
       method: 'POST',
-      url: '/api/projects/acme/members',
+      url: '/api/workspaces/acme/members',
       headers,
       payload: { email: invitee.email, role: 'editor' },
     });
     expect(sameRole.statusCode).toBe(409);
     const lowerRole = await harness.app.inject({
       method: 'POST',
-      url: '/api/projects/acme/members',
+      url: '/api/workspaces/acme/members',
       headers,
       payload: { email: invitee.email, role: 'viewer' },
     });
     expect(lowerRole.statusCode).toBe(409);
     const raised = await harness.app.inject({
       method: 'POST',
-      url: '/api/projects/acme/members',
+      url: '/api/workspaces/acme/members',
       headers,
       payload: { email: invitee.email, role: 'owner' },
     });
@@ -513,7 +581,7 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
 
     const removed = await harness.app.inject({
       method: 'DELETE',
-      url: `/api/projects/acme/members/${viewer.id}`,
+      url: `/api/workspaces/acme/members/${viewer.id}`,
       headers,
     });
     expect(removed.statusCode).toBe(204);
@@ -529,7 +597,7 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     expect(row?.activeWorkspaceId).toBeNull();
   });
 
-  it('refuses to remove a workspace member from a multi-project workspace', async () => {
+  it('removes a workspace member from a multi-project workspace', async () => {
     const { owner, workspace } = await setupProject();
     await seedProjectInWorkspace(harness.db, workspace.id, owner.id, 'beta', 'Beta');
     const member = await seedUser(harness.db, { name: 'Member' });
@@ -538,22 +606,28 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
 
     const removed = await harness.app.inject({
       method: 'DELETE',
-      url: `/api/projects/acme/members/${member.id}`,
+      url: `/api/workspaces/acme/members/${member.id}`,
       headers,
     });
-    expect(removed.statusCode).toBe(409);
-    expect(removed.json()).toMatchObject({ code: 'CONFLICT' });
+    expect(removed.statusCode).toBe(204);
 
-    const rows = await harness.db
-      .select()
-      .from(workspaceMembers)
-      .where(
-        and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, member.id)),
-      );
-    expect(rows).toHaveLength(1);
+    expect(
+      await harness.db
+        .select()
+        .from(workspaceMembers)
+        .where(
+          and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, member.id)),
+        ),
+    ).toHaveLength(0);
+    expect(
+      await harness.db
+        .select()
+        .from(workspaceMembers)
+        .where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.role, 'owner'))),
+    ).toHaveLength(1);
   });
 
-  it('refuses to remove a directly invited workspace member', async () => {
+  it('removes a directly invited workspace member', async () => {
     const { owner, workspace } = await setupProject();
     const member = await seedUser(harness.db, { name: 'Direct Member' });
     await addWorkspaceMember(harness.db, workspace.id, member.id, 'viewer', true);
@@ -561,10 +635,17 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
 
     const removed = await harness.app.inject({
       method: 'DELETE',
-      url: `/api/projects/acme/members/${member.id}`,
+      url: `/api/workspaces/acme/members/${member.id}`,
       headers,
     });
-    expect(removed.statusCode).toBe(409);
-    expect(removed.json()).toMatchObject({ code: 'CONFLICT' });
+    expect(removed.statusCode).toBe(204);
+    expect(
+      await harness.db
+        .select()
+        .from(workspaceMembers)
+        .where(
+          and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, member.id)),
+        ),
+    ).toHaveLength(0);
   });
 });

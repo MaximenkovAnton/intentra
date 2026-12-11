@@ -204,7 +204,11 @@ export const OverviewPage = () => {
                     }
                   >
                     <p className="p-screen__meta">
-                      {t("overview.awaiting")} · {intent.project.name}
+                      {t("overview.awaiting")} ·{" "}
+                      {intent.project?.name ??
+                        (intent.projects.length === 0
+                          ? t("overview.noProjects")
+                          : intent.projects.map((project) => project.key).join(", "))}
                     </p>
                   </Card>
                 ))}

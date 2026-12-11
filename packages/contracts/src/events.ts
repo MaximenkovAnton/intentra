@@ -20,6 +20,7 @@ export const SseEventSchema = z.object({
   id: z.string().min(1),
   type: EventTypeSchema,
   projectId: IdSchema.nullable(),
+  workspaceId: IdSchema.nullable(),
   recipientUserId: IdSchema.optional(),
   at: IsoDateSchema,
   data: z.record(z.string(), z.unknown()).optional(),

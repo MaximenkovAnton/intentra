@@ -83,8 +83,17 @@ export function registerReadModelRoutes(app: FastifyInstance, deps: AppDeps, gua
       },
     },
     async (request) => {
-      const allowed = await guards.allowedProjectIds(currentUser(request));
-      return search(deps.db, allowed, request.query.q, request.query.limit);
+      const user = currentUser(request);
+      const [allowedProjectIds, allowedWorkspaceIds] = await Promise.all([
+        guards.allowedProjectIds(user),
+        guards.allowedWorkspaceIds(user),
+      ]);
+      return search(
+        deps.db,
+        { projectIds: allowedProjectIds, workspaceIds: allowedWorkspaceIds },
+        request.query.q,
+        request.query.limit,
+      );
     },
   );
 }

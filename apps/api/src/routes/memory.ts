@@ -22,6 +22,7 @@ import {
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
 import { currentIntent, currentProject } from '../auth/rbac.js';
+import { intentScope } from '../intents/scope.js';
 import { HttpError } from '../errors.js';
 import { postgresGraphSnapshot, toMemoryGraphEdge, toMemoryGraphNode } from '../memory/graph.js';
 import { MemoryUnavailableError } from '../memory/types.js';
@@ -175,10 +176,18 @@ export function registerMemoryRoutes(app: FastifyInstance, deps: AppDeps, guards
     },
     async (request) => {
       const intent = currentIntent(request);
-      const project = currentProject(request);
+      const scope = await intentScope(deps.db, intent);
+      const projectKey = scope.projects[0]?.key;
+      const project = request.project;
       const [claims, decisions] = await Promise.all([
-        deps.memory.claims.list(project.id, { intentId: intent.id, limit: 20 }),
-        recentDecisions(deps.db, { projectId: project.id, intentId: intent.id }),
+        project === null || project === undefined || projectKey === undefined
+          ? Promise.resolve([])
+          : deps.memory.claims.list(project.id, { intentId: intent.id, limit: 20 }),
+        recentDecisions(deps.db, {
+          workspaceId: scope.workspaceId,
+          projectId: intent.projectId,
+          intentId: intent.id,
+        }),
       ]);
       return { claims: [...claims], decisions: [...decisions] };
     },

@@ -1,11 +1,13 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './common.js';
+import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 import { DecisionSchema } from './decision.js';
 import {
   AnswerChoiceSchema,
   EscalationSchema,
   exactlyOneAnswer,
 } from './escalation.js';
+import { ProjectRefSchema } from './project.js';
+import { WorkspaceKeySchema } from './workspace.js';
 import { WorkflowIdSchema } from './workflow.js';
 
 export const IntentStatusSchema = z.enum([
@@ -36,7 +38,10 @@ export const INTENT_PRIORITY_RANK = {
 
 export const IntentSchema = z.object({
   id: IdSchema,
-  projectId: IdSchema,
+  workspaceId: IdSchema,
+  workspaceKey: WorkspaceKeySchema,
+  projectId: IdSchema.nullable(),
+  projects: z.array(ProjectRefSchema),
   title: z.string(),
   statement: z.string(),
   status: IntentStatusSchema,
@@ -61,6 +66,7 @@ export const CreateIntentInputSchema = z.object({
   title: z.string().min(1).max(200),
   statement: z.string().min(1).max(20_000),
   priority: IntentPrioritySchema.default('normal'),
+  projectKeys: z.array(ProjectKeySchema).optional(),
 });
 export type CreateIntentInput = z.infer<typeof CreateIntentInputSchema>;
 

@@ -1,30 +1,15 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import {
-  AddMemberInputSchema,
-  ApiErrorSchema,
-  MemberListSchema,
-  MemberSchema,
-} from '@intentra/contracts';
+import { and, desc, eq } from 'drizzle-orm';
+import { AddMemberInputSchema, ApiErrorSchema, MemberListSchema } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
-import { currentProject, currentUser } from '../auth/rbac.js';
-import { HttpError, isPgUniqueViolation } from '../errors.js';
+import { currentProject } from '../auth/rbac.js';
+import { HttpError } from '../errors.js';
 import { toMemberDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
-import {
-  projectMembers,
-  projectRunners,
-  projects,
-  runners,
-  users,
-  workspaceMembers,
-  workspaces,
-} from '../db/schema.js';
-import { recordAudit } from '../services/audit.js';
-import { upsertWorkspaceMember } from '../services/workspace-members.js';
+import { projectMembers, users } from '../db/schema.js';
 
 export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
@@ -78,54 +63,11 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards
       schema: {
         params: z.object({ key: z.string() }),
         body: AddMemberInputSchema,
-        response: {
-          201: MemberSchema,
-          400: ApiErrorSchema,
-          403: ApiErrorSchema,
-          404: ApiErrorSchema,
-          409: ApiErrorSchema,
-        },
+        response: { 400: ApiErrorSchema, 403: ApiErrorSchema, 404: ApiErrorSchema },
       },
     },
-    async (request, reply) => {
-      const actor = currentUser(request);
-      const project = currentProject(request);
-      const [target] = await deps.db
-        .select()
-        .from(users)
-        .where(eq(users.email, request.body.email))
-        .limit(1);
-      if (!target) throw new HttpError('NOT_FOUND', 'User has not signed in yet');
-      try {
-        const result = await deps.db.transaction(async (tx) => {
-          await tx
-            .select({ id: workspaces.id })
-            .from(workspaces)
-            .where(eq(workspaces.id, project.workspaceId))
-            .for('update');
-          return upsertWorkspaceMember(tx, {
-            workspaceId: project.workspaceId,
-            userId: target.id,
-            role: request.body.role,
-            direct: false,
-          });
-        });
-        if (result.kind === 'conflict') {
-          throw new HttpError('CONFLICT', 'User already has this role or a higher role');
-        }
-        await recordAudit(deps.db, {
-          actorKind: 'user',
-          actorId: actor.id,
-          action: 'member.add',
-          target: project.key,
-          meta: { userId: target.id, role: request.body.role },
-        });
-        reply.status(201);
-        return toMemberDto(result.member, target);
-      } catch (error: unknown) {
-        if (isPgUniqueViolation(error)) throw new HttpError('CONFLICT', 'User is already a member');
-        throw error;
-      }
+    async () => {
+      throw new HttpError('FORBIDDEN', 'Forbidden');
     },
   );
 
@@ -135,85 +77,11 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards
       preHandler: [guards.requireUser, guards.projectAccess('owner')],
       schema: {
         params: z.object({ key: z.string(), userId: z.string().uuid() }),
-        response: { 204: z.void(), 403: ApiErrorSchema, 404: ApiErrorSchema, 409: ApiErrorSchema },
+        response: { 403: ApiErrorSchema, 404: ApiErrorSchema },
       },
     },
-    async (request, reply) => {
-      const actor = currentUser(request);
-      const project = currentProject(request);
-      const removed = await deps.db.transaction(async (tx) => {
-        const [workspace] = await tx
-          .select()
-          .from(workspaces)
-          .where(eq(workspaces.id, project.workspaceId))
-          .for('update');
-        if (!workspace) throw new HttpError('NOT_FOUND', 'Workspace not found');
-        const [member] = await tx
-          .select()
-          .from(workspaceMembers)
-          .where(
-            and(
-              eq(workspaceMembers.workspaceId, workspace.id),
-              eq(workspaceMembers.userId, request.params.userId),
-            ),
-          )
-          .limit(1);
-        if (!member) throw new HttpError('NOT_FOUND', 'Member not found');
-        const owners = await tx
-          .select({ userId: workspaceMembers.userId })
-          .from(workspaceMembers)
-          .where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.role, 'owner')));
-        if (member.role === 'owner' && owners.length <= 1) {
-          throw new HttpError('CONFLICT', 'Cannot remove the last workspace owner');
-        }
-        if (member.direct) {
-          throw new HttpError('CONFLICT', 'Access is workspace-level; remove the member in the workspace settings');
-        }
-        const [projectCount] = await tx
-          .select({ value: sql<number>`count(*)::int` })
-          .from(projects)
-          .where(and(eq(projects.workspaceId, workspace.id), isNull(projects.archivedAt)));
-        if ((projectCount?.value ?? 0) > 1) {
-          throw new HttpError('CONFLICT', 'Access is workspace-level; remove the member in the workspace settings');
-        }
-        await tx
-          .delete(workspaceMembers)
-          .where(
-            and(
-              eq(workspaceMembers.workspaceId, workspace.id),
-              eq(workspaceMembers.userId, request.params.userId),
-            ),
-          );
-        await tx
-          .update(users)
-          .set({ activeProjectId: null })
-          .where(and(eq(users.id, request.params.userId), eq(users.activeProjectId, project.id)));
-        await tx
-          .update(users)
-          .set({ activeWorkspaceId: null })
-          .where(and(eq(users.id, request.params.userId), eq(users.activeWorkspaceId, workspace.id)));
-        await tx.delete(projectRunners).where(
-          and(
-            eq(projectRunners.projectId, project.id),
-            inArray(
-              projectRunners.runnerId,
-              tx
-                .select({ id: runners.id })
-                .from(runners)
-                .where(eq(runners.ownerUserId, request.params.userId)),
-            ),
-          ),
-        );
-        return member;
-      });
-      await recordAudit(deps.db, {
-        actorKind: 'user',
-        actorId: actor.id,
-        action: 'member.remove',
-        target: project.key,
-        meta: { userId: request.params.userId, role: removed.role },
-      });
-      return reply.status(204).send();
+    async () => {
+      throw new HttpError('FORBIDDEN', 'Forbidden');
     },
   );
 }

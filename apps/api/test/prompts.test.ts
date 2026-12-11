@@ -102,6 +102,39 @@ describe('prompt templates', () => {
     expect(prompt).toMatchSnapshot();
   });
 
+  it('renders the scope question first', () => {
+    const workspaceProjects = [
+      { key: 'core', name: 'Core' },
+      { key: 'api', name: 'API' },
+    ];
+    const prompt = frontOfficePrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(prompt).toContain('## Workspace projects');
+    expect(prompt).toContain('- core (Core)');
+    expect(prompt).toContain('- api (API)');
+    expect(prompt).toContain('Какие проекты затронуть?');
+    expect(prompt.indexOf('## Workspace projects')).toBeLessThan(prompt.indexOf('## Conversation'));
+
+    const discussion = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [{ role: 'user', body: 'Which projects should this touch?' }],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(discussion).toContain('## Workspace projects');
+    expect(discussion).toContain('- core (Core)');
+    expect(discussion).toContain('Какие проекты затронуть?');
+    expect(discussion.indexOf('## Workspace projects')).toBeLessThan(
+      discussion.indexOf('## Conversation'),
+    );
+  });
+
   it('renders a discussion prompt that answers the chat and submits no card', () => {
     const prompt = discussionPrompt({
       title: 'Intent-driven flow',

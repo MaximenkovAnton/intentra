@@ -22,6 +22,7 @@ import {
   type OrchestratorDeps,
 } from './jobs.js';
 import { createRunnerHub, type RunnerConnectionView, type RunnerHub } from './hub.js';
+import { activeBindingProjectIds } from './bindings.js';
 import { handleRunnerMessage } from './ingest.js';
 import {
   acceptBlockedSpec,
@@ -103,7 +104,8 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     if (session.adapters.size === 0) return false;
     if (session.activeJobs.length >= session.capacity) return false;
     const now = deps.now();
-    const job = await nextQueuedJob(orchestratorDeps, session.projectIds, now);
+    const projectIds = new Set(await activeBindingProjectIds(deps.db, session.runnerId));
+    const job = await nextQueuedJob(orchestratorDeps, projectIds, now);
     if (!job) return false;
     const payload = jobPayloadOf(job);
     const isolation = payload.isolation ?? 'shared';

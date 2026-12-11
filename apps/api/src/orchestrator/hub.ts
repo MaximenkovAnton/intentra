@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
@@ -12,6 +12,7 @@ import {
 import type { AppDeps } from '../deps.js';
 import { findRunnerByToken, tokenFrom } from '../auth/runner-token.js';
 import { projectRunners, runners } from '../db/schema.js';
+import { syncRunnerBindings } from './bindings.js';
 import { notifyRunnerOffline } from '../notifications/service.js';
 import { requeueRunnerJobs } from './jobs.js';
 
@@ -98,7 +99,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     const rows = await deps.db
       .select({ projectId: projectRunners.projectId })
       .from(projectRunners)
-      .where(eq(projectRunners.runnerId, runnerId));
+      .where(and(eq(projectRunners.runnerId, runnerId), isNull(projectRunners.staleAt)));
     return new Set(rows.map((row) => row.projectId));
   };
 
@@ -146,6 +147,21 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
         version: runner.version,
       });
     }
+    const previous = new Set(connection.projectIds);
+    const sync = await syncRunnerBindings(deps.db, {
+      runnerId: connection.runnerId,
+      declaredKeys: message.workspaces,
+      now: deps.now(),
+    });
+    const current = await loadBindings(connection.runnerId);
+    connection.projectIds.clear();
+    for (const projectId of current) connection.projectIds.add(projectId);
+    deps.logger.info(
+      { runnerId: connection.runnerId, ...sync },
+      'runner bindings synchronized',
+    );
+    publishRunner(previous, { runnerId: connection.runnerId, status: 'online' });
+    publishRunner(connection.projectIds, { runnerId: connection.runnerId, status: 'online' });
     if (handler) await handler.onReady(connection.runnerId);
   };
 

@@ -17,6 +17,11 @@ export const AddMemberInputSchema = z.object({
   email: z.string().email(),
   role: ProjectRoleSchema,
 });
+
+export const UpdateMemberInputSchema = z.object({
+  role: ProjectRoleSchema,
+});
+export type UpdateMemberInput = z.infer<typeof UpdateMemberInputSchema>;
 export type AddMemberInput = z.infer<typeof AddMemberInputSchema>;
 
 export const MemberListSchema = z.object({

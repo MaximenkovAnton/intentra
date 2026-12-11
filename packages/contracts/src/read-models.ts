@@ -10,14 +10,11 @@ import {
 } from './intent.js';
 import { JobStatusSchema, StageKindSchema, StageSchema, StageStatusSchema } from './job.js';
 import { ProjectRoleSchema } from './member.js';
+import { ProjectRefSchema } from './project.js';
 import { RunnerSchema } from './runner.js';
-import { WorkspaceRefSchema } from './workspace.js';
+import { WorkspaceKeySchema, WorkspaceRefSchema } from './workspace.js';
 
-export const ProjectRefSchema = z.object({
-  key: ProjectKeySchema,
-  name: z.string(),
-});
-export type ProjectRef = z.infer<typeof ProjectRefSchema>;
+export { ProjectRefSchema, type ProjectRef } from './project.js';
 
 export const ContextRoleSchema = ProjectRoleSchema;
 export type ContextRole = z.infer<typeof ContextRoleSchema>;
@@ -83,7 +80,10 @@ const FindingsSummarySchema = z.object({
 
 export const IntentSummarySchema = z.object({
   id: IdSchema,
-  project: ProjectRefSchema,
+  workspaceId: IdSchema,
+  workspaceKey: WorkspaceKeySchema,
+  project: ProjectRefSchema.nullable(),
+  projects: z.array(ProjectRefSchema),
   title: z.string(),
   status: IntentStatusSchema,
   priority: IntentPrioritySchema,
@@ -111,6 +111,7 @@ export type IntentSummaryList = z.infer<typeof IntentSummaryListSchema>;
 export const RunnerSummarySchema = RunnerSchema.extend({
   ownerName: z.string(),
   projectKeys: z.array(ProjectKeySchema),
+  staleProjectKeys: z.array(ProjectKeySchema),
   activeJob: ActiveJobRefSchema.nullable(),
 });
 export type RunnerSummary = z.infer<typeof RunnerSummarySchema>;
@@ -125,6 +126,7 @@ export const RunnerDetailSchema = z.object({
   runner: RunnerSchema,
   ownerName: z.string(),
   projectKeys: z.array(ProjectKeySchema),
+  staleProjectKeys: z.array(ProjectKeySchema),
   activeJob: ActiveJobRefSchema.nullable(),
   lastJob: ActiveJobRefSchema.nullable(),
   heartbeat: z.object({
@@ -175,7 +177,10 @@ export type LastEvent = z.infer<typeof LastEventSchema>;
 
 export const IntentOverviewSchema = z.object({
   intent: IntentSchema,
-  project: ProjectRefSchema,
+  workspaceId: IdSchema,
+  workspaceKey: WorkspaceKeySchema,
+  project: ProjectRefSchema.nullable(),
+  projects: z.array(ProjectRefSchema),
   stages: z.array(StageSchema),
   activeJob: ActiveJobRefSchema.nullable(),
   lastEvent: LastEventSchema.nullable(),
@@ -190,6 +195,8 @@ export type IntentOverview = z.infer<typeof IntentOverviewSchema>;
 export const SearchHitSchema = z.object({
   id: IdSchema,
   kind: z.enum(['project', 'intent', 'runner', 'memory']),
+  workspaceId: IdSchema.nullable(),
+  projectKeys: z.array(ProjectKeySchema),
   title: z.string(),
   subtitle: z.string().nullable(),
   projectKey: ProjectKeySchema.nullable(),

@@ -1038,6 +1038,7 @@ const resource = {
     awaiting: "Ждёт принятия",
     checkResult: "Проверить результат",
     openIntent: "Открыть намерение",
+    noProjects: "Без проектов",
     allIntents: "Все намерения",
     resultsAll: "Все",
     completed: "Завершено",

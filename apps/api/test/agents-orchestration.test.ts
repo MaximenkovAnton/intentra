@@ -228,7 +228,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     expect(intakeJob.payload.agent).toBeUndefined();
     expect(intakeJob.payload.skills).toBeUndefined();
     const intakePack = await harness.memory.buildContextPack({
-      projectId: empty.projectId,
+      projectId: empty.projectId ?? '',
       intentId: empty.id,
       stage: 'intake',
     });
@@ -383,7 +383,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     expect(job.payload.agent).toBeUndefined();
     expect(job.payload.skills).toBeUndefined();
     const intakePack = await harness.memory.buildContextPack({
-      projectId: intent.projectId,
+      projectId: intent.projectId ?? '',
       intentId: intent.id,
       stage: 'intake',
     });

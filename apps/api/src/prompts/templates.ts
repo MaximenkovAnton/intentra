@@ -1,7 +1,12 @@
 import type { FindingInput, IntentCard } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
 import type { AcceptedDecisionSummary } from '../spec/critic.js';
-import { renderContextPack, type ContextPack, type MemoryContext } from './context.js';
+import {
+  EMPTY_CONTEXT_PACK,
+  renderContextPack,
+  type ContextPack,
+  type MemoryContext,
+} from './context.js';
 
 export const FRONT_OFFICE_MAX_REPLY_BYTES = 6 * 1024;
 
@@ -88,6 +93,16 @@ const decisionLines = (decisions: readonly AcceptedDecisionSummary[]): string =>
 const reply = (question: string, answer: string, note?: string): string =>
   `- ${question} -> ${answer}${note === undefined || note === '' ? '' : ` (${note})`}`;
 
+const workspaceProjectsLines = (
+  workspaceProjects: readonly { readonly key: string; readonly name: string }[] | undefined,
+): string[] =>
+  workspaceProjects === undefined
+    ? []
+    : [
+        `## Workspace projects\nКакие проекты затронуть?\n${workspaceProjects.map((project) => `- ${project.key} (${project.name})`).join('\n')}`,
+        '',
+      ];
+
 export interface ResolvedQuestion {
   readonly question: string;
   readonly answer: string;
@@ -97,6 +112,7 @@ export interface ResolvedQuestion {
 export interface FrontOfficePromptInput {
   readonly title: string;
   readonly statement: string;
+  readonly workspaceProjects?: readonly { readonly key: string; readonly name: string }[];
   readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
   readonly contextPack: ContextPack;
   readonly resolvedQuestions?: readonly ResolvedQuestion[];
@@ -123,6 +139,7 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
       '',
       `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
       '',
+      ...workspaceProjectsLines(input.workspaceProjects),
       `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
       '',
       `## Resolved questions\n${resolved.length === 0 ? '(none yet)' : resolved.map((item) => reply(item.question, item.answer, item.note)).join('\n')}`,
@@ -152,6 +169,7 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
 export interface DiscussionPromptInput {
   readonly title: string;
   readonly statement: string;
+  readonly workspaceProjects?: readonly { readonly key: string; readonly name: string }[];
   readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
   readonly contextPack: ContextPack;
   readonly resolvedQuestions?: readonly ResolvedQuestion[];
@@ -174,6 +192,7 @@ export function discussionPrompt(input: DiscussionPromptInput): string {
     '',
     `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
     '',
+    ...workspaceProjectsLines(input.workspaceProjects),
     `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
     '',
     `## Resolved questions\n${resolved.length === 0 ? '(none yet)' : resolved.map((item) => reply(item.question, item.answer, item.note)).join('\n')}`,
@@ -321,15 +340,18 @@ export async function assembleFrontOfficePrompt(
 export async function assembleDiscussionPrompt(
   memory: MemoryContext,
   input: Omit<DiscussionPromptInput, 'contextPack'> & {
-    readonly projectId: string;
+    readonly projectId?: string;
     readonly intentId: string;
   },
 ): Promise<string> {
-  const contextPack = await memory.buildContextPack({
-    projectId: input.projectId,
-    intentId: input.intentId,
-    stage: 'discuss',
-  });
+  const contextPack =
+    input.projectId === undefined
+      ? EMPTY_CONTEXT_PACK
+      : await memory.buildContextPack({
+          projectId: input.projectId,
+          intentId: input.intentId,
+          stage: 'discuss',
+        });
   return discussionPrompt({ ...input, contextPack });
 }
 

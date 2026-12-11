@@ -142,6 +142,45 @@ describe("OverviewPage", () => {
     expect(within(card).queryByRole("button", { name: "Принять" })).toBeNull()
   })
 
+  it("renders a workspace intent without an anchor project", async () => {
+    const scoped = {
+      ...awaitingIntentSummary,
+      id: "i-scoped",
+      title: "Собрать релиз",
+      project: null,
+      projects: [
+        { key: "core", name: "Core" },
+        { key: "api", name: "API" },
+      ],
+    }
+    const emptyScope = {
+      ...awaitingIntentSummary,
+      id: "i-empty-scope",
+      title: "Разобраться без проекта",
+      project: null,
+      projects: [],
+    }
+    install({
+      "GET /api/today": () =>
+        jsonResponse({
+          ...quietToday,
+          requiresYou: { escalations: [], awaitingAcceptance: [scoped, emptyScope] },
+        }),
+    })
+
+    renderApp("/overview")
+
+    const attention = await screen.findByRole("region", { name: "Требует внимания" })
+    expect(
+      within(attention).getByRole("heading", { level: 3, name: "Собрать релиз" }),
+    ).toBeInTheDocument()
+    expect(within(attention).getByText(/core, api/)).toBeInTheDocument()
+    expect(
+      within(attention).getByRole("heading", { level: 3, name: "Разобраться без проекта" }),
+    ).toBeInTheDocument()
+    expect(within(attention).getByText(/Без проектов/)).toBeInTheDocument()
+  })
+
   it("keeps only building and verifying in the work zone", async () => {
     install({
       "GET /api/today": () =>

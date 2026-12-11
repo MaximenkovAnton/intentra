@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import { createGuards } from '../src/auth/rbac.js';
 import type { AuthUser } from '../src/auth/session.js';
 import { loadConfig } from '../src/config.js';
 import { createDatabase } from '../src/db/client.js';
-import { openMigrationDatabase } from '../src/db/migrate.js';
+import { openMigrationDatabase, runMigrations } from '../src/db/migrate.js';
 import { baseEnv, hasDatabase, TEST_DATABASE_URL } from './harness.js';
 
 const drizzleDir = fileURLToPath(new URL('../drizzle', import.meta.url));
@@ -1217,8 +1217,106 @@ const columnExists = async (
   return Number(result.rows[0]?.count ?? '0') > 0;
 };
 
+const intentScopeTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0016_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0016_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const intentScopeUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${intentScopeTag()}.sql`), 'utf8');
+
+/** The large-table block runs outside a transaction, one statement per line. */
+const intentScopePrecreateSql = (): string =>
+  readFileSync(join(drizzleDir, 'pre', '0016_intent_scope_precreate.sql'), 'utf8');
+
+const intentScopeDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0016_intent_scope.down.sql'), 'utf8');
+
+interface JournalEntry {
+  readonly idx: number;
+  readonly when: number;
+  readonly tag: string;
+}
+
+const journalEntries = (): JournalEntry[] => {
+  const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
+    entries: JournalEntry[];
+  };
+  return journal.entries;
+};
+
+const intentScopeJournalEntry = (): JournalEntry => {
+  const entry = journalEntries().find((candidate) => candidate.tag === '0016_intent_scope');
+  if (entry === undefined) throw new Error('the journal has no 0016_intent_scope entry');
+  return entry;
+};
+
+const intentScopeIndexes = [
+  'intents_workspace_created_idx',
+  'intents_workspace_status_created_idx',
+  'decisions_workspace_created_idx',
+] as const;
+
+interface IndexState {
+  readonly oid: string;
+  readonly valid: boolean;
+}
+
+const indexState = async (pool: MigrationPool, name: string): Promise<IndexState | null> => {
+  const result = await pool.query<{ oid: string; indisvalid: boolean }>(
+    `select c.oid::text as oid, i.indisvalid
+       from pg_class c
+       join pg_index i on i.indexrelid = c.oid
+      where c.oid = to_regclass($1)`,
+    [`public.${name}`],
+  );
+  const row = result.rows[0];
+  return row === undefined ? null : { oid: row.oid, valid: row.indisvalid };
+};
+
+const columnOf = async (
+  pool: MigrationPool,
+  table: string,
+  column: string,
+): Promise<CatalogueColumn | undefined> => {
+  const result = await pool.query<CatalogueColumn>(
+    `select column_name, udt_name, is_nullable, column_default
+       from information_schema.columns
+      where table_schema = 'public' and table_name = $1 and column_name = $2`,
+    [table, column],
+  );
+  return result.rows[0];
+};
+
+const intentScopeApplied = async (pool: MigrationPool): Promise<boolean> =>
+  (await tableExists(pool, 'intent_projects')) ||
+  (await columnExists(pool, 'intents', 'workspace_id'));
+
+/**
+ * Apply the committed 0016 file through the migration client. A rehearsal first rolls the schema
+ * back to 0015, so the record of 0016 has to go: the migrator compares a file's folder millis with
+ * the last recorded migration and skips every tag that is not newer.
+ */
+const applyIntentScope = async (
+  db: Parameters<typeof runMigrations>[0],
+  pool: MigrationPool,
+): Promise<void> => {
+  await pool.query('delete from drizzle.__drizzle_migrations where created_at >= $1', [
+    intentScopeJournalEntry().when,
+  ]);
+  await runMigrations(db);
+};
+
 const resetTo0014 = async (pool: MigrationPool): Promise<void> => {
   if (!(await tableExists(pool, 'workspaces'))) return;
+  // 0016 references workspaces, so its down has to run before the 0015 down drops that table.
+  if (await intentScopeApplied(pool)) {
+    for (const statement of downStatements(intentScopeDownSql())) await pool.query(statement);
+  }
   for (const statement of downStatements(workspaceDownSql())) await pool.query(statement);
 };
 
@@ -1573,6 +1671,330 @@ describe.skipIf(!hasDatabase)('workspace model migration', () => {
       );
       expect(reapplied.rows[0]?.count).toBe('1');
       expect(reapplied.rows[0]?.key).toBe('default');
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+describe.skipIf(!hasDatabase)('intent scope migration', () => {
+  it('applies the intent scope migration 0016', async () => {
+    const upSql = intentScopeUpSql();
+    const up = upStatements(upSql);
+    const precreateSql = intentScopePrecreateSql();
+    const entry = intentScopeJournalEntry();
+
+    // 1. The committed files carry the documented shape.
+    expect(intentScopeTag()).toBe('0016_intent_scope');
+    expect(up[0]).toBe("SET lock_timeout = '10s';");
+    expect(upSql).not.toContain('statement_timeout');
+    expect(precreateSql).not.toContain('statement_timeout');
+    expect(upSql).toContain('ALTER TABLE "intents" ADD COLUMN IF NOT EXISTS "workspace_id" uuid');
+    expect(upSql).toContain('ADD COLUMN IF NOT EXISTS "workspace_id" uuid');
+    expect(upSql).toContain('WHERE "workspace_id" IS NULL AND "project_id" IS NOT NULL');
+    expect(upSql).not.toContain('CREATE INDEX CONCURRENTLY');
+    for (const name of intentScopeIndexes) {
+      expect(upSql).toContain(`CREATE INDEX IF NOT EXISTS "${name}"`);
+    }
+    expect(up.slice(-3)).toEqual([
+      'ANALYZE "intents";',
+      'ANALYZE "decisions";',
+      'ANALYZE "intent_projects";',
+    ]);
+    expect(precreateSql.match(/CREATE INDEX CONCURRENTLY IF NOT EXISTS/g)).toHaveLength(3);
+    expect(precreateSql).toContain('ADD COLUMN IF NOT EXISTS workspace_id uuid');
+    expect(downStatements(precreateSql)[0]).toBe("SET lock_timeout = '10s';");
+    expect(precreateSql).not.toMatch(/DROP INDEX/);
+    expect(entry.idx).toBe(16);
+    // The journal timestamp must strictly increase and must not sit in the future: the migrator
+    // skips an entry whose folder millis are not newer than the last recorded migration.
+    const entries = journalEntries();
+    const previous = entries[entries.findIndex((candidate) => candidate.idx === entry.idx) - 1];
+    expect(previous).toBeDefined();
+    expect(entry.when).toBeGreaterThan(previous?.when ?? 0);
+    expect(entry.when).toBeLessThanOrEqual(Date.now());
+    expect(existsSync(join(drizzleDir, 'meta', '0016_snapshot.json'))).toBe(true);
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      // 2. Reach 0015 and seed the rows the expand has to backfill.
+      await resetTo0014(pool);
+      await apply0015(pool);
+      const owner = await seedMigrationUser(pool, 'scope-owner');
+      const workspaceId = await defaultWorkspaceId(pool);
+      const projectId = await firstId(
+        pool,
+        `insert into projects (key, name, created_by, workspace_id) values ($1, $2, $3, $4) returning id`,
+        [`scope-${randomUUID().slice(0, 8)}`, 'Scope project', owner.id, workspaceId],
+      );
+      const anchoredId = await firstId(
+        pool,
+        `insert into intents (project_id, title, statement, created_by) values ($1, $2, $3, $4) returning id`,
+        [projectId, 'Anchored intent', 'The row predates intent_projects', owner.id],
+      );
+      const decisionId = await firstId(
+        pool,
+        `insert into decisions (project_id, question, answer, author_kind, author_id) values ($1, $2, $3, $4, $5) returning id`,
+        [projectId, 'Which workspace?', 'The anchor project workspace', 'agent', 'orchestrator'],
+      );
+
+      // 3. The pre-create block: each CREATE INDEX CONCURRENTLY runs outside a transaction.
+      //    It parses like the down files: one statement per line, each terminated by `;`.
+      for (const statement of downStatements(precreateSql)) await pool.query(statement);
+      expect(await columnExists(pool, 'intents', 'workspace_id')).toBe(true);
+      const anchoredBefore = await pool.query<{ workspace_id: string | null }>(
+        `select workspace_id from intents where id = $1`,
+        [anchoredId],
+      );
+      expect(anchoredBefore.rows[0]?.workspace_id).toBe(workspaceId);
+      const precreated = new Map<string, IndexState | null>();
+      for (const name of intentScopeIndexes) {
+        const state = await indexState(pool, name);
+        expect(state).not.toBeNull();
+        expect(state?.valid).toBe(true);
+        precreated.set(name, state);
+      }
+
+      // The previous API keeps writing between the block and the deploy: workspace_id stays null.
+      const windowIntentId = await firstId(
+        pool,
+        `insert into intents (project_id, title, statement, created_by) values ($1, $2, $3, $4) returning id`,
+        [projectId, 'Window intent', 'The old API wrote this row after the block', owner.id],
+      );
+
+      // 4. 0016 through the migration client, and its record names the committed file.
+      await applyIntentScope(db, pool);
+      const recorded = await pool.query<{ hash: string }>(
+        `select hash from drizzle.__drizzle_migrations where created_at = $1`,
+        [entry.when],
+      );
+      expect(recorded.rows).toHaveLength(1);
+      expect(recorded.rows[0]?.hash).toBe(createHash('sha256').update(upSql).digest('hex'));
+
+      // 5. Additive, nullable columns and the guarded backfill from the anchor.
+      expect(await columnOf(pool, 'intents', 'workspace_id')).toMatchObject({
+        udt_name: 'uuid',
+        is_nullable: 'YES',
+      });
+      expect(await columnOf(pool, 'decisions', 'workspace_id')).toMatchObject({
+        udt_name: 'uuid',
+        is_nullable: 'YES',
+      });
+      expect((await columnOf(pool, 'intents', 'project_id'))?.is_nullable).toBe('YES');
+      expect((await columnOf(pool, 'decisions', 'project_id'))?.is_nullable).toBe('YES');
+      expect(await columnOf(pool, 'project_runners', 'stale_at')).toMatchObject({
+        udt_name: 'timestamptz',
+        is_nullable: 'YES',
+      });
+      expect(await columnOf(pool, 'workspaces', 'reserved_interactive_share')).toMatchObject({
+        udt_name: 'int4',
+        is_nullable: 'NO',
+        column_default: '20',
+      });
+
+      const backfilled = await pool.query<{ id: string; workspace_id: string | null }>(
+        `select id, workspace_id from intents where id = any($1::uuid[])`,
+        [[anchoredId, windowIntentId]],
+      );
+      expect(backfilled.rows).toHaveLength(2);
+      for (const row of backfilled.rows) expect(row.workspace_id).toBe(workspaceId);
+      const decisionWorkspace = await pool.query<{ workspace_id: string | null }>(
+        `select workspace_id from decisions where id = $1`,
+        [decisionId],
+      );
+      expect(decisionWorkspace.rows[0]?.workspace_id).toBe(workspaceId);
+
+      // 6. One position-0 scope row per intent; the pre-created indexes were kept, not rebuilt.
+      const scopeRows = await pool.query<{
+        intent_id: string;
+        project_id: string;
+        position: number;
+      }>(
+        `select intent_id, project_id, position::int as position
+           from intent_projects
+          where intent_id = any($1::uuid[])
+          order by intent_id`,
+        [[anchoredId, windowIntentId]],
+      );
+      expect(scopeRows.rows).toHaveLength(2);
+      for (const row of scopeRows.rows) {
+        expect(row.project_id).toBe(projectId);
+        expect(row.position).toBe(0);
+      }
+      const duplicated = await pool.query<{ count: string }>(
+        `select count(*)::text as count
+           from (select intent_id from intent_projects group by intent_id having count(*) > 1) duplicates`,
+      );
+      expect(duplicated.rows[0]?.count).toBe('0');
+      for (const name of intentScopeIndexes) {
+        const state = await indexState(pool, name);
+        expect(state?.oid).toBe(precreated.get(name)?.oid);
+        expect(state?.valid).toBe(true);
+      }
+      const indexDefinition = await indexDefs(pool, intentScopeIndexes);
+      expect(indexDefinition.size).toBe(3);
+      expect(indexDefinition.get('intents_workspace_created_idx')).toContain(
+        '(workspace_id, created_at)',
+      );
+      expect(indexDefinition.get('intents_workspace_status_created_idx')).toContain(
+        '(workspace_id, status, created_at)',
+      );
+      expect(indexDefinition.get('decisions_workspace_created_idx')).toContain(
+        '(workspace_id, created_at)',
+      );
+
+      // 7. The two new tables, their indexes, the share check and the delete actions.
+      expect(await tableExists(pool, 'intent_projects')).toBe(true);
+      expect(await tableExists(pool, 'workspace_invitations')).toBe(true);
+      const invitationIndexes = await indexDefs(pool, [
+        'workspace_invitations_token_hash_uq',
+        'workspace_invitations_workspace_created_idx',
+      ]);
+      expect(invitationIndexes.get('workspace_invitations_token_hash_uq')).toContain(
+        'CREATE UNIQUE INDEX',
+      );
+      expect(invitationIndexes.get('workspace_invitations_workspace_created_idx')).toContain(
+        '(workspace_id, created_at)',
+      );
+      const shareCheck = await pool.query<{ definition: string }>(
+        `select pg_get_constraintdef(oid) as definition
+           from pg_constraint
+          where conname = 'workspaces_reserved_interactive_share_check'
+            and conrelid = 'public.workspaces'::regclass`,
+      );
+      expect(shareCheck.rows).toHaveLength(1);
+      // Postgres normalises BETWEEN into the two comparison terms.
+      const shareDefinition = shareCheck.rows[0]?.definition ?? '';
+      expect(shareDefinition).toContain('reserved_interactive_share');
+      expect(shareDefinition).toMatch(/>= 0/);
+      expect(shareDefinition).toMatch(/<= 100/);
+      const foreignKeys = await pool.query<{ conname: string; confdeltype: string }>(
+        `select conname, confdeltype::text as confdeltype
+           from pg_constraint
+          where contype = 'f' and conname = any($1::text[])`,
+        [
+          [
+            'intents_workspace_id_workspaces_id_fk',
+            'decisions_workspace_id_workspaces_id_fk',
+            'intents_project_id_projects_id_fk',
+            'decisions_project_id_projects_id_fk',
+            'intent_projects_intent_id_intents_id_fk',
+            'intent_projects_project_id_projects_id_fk',
+            'workspace_invitations_workspace_id_workspaces_id_fk',
+          ],
+        ],
+      );
+      const deleteAction = new Map(foreignKeys.rows.map((row) => [row.conname, row.confdeltype]));
+      expect(deleteAction.get('intents_workspace_id_workspaces_id_fk')).toBe('r');
+      expect(deleteAction.get('decisions_workspace_id_workspaces_id_fk')).toBe('r');
+      expect(deleteAction.get('intents_project_id_projects_id_fk')).toBe('n');
+      expect(deleteAction.get('decisions_project_id_projects_id_fk')).toBe('n');
+      expect(deleteAction.get('intent_projects_intent_id_intents_id_fk')).toBe('c');
+      expect(deleteAction.get('intent_projects_project_id_projects_id_fk')).toBe('c');
+      expect(deleteAction.get('workspace_invitations_workspace_id_workspaces_id_fk')).toBe('c');
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('rehearses the 0016 rollback with an anchorless intent and a project-less decision', async () => {
+    const downSql = intentScopeDownSql();
+    const down = downStatements(downSql);
+    expect(down[0]).toBe("SET lock_timeout = '10s';");
+    // Both project_id columns stay nullable, so an anchorless intent and a project-less decision
+    // survive the down.
+    expect(downSql).not.toContain('SET NOT NULL');
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await resetTo0014(pool);
+      await apply0015(pool);
+      await applyIntentScope(db, pool);
+      expect(await tableExists(pool, 'intent_projects')).toBe(true);
+
+      const owner = await seedMigrationUser(pool, 'scope-rollback-owner');
+      const workspaceId = await defaultWorkspaceId(pool);
+      const projectId = await firstId(
+        pool,
+        `insert into projects (key, name, created_by, workspace_id) values ($1, $2, $3, $4) returning id`,
+        [
+          `rollback-scope-${randomUUID().slice(0, 8)}`,
+          'Rollback scope project',
+          owner.id,
+          workspaceId,
+        ],
+      );
+      // Anchored: the project column was set to null; the position-0 scope row names the anchor.
+      const anchoredId = await firstId(
+        pool,
+        `insert into intents (workspace_id, project_id, title, statement, created_by) values ($1, null, $2, $3, $4) returning id`,
+        [workspaceId, 'Rollback anchored intent', 'The scope row holds the anchor', owner.id],
+      );
+      await pool.query(
+        `insert into intent_projects (intent_id, project_id, position) values ($1, $2, 0)`,
+        [anchoredId, projectId],
+      );
+      // Anchorless: project_id NULL and no scope row.
+      const anchorlessId = await firstId(
+        pool,
+        `insert into intents (workspace_id, project_id, title, statement, created_by) values ($1, null, $2, $3, $4) returning id`,
+        [workspaceId, 'Rollback anchorless intent', 'No project and no scope row', owner.id],
+      );
+      // A decision an anchorless intent drops has a null project.
+      const decisionId = await firstId(
+        pool,
+        `insert into decisions (workspace_id, project_id, question, answer, author_kind, author_id) values ($1, null, $2, $3, $4, $5) returning id`,
+        [null, 'Rollback project-less decision', 'The down keeps this row', 'agent', owner.id],
+      );
+
+      for (const statement of down) await pool.query(statement);
+
+      const intentsAfter = await pool.query<{ id: string; project_id: string | null }>(
+        `select id, project_id from intents where id = any($1::uuid[])`,
+        [[anchoredId, anchorlessId]],
+      );
+      const projectByIntent = new Map(intentsAfter.rows.map((row) => [row.id, row.project_id]));
+      expect(projectByIntent.get(anchoredId)).toBe(projectId);
+      expect(projectByIntent.get(anchorlessId)).toBeNull();
+      const decisionAfter = await pool.query<{ project_id: string | null; question: string }>(
+        `select project_id, question from decisions where id = $1`,
+        [decisionId],
+      );
+      expect(decisionAfter.rows[0]?.project_id).toBeNull();
+      expect(decisionAfter.rows[0]?.question).toBe('Rollback project-less decision');
+      expect((await columnOf(pool, 'decisions', 'project_id'))?.is_nullable).toBe('YES');
+
+      // The expand tables, columns and indexes are gone.
+      expect(await tableExists(pool, 'intent_projects')).toBe(false);
+      expect(await tableExists(pool, 'workspace_invitations')).toBe(false);
+      expect(await columnExists(pool, 'intents', 'workspace_id')).toBe(false);
+      expect(await columnExists(pool, 'decisions', 'workspace_id')).toBe(false);
+      expect(await columnExists(pool, 'workspaces', 'reserved_interactive_share')).toBe(false);
+      expect(await columnExists(pool, 'project_runners', 'stale_at')).toBe(false);
+      for (const name of intentScopeIndexes) {
+        expect(await indexState(pool, name)).toBeNull();
+      }
+      const restoredForeignKeys = await pool.query<{ conname: string; confdeltype: string }>(
+        `select conname, confdeltype::text as confdeltype
+           from pg_constraint
+          where contype = 'f'
+            and conname in ('intents_project_id_projects_id_fk', 'decisions_project_id_projects_id_fk')
+          order by conname`,
+      );
+      expect(restoredForeignKeys.rows).toEqual([
+        { conname: 'decisions_project_id_projects_id_fk', confdeltype: 'c' },
+        { conname: 'intents_project_id_projects_id_fk', confdeltype: 'c' },
+      ]);
+
+      // Leave the shared test database at 0016 for the rest of the suite.
+      await applyIntentScope(db, pool);
+      expect(await tableExists(pool, 'intent_projects')).toBe(true);
+      const restored = await pool.query<{ project_id: string | null; workspace_id: string | null }>(
+        `select project_id, workspace_id from intents where id = $1`,
+        [anchoredId],
+      );
+      expect(restored.rows[0]?.project_id).toBe(projectId);
+      expect(restored.rows[0]?.workspace_id).toBe(workspaceId);
     } finally {
       await pool.end();
     }

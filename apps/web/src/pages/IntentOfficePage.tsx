@@ -131,7 +131,7 @@ export const IntentOfficePage = ({ intentId }: { intentId: string }) => {
 
   const data = detail.data
   const me = context.data?.user
-  const canWrite = canEdit(projectRole(context.data, data.intent.projectId))
+  const canWrite = canEdit(projectRole(context.data, data.intent.projectId, data.intent.workspaceKey))
   const answeredIds = new Set(answered.map((escalation) => escalation.id))
   const open = data.openEscalations.filter((escalation) => !answeredIds.has(escalation.id))
   const status = data.intent.status

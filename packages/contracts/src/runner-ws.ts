@@ -21,7 +21,7 @@ export const RunnerHelloSchema = z.object({
   os: z.string(),
   arch: z.string(),
   adapters: z.array(AdapterDescriptorSchema),
-  workspaces: z.array(z.string()),
+  workspaces: z.array(z.string().min(1).max(200)).max(100),
   maxConcurrentJobs: z.number().int().min(1).optional(),
   // The runner isolates every job in its own worktree and branch and merges a finished job back
   // into the intent branch. A runner without this capability still reports `maxConcurrentJobs`,

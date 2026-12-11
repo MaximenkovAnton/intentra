@@ -28,6 +28,7 @@ const workspace = {
   id: WORKSPACE_ID,
   key: 'default',
   name: 'Пространство',
+  reservedInteractiveShare: 20,
   createdAt: CREATED_AT,
 };
 
@@ -54,6 +55,7 @@ const project = {
   repoUrl: null,
   defaultBranch: 'main',
   workspaceId: WORKSPACE_ID,
+  workspaceKey: 'default',
   createdBy: USER_ID,
   createdAt: CREATED_AT,
   archivedAt: null,

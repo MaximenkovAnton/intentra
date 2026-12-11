@@ -54,7 +54,7 @@ const HELLO: WsMessage = {
   os: 'linux',
   arch: 'x86_64',
   adapters: [{ id: 'dsh', label: 'DSH' }],
-  workspaces: ['/tmp/intentra-workspace'],
+  workspaces: ['acme'],
 };
 
 type WsMessage = Record<string, unknown>;

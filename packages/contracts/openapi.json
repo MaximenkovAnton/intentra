@@ -434,6 +434,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "workspaceKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
           "createdBy": {
             "type": "string",
             "format": "uuid"
@@ -458,6 +462,7 @@
           "repoUrl",
           "defaultBranch",
           "workspaceId",
+          "workspaceKey",
           "createdBy",
           "createdAt",
           "archivedAt"
@@ -501,6 +506,10 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "workspaceKey": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
                 "createdBy": {
                   "type": "string",
                   "format": "uuid"
@@ -525,6 +534,7 @@
                 "repoUrl",
                 "defaultBranch",
                 "workspaceId",
+                "workspaceKey",
                 "createdBy",
                 "createdAt",
                 "archivedAt"
@@ -762,6 +772,11 @@
           "name": {
             "type": "string"
           },
+          "reservedInteractiveShare": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -771,6 +786,7 @@
           "id",
           "key",
           "name",
+          "reservedInteractiveShare",
           "createdAt"
         ]
       },
@@ -787,6 +803,11 @@
           },
           "name": {
             "type": "string"
+          },
+          "reservedInteractiveShare": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           },
           "createdAt": {
             "type": "string",
@@ -822,6 +843,7 @@
           "id",
           "key",
           "name",
+          "reservedInteractiveShare",
           "createdAt",
           "role",
           "counts"
@@ -888,11 +910,17 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "reservedInteractiveShare": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           }
-        },
-        "required": [
-          "name"
-        ]
+        }
       },
       "SetActiveWorkspaceInput": {
         "type": "object",
@@ -1441,6 +1469,13 @@
             ],
             "format": "uuid"
           },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "recipientUserId": {
             "type": "string",
             "format": "uuid"
@@ -1458,6 +1493,7 @@
           "id",
           "type",
           "projectId",
+          "workspaceId",
           "at"
         ]
       },
@@ -1488,6 +1524,13 @@
           "title": {
             "type": "string"
           },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "project": {
             "type": [
               "object",
@@ -1506,6 +1549,13 @@
               "key",
               "name"
             ]
+          },
+          "projectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            }
           },
           "intentId": {
             "type": [
@@ -1545,7 +1595,9 @@
           "kind",
           "status",
           "title",
+          "workspaceId",
           "project",
+          "projectKeys",
           "intentId",
           "runnerId",
           "createdAt",
@@ -1585,6 +1637,13 @@
                 "title": {
                   "type": "string"
                 },
+                "workspaceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
                 "project": {
                   "type": [
                     "object",
@@ -1603,6 +1662,13 @@
                     "key",
                     "name"
                   ]
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
                 },
                 "intentId": {
                   "type": [
@@ -1642,7 +1708,9 @@
                 "kind",
                 "status",
                 "title",
+                "workspaceId",
                 "project",
+                "projectKeys",
                 "intentId",
                 "runnerId",
                 "createdAt",
@@ -2666,9 +2734,26 @@
                   "type": "string",
                   "format": "uuid"
                 },
-                "projectId": {
-                  "type": "string",
+                "workspaceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "format": "uuid"
+                },
+                "projectId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
                 },
                 "intentId": {
                   "type": [
@@ -2729,7 +2814,9 @@
               },
               "required": [
                 "id",
+                "workspaceId",
                 "projectId",
+                "projectKeys",
                 "intentId",
                 "question",
                 "answer",
@@ -2858,9 +2945,39 @@
             "type": "string",
             "format": "uuid"
           },
-          "projectId": {
+          "workspaceId": {
             "type": "string",
             "format": "uuid"
+          },
+          "workspaceKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name"
+              ]
+            }
           },
           "title": {
             "type": "string"
@@ -2926,7 +3043,10 @@
         },
         "required": [
           "id",
+          "workspaceId",
+          "workspaceKey",
           "projectId",
+          "projects",
           "title",
           "statement",
           "status",
@@ -2950,9 +3070,39 @@
                   "type": "string",
                   "format": "uuid"
                 },
-                "projectId": {
+                "workspaceId": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "workspaceKey": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "projectId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "name"
+                    ]
+                  }
                 },
                 "title": {
                   "type": "string"
@@ -3018,7 +3168,10 @@
               },
               "required": [
                 "id",
+                "workspaceId",
+                "workspaceKey",
                 "projectId",
+                "projects",
                 "title",
                 "statement",
                 "status",
@@ -3053,9 +3206,39 @@
                 "type": "string",
                 "format": "uuid"
               },
-              "projectId": {
+              "workspaceId": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "workspaceKey": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+              },
+              "projectId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name"
+                  ]
+                }
               },
               "title": {
                 "type": "string"
@@ -3121,7 +3304,10 @@
             },
             "required": [
               "id",
+              "workspaceId",
+              "workspaceKey",
               "projectId",
+              "projects",
               "title",
               "statement",
               "status",
@@ -3796,9 +3982,26 @@
                 "type": "string",
                 "format": "uuid"
               },
-              "projectId": {
-                "type": "string",
+              "workspaceId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "uuid"
+              },
+              "projectId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "projectKeys": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                }
               },
               "intentId": {
                 "type": [
@@ -3859,7 +4062,9 @@
             },
             "required": [
               "id",
+              "workspaceId",
               "projectId",
+              "projectKeys",
               "intentId",
               "question",
               "answer",
@@ -3901,6 +4106,13 @@
               "urgent"
             ],
             "default": "normal"
+          },
+          "projectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            }
           }
         },
         "required": [
@@ -4914,9 +5126,26 @@
             "type": "string",
             "format": "uuid"
           },
-          "projectId": {
-            "type": "string",
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "projectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            }
           },
           "intentId": {
             "type": [
@@ -4977,7 +5206,9 @@
         },
         "required": [
           "id",
+          "workspaceId",
           "projectId",
+          "projectKeys",
           "intentId",
           "question",
           "answer",
@@ -5003,9 +5234,26 @@
                   "type": "string",
                   "format": "uuid"
                 },
-                "projectId": {
-                  "type": "string",
+                "workspaceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "format": "uuid"
+                },
+                "projectId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
                 },
                 "intentId": {
                   "type": [
@@ -5066,7 +5314,9 @@
               },
               "required": [
                 "id",
+                "workspaceId",
                 "projectId",
+                "projectKeys",
                 "intentId",
                 "question",
                 "answer",
@@ -6894,8 +7144,19 @@
             "type": "string",
             "format": "uuid"
           },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
           "project": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "properties": {
               "key": {
                 "type": "string",
@@ -6909,6 +7170,25 @@
               "key",
               "name"
             ]
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name"
+              ]
+            }
           },
           "title": {
             "type": "string"
@@ -7102,7 +7382,10 @@
         },
         "required": [
           "id",
+          "workspaceId",
+          "workspaceKey",
           "project",
+          "projects",
           "title",
           "status",
           "priority",
@@ -7132,8 +7415,19 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "workspaceId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "workspaceKey": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
                 "project": {
-                  "type": "object",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
                   "properties": {
                     "key": {
                       "type": "string",
@@ -7147,6 +7441,25 @@
                     "key",
                     "name"
                   ]
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "name"
+                    ]
+                  }
                 },
                 "title": {
                   "type": "string"
@@ -7340,7 +7653,10 @@
               },
               "required": [
                 "id",
+                "workspaceId",
+                "workspaceKey",
                 "project",
+                "projects",
                 "title",
                 "status",
                 "priority",
@@ -7551,6 +7867,13 @@
               "pattern": "^[a-z][a-z0-9-]{1,31}$"
             }
           },
+          "staleProjectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            }
+          },
           "activeJob": {
             "type": [
               "object",
@@ -7643,6 +7966,7 @@
           "lastUpdate",
           "ownerName",
           "projectKeys",
+          "staleProjectKeys",
           "activeJob"
         ]
       },
@@ -7831,6 +8155,13 @@
                     "pattern": "^[a-z][a-z0-9-]{1,31}$"
                   }
                 },
+                "staleProjectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
                 "activeJob": {
                   "type": [
                     "object",
@@ -7923,6 +8254,7 @@
                 "lastUpdate",
                 "ownerName",
                 "projectKeys",
+                "staleProjectKeys",
                 "activeJob"
               ]
             }
@@ -8146,6 +8478,13 @@
               "pattern": "^[a-z][a-z0-9-]{1,31}$"
             }
           },
+          "staleProjectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            }
+          },
           "activeJob": {
             "type": [
               "object",
@@ -8349,6 +8688,7 @@
           "runner",
           "ownerName",
           "projectKeys",
+          "staleProjectKeys",
           "activeJob",
           "lastJob",
           "heartbeat",
@@ -8708,8 +9048,19 @@
                       "type": "string",
                       "format": "uuid"
                     },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
                     "project": {
-                      "type": "object",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
                       "properties": {
                         "key": {
                           "type": "string",
@@ -8723,6 +9074,25 @@
                         "key",
                         "name"
                       ]
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -8916,7 +9286,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "project",
+                    "projects",
                     "title",
                     "status",
                     "priority",
@@ -8951,8 +9324,19 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "workspaceId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "workspaceKey": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
                 "project": {
-                  "type": "object",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
                   "properties": {
                     "key": {
                       "type": "string",
@@ -8966,6 +9350,25 @@
                     "key",
                     "name"
                   ]
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "name"
+                    ]
+                  }
                 },
                 "title": {
                   "type": "string"
@@ -9159,7 +9562,10 @@
               },
               "required": [
                 "id",
+                "workspaceId",
+                "workspaceKey",
                 "project",
+                "projects",
                 "title",
                 "status",
                 "priority",
@@ -9361,6 +9767,13 @@
                     "pattern": "^[a-z][a-z0-9-]{1,31}$"
                   }
                 },
+                "staleProjectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
                 "activeJob": {
                   "type": [
                     "object",
@@ -9453,6 +9866,7 @@
                 "lastUpdate",
                 "ownerName",
                 "projectKeys",
+                "staleProjectKeys",
                 "activeJob"
               ]
             },
@@ -9567,9 +9981,39 @@
                 "type": "string",
                 "format": "uuid"
               },
-              "projectId": {
+              "workspaceId": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "workspaceKey": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+              },
+              "projectId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name"
+                  ]
+                }
               },
               "title": {
                 "type": "string"
@@ -9635,7 +10079,10 @@
             },
             "required": [
               "id",
+              "workspaceId",
+              "workspaceKey",
               "projectId",
+              "projects",
               "title",
               "statement",
               "status",
@@ -9647,8 +10094,19 @@
               "pausedAt"
             ]
           },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
           "project": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "properties": {
               "key": {
                 "type": "string",
@@ -9662,6 +10120,25 @@
               "key",
               "name"
             ]
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name"
+              ]
+            }
           },
           "stages": {
             "type": "array",
@@ -9902,7 +10379,10 @@
         },
         "required": [
           "intent",
+          "workspaceId",
+          "workspaceKey",
           "project",
+          "projects",
           "stages",
           "activeJob",
           "lastEvent",
@@ -9924,6 +10404,20 @@
               "runner",
               "memory"
             ]
+          },
+          "workspaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "projectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            }
           },
           "title": {
             "type": "string"
@@ -9950,6 +10444,8 @@
         "required": [
           "id",
           "kind",
+          "workspaceId",
+          "projectKeys",
           "title",
           "subtitle",
           "projectKey",
@@ -9980,6 +10476,20 @@
                     "memory"
                   ]
                 },
+                "workspaceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
                 "title": {
                   "type": "string"
                 },
@@ -10005,6 +10515,8 @@
               "required": [
                 "id",
                 "kind",
+                "workspaceId",
+                "projectKeys",
                 "title",
                 "subtitle",
                 "projectKey",
@@ -10030,6 +10542,20 @@
                     "memory"
                   ]
                 },
+                "workspaceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
                 "title": {
                   "type": "string"
                 },
@@ -10055,6 +10581,8 @@
               "required": [
                 "id",
                 "kind",
+                "workspaceId",
+                "projectKeys",
                 "title",
                 "subtitle",
                 "projectKey",
@@ -10080,6 +10608,20 @@
                     "memory"
                   ]
                 },
+                "workspaceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
                 "title": {
                   "type": "string"
                 },
@@ -10105,6 +10647,8 @@
               "required": [
                 "id",
                 "kind",
+                "workspaceId",
+                "projectKeys",
                 "title",
                 "subtitle",
                 "projectKey",
@@ -10130,6 +10674,20 @@
                     "memory"
                   ]
                 },
+                "workspaceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
                 "title": {
                   "type": "string"
                 },
@@ -10155,6 +10713,8 @@
               "required": [
                 "id",
                 "kind",
+                "workspaceId",
+                "projectKeys",
                 "title",
                 "subtitle",
                 "projectKey",
@@ -13043,6 +13603,11 @@
                     "name": {
                       "type": "string"
                     },
+                    "reservedInteractiveShare": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -13077,6 +13642,7 @@
                     "id",
                     "key",
                     "name",
+                    "reservedInteractiveShare",
                     "createdAt",
                     "role",
                     "counts"
@@ -13276,6 +13842,11 @@
                     "name": {
                       "type": "string"
                     },
+                    "reservedInteractiveShare": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -13310,6 +13881,7 @@
                     "id",
                     "key",
                     "name",
+                    "reservedInteractiveShare",
                     "createdAt",
                     "role",
                     "counts"
@@ -13390,11 +13962,17 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  },
+                  "reservedInteractiveShare": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
                   }
-                },
-                "required": [
-                  "name"
-                ]
+                }
               }
             }
           }
@@ -13417,6 +13995,11 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "reservedInteractiveShare": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
                     },
                     "createdAt": {
                       "type": "string",
@@ -13452,6 +14035,7 @@
                     "id",
                     "key",
                     "name",
+                    "reservedInteractiveShare",
                     "createdAt",
                     "role",
                     "counts"
@@ -13957,6 +14541,1304 @@
         }
       }
     },
+    "/api/workspaces/{key}/intents": {
+      "post": {
+        "tags": [
+          "intents"
+        ],
+        "summary": "Create a workspace intent with an optional ordered project scope; editors and owners",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "statement": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "normal",
+                      "high",
+                      "urgent"
+                    ],
+                    "default": "normal"
+                  },
+                  "projectKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    }
+                  }
+                },
+                "required": [
+                  "title",
+                  "statement"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created intent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "statement": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "clarifying",
+                        "specified",
+                        "critiqued",
+                        "planned",
+                        "building",
+                        "verifying",
+                        "awaiting_acceptance",
+                        "accepted",
+                        "rejected",
+                        "cancelled",
+                        "dropped"
+                      ]
+                    },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
+                    "workflowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                    },
+                    "createdBy": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "acceptedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "workspaceId",
+                    "workspaceKey",
+                    "projectId",
+                    "projects",
+                    "title",
+                    "statement",
+                    "status",
+                    "priority",
+                    "workflowId",
+                    "createdBy",
+                    "createdAt",
+                    "acceptedAt",
+                    "pausedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}/invitations": {
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Create an email or link invitation with a one-time token; the owner only",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "email"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "owner",
+                      "editor",
+                      "viewer"
+                    ]
+                  }
+                },
+                "required": [
+                  "role"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created invitation with its one-time token and link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "invitation": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "email": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "email"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "owner",
+                            "editor",
+                            "viewer"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "accepted",
+                            "expired"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "acceptedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "email",
+                        "role",
+                        "status",
+                        "createdAt",
+                        "expiresAt",
+                        "acceptedAt"
+                      ]
+                    },
+                    "token": {
+                      "type": "string"
+                    },
+                    "link": {
+                      "type": "string"
+                    },
+                    "emailSent": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "invitation",
+                    "token",
+                    "link",
+                    "emailSent"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "List invitations without a token or link; the owner only",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "email": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "email"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "editor",
+                              "viewer"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "accepted",
+                              "expired"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "acceptedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "email",
+                          "role",
+                          "status",
+                          "createdAt",
+                          "expiresAt",
+                          "acceptedAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invitations/accept": {
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Accept an invitation token carried in the request body",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Joined workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "editor",
+                        "viewer"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name",
+                    "role"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The invitation is bound to another email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Invitation not found, expired or already accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already a workspace member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}/members/{userId}": {
+      "patch": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Change a workspace member role with the last-owner guard; the owner only",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "owner",
+                      "editor",
+                      "viewer"
+                    ]
+                  }
+                },
+                "required": [
+                  "role"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "email": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "editor",
+                        "viewer"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "email",
+                    "name",
+                    "role",
+                    "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Member not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The last owner cannot be demoted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Remove a workspace member with the last-owner guard; the owner only",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Member removed"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Member not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The last owner cannot be removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/today": {
       "get": {
         "tags": [
@@ -14177,8 +16059,19 @@
                                 "type": "string",
                                 "format": "uuid"
                               },
+                              "workspaceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "workspaceKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                              },
                               "project": {
-                                "type": "object",
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
                                 "properties": {
                                   "key": {
                                     "type": "string",
@@ -14192,6 +16085,25 @@
                                   "key",
                                   "name"
                                 ]
+                              },
+                              "projects": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "name"
+                                  ]
+                                }
                               },
                               "title": {
                                 "type": "string"
@@ -14385,7 +16297,10 @@
                             },
                             "required": [
                               "id",
+                              "workspaceId",
+                              "workspaceKey",
                               "project",
+                              "projects",
                               "title",
                               "status",
                               "priority",
@@ -14420,8 +16335,19 @@
                             "type": "string",
                             "format": "uuid"
                           },
+                          "workspaceId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "workspaceKey": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
                           "project": {
-                            "type": "object",
+                            "type": [
+                              "object",
+                              "null"
+                            ],
                             "properties": {
                               "key": {
                                 "type": "string",
@@ -14435,6 +16361,25 @@
                               "key",
                               "name"
                             ]
+                          },
+                          "projects": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "name"
+                              ]
+                            }
                           },
                           "title": {
                             "type": "string"
@@ -14628,7 +16573,10 @@
                         },
                         "required": [
                           "id",
+                          "workspaceId",
+                          "workspaceKey",
                           "project",
+                          "projects",
                           "title",
                           "status",
                           "priority",
@@ -14830,6 +16778,13 @@
                               "pattern": "^[a-z][a-z0-9-]{1,31}$"
                             }
                           },
+                          "staleProjectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
                           "activeJob": {
                             "type": [
                               "object",
@@ -14922,6 +16877,7 @@
                           "lastUpdate",
                           "ownerName",
                           "projectKeys",
+                          "staleProjectKeys",
                           "activeJob"
                         ]
                       },
@@ -15162,6 +17118,10 @@
                             "type": "string",
                             "format": "uuid"
                           },
+                          "workspaceKey": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
                           "createdBy": {
                             "type": "string",
                             "format": "uuid"
@@ -15186,6 +17146,7 @@
                           "repoUrl",
                           "defaultBranch",
                           "workspaceId",
+                          "workspaceKey",
                           "createdBy",
                           "createdAt",
                           "archivedAt"
@@ -15343,6 +17304,10 @@
                       "type": "string",
                       "format": "uuid"
                     },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
                     "createdBy": {
                       "type": "string",
                       "format": "uuid"
@@ -15367,6 +17332,7 @@
                     "repoUrl",
                     "defaultBranch",
                     "workspaceId",
+                    "workspaceKey",
                     "createdBy",
                     "createdAt",
                     "archivedAt"
@@ -15548,6 +17514,10 @@
                       "type": "string",
                       "format": "uuid"
                     },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
                     "createdBy": {
                       "type": "string",
                       "format": "uuid"
@@ -15572,6 +17542,7 @@
                     "repoUrl",
                     "defaultBranch",
                     "workspaceId",
+                    "workspaceKey",
                     "createdBy",
                     "createdAt",
                     "archivedAt"
@@ -15750,6 +17721,10 @@
                       "type": "string",
                       "format": "uuid"
                     },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
                     "createdBy": {
                       "type": "string",
                       "format": "uuid"
@@ -15774,6 +17749,7 @@
                     "repoUrl",
                     "defaultBranch",
                     "workspaceId",
+                    "workspaceKey",
                     "createdBy",
                     "createdAt",
                     "archivedAt"
@@ -16165,6 +18141,7 @@
             "bearerSession": []
           }
         ],
+        "deprecated": true,
         "parameters": [
           {
             "schema": {
@@ -16353,42 +18330,6 @@
                 }
               }
             }
-          },
-          "409": {
-            "description": "Member already exists",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "code": {
-                      "type": "string",
-                      "enum": [
-                        "AUTH_REQUIRED",
-                        "FORBIDDEN",
-                        "VALIDATION",
-                        "CONFLICT",
-                        "NOT_FOUND",
-                        "LIMIT",
-                        "RUNNER_OFFLINE",
-                        "ESCALATION_EXPIRED",
-                        "UPSTREAM_FAILED",
-                        "RELEASE_DISABLED",
-                        "INTERNAL"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "details": {}
-                  },
-                  "required": [
-                    "code",
-                    "message"
-                  ]
-                }
-              }
-            }
           }
         }
       }
@@ -16406,6 +18347,7 @@
             "bearerSession": []
           }
         ],
+        "deprecated": true,
         "parameters": [
           {
             "schema": {
@@ -16731,6 +18673,13 @@
                               "pattern": "^[a-z][a-z0-9-]{1,31}$"
                             }
                           },
+                          "staleProjectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
                           "activeJob": {
                             "type": [
                               "object",
@@ -16823,6 +18772,7 @@
                           "lastUpdate",
                           "ownerName",
                           "projectKeys",
+                          "staleProjectKeys",
                           "activeJob"
                         ]
                       }
@@ -17117,6 +19067,13 @@
                               "pattern": "^[a-z][a-z0-9-]{1,31}$"
                             }
                           },
+                          "staleProjectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
                           "activeJob": {
                             "type": [
                               "object",
@@ -17209,6 +19166,7 @@
                           "lastUpdate",
                           "ownerName",
                           "projectKeys",
+                          "staleProjectKeys",
                           "activeJob"
                         ]
                       }
@@ -17938,6 +19896,13 @@
                         "pattern": "^[a-z][a-z0-9-]{1,31}$"
                       }
                     },
+                    "staleProjectKeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      }
+                    },
                     "activeJob": {
                       "type": [
                         "object",
@@ -18141,6 +20106,7 @@
                     "runner",
                     "ownerName",
                     "projectKeys",
+                    "staleProjectKeys",
                     "activeJob",
                     "lastJob",
                     "heartbeat",
@@ -19836,9 +21802,39 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "projectId": {
+                          "workspaceId": {
                             "type": "string",
                             "format": "uuid"
+                          },
+                          "workspaceKey": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projects": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "name"
+                              ]
+                            }
                           },
                           "title": {
                             "type": "string"
@@ -19904,7 +21900,10 @@
                         },
                         "required": [
                           "id",
+                          "workspaceId",
+                          "workspaceKey",
                           "projectId",
+                          "projects",
                           "title",
                           "statement",
                           "status",
@@ -20055,6 +22054,13 @@
                       "urgent"
                     ],
                     "default": "normal"
+                  },
+                  "projectKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    }
                   }
                 },
                 "required": [
@@ -20077,9 +22083,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -20145,7 +22181,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -20379,8 +22418,19 @@
                             "type": "string",
                             "format": "uuid"
                           },
+                          "workspaceId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "workspaceKey": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
                           "project": {
-                            "type": "object",
+                            "type": [
+                              "object",
+                              "null"
+                            ],
                             "properties": {
                               "key": {
                                 "type": "string",
@@ -20394,6 +22444,25 @@
                               "key",
                               "name"
                             ]
+                          },
+                          "projects": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "name"
+                              ]
+                            }
                           },
                           "title": {
                             "type": "string"
@@ -20587,7 +22656,10 @@
                         },
                         "required": [
                           "id",
+                          "workspaceId",
+                          "workspaceKey",
                           "project",
+                          "projects",
                           "title",
                           "status",
                           "priority",
@@ -20772,9 +22844,39 @@
                           "type": "string",
                           "format": "uuid"
                         },
-                        "projectId": {
+                        "workspaceId": {
                           "type": "string",
                           "format": "uuid"
+                        },
+                        "workspaceKey": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "projects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "name"
+                            ]
+                          }
                         },
                         "title": {
                           "type": "string"
@@ -20840,7 +22942,10 @@
                       },
                       "required": [
                         "id",
+                        "workspaceId",
+                        "workspaceKey",
                         "projectId",
+                        "projects",
                         "title",
                         "statement",
                         "status",
@@ -21308,9 +23413,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -21376,7 +23511,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -21542,9 +23680,39 @@
                           "type": "string",
                           "format": "uuid"
                         },
-                        "projectId": {
+                        "workspaceId": {
                           "type": "string",
                           "format": "uuid"
+                        },
+                        "workspaceKey": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "projects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "name"
+                            ]
+                          }
                         },
                         "title": {
                           "type": "string"
@@ -21610,7 +23778,10 @@
                       },
                       "required": [
                         "id",
+                        "workspaceId",
+                        "workspaceKey",
                         "projectId",
+                        "projects",
                         "title",
                         "statement",
                         "status",
@@ -21622,8 +23793,19 @@
                         "pausedAt"
                       ]
                     },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
                     "project": {
-                      "type": "object",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
                       "properties": {
                         "key": {
                           "type": "string",
@@ -21637,6 +23819,25 @@
                         "key",
                         "name"
                       ]
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "stages": {
                       "type": "array",
@@ -21877,7 +24078,10 @@
                   },
                   "required": [
                     "intent",
+                    "workspaceId",
+                    "workspaceKey",
                     "project",
+                    "projects",
                     "stages",
                     "activeJob",
                     "lastEvent",
@@ -22640,9 +24844,26 @@
                           "type": "string",
                           "format": "uuid"
                         },
-                        "projectId": {
-                          "type": "string",
+                        "workspaceId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "format": "uuid"
+                        },
+                        "projectId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "projectKeys": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          }
                         },
                         "intentId": {
                           "type": [
@@ -22703,7 +24924,9 @@
                       },
                       "required": [
                         "id",
+                        "workspaceId",
                         "projectId",
+                        "projectKeys",
                         "intentId",
                         "question",
                         "answer",
@@ -22946,9 +25169,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -23014,7 +25267,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -23204,9 +25460,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -23272,7 +25558,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -23471,9 +25760,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -23539,7 +25858,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -23703,9 +26025,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -23771,7 +26123,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -23934,9 +26289,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -24002,7 +26387,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -24165,9 +26553,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -24233,7 +26651,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -24396,9 +26817,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -24464,7 +26915,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -24646,9 +27100,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -24714,7 +27198,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -24914,9 +27401,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -24982,7 +27499,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -25146,9 +27666,39 @@
                       "type": "string",
                       "format": "uuid"
                     },
-                    "projectId": {
+                    "workspaceId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ]
+                      }
                     },
                     "title": {
                       "type": "string"
@@ -25214,7 +27764,10 @@
                   },
                   "required": [
                     "id",
+                    "workspaceId",
+                    "workspaceKey",
                     "projectId",
+                    "projects",
                     "title",
                     "statement",
                     "status",
@@ -26474,9 +29027,26 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "projectId": {
-                            "type": "string",
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
                             "format": "uuid"
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
                           },
                           "intentId": {
                             "type": [
@@ -26537,7 +29107,9 @@
                         },
                         "required": [
                           "id",
+                          "workspaceId",
                           "projectId",
+                          "projectKeys",
                           "intentId",
                           "question",
                           "answer",
@@ -27552,6 +30124,13 @@
                           "title": {
                             "type": "string"
                           },
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
                           "project": {
                             "type": [
                               "object",
@@ -27570,6 +30149,13 @@
                               "key",
                               "name"
                             ]
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
                           },
                           "intentId": {
                             "type": [
@@ -27609,7 +30195,9 @@
                           "kind",
                           "status",
                           "title",
+                          "workspaceId",
                           "project",
+                          "projectKeys",
                           "intentId",
                           "runnerId",
                           "createdAt",
@@ -28703,9 +31291,26 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "projectId": {
-                            "type": "string",
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
                             "format": "uuid"
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
                           },
                           "intentId": {
                             "type": [
@@ -28766,7 +31371,9 @@
                         },
                         "required": [
                           "id",
+                          "workspaceId",
                           "projectId",
+                          "projectKeys",
                           "intentId",
                           "question",
                           "answer",
@@ -29086,9 +31693,26 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "projectId": {
-                            "type": "string",
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
                             "format": "uuid"
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
                           },
                           "intentId": {
                             "type": [
@@ -29149,7 +31773,9 @@
                         },
                         "required": [
                           "id",
+                          "workspaceId",
                           "projectId",
+                          "projectKeys",
                           "intentId",
                           "question",
                           "answer",
@@ -29459,6 +32085,20 @@
                               "memory"
                             ]
                           },
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
                           "title": {
                             "type": "string"
                           },
@@ -29484,6 +32124,8 @@
                         "required": [
                           "id",
                           "kind",
+                          "workspaceId",
+                          "projectKeys",
                           "title",
                           "subtitle",
                           "projectKey",
@@ -29509,6 +32151,20 @@
                               "memory"
                             ]
                           },
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
                           "title": {
                             "type": "string"
                           },
@@ -29534,6 +32190,8 @@
                         "required": [
                           "id",
                           "kind",
+                          "workspaceId",
+                          "projectKeys",
                           "title",
                           "subtitle",
                           "projectKey",
@@ -29559,6 +32217,20 @@
                               "memory"
                             ]
                           },
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
                           "title": {
                             "type": "string"
                           },
@@ -29584,6 +32256,8 @@
                         "required": [
                           "id",
                           "kind",
+                          "workspaceId",
+                          "projectKeys",
                           "title",
                           "subtitle",
                           "projectKey",
@@ -29609,6 +32283,20 @@
                               "memory"
                             ]
                           },
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
                           "title": {
                             "type": "string"
                           },
@@ -29634,6 +32322,8 @@
                         "required": [
                           "id",
                           "kind",
+                          "workspaceId",
+                          "projectKeys",
                           "title",
                           "subtitle",
                           "projectKey",

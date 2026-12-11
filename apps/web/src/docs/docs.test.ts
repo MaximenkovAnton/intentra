@@ -866,4 +866,165 @@ describe("repository documentation", () => {
       )
     }
   })
+
+  it("records the intent scope, the workspace settings and the 0016 window", () => {
+    const changelog = readDoc("CHANGELOG.md")
+    const deploy = readDoc("docs/operations/deploy.md")
+    const index = readDoc("docs/capabilities/index.md")
+    const overview = readDoc("docs/architecture/overview.md")
+    const adrPath = "docs/adr/2026-12-10-intent-scope-and-workspace-settings.md"
+    const adr = readDoc(adrPath)
+
+    for (const literal of [
+      "[Unreleased]",
+      "0015",
+      "project_members",
+      "read-only",
+      "0016",
+      "lock_timeout",
+      "workspace_invitations",
+      "Intent scope",
+      "Workspace model",
+      "reservedInteractiveShare",
+      "stale_at",
+    ]) {
+      expect(
+        [changelog, deploy, index, adr].some((text) => text.includes(literal)),
+        `the AC-22 literal ${literal} must appear in the documents`,
+      ).toBe(true)
+    }
+
+    expect(changelog).toContain("[Unreleased]")
+    for (const literal of [
+      "0015",
+      "0016",
+      "lock_timeout",
+      "read-only",
+      "project_members",
+      "workspace_invitations",
+      "reservedInteractiveShare",
+      "stale_at",
+      adrPath,
+    ]) {
+      expect(changelog, `CHANGELOG.md must record ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "0015",
+      "0016",
+      "0017",
+      "lock_timeout",
+      "read-only",
+      "pre/0016",
+      "one million",
+      "ACCESS EXCLUSIVE",
+      "statement_timeout = '0'",
+    ]) {
+      expect(deploy, `deploy.md must record ${literal}`).toContain(literal)
+    }
+
+    const rowOf = (prefix: string): string => {
+      const row = index.split(/\r?\n/).find((line) => line.startsWith(prefix))
+      expect(row, `the ${prefix} row is missing`).toBeDefined()
+      return row ?? ""
+    }
+
+    const intentScope = rowOf("| Intent scope:")
+    for (const literal of [
+      "an intent belongs to one workspace and spans zero or more of its projects through `intent_projects`",
+      "one workspace create seeds the ordered scope",
+      "the anchor is optional",
+      "the assistant asks the scope question first",
+      "detail, list, today, notifications, search, memory and SSE carry the workspace id, key and project list",
+      "| delivered |",
+      "`packages/contracts/src/intent.ts`",
+      "`apps/api/src/intents/service.ts`",
+      "`apps/api/src/routes/workspaces.ts`",
+      "`apps/api/src/read-models/`",
+      "`apps/api/src/prompts/templates.ts`",
+      "`apps/api/test/intent-scope.test.ts`",
+      "`apps/api/test/prompts.test.ts`",
+      "`apps/api/test/read-models.test.ts`",
+      "`apps/api/test/notifications-sse.test.ts`",
+      "`apps/api/test/migrate.test.ts`",
+      `../adr/2026-12-10-intent-scope-and-workspace-settings.md`,
+    ]) {
+      expect(intentScope, `the Intent scope row must record ${literal}`).toContain(literal)
+    }
+
+    const workspaceModel = rowOf("| Workspace model:")
+    for (const literal of [
+      "membership (owner/editor/viewer) is the access boundary",
+      "derived `project_members` view",
+      "settings cover the name, the key rename and `reservedInteractiveShare`",
+      "invitations live in `workspace_invitations` (email-bound or link, single use, hashed, 7 days)",
+      "member change and removal carry the last-owner guard",
+      "a missing key keeps it with `stale_at`",
+      "the project member routes stay read-only until slice 10",
+      "| delivered |",
+      "`packages/contracts/src/workspace.ts`",
+      "`apps/api/src/routes/workspaces.ts`",
+      "`apps/api/src/workspaces/invitations.ts`",
+      "`apps/api/src/services/workspace-members.ts`",
+      "`apps/api/src/orchestrator/bindings.ts`",
+      "`apps/api/src/auth/rbac.ts`",
+      "`apps/api/src/db/schema.ts`",
+      "`apps/api/drizzle`",
+      "`apps/api/test/workspaces.test.ts`",
+      "`apps/api/test/workspace-invites.test.ts`",
+      "`apps/api/test/workspace-guards.test.ts`",
+      "`apps/api/test/workspace-members.test.ts`",
+      "`apps/api/test/binding-sync.test.ts`",
+      "`apps/api/test/members-compat.test.ts`",
+      "`apps/api/test/rbac.test.ts`",
+      "`apps/api/test/migrate.test.ts`",
+      "../adr/2026-12-09-workspace-membership.md",
+      `../adr/2026-12-10-intent-scope-and-workspace-settings.md`,
+    ]) {
+      expect(workspaceModel, `the Workspace model row must record ${literal}`).toContain(literal)
+    }
+
+    const scopeAt = index.indexOf("| Intent scope:")
+    const grillAt = index.indexOf("| Intent grill:")
+    expect(scopeAt).toBeGreaterThan(-1)
+    expect(grillAt).toBeGreaterThan(scopeAt)
+
+    expect(adr).toContain("# 2026-12-10: Intent scope as a project set, invitations and workspace settings")
+    expect(adr).toContain("Accepted.")
+    for (const section of ["## Context", "## Decision", "## Consequences", "## Alternatives", "## Rollback"]) {
+      expect(adr, `the ADR must contain ${section}`).toContain(section)
+    }
+    for (const decision of ["D-1.", "D-5.", "D-7.", "D-8.", "D-10.", "D-11.", "D-12."]) {
+      expect(adr, `the ADR must record ${decision}`).toContain(decision)
+    }
+    for (const literal of [
+      "intent_projects",
+      "workspace_invitations",
+      "reservedInteractiveShare",
+      "stale_at",
+      "project_members",
+      "read-only",
+      "0016",
+      "0017",
+      "Expand, then contract",
+      "offers at once",
+    ]) {
+      expect(adr, `the ADR must record ${literal}`).toContain(literal)
+    }
+    expect(existsSync(join(repoRoot, adrPath))).toBe(true)
+
+    for (const literal of [
+      "intent_projects",
+      "workspace_invitations",
+      "Decisions carry their workspace",
+      "temporary fallback",
+      "project_members",
+      "read-only derived view",
+      "deprecated",
+      "allowed workspaces",
+      "project-less event",
+    ]) {
+      expect(overview, `the overview must record ${literal}`).toContain(literal)
+    }
+  })
 })

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { desc, eq, sql } from 'drizzle-orm';
-import type { ProjectRole } from '@intentra/contracts';
+import { CreateProjectInputSchema, type ProjectRole } from '@intentra/contracts';
 import {
   addWorkspaceMember,
   authCookie,
@@ -110,11 +110,16 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     expect(indexes.rows.map((row) => row.indexname)).toContain('projects_key_uq');
   });
 
-  it('denies project creation to an editor and to a user without a workspace', async () => {
+  it('denies project creation to an editor, a viewer and a user without a workspace', async () => {
     const editor = await sessionFor({ role: 'editor' });
     const editorAttempt = await createProject(editor.cookie, { key: 'acme', name: 'Acme' });
     expect(editorAttempt.statusCode).toBe(403);
     expect(editorAttempt.json()).toMatchObject({ code: 'FORBIDDEN' });
+
+    const viewer = await sessionFor({ role: 'viewer' });
+    const viewerAttempt = await createProject(viewer.cookie, { key: 'acme', name: 'Acme' });
+    expect(viewerAttempt.statusCode).toBe(403);
+    expect(viewerAttempt.json()).toMatchObject({ code: 'FORBIDDEN' });
 
     const homeless = await seedUser(harness.db, { name: 'No Workspace' });
     const homelessCookie = authCookie(await seedSession(harness.db, homeless.id));
@@ -127,6 +132,15 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     const duplicate = await createProject(owner.cookie, { key: 'acme', name: 'Other' });
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json()).toMatchObject({ code: 'CONFLICT' });
+
+    expect(Object.keys(CreateProjectInputSchema.shape)).toEqual([
+      'key',
+      'workspaceKey',
+      'name',
+      'description',
+      'repoUrl',
+      'defaultBranch',
+    ]);
   });
 
   it('lists projects page by page with a cursor', async () => {

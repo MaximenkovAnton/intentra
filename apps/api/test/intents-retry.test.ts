@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { JobPayloadSchema } from '@intentra/contracts';
 import {
   addWorkspaceMember,
@@ -128,14 +128,23 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
     const payload = JobPayloadSchema.parse(queued[0]?.payload);
     expect(payload.kind).toBe('intake');
     const intakePack = await harness.memory.buildContextPack({
-      projectId: intent.projectId,
+      projectId: intent.projectId ?? '',
       intentId: intent.id,
       stage: 'intake',
     });
+    const workspaceProjects =
+      intent.workspaceId === null
+        ? undefined
+        : await harness.db
+            .select({ key: projects.key, name: projects.name })
+            .from(projects)
+            .where(and(eq(projects.workspaceId, intent.workspaceId), isNull(projects.archivedAt)))
+            .orderBy(asc(projects.key));
     expect(payload.prompt).toBe(
       frontOfficePrompt({
         title: intent.title,
         statement: intent.statement,
+        ...(workspaceProjects === undefined ? {} : { workspaceProjects }),
         messages: [],
         contextPack: intakePack,
       }),

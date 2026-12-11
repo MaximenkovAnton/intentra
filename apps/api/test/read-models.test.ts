@@ -9,6 +9,7 @@ import type {
   IntentSummaryList,
   Me,
   MeContext,
+  MemoryBundle,
   NotificationList,
   RunnerDetail,
   RunnerSummaryList,
@@ -35,13 +36,16 @@ import { openEventStream, streamEnded } from './sse.js';
 import {
   artifacts,
   auditLog,
+  decisions,
   dodRows,
   escalations,
   findings,
   intentMessages,
+  intentProjects,
   intents,
   jobs,
   memoryClaims,
+  notifications,
   projectRunners,
   projects,
   requirements,
@@ -782,7 +786,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
 
     await addWorkspaceMember(harness.db, fixture.alphaWorkspace.id, fixture.admin.id, 'viewer');
     const memberPage = (await get(adminHeaders, '/api/intents')).json<IntentSummaryList>();
-    expect(new Set(memberPage.items.map((item) => item.project.key))).toEqual(new Set(['alpha']));
+    expect(new Set(memberPage.items.map((item) => item.project?.key))).toEqual(new Set(['alpha']));
     const memberContext = (await get(adminHeaders, '/api/me/context')).json<MeContext>();
     expect(memberContext.projects.map((project) => ({ key: project.key, role: project.role }))).toEqual([
       { key: 'alpha', role: 'viewer' },
@@ -797,8 +801,8 @@ describe.skipIf(!hasDatabase)('read models', () => {
     expect(memberResponse.statusCode).toBe(200);
     const memberPage = memberResponse.json<IntentSummaryList>();
     expect(memberPage.items).toHaveLength(7);
-    expect(new Set(memberPage.items.map((item) => item.project.key))).toEqual(new Set(['alpha', 'beta']));
-    expect(memberPage.items.some((item) => item.project.key === 'gamma')).toBe(false);
+    expect(new Set(memberPage.items.map((item) => item.project?.key))).toEqual(new Set(['alpha', 'beta']));
+    expect(memberPage.items.some((item) => item.project?.key === 'gamma')).toBe(false);
     expect(memberPage.items.some((item) => item.id === fixture.i9.id)).toBe(false);
 
     const i1 = findByTitle(memberPage.items, 'Alpha rollout');
@@ -1325,6 +1329,103 @@ describe.skipIf(!hasDatabase)('read models', () => {
     ).toBe(50);
   });
 
+  it('carries workspaceId and the scope keys and records an anchorless drop decision', async () => {
+    const member = await seedUser(harness.db, { name: 'Scope Member' });
+    const workspace = await seedWorkspace(harness.db, 'demo-scope', 'Demo Scope');
+    const core = first(
+      await harness.db
+        .insert(projects)
+        .values({ key: 'core', name: 'Core', createdBy: member.id, workspaceId: workspace.id })
+        .returning(),
+      'core scope project',
+    );
+    const api = first(
+      await harness.db
+        .insert(projects)
+        .values({ key: 'api', name: 'Api', createdBy: member.id, workspaceId: workspace.id })
+        .returning(),
+      'api scope project',
+    );
+    await addWorkspaceMember(harness.db, workspace.id, member.id, 'owner');
+    const memberHeaders = await sessionHeaders(member);
+
+    const scoped = first(
+      await harness.db
+        .insert(intents)
+        .values({
+          projectId: core.id,
+          workspaceId: workspace.id,
+          title: 'Scoped roll-out',
+          statement: 'Roll the scoped feature out',
+          status: 'building',
+          createdBy: member.id,
+        })
+        .returning(),
+      'scoped intent',
+    );
+    await harness.db.insert(intentProjects).values([
+      { intentId: scoped.id, projectId: core.id, position: 0 },
+      { intentId: scoped.id, projectId: api.id, position: 1 },
+    ]);
+    await harness.db.insert(notifications).values({
+      userId: member.id,
+      kind: 'escalation',
+      sourceId: randomUUID(),
+      title: 'Scoped question',
+      projectId: core.id,
+      intentId: scoped.id,
+    });
+
+    const inbox = (await get(memberHeaders, '/api/notifications')).json<NotificationList>();
+    const item = inbox.items.find((entry) => entry.intentId === scoped.id);
+    expect(item?.workspaceId).toBe(workspace.id);
+    expect(item?.projectKeys).toEqual(['core', 'api']);
+
+    const searchResponse = (
+      await get(memberHeaders, `/api/search?q=${encodeURIComponent('Scoped')}`)
+    ).json<SearchResponse>();
+    expect(searchResponse.intents).toHaveLength(1);
+    expect(searchResponse.intents[0]?.id).toBe(scoped.id);
+    expect(searchResponse.intents[0]?.workspaceId).toBe(workspace.id);
+    expect(searchResponse.intents[0]?.projectKeys).toEqual(['core', 'api']);
+
+    const anchorless = first(
+      await harness.db
+        .insert(intents)
+        .values({
+          workspaceId: workspace.id,
+          title: 'Anchorless drop',
+          statement: 'Drop an intent without an anchor project',
+          status: 'building',
+          createdBy: member.id,
+        })
+        .returning(),
+      'anchorless intent',
+    );
+    const dropped = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${anchorless.id}/drop`,
+      headers: memberHeaders,
+      payload: { reason: 'No project fits this intent' },
+    });
+    expect(dropped.statusCode).toBe(200);
+    const [decision] = await harness.db
+      .select()
+      .from(decisions)
+      .where(eq(decisions.intentId, anchorless.id));
+    if (!decision) throw new Error('decision is missing');
+    expect(decision.workspaceId).toBe(workspace.id);
+    expect(decision.projectId).toBeNull();
+
+    const memoryResponse = await get(memberHeaders, `/api/intents/${anchorless.id}/memory`);
+    expect(memoryResponse.statusCode).toBe(200);
+    const memory = memoryResponse.json<MemoryBundle>();
+    const memoryDecision = memory.decisions.find((entry) => entry.id === decision.id);
+    expect(memoryDecision?.workspaceId).toBe(workspace.id);
+    expect(memoryDecision?.projectId).toBeNull();
+    expect(memoryDecision?.projectKeys).toEqual([]);
+  });
+
   it('does not stream project events to a non-member admin', async () => {
     const adminHeaders = await sessionHeaders(fixture.admin);
     const response = await fetch(`${address}/api/events?project=gamma`, {
@@ -1456,14 +1557,22 @@ describe.skipIf(!hasDatabase)('read models', () => {
       expect(capture.count).toBeLessThanOrEqual(maximum);
     };
 
-    await budget('/api/intents', 1, 6);
+    // 9: the batched scope loader adds the ordered project rows, anchors and workspace keys (+3, not per row).
+    await budget('/api/intents', 1, 9);
+    // 2: the workspace key is joined into the list instead of one lookup per project.
+    await budget('/api/projects', 1, 2);
+    // 8: the session, project and membership guards, the anchor and scope branches (+1) and one
+    // batched scope load for five intents.
+    await budget('/api/projects/alpha/intents', 1, 8);
     // 11: the runner rows resolve their update state against the release pool (AC-RM-14 budget +1).
-    await budget('/api/today', 1, 11);
+    // 14: the batched scope loader adds the ordered project rows, anchors and workspace keys (+3, not per row).
+    await budget('/api/today', 1, 14);
     await budget('/api/me/context', 1, 5);
     // 8: runner detail now resolves the update state (release pool + last event) for the update cell.
     await budget(`/api/runners/${fixture.runnerA.id}`, 1, 8);
     // 8: the merged session guard touches the session row once per request (AC-RM-14 budget +1).
-    await budget('/api/search?q=Alp', 1, 8);
+    // 9: the shared scope-key loader adds one batched query (+1, not per row).
+    await budget('/api/search?q=Alp', 1, 9);
 
     // The control proves the counter is live: two raw statements must count.
     const control = await captureQueries(harness.pool, async () => {

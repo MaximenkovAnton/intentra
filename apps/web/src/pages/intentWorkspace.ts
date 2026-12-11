@@ -129,11 +129,14 @@ export const acceptanceView = (
 
 export const projectRole = (
   context: MeContext | undefined,
-  projectId: string | undefined,
+  projectId: string | null | undefined,
+  workspaceKey?: string | null,
 ): ProjectAccess | null => {
   if (context === undefined) return null
-  if (projectId === undefined) return null
-  return context.projects.find((project) => project.id === projectId)?.role ?? null
+  const project = context.projects.find((entry) => entry.id === projectId)
+  if (project !== undefined) return project.role
+  if (workspaceKey === undefined || workspaceKey === null) return null
+  return context.workspaces.find((workspace) => workspace.key === workspaceKey)?.role ?? null
 }
 
 export type IntentTimeInput = {

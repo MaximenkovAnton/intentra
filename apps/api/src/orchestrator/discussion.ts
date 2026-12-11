@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { IntentCard, JobPayload, JobResultStatus } from '@intentra/contracts';
 import type { QueryExecutor } from '../db/client.js';
 import {
@@ -7,11 +7,13 @@ import {
   intentMessages,
   intents,
   jobs,
+  projects,
   stages,
   type IntentRow,
   type JobRow,
 } from '../db/schema.js';
 import { HttpError } from '../errors.js';
+import { intentPromptAnchor } from '../intents/scope.js';
 import { readArtifactMeta } from '../intents/artifacts.js';
 import { readStoredCard } from '../intents/card.js';
 import { INTENT_CARD_ARTIFACT, postMessage, type Actor } from '../intents/service.js';
@@ -126,15 +128,25 @@ const promptFor = async (
   intent: IntentRow,
   recent: RecentMessages,
 ): Promise<string> => {
-  const [card, resolved] = await Promise.all([
+  const [card, resolved, anchorId] = await Promise.all([
     loadCard(deps, intent.id),
     escalationAnswers(deps, intent.id),
+    intentPromptAnchor(deps.db, intent),
   ]);
+  const workspaceProjects =
+    intent.workspaceId === null
+      ? undefined
+      : await deps.db
+          .select({ key: projects.key, name: projects.name })
+          .from(projects)
+          .where(and(eq(projects.workspaceId, intent.workspaceId), isNull(projects.archivedAt)))
+          .orderBy(asc(projects.key));
   return assembleDiscussionPrompt(deps.memory, {
-    projectId: intent.projectId,
+    projectId: anchorId ?? undefined,
     intentId: intent.id,
     title: intent.title,
     statement: intent.statement,
+    ...(workspaceProjects === undefined ? {} : { workspaceProjects }),
     messages: recent.messages,
     resolvedQuestions: resolved,
     ...(card === null ? {} : { previousCard: card }),

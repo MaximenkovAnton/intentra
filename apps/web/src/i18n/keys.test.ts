@@ -86,6 +86,7 @@ const UX_REFRESH_KEYS = [
   "overview.awaiting",
   "overview.checkResult",
   "overview.openIntent",
+  "overview.noProjects",
   "overview.allIntents",
   "overview.resultsAll",
   "overview.completed",

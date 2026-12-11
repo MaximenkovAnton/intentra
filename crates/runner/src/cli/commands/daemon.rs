@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use indexmap::IndexMap;
 use intentra_runner_core::daemon::{McpServer, Registry};
 use intentra_runner_core::job::{ExecutorConfig, JobManager};
 use intentra_runner_core::state::RunnerState;
@@ -63,6 +64,10 @@ fn load_config(flag: Option<PathBuf>) -> Result<(config::Config, PathBuf), i32> 
             Err(EXIT_CONFIG)
         }
     }
+}
+
+fn declared_project_keys(workspaces: &IndexMap<String, String>) -> Vec<String> {
+    workspaces.keys().cloned().collect()
 }
 
 fn init_tracing(level: &str) {
@@ -212,11 +217,7 @@ async fn command_start(config_flag: Option<PathBuf>) -> i32 {
     let mut client = ClientConfig::new(
         config.server_url.clone(),
         stored.token.clone(),
-        config
-            .workspaces
-            .values()
-            .map(|path| util::expand_tilde(path).display().to_string())
-            .collect(),
+        declared_project_keys(&config.workspaces),
         adapter_infos,
     );
     client.token_path = Some(token_path);
@@ -553,5 +554,27 @@ async fn command_mcp(job: String, socket: String) -> i32 {
             eprintln!("mcp: {error}");
             EXIT_FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::declared_project_keys;
+    use indexmap::IndexMap;
+
+    #[test]
+    fn hello_declares_project_keys_not_paths() {
+        let workspaces = IndexMap::from([
+            ("core".to_string(), "/srv/core".to_string()),
+            ("api".to_string(), "/srv/api".to_string()),
+        ]);
+        let keys = declared_project_keys(&workspaces);
+        assert_eq!(keys, ["core", "api"]);
+        assert!(
+            !keys
+                .iter()
+                .any(|key| key == "/srv/core" || key == "/srv/api")
+        );
+        assert!(keys.iter().all(|key| !key.contains('/')));
     }
 }

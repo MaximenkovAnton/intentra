@@ -147,4 +147,19 @@ describe('module boundaries', () => {
     const workspaceWrites = normalized.filter((source) => write('workspaceMembers').test(source.text));
     expect(workspaceWrites.map((source) => source.path).length).toBeGreaterThan(0);
   });
+
+  it('writes runner bindings only through the binding service', async () => {
+    const sources = await readSources(API_SRC);
+    expect(sources.length).toBeGreaterThan(20);
+
+    const normalized = sources.map((source) => ({
+      path: source.path,
+      text: source.text.replace(/\s+/g, ' '),
+    }));
+    const offenders = normalized
+      .filter((source) => /\.(insert|update|delete)\(\s*projectRunners\b/.test(source.text))
+      .map((source) => source.path);
+
+    expect(offenders).toEqual(['apps/api/src/orchestrator/bindings.ts']);
+  });
 });

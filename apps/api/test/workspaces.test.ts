@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { UpdateWorkspaceInputSchema } from '@intentra/contracts';
 import {
   addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
+  seedProjectInWorkspace,
   seedSession,
   seedUser,
   seedWorkspace,
@@ -15,6 +17,7 @@ interface WorkspaceDetailBody {
   readonly id: string;
   readonly key: string;
   readonly name: string;
+  readonly reservedInteractiveShare: number;
   readonly role: string;
   readonly counts: { readonly projects: number; readonly members: number };
 }
@@ -166,6 +169,125 @@ describe.skipIf(!hasDatabase)('workspaces API', () => {
     });
     expect(deniedPatch.statusCode).toBe(403);
     expect(deniedPatch.json()).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('returns 200 with the viewer role and the counts', async () => {
+    const owner = await seedUser(harness.db, { name: 'Owner' });
+    const viewer = await seedUser(harness.db, { name: 'Viewer' });
+    const workspace = await seedWorkspace(harness.db, 'demo-ws', 'Demo');
+    await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
+    await addWorkspaceMember(harness.db, workspace.id, viewer.id, 'viewer');
+    await seedProjectInWorkspace(harness.db, workspace.id, owner.id, 'core', 'Core');
+    await seedProjectInWorkspace(harness.db, workspace.id, owner.id, 'api', 'API');
+
+    const viewerHeaders = authCookie(await seedSession(harness.db, viewer.id));
+    const detail = await harness.app.inject({
+      method: 'GET',
+      url: '/api/workspaces/demo-ws',
+      headers: viewerHeaders,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json<WorkspaceDetailBody>()).toMatchObject({
+      key: 'demo-ws',
+      role: 'viewer',
+      counts: { projects: 2, members: 2 },
+    });
+
+    const outsider = await seedUser(harness.db);
+    const outsiderHeaders = authCookie(await seedSession(harness.db, outsider.id));
+    const denied = await harness.app.inject({
+      method: 'GET',
+      url: '/api/workspaces/demo-ws',
+      headers: outsiderHeaders,
+    });
+    const missing = await harness.app.inject({
+      method: 'GET',
+      url: '/api/workspaces/does-not-exist',
+      headers: outsiderHeaders,
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(missing.statusCode).toBe(403);
+    expect(denied.json()).toEqual(missing.json());
+  });
+
+  it('updates the name, the key and the reserved share', async () => {
+    const owner = await seedUser(harness.db, { name: 'Owner' });
+    const workspace = await seedWorkspace(harness.db, 'demo-ws', 'Demo');
+    await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
+    const headers = authCookie(await seedSession(harness.db, owner.id));
+
+    const renamed = await harness.app.inject({
+      method: 'PATCH',
+      url: '/api/workspaces/demo-ws',
+      headers,
+      payload: { name: 'Новое пространство' },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json<WorkspaceDetailBody>().name).toBe('Новое пространство');
+
+    const shared = await harness.app.inject({
+      method: 'PATCH',
+      url: '/api/workspaces/demo-ws',
+      headers,
+      payload: { reservedInteractiveShare: 35 },
+    });
+    expect(shared.statusCode).toBe(200);
+    expect(shared.json<WorkspaceDetailBody>().reservedInteractiveShare).toBe(35);
+
+    const moved = await harness.app.inject({
+      method: 'PATCH',
+      url: '/api/workspaces/demo-ws',
+      headers,
+      payload: { key: 'demo-renamed' },
+    });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json<WorkspaceDetailBody>()).toMatchObject({
+      key: 'demo-renamed',
+      name: 'Новое пространство',
+      reservedInteractiveShare: 35,
+    });
+
+    const newKey = await harness.app.inject({
+      method: 'GET',
+      url: '/api/workspaces/demo-renamed',
+      headers,
+    });
+    expect(newKey.statusCode).toBe(200);
+    expect(newKey.json<WorkspaceDetailBody>()).toMatchObject({ key: 'demo-renamed', role: 'owner' });
+
+    const oldKey = await harness.app.inject({
+      method: 'GET',
+      url: '/api/workspaces/demo-ws',
+      headers,
+    });
+    expect(oldKey.statusCode).toBe(403);
+
+    await seedWorkspace(harness.db, 'taken', 'Taken');
+    const collision = await harness.app.inject({
+      method: 'PATCH',
+      url: '/api/workspaces/demo-renamed',
+      headers,
+      payload: { key: 'taken' },
+    });
+    expect(collision.statusCode).toBe(409);
+    expect(collision.json()).toMatchObject({ code: 'CONFLICT' });
+
+    for (const reservedInteractiveShare of [101, -1]) {
+      const rejected = await harness.app.inject({
+        method: 'PATCH',
+        url: '/api/workspaces/demo-renamed',
+        headers,
+        payload: { reservedInteractiveShare },
+      });
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.json()).toMatchObject({ code: 'VALIDATION' });
+    }
+
+    expect(Object.keys(UpdateWorkspaceInputSchema.shape)).toEqual([
+      'name',
+      'key',
+      'reservedInteractiveShare',
+    ]);
   });
 
   it('persists the active workspace through PATCH /api/me/context', async () => {

@@ -3,14 +3,21 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import {
+  AcceptInvitationInputSchema,
   AddMemberInputSchema,
   ApiErrorSchema,
+  CreateInvitationInputSchema,
+  CreateInvitationResultSchema,
   CreateWorkspaceInputSchema,
+  InvitationListSchema,
   MemberListSchema,
   MemberSchema,
+  UpdateMemberInputSchema,
   UpdateWorkspaceInputSchema,
   WorkspaceDetailSchema,
   WorkspaceListSchema,
+  WorkspaceRefSchema,
+  type Invitation,
   type ProjectRole,
   type Workspace,
   type WorkspaceDetail,
@@ -25,18 +32,25 @@ import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } fro
 import {
   projects,
   users,
+  workspaceInvitations,
   workspaceMembers,
   workspaces,
   type WorkspaceRow,
 } from '../db/schema.js';
 import { workspaceMemberships } from '../read-models/context.js';
 import { recordAudit } from '../services/audit.js';
-import { upsertWorkspaceMember } from '../services/workspace-members.js';
+import {
+  changeWorkspaceMemberRole,
+  removeWorkspaceMember,
+  upsertWorkspaceMember,
+} from '../services/workspace-members.js';
+import { acceptInvitation, createInvitation, invitationLink } from '../workspaces/invitations.js';
 
 const toWorkspaceDto = (workspace: WorkspaceRow): Workspace => ({
   id: workspace.id,
   key: workspace.key,
   name: workspace.name,
+  reservedInteractiveShare: workspace.reservedInteractiveShare,
   createdAt: workspace.createdAt.toISOString(),
 });
 
@@ -60,8 +74,64 @@ const workspaceDetail = async (
   };
 };
 
+const invitationStatus = (
+  row: typeof workspaceInvitations.$inferSelect,
+  now: Date,
+): Invitation['status'] => {
+  if (row.acceptedAt !== null) return 'accepted';
+  if (row.expiresAt.getTime() <= now.getTime()) return 'expired';
+  return 'pending';
+};
+
+const toInvitationDto = (
+  row: typeof workspaceInvitations.$inferSelect,
+  now: Date,
+): Invitation => ({
+  id: row.id,
+  email: row.email,
+  role: row.role,
+  status: invitationStatus(row, now),
+  createdAt: row.createdAt.toISOString(),
+  expiresAt: row.expiresAt.toISOString(),
+  acceptedAt: row.acceptedAt === null ? null : row.acceptedAt.toISOString(),
+});
+
 export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
+
+  typed.post(
+    '/api/invitations/accept',
+    {
+      preHandler: [guards.requireUser],
+      schema: {
+        body: AcceptInvitationInputSchema,
+        response: {
+          200: WorkspaceRefSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const workspace = await acceptInvitation(deps.db, {
+        token: request.body.token,
+        userId: user.id,
+        email: user.email,
+        now: deps.now(),
+      });
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: user.id,
+        action: 'workspace.invite.accept',
+        target: workspace.key,
+      });
+      return workspace;
+    },
+  );
 
   typed.get(
     '/api/workspaces',
@@ -115,12 +185,11 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
           target: workspace.key,
         });
         reply.status(201);
-        const detail: WorkspaceDetail = {
+        return {
           ...toWorkspaceDto(workspace),
           role: 'owner',
           counts: { projects: 0, members: 1 },
-        };
-        return detail;
+        } satisfies WorkspaceDetail;
       } catch (error: unknown) {
         if (isPgUniqueViolation(error)) throw new HttpError('CONFLICT', 'Workspace key already exists');
         throw error;
@@ -151,26 +220,112 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
           200: WorkspaceDetailSchema,
           400: ApiErrorSchema,
           403: ApiErrorSchema,
+          409: ApiErrorSchema,
         },
       },
     },
     async (request) => {
       const user = currentUser(request);
       const workspace = currentWorkspace(request);
-      const [updated] = await deps.db
-        .update(workspaces)
-        .set({ name: request.body.name })
-        .where(eq(workspaces.id, workspace.id))
-        .returning();
-      if (!updated) throw new HttpError('NOT_FOUND', 'Workspace not found');
+      const body = request.body;
+      let updated: WorkspaceRow;
+      try {
+        const [row] = await deps.db
+          .update(workspaces)
+          .set({
+            ...(body.name === undefined ? {} : { name: body.name }),
+            ...(body.key === undefined ? {} : { key: body.key }),
+            ...(body.reservedInteractiveShare === undefined
+              ? {}
+              : { reservedInteractiveShare: body.reservedInteractiveShare }),
+          })
+          .where(eq(workspaces.id, workspace.id))
+          .returning();
+        if (!row) throw new HttpError('NOT_FOUND', 'Workspace not found');
+        updated = row;
+      } catch (error: unknown) {
+        if (isPgUniqueViolation(error)) throw new HttpError('CONFLICT', 'Workspace key already exists');
+        throw error;
+      }
       await recordAudit(deps.db, {
         actorKind: 'user',
         actorId: user.id,
         action: 'workspace.update',
         target: updated.key,
-        meta: { fields: ['name'] },
+        meta: { fields: Object.keys(body) },
       });
       return workspaceDetail(deps.db, updated, currentWorkspaceRole(request));
+    },
+  );
+
+  typed.post(
+    '/api/workspaces/:key/invitations',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('owner')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        body: CreateInvitationInputSchema,
+        response: {
+          201: CreateInvitationResultSchema,
+          400: ApiErrorSchema,
+          403: ApiErrorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = currentUser(request);
+      const workspace = currentWorkspace(request);
+      const email = request.body.email ?? null;
+      const created = await createInvitation(deps.db, {
+        workspaceId: workspace.id,
+        email,
+        role: request.body.role,
+        invitedBy: user.id,
+        now: deps.now(),
+      });
+      const link = invitationLink(deps.config.publicUrl, created.token);
+      let emailSent = false;
+      if (email !== null) {
+        emailSent = await deps.channels.sendTransactionalEmail(
+          email,
+          `Invitation to ${workspace.name}`,
+          `You were invited to the workspace ${workspace.name}. Accept: ${link}`,
+        );
+      }
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: user.id,
+        action: 'workspace.invite.create',
+        target: workspace.key,
+        meta: { role: request.body.role, emailBound: email !== null, emailSent },
+      });
+      reply.status(201);
+      return {
+        invitation: toInvitationDto(created.invitation, deps.now()),
+        token: created.token,
+        link,
+        emailSent,
+      };
+    },
+  );
+
+  typed.get(
+    '/api/workspaces/:key/invitations',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('owner')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        response: { 200: InvitationListSchema, 403: ApiErrorSchema },
+      },
+    },
+    async (request) => {
+      const workspace = currentWorkspace(request);
+      const rows = await deps.db
+        .select()
+        .from(workspaceInvitations)
+        .where(eq(workspaceInvitations.workspaceId, workspace.id))
+        .orderBy(desc(workspaceInvitations.createdAt));
+      return { items: rows.map((row) => toInvitationDto(row, deps.now())) };
     },
   );
 
@@ -210,6 +365,70 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
     },
   );
 
+  typed.patch(
+    '/api/workspaces/:key/members/:userId',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('owner')],
+      schema: {
+        params: z.object({ key: z.string(), userId: z.string().uuid() }),
+        body: UpdateMemberInputSchema,
+        response: {
+          200: MemberSchema,
+          400: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const actor = currentUser(request);
+      const workspace = currentWorkspace(request);
+      const member = await changeWorkspaceMemberRole(deps.db, {
+        workspaceId: workspace.id,
+        userId: request.params.userId,
+        role: request.body.role,
+      });
+      const [user] = await deps.db.select().from(users).where(eq(users.id, member.userId)).limit(1);
+      if (!user) throw new HttpError('NOT_FOUND', 'Member not found');
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: actor.id,
+        action: 'member.role',
+        target: workspace.key,
+        meta: { userId: member.userId, role: member.role },
+      });
+      return toMemberDto(member, user);
+    },
+  );
+
+  typed.delete(
+    '/api/workspaces/:key/members/:userId',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('owner')],
+      schema: {
+        params: z.object({ key: z.string(), userId: z.string().uuid() }),
+        response: { 204: z.void(), 403: ApiErrorSchema, 404: ApiErrorSchema, 409: ApiErrorSchema },
+      },
+    },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const workspace = currentWorkspace(request);
+      const removed = await removeWorkspaceMember(deps.db, {
+        workspaceId: workspace.id,
+        userId: request.params.userId,
+      });
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: actor.id,
+        action: 'member.remove',
+        target: workspace.key,
+        meta: { userId: removed.userId, role: removed.role },
+      });
+      return reply.status(204).send();
+    },
+  );
+
   typed.post(
     '/api/workspaces/:key/members',
     {
@@ -237,7 +456,11 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
       if (!target) throw new HttpError('NOT_FOUND', 'User has not signed in yet');
       try {
         const result = await deps.db.transaction(async (tx) => {
-          await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspace.id)).for('update');
+          await tx
+            .select({ id: workspaces.id })
+            .from(workspaces)
+            .where(eq(workspaces.id, workspace.id))
+            .for('update');
           return upsertWorkspaceMember(tx, {
             workspaceId: workspace.id,
             userId: target.id,
