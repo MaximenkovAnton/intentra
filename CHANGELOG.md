@@ -7,6 +7,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Intent scope: an intent belongs to one workspace and spans zero or more of its projects through
+  `intent_projects`. One create stores the ordered scope, and the anchor project is optional
+  (`projectId: null`, `projects: []`). Detail, list, today, overview, notifications, search, memory
+  and SSE carry the workspace id, the workspace key and the ordered project list, and the assistant
+  asks the scope question first. `POST /api/workspaces/{key}/intents` creates a workspace intent;
+  the kept `POST /api/projects/{key}/intents` seeds the path project. A start answers `400
+  VALIDATION` when the intent has neither an anchor nor a scope row. Decisions:
+  [2026-12-10-intent-scope-and-workspace-settings.md](docs/adr/2026-12-10-intent-scope-and-workspace-settings.md).
+- Workspace settings and invitations: the owner edits the name, the key and
+  `reservedInteractiveShare`; a key collision answers `409` and an out-of-range share answers `400`.
+  Invitations live in `workspace_invitations`: email-bound or link, single use, stored as
+  `sha256(token)`, valid for 7 days. The raw token travels only in the accept body and in the
+  emailed `/invite#<token>` fragment.
+- Workspace member routes: `PATCH` and `DELETE /api/workspaces/{key}/members/{userId}` change and
+  remove a membership with the last-owner guard. The project member `GET` keeps reading the derived
+  `project_members` view; the project `POST` and `DELETE` answer `403 FORBIDDEN`, write no
+  membership and stay in the OpenAPI document as `deprecated: true` until slice 10.
+- Runner binding sync: on every hello the centre binds the project keys the runner declares where
+  its owner keeps editor or owner, marks a missing key stale in `project_runners.stale_at`, clears
+  the mark when the key returns, deletes the row on lost access and writes no binding at
+  registration. The dispatcher reads the active bindings at offer time, so a demoted owner stops
+  receiving offers at once.
+
+### Changed
+
+- Migrations 0015 and 0016 take a read-only window. 0015 replaces `project_members` with a derived
+  view and holds `ACCESS EXCLUSIVE` on `projects` for the whole file. 0016 runs as one transaction
+  that starts with `SET lock_timeout = '10s';` and holds `ACCESS EXCLUSIVE` on `intents` and
+  `decisions` until it commits, so reads and writes on both tables queue for the whole file. Above
+  one million intents or decisions, or a measured window over the agreed budget, run
+  `apps/api/drizzle/pre/0016_intent_scope_precreate.sql` before the deploy. `docs/operations/deploy.md`
+  states the windows and the trigger. 0017 contracts the nullable workspace columns later.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

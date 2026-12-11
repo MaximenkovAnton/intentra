@@ -432,8 +432,16 @@ mod tests {
             panic!("hello fixture must decode as hello");
         };
         assert_eq!(hello.protocol_version, PROTOCOL_VERSION);
+        assert_eq!(PROTOCOL_VERSION, 1);
         assert_eq!(hello.os, "linux");
         assert_eq!(hello.adapters[0].id, "dsh");
+        assert_eq!(hello.workspaces, ["core", "api"]);
+        assert!(
+            hello
+                .workspaces
+                .iter()
+                .all(|workspace| !workspace.contains('/'))
+        );
     }
 
     #[test]

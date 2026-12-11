@@ -1,6 +1,6 @@
 import type { Channels } from '../channels/service.js';
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import type {
   AnswerIntentInput,
   CreateEscalationInput,
@@ -30,8 +30,10 @@ import {
   escalations,
   findings,
   intentMessages,
+  intentProjects,
   intents,
   jobs,
+  projects,
   requirements,
   specs,
   verdicts,
@@ -44,6 +46,7 @@ import {
   type VerdictRow,
 } from '../db/schema.js';
 import { HttpError } from '../errors.js';
+import { anchorProjectId, intentProjectKeys } from './scope.js';
 import { workflowForIntentKind } from '../workflows/catalog.js';
 import { hasStage, intentWorkflowFor } from '../workflows/navigation.js';
 import {
@@ -88,6 +91,13 @@ export interface Actor {
 
 const hash = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
 
+const decisionWorkspaceScope = (intent: IntentRow) =>
+  intent.workspaceId !== null
+    ? eq(decisions.workspaceId, intent.workspaceId)
+    : intent.projectId !== null
+      ? eq(decisions.projectId, intent.projectId)
+      : sql`false`;
+
 const auditActorKind = (actor: Actor): 'user' | 'runner' | 'system' =>
   actor.kind === 'user' ? 'user' : actor.kind === 'agent' ? 'runner' : 'system';
 
@@ -99,6 +109,7 @@ export const publishIntent = (
   deps.events.publish({
     type: 'intent.updated',
     projectId: intent.projectId,
+    workspaceId: intent.workspaceId,
     data: { id: intent.id, status },
   });
 };
@@ -140,30 +151,80 @@ export async function createIntent(
   deps: IntentDeps,
   actor: Actor,
   input: {
-    readonly projectId: string;
+    readonly workspaceId?: string;
+    readonly projectId?: string;
+    readonly projectKeys?: readonly string[];
     readonly title: string;
     readonly statement: string;
     readonly priority: IntentPriority;
   },
 ): Promise<IntentRow> {
-  const [created] = await deps.db
-    .insert(intents)
-    .values({
-      projectId: input.projectId,
-      title: input.title,
-      statement: input.statement,
-      priority: input.priority,
-      createdBy: actor.id,
-      status: 'draft',
-    })
-    .returning();
-  if (!created) throw new Error('intent insert returned no row');
+  const legacyProject =
+    input.workspaceId === undefined && input.projectId !== undefined
+      ? (
+          await deps.db
+            .select({ id: projects.id, key: projects.key, workspaceId: projects.workspaceId })
+            .from(projects)
+            .where(eq(projects.id, input.projectId))
+            .limit(1)
+        )[0]
+      : undefined;
+  if (legacyProject === undefined && input.workspaceId === undefined) {
+    throw new HttpError('VALIDATION', 'A workspace is required');
+  }
+  const workspaceId = input.workspaceId ?? legacyProject?.workspaceId ?? '';
+  const keys =
+    input.projectKeys !== undefined && input.projectKeys.length > 0
+      ? input.projectKeys
+      : legacyProject === undefined
+        ? []
+        : [legacyProject.key];
+  let projectIds: readonly string[] = [];
+  if (keys.length > 0) {
+    if (new Set(keys).size !== keys.length) {
+      throw new HttpError('VALIDATION', 'A project appears twice in the scope');
+    }
+    const rows = await deps.db
+      .select({ id: projects.id, key: projects.key, workspaceId: projects.workspaceId })
+      .from(projects)
+      .where(and(inArray(projects.key, [...keys]), isNull(projects.archivedAt)));
+    const byKey = new Map(rows.map((row) => [row.key, row]));
+    const ordered = keys.map((key) => byKey.get(key));
+    if (ordered.some((project) => project === undefined)) {
+      throw new HttpError('FORBIDDEN', 'Forbidden');
+    }
+    if (ordered.some((project) => project?.workspaceId !== workspaceId)) {
+      throw new HttpError('FORBIDDEN', 'Forbidden');
+    }
+    projectIds = ordered.flatMap((project) => (project === undefined ? [] : [project.id]));
+  }
+  const created = await deps.db.transaction(async (tx) => {
+    const [intent] = await tx
+      .insert(intents)
+      .values({
+        workspaceId,
+        projectId: projectIds[0] ?? null,
+        title: input.title,
+        statement: input.statement,
+        priority: input.priority,
+        createdBy: actor.id,
+        status: 'draft',
+      })
+      .returning();
+    if (!intent) throw new HttpError('INTERNAL', 'Intent insert returned no row');
+    if (projectIds.length > 0) {
+      await tx.insert(intentProjects).values(
+        projectIds.map((projectId, position) => ({ intentId: intent.id, projectId, position })),
+      );
+    }
+    return intent;
+  });
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
     action: 'intent.create',
     target: created.id,
-    meta: { projectId: input.projectId, priority: input.priority },
+    meta: { workspaceId, projectKeys: keys, priority: input.priority },
   });
   publishIntent(deps, created);
   return created;
@@ -373,11 +434,21 @@ export async function submitSpec(
   const acceptedDecisions = await deps.db
     .select({ question: decisions.question, answer: decisions.answer })
     .from(decisions)
-    .where(and(eq(decisions.projectId, intent.projectId), eq(decisions.status, 'accepted')));
+    .where(
+      and(
+        decisionWorkspaceScope(intent),
+        eq(decisions.status, 'accepted'),
+      ),
+    );
   const supersededDecisions = await deps.db
     .select({ question: decisions.question, answer: decisions.answer })
     .from(decisions)
-    .where(and(eq(decisions.projectId, intent.projectId), eq(decisions.status, 'superseded')));
+    .where(
+      and(
+        decisionWorkspaceScope(intent),
+        eq(decisions.status, 'superseded'),
+      ),
+    );
   const plan = await readPlan(deps.db, intent.id);
   const critic = critiqueSpec({
     bodyMd: input.bodyMd,
@@ -614,6 +685,7 @@ export async function expireDueEscalations(
     const decision = await resolveDecision(
       { db: deps.db, now: deps.now },
       {
+        workspaceId: intent.workspaceId,
         projectId: intent.projectId,
         intentId: intent.id,
         question: escalation.question,
@@ -704,7 +776,7 @@ export async function escalate(
   await notifyEscalationCreated(deps, {
     escalationId: created.id,
     intentId: intent.id,
-    projectId: intent.projectId,
+    projectId: anchorProjectId(intent),
     title: intent.title,
     actorUserId: actor.id,
   });
@@ -763,6 +835,7 @@ export async function answerEscalation(
   const decision = await resolveDecision(
     { db: deps.db, now: deps.now },
     {
+      workspaceId: intent.workspaceId,
       projectId: intent.projectId,
       intentId: intent.id,
       question: escalation.question,
@@ -789,15 +862,17 @@ export async function answerEscalation(
     .where(and(eq(escalations.id, escalation.id), eq(escalations.status, 'open')))
     .returning();
   if (!updated) throw new HttpError('CONFLICT', 'Escalation was resolved concurrently');
-  await deps.memory.recordDecision({
-    projectId: intent.projectId,
-    intentId: intent.id,
-    decisionId: decision.id,
-    question: decision.question,
-    answer: decision.answer,
-    rationale: decision.rationale,
-    status: decision.status,
-  });
+  if (intent.projectId !== null) {
+    await deps.memory.recordDecision({
+      projectId: intent.projectId,
+      intentId: intent.id,
+      decisionId: decision.id,
+      question: decision.question,
+      answer: decision.answer,
+      rationale: decision.rationale,
+      status: decision.status,
+    });
+  }
   deps.events.publish({
     type: 'escalation.answered',
     projectId: intent.projectId,
@@ -812,7 +887,11 @@ export async function answerEscalation(
     meta: { escalationId: updated.id, decisionId: decision.id },
   });
   await notifyEscalationResolved(deps, updated.id);
-  return { escalation: toEscalationDto(updated), decision: toDecisionDto(decision) };
+  const scopeKeys = await intentProjectKeys(deps.db, [intent.id]);
+  return {
+    escalation: toEscalationDto(updated),
+    decision: toDecisionDto(decision, scopeKeys.get(intent.id) ?? []),
+  };
 }
 
 export async function submitFindings(

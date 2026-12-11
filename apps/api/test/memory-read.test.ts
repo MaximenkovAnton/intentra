@@ -152,6 +152,7 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
     ]);
     await harness.db.insert(decisions).values([
       {
+        workspaceId: alphaWorkspace.id,
         projectId,
         intentId: intentAId,
         question: 'Which store?',
@@ -162,6 +163,7 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
         createdAt: new Date('2026-11-26T10:02:00.000Z'),
       },
       {
+        workspaceId: alphaWorkspace.id,
         projectId,
         intentId: intentAId,
         question: 'Older choice',
@@ -183,7 +185,8 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
     );
     const response = capture.result;
     expect(response.statusCode).toBe(200);
-    expect(capture.count).toBeLessThanOrEqual(6);
+    // 7: the shared scope-key loader adds one batched query (+1, not per row).
+    expect(capture.count).toBeLessThanOrEqual(7);
     const bundle = response.json<MemoryBundle>();
     expect(bundle.claims.map((claim) => claim.key)).toEqual(['bundle-newer', 'bundle-older']);
     expect(bundle.claims.some((claim) => claim.key === 'foreign-claim')).toBe(false);

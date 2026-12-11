@@ -43,6 +43,7 @@ export interface Guards {
   ) => (request: FastifyRequest) => Promise<void>;
   readonly workspaceAccess: (minimum: ProjectRole) => (request: FastifyRequest) => Promise<void>;
   readonly allowedProjectIds: (user: AuthUser) => Promise<readonly string[]>;
+  readonly allowedWorkspaceIds: (user: AuthUser) => Promise<readonly string[]>;
 }
 
 export function currentUser(request: FastifyRequest): AuthUser {
@@ -178,22 +179,30 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
       const [row] = await db
         .select({ intent: intents, project: projects })
         .from(intents)
-        .innerJoin(projects, eq(intents.projectId, projects.id))
+        .leftJoin(projects, eq(intents.projectId, projects.id))
         .where(eq(intents.id, parsed.data))
         .limit(1);
       if (!row) {
         if (hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
         throw new HttpError('FORBIDDEN', 'Forbidden');
       }
-      if (row.project.archivedAt) {
+      if (row.project?.archivedAt) {
+        if (hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
+        throw new HttpError('FORBIDDEN', 'Forbidden');
+      }
+      const workspaceId = row.intent.workspaceId ?? row.project?.workspaceId ?? null;
+      if (workspaceId === null) {
         if (hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
         throw new HttpError('FORBIDDEN', 'Forbidden');
       }
       const [membership] = await db
         .select()
-        .from(projectMembers)
+        .from(workspaceMembers)
         .where(
-          and(eq(projectMembers.projectId, row.project.id), eq(projectMembers.userId, request.user.id)),
+          and(
+            eq(workspaceMembers.workspaceId, workspaceId),
+            eq(workspaceMembers.userId, request.user.id),
+          ),
         )
         .limit(1);
       if (!membership) {
@@ -202,7 +211,7 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
       }
       if (!isAtLeast(membership.role, minimum)) throw new HttpError('FORBIDDEN', 'Forbidden');
       request.intent = row.intent;
-      request.project = row.project;
+      if (row.project !== null) request.project = row.project;
     };
 
   const projectAccessIfPresent =
@@ -244,6 +253,14 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
     return rows.map((row) => row.id);
   };
 
+  const allowedWorkspaceIds = async (user: AuthUser): Promise<readonly string[]> => {
+    const rows = await db
+      .select({ id: workspaceMembers.workspaceId })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.userId, user.id));
+    return rows.map((row) => row.id);
+  };
+
   return {
     requireUser,
     requireAdmin,
@@ -252,5 +269,6 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
     intentAccess,
     workspaceAccess,
     allowedProjectIds,
+    allowedWorkspaceIds,
   };
 }

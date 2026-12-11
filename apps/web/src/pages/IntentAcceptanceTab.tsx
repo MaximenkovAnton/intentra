@@ -76,7 +76,7 @@ export const IntentAcceptanceTab = ({ intentId }: { intentId: string }) => {
   const view = acceptanceView(data, spec.data)
   const now = Date.now()
   const status = intent.data?.intent.status
-  const manage = canManage(projectRole(context.data, intent.data?.intent.projectId))
+  const manage = canManage(projectRole(context.data, intent.data?.intent.projectId, intent.data?.intent.workspaceKey))
   const awaiting = status === "awaiting_acceptance"
   const jobById = new Map(data.jobs.map((job) => [job.id, job]))
   const verdictTime = (jobId: string): string => {

@@ -839,6 +839,7 @@ export interface paths {
                             id: string;
                             key: string;
                             name: string;
+                            reservedInteractiveShare: number;
                             /** Format: date-time */
                             createdAt: string;
                             /** @enum {string} */
@@ -944,6 +945,7 @@ export interface paths {
                             id: string;
                             key: string;
                             name: string;
+                            reservedInteractiveShare: number;
                             /** Format: date-time */
                             createdAt: string;
                             /** @enum {string} */
@@ -989,7 +991,9 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
-                        name: string;
+                        name?: string;
+                        key?: string;
+                        reservedInteractiveShare?: number;
                     };
                 };
             };
@@ -1005,6 +1009,7 @@ export interface paths {
                             id: string;
                             key: string;
                             name: string;
+                            reservedInteractiveShare: number;
                             /** Format: date-time */
                             createdAt: string;
                             /** @enum {string} */
@@ -1227,6 +1232,566 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspaces/{key}/intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a workspace intent with an optional ordered project scope; editors and owners */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        title: string;
+                        statement: string;
+                        /**
+                         * @default normal
+                         * @enum {string}
+                         */
+                        priority?: "low" | "normal" | "high" | "urgent";
+                        projectKeys?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Created intent */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
+                            title: string;
+                            statement: string;
+                            /** @enum {string} */
+                            status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                            /** @enum {string} */
+                            priority: "low" | "normal" | "high" | "urgent";
+                            workflowId: string | null;
+                            /** Format: uuid */
+                            createdBy: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            acceptedAt: string | null;
+                            /** Format: date-time */
+                            pausedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Workspace not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{key}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List invitations without a token or link; the owner only */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Invitations */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: email */
+                                email: string | null;
+                                /** @enum {string} */
+                                role: "owner" | "editor" | "viewer";
+                                /** @enum {string} */
+                                status: "pending" | "accepted" | "expired";
+                                /** Format: date-time */
+                                createdAt: string;
+                                /** Format: date-time */
+                                expiresAt: string;
+                                /** Format: date-time */
+                                acceptedAt: string | null;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create an email or link invitation with a one-time token; the owner only */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** Format: email */
+                        email?: string | null;
+                        /** @enum {string} */
+                        role: "owner" | "editor" | "viewer";
+                    };
+                };
+            };
+            responses: {
+                /** @description Created invitation with its one-time token and link */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            invitation: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: email */
+                                email: string | null;
+                                /** @enum {string} */
+                                role: "owner" | "editor" | "viewer";
+                                /** @enum {string} */
+                                status: "pending" | "accepted" | "expired";
+                                /** Format: date-time */
+                                createdAt: string;
+                                /** Format: date-time */
+                                expiresAt: string;
+                                /** Format: date-time */
+                                acceptedAt: string | null;
+                            };
+                            token: string;
+                            link: string;
+                            emailSent: boolean;
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept an invitation token carried in the request body */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        token: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Joined workspace */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            key: string;
+                            name: string;
+                            /** @enum {string} */
+                            role: "owner" | "editor" | "viewer";
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The invitation is bound to another email */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Invitation not found, expired or already accepted */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Already a workspace member */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{key}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a workspace member with the last-owner guard; the owner only */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Member removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Member not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The last owner cannot be removed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Change a workspace member role with the last-owner guard; the owner only */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        role: "owner" | "editor" | "viewer";
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated member */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            userId: string;
+                            /** Format: email */
+                            email: string;
+                            name: string;
+                            /** @enum {string} */
+                            role: "owner" | "editor" | "viewer";
+                            /** Format: date-time */
+                            createdAt: string;
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Member not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The last owner cannot be demoted */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/api/today": {
         parameters: {
             query?: never;
@@ -1296,10 +1861,17 @@ export interface paths {
                                 awaitingAcceptance: {
                                     /** Format: uuid */
                                     id: string;
+                                    /** Format: uuid */
+                                    workspaceId: string;
+                                    workspaceKey: string;
                                     project: {
                                         key: string;
                                         name: string;
-                                    };
+                                    } | null;
+                                    projects: {
+                                        key: string;
+                                        name: string;
+                                    }[];
                                     title: string;
                                     /** @enum {string} */
                                     status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
@@ -1346,10 +1918,17 @@ export interface paths {
                             inMotion: {
                                 /** Format: uuid */
                                 id: string;
+                                /** Format: uuid */
+                                workspaceId: string;
+                                workspaceKey: string;
                                 project: {
                                     key: string;
                                     name: string;
-                                };
+                                } | null;
+                                projects: {
+                                    key: string;
+                                    name: string;
+                                }[];
                                 title: string;
                                 /** @enum {string} */
                                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
@@ -1433,6 +2012,7 @@ export interface paths {
                                 } | null;
                                 ownerName: string;
                                 projectKeys: string[];
+                                staleProjectKeys: string[];
                                 activeJob: {
                                     /** Format: uuid */
                                     id: string;
@@ -1545,6 +2125,7 @@ export interface paths {
                                 defaultBranch: string;
                                 /** Format: uuid */
                                 workspaceId: string;
+                                workspaceKey: string;
                                 /** Format: uuid */
                                 createdBy: string;
                                 /** Format: date-time */
@@ -1610,6 +2191,7 @@ export interface paths {
                             defaultBranch: string;
                             /** Format: uuid */
                             workspaceId: string;
+                            workspaceKey: string;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -1703,6 +2285,7 @@ export interface paths {
                             defaultBranch: string;
                             /** Format: uuid */
                             workspaceId: string;
+                            workspaceKey: string;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -1830,6 +2413,7 @@ export interface paths {
                             defaultBranch: string;
                             /** Format: uuid */
                             workspaceId: string;
+                            workspaceKey: string;
                             /** Format: uuid */
                             createdBy: string;
                             /** Format: date-time */
@@ -1956,6 +2540,7 @@ export interface paths {
             };
         };
         put?: never;
+        /** @deprecated */
         post: {
             parameters: {
                 query?: never;
@@ -2037,20 +2622,6 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Member already exists */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
-                };
             };
         };
         delete?: never;
@@ -2069,6 +2640,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** @deprecated */
         delete: {
             parameters: {
                 query?: never;
@@ -2190,6 +2762,7 @@ export interface paths {
                                 } | null;
                                 ownerName: string;
                                 projectKeys: string[];
+                                staleProjectKeys: string[];
                                 activeJob: {
                                     /** Format: uuid */
                                     id: string;
@@ -2302,6 +2875,7 @@ export interface paths {
                                 } | null;
                                 ownerName: string;
                                 projectKeys: string[];
+                                staleProjectKeys: string[];
                                 activeJob: {
                                     /** Format: uuid */
                                     id: string;
@@ -2643,6 +3217,7 @@ export interface paths {
                             };
                             ownerName: string;
                             projectKeys: string[];
+                            staleProjectKeys: string[];
                             activeJob: {
                                 /** Format: uuid */
                                 id: string;
@@ -3453,7 +4028,14 @@ export interface paths {
                                 /** Format: uuid */
                                 id: string;
                                 /** Format: uuid */
-                                projectId: string;
+                                workspaceId: string;
+                                workspaceKey: string;
+                                /** Format: uuid */
+                                projectId: string | null;
+                                projects: {
+                                    key: string;
+                                    name: string;
+                                }[];
                                 title: string;
                                 statement: string;
                                 /** @enum {string} */
@@ -3525,6 +4107,7 @@ export interface paths {
                          * @enum {string}
                          */
                         priority?: "low" | "normal" | "high" | "urgent";
+                        projectKeys?: string[];
                     };
                 };
             };
@@ -3539,7 +4122,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -3641,10 +4231,17 @@ export interface paths {
                             items: {
                                 /** Format: uuid */
                                 id: string;
+                                /** Format: uuid */
+                                workspaceId: string;
+                                workspaceKey: string;
                                 project: {
                                     key: string;
                                     name: string;
-                                };
+                                } | null;
+                                projects: {
+                                    key: string;
+                                    name: string;
+                                }[];
                                 title: string;
                                 /** @enum {string} */
                                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
@@ -3773,7 +4370,14 @@ export interface paths {
                                 /** Format: uuid */
                                 id: string;
                                 /** Format: uuid */
-                                projectId: string;
+                                workspaceId: string;
+                                workspaceKey: string;
+                                /** Format: uuid */
+                                projectId: string | null;
+                                projects: {
+                                    key: string;
+                                    name: string;
+                                }[];
                                 title: string;
                                 statement: string;
                                 /** @enum {string} */
@@ -3917,7 +4521,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -4012,7 +4623,14 @@ export interface paths {
                                 /** Format: uuid */
                                 id: string;
                                 /** Format: uuid */
-                                projectId: string;
+                                workspaceId: string;
+                                workspaceKey: string;
+                                /** Format: uuid */
+                                projectId: string | null;
+                                projects: {
+                                    key: string;
+                                    name: string;
+                                }[];
                                 title: string;
                                 statement: string;
                                 /** @enum {string} */
@@ -4029,10 +4647,17 @@ export interface paths {
                                 /** Format: date-time */
                                 pausedAt: string | null;
                             };
+                            /** Format: uuid */
+                            workspaceId: string;
+                            workspaceKey: string;
                             project: {
                                 key: string;
                                 name: string;
-                            };
+                            } | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             stages: {
                                 /** Format: uuid */
                                 id: string;
@@ -4380,7 +5005,10 @@ export interface paths {
                                 /** Format: uuid */
                                 id: string;
                                 /** Format: uuid */
-                                projectId: string;
+                                workspaceId: string | null;
+                                /** Format: uuid */
+                                projectId: string | null;
+                                projectKeys: string[];
                                 /** Format: uuid */
                                 intentId: string | null;
                                 question: string;
@@ -4509,7 +5137,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -4620,7 +5255,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -4734,7 +5376,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -4837,7 +5486,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -4937,7 +5593,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -5037,7 +5700,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -5137,7 +5807,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -5243,7 +5920,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -5360,7 +6044,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -5463,7 +6154,14 @@ export interface paths {
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
-                            projectId: string;
+                            workspaceId: string;
+                            workspaceKey: string;
+                            /** Format: uuid */
+                            projectId: string | null;
+                            projects: {
+                                key: string;
+                                name: string;
+                            }[];
                             title: string;
                             statement: string;
                             /** @enum {string} */
@@ -6013,7 +6711,10 @@ export interface paths {
                                 /** Format: uuid */
                                 id: string;
                                 /** Format: uuid */
-                                projectId: string;
+                                workspaceId: string | null;
+                                /** Format: uuid */
+                                projectId: string | null;
+                                projectKeys: string[];
                                 /** Format: uuid */
                                 intentId: string | null;
                                 question: string;
@@ -6405,10 +7106,13 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "unread" | "read" | "resolved";
                                 title: string;
+                                /** Format: uuid */
+                                workspaceId: string | null;
                                 project: {
                                     key: string;
                                     name: string;
                                 } | null;
+                                projectKeys: string[];
                                 /** Format: uuid */
                                 intentId: string | null;
                                 /** Format: uuid */
@@ -6917,7 +7621,10 @@ export interface paths {
                                 /** Format: uuid */
                                 id: string;
                                 /** Format: uuid */
-                                projectId: string;
+                                workspaceId: string | null;
+                                /** Format: uuid */
+                                projectId: string | null;
+                                projectKeys: string[];
                                 /** Format: uuid */
                                 intentId: string | null;
                                 question: string;
@@ -7051,7 +7758,10 @@ export interface paths {
                                 /** Format: uuid */
                                 id: string;
                                 /** Format: uuid */
-                                projectId: string;
+                                workspaceId: string | null;
+                                /** Format: uuid */
+                                projectId: string | null;
+                                projectKeys: string[];
                                 /** Format: uuid */
                                 intentId: string | null;
                                 question: string;
@@ -7216,6 +7926,9 @@ export interface paths {
                                 id: string;
                                 /** @enum {string} */
                                 kind: "project" | "intent" | "runner" | "memory";
+                                /** Format: uuid */
+                                workspaceId: string | null;
+                                projectKeys: string[];
                                 title: string;
                                 subtitle: string | null;
                                 projectKey: string | null;
@@ -7226,6 +7939,9 @@ export interface paths {
                                 id: string;
                                 /** @enum {string} */
                                 kind: "project" | "intent" | "runner" | "memory";
+                                /** Format: uuid */
+                                workspaceId: string | null;
+                                projectKeys: string[];
                                 title: string;
                                 subtitle: string | null;
                                 projectKey: string | null;
@@ -7236,6 +7952,9 @@ export interface paths {
                                 id: string;
                                 /** @enum {string} */
                                 kind: "project" | "intent" | "runner" | "memory";
+                                /** Format: uuid */
+                                workspaceId: string | null;
+                                projectKeys: string[];
                                 title: string;
                                 subtitle: string | null;
                                 projectKey: string | null;
@@ -7246,6 +7965,9 @@ export interface paths {
                                 id: string;
                                 /** @enum {string} */
                                 kind: "project" | "intent" | "runner" | "memory";
+                                /** Format: uuid */
+                                workspaceId: string | null;
+                                projectKeys: string[];
                                 title: string;
                                 subtitle: string | null;
                                 projectKey: string | null;
@@ -9083,6 +9805,7 @@ export interface components {
             defaultBranch: string;
             /** Format: uuid */
             workspaceId: string;
+            workspaceKey: string;
             /** Format: uuid */
             createdBy: string;
             /** Format: date-time */
@@ -9101,6 +9824,7 @@ export interface components {
                 defaultBranch: string;
                 /** Format: uuid */
                 workspaceId: string;
+                workspaceKey: string;
                 /** Format: uuid */
                 createdBy: string;
                 /** Format: date-time */
@@ -9167,6 +9891,7 @@ export interface components {
             id: string;
             key: string;
             name: string;
+            reservedInteractiveShare: number;
             /** Format: date-time */
             createdAt: string;
         };
@@ -9175,6 +9900,7 @@ export interface components {
             id: string;
             key: string;
             name: string;
+            reservedInteractiveShare: number;
             /** Format: date-time */
             createdAt: string;
             /** @enum {string} */
@@ -9197,7 +9923,9 @@ export interface components {
             name: string;
         };
         UpdateWorkspaceInput: {
-            name: string;
+            name?: string;
+            key?: string;
+            reservedInteractiveShare?: number;
         };
         SetActiveWorkspaceInput: {
             workspaceKey: string;
@@ -9317,6 +10045,8 @@ export interface components {
             /** Format: uuid */
             projectId: string | null;
             /** Format: uuid */
+            workspaceId: string | null;
+            /** Format: uuid */
             recipientUserId?: string;
             /** Format: date-time */
             at: string;
@@ -9332,10 +10062,13 @@ export interface components {
             /** @enum {string} */
             status: "unread" | "read" | "resolved";
             title: string;
+            /** Format: uuid */
+            workspaceId: string | null;
             project: {
                 key: string;
                 name: string;
             } | null;
+            projectKeys: string[];
             /** Format: uuid */
             intentId: string | null;
             /** Format: uuid */
@@ -9356,10 +10089,13 @@ export interface components {
                 /** @enum {string} */
                 status: "unread" | "read" | "resolved";
                 title: string;
+                /** Format: uuid */
+                workspaceId: string | null;
                 project: {
                     key: string;
                     name: string;
                 } | null;
+                projectKeys: string[];
                 /** Format: uuid */
                 intentId: string | null;
                 /** Format: uuid */
@@ -9624,7 +10360,10 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** Format: uuid */
-                projectId: string;
+                workspaceId: string | null;
+                /** Format: uuid */
+                projectId: string | null;
+                projectKeys: string[];
                 /** Format: uuid */
                 intentId: string | null;
                 question: string;
@@ -9671,7 +10410,14 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
-            projectId: string;
+            workspaceId: string;
+            workspaceKey: string;
+            /** Format: uuid */
+            projectId: string | null;
+            projects: {
+                key: string;
+                name: string;
+            }[];
             title: string;
             statement: string;
             /** @enum {string} */
@@ -9693,7 +10439,14 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** Format: uuid */
-                projectId: string;
+                workspaceId: string;
+                workspaceKey: string;
+                /** Format: uuid */
+                projectId: string | null;
+                projects: {
+                    key: string;
+                    name: string;
+                }[];
                 title: string;
                 statement: string;
                 /** @enum {string} */
@@ -9717,7 +10470,14 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** Format: uuid */
-                projectId: string;
+                workspaceId: string;
+                workspaceKey: string;
+                /** Format: uuid */
+                projectId: string | null;
+                projects: {
+                    key: string;
+                    name: string;
+                }[];
                 title: string;
                 statement: string;
                 /** @enum {string} */
@@ -9869,7 +10629,10 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** Format: uuid */
-                projectId: string;
+                workspaceId: string | null;
+                /** Format: uuid */
+                projectId: string | null;
+                projectKeys: string[];
                 /** Format: uuid */
                 intentId: string | null;
                 question: string;
@@ -9895,6 +10658,7 @@ export interface components {
              * @enum {string}
              */
             priority: "low" | "normal" | "high" | "urgent";
+            projectKeys?: string[];
         };
         UpdateIntentInput: {
             /** @enum {string} */
@@ -10131,7 +10895,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
-            projectId: string;
+            workspaceId: string | null;
+            /** Format: uuid */
+            projectId: string | null;
+            projectKeys: string[];
             /** Format: uuid */
             intentId: string | null;
             question: string;
@@ -10153,7 +10920,10 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** Format: uuid */
-                projectId: string;
+                workspaceId: string | null;
+                /** Format: uuid */
+                projectId: string | null;
+                projectKeys: string[];
                 /** Format: uuid */
                 intentId: string | null;
                 question: string;
@@ -10589,10 +11359,17 @@ export interface components {
         IntentSummary: {
             /** Format: uuid */
             id: string;
+            /** Format: uuid */
+            workspaceId: string;
+            workspaceKey: string;
             project: {
                 key: string;
                 name: string;
-            };
+            } | null;
+            projects: {
+                key: string;
+                name: string;
+            }[];
             title: string;
             /** @enum {string} */
             status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
@@ -10639,10 +11416,17 @@ export interface components {
             items: {
                 /** Format: uuid */
                 id: string;
+                /** Format: uuid */
+                workspaceId: string;
+                workspaceKey: string;
                 project: {
                     key: string;
                     name: string;
-                };
+                } | null;
+                projects: {
+                    key: string;
+                    name: string;
+                }[];
                 title: string;
                 /** @enum {string} */
                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
@@ -10728,6 +11512,7 @@ export interface components {
             } | null;
             ownerName: string;
             projectKeys: string[];
+            staleProjectKeys: string[];
             activeJob: {
                 /** Format: uuid */
                 id: string;
@@ -10784,6 +11569,7 @@ export interface components {
                 } | null;
                 ownerName: string;
                 projectKeys: string[];
+                staleProjectKeys: string[];
                 activeJob: {
                     /** Format: uuid */
                     id: string;
@@ -10843,6 +11629,7 @@ export interface components {
             };
             ownerName: string;
             projectKeys: string[];
+            staleProjectKeys: string[];
             activeJob: {
                 /** Format: uuid */
                 id: string;
@@ -10964,10 +11751,17 @@ export interface components {
                 awaitingAcceptance: {
                     /** Format: uuid */
                     id: string;
+                    /** Format: uuid */
+                    workspaceId: string;
+                    workspaceKey: string;
                     project: {
                         key: string;
                         name: string;
-                    };
+                    } | null;
+                    projects: {
+                        key: string;
+                        name: string;
+                    }[];
                     title: string;
                     /** @enum {string} */
                     status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
@@ -11014,10 +11808,17 @@ export interface components {
             inMotion: {
                 /** Format: uuid */
                 id: string;
+                /** Format: uuid */
+                workspaceId: string;
+                workspaceKey: string;
                 project: {
                     key: string;
                     name: string;
-                };
+                } | null;
+                projects: {
+                    key: string;
+                    name: string;
+                }[];
                 title: string;
                 /** @enum {string} */
                 status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
@@ -11101,6 +11902,7 @@ export interface components {
                 } | null;
                 ownerName: string;
                 projectKeys: string[];
+                staleProjectKeys: string[];
                 activeJob: {
                     /** Format: uuid */
                     id: string;
@@ -11139,7 +11941,14 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** Format: uuid */
-                projectId: string;
+                workspaceId: string;
+                workspaceKey: string;
+                /** Format: uuid */
+                projectId: string | null;
+                projects: {
+                    key: string;
+                    name: string;
+                }[];
                 title: string;
                 statement: string;
                 /** @enum {string} */
@@ -11156,10 +11965,17 @@ export interface components {
                 /** Format: date-time */
                 pausedAt: string | null;
             };
+            /** Format: uuid */
+            workspaceId: string;
+            workspaceKey: string;
             project: {
                 key: string;
                 name: string;
-            };
+            } | null;
+            projects: {
+                key: string;
+                name: string;
+            }[];
             stages: {
                 /** Format: uuid */
                 id: string;
@@ -11210,6 +12026,9 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "project" | "intent" | "runner" | "memory";
+            /** Format: uuid */
+            workspaceId: string | null;
+            projectKeys: string[];
             title: string;
             subtitle: string | null;
             projectKey: string | null;
@@ -11222,6 +12041,9 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 kind: "project" | "intent" | "runner" | "memory";
+                /** Format: uuid */
+                workspaceId: string | null;
+                projectKeys: string[];
                 title: string;
                 subtitle: string | null;
                 projectKey: string | null;
@@ -11232,6 +12054,9 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 kind: "project" | "intent" | "runner" | "memory";
+                /** Format: uuid */
+                workspaceId: string | null;
+                projectKeys: string[];
                 title: string;
                 subtitle: string | null;
                 projectKey: string | null;
@@ -11242,6 +12067,9 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 kind: "project" | "intent" | "runner" | "memory";
+                /** Format: uuid */
+                workspaceId: string | null;
+                projectKeys: string[];
                 title: string;
                 subtitle: string | null;
                 projectKey: string | null;
@@ -11252,6 +12080,9 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 kind: "project" | "intent" | "runner" | "memory";
+                /** Format: uuid */
+                workspaceId: string | null;
+                projectKeys: string[];
                 title: string;
                 subtitle: string | null;
                 projectKey: string | null;

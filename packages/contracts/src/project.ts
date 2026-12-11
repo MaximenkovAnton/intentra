@@ -2,6 +2,12 @@ import { z } from 'zod';
 import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 import { WorkspaceKeySchema } from './workspace.js';
 
+export const ProjectRefSchema = z.object({
+  key: ProjectKeySchema,
+  name: z.string(),
+});
+export type ProjectRef = z.infer<typeof ProjectRefSchema>;
+
 export const ProjectSchema = z.object({
   id: IdSchema,
   key: ProjectKeySchema,
@@ -10,6 +16,7 @@ export const ProjectSchema = z.object({
   repoUrl: z.string().nullable(),
   defaultBranch: z.string(),
   workspaceId: IdSchema,
+  workspaceKey: WorkspaceKeySchema,
   createdBy: IdSchema,
   createdAt: IsoDateSchema,
   archivedAt: IsoDateSchema.nullable(),

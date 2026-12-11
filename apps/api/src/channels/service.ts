@@ -64,6 +64,7 @@ export interface Channels {
   handleTelegramUpdate(update: TelegramUpdate): Promise<void>;
   unsubscribeEmail(userId: string): Promise<void>;
   verifyUnsubscribeToken(token: string): string | null;
+  sendTransactionalEmail(to: string, subject: string, text: string): Promise<boolean>;
 }
 
 export interface ChannelsOptions {
@@ -191,6 +192,16 @@ export function createChannels(base: BaseDeps, options: ChannelsOptions = {}): C
     verifyUnsubscribeToken(token) {
       const secret = base.config.channels.email?.unsubscribeSecret;
       return secret === undefined ? null : verifyToken(secret, token);
+    },
+    async sendTransactionalEmail(to, subject, text) {
+      const config = base.config.channels.email;
+      if (config === null) return false;
+      try {
+        const result = await email.send({ from: config.from, to, subject, text, headers: {} });
+        return result.status >= 200 && result.status < 300;
+      } catch {
+        return false;
+      }
     },
   };
   return service;

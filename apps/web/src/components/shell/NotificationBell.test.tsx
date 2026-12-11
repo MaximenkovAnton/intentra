@@ -15,7 +15,9 @@ const notification = (
   overrides: Partial<NotificationItem> & Pick<NotificationItem, "kind" | "title" | "status">,
 ): NotificationItem => ({
   id,
+  workspaceId: null,
   project: { key: "alpha", name: "Alpha" },
+  projectKeys: ["alpha"],
   intentId,
   runnerId: null,
   createdAt: new Date(Date.now() - 60_000).toISOString(),

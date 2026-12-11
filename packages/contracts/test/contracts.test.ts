@@ -129,7 +129,10 @@ describe('intent priority contract', () => {
   const id = '00000000-0000-4000-8000-000000000001';
   const intent = {
     id,
+    workspaceId: id,
+    workspaceKey: 'demo-ws',
     projectId: id,
+    projects: [],
     title: 'Хранить интенты',
     statement: 'Нужно хранить интенты.',
     status: 'clarifying',
@@ -169,7 +172,10 @@ describe('intent pause contract', () => {
   const id = '00000000-0000-4000-8000-000000000001';
   const intent = {
     id,
+    workspaceId: id,
+    workspaceKey: 'demo-ws',
     projectId: id,
+    projects: [],
     title: 'Хранить интенты',
     statement: 'Нужно хранить интенты.',
     status: 'building',
@@ -204,7 +210,10 @@ describe('front office contracts', () => {
   const id = '00000000-0000-4000-8000-000000000001';
   const intent = {
     id,
+    workspaceId: id,
+    workspaceKey: 'demo-ws',
     projectId: id,
+    projects: [],
     title: 'Хранить интенты',
     statement: 'Нужно хранить интенты.',
     status: 'clarifying' as const,

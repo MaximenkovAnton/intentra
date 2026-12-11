@@ -18,9 +18,18 @@ import {
   ProjectSchema,
   UpdateProjectInputSchema,
 } from './project.js';
-import { AddMemberInputSchema, MemberListSchema, MemberSchema } from './member.js';
 import {
+  AddMemberInputSchema,
+  MemberListSchema,
+  MemberSchema,
+  UpdateMemberInputSchema,
+} from './member.js';
+import {
+  AcceptInvitationInputSchema,
+  CreateInvitationInputSchema,
+  CreateInvitationResultSchema,
   CreateWorkspaceInputSchema,
+  InvitationListSchema,
   SetActiveWorkspaceInputSchema,
   UpdateWorkspaceInputSchema,
   WorkspaceDetailSchema,
@@ -151,6 +160,7 @@ const ProjectParams = z.object({ key: ProjectKeySchema });
 const WorkspaceParams = z.object({ key: WorkspaceKeySchema });
 const RunnerParams = z.object({ id: IdSchema });
 const MemberParams = z.object({ key: ProjectKeySchema, userId: IdSchema });
+const WorkspaceMemberParams = z.object({ key: WorkspaceKeySchema, userId: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
 const NotificationParams = z.object({ id: IdSchema });
 const AgentParams = z.object({ id: IdSchema });
@@ -523,6 +533,102 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
   registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces/{key}/intents',
+    tags: ['intents'],
+    summary: 'Create a workspace intent with an optional ordered project scope; editors and owners',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceParams,
+      body: { content: { 'application/json': { schema: CreateIntentInputSchema } } },
+    },
+    responses: {
+      201: { description: 'Created intent', content: { 'application/json': { schema: IntentSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Workspace not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces/{key}/invitations',
+    tags: ['workspaces'],
+    summary: 'Create an email or link invitation with a one-time token; the owner only',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceParams,
+      body: { content: { 'application/json': { schema: CreateInvitationInputSchema } } },
+    },
+    responses: {
+      201: {
+        description: 'Created invitation with its one-time token and link',
+        content: { 'application/json': { schema: CreateInvitationResultSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/invitations',
+    tags: ['workspaces'],
+    summary: 'List invitations without a token or link; the owner only',
+    security: sessionAuth,
+    request: { params: WorkspaceParams },
+    responses: {
+      200: { description: 'Invitations', content: { 'application/json': { schema: InvitationListSchema } } },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/invitations/accept',
+    tags: ['workspaces'],
+    summary: 'Accept an invitation token carried in the request body',
+    security: sessionAuth,
+    request: { body: { content: { 'application/json': { schema: AcceptInvitationInputSchema } } } },
+    responses: {
+      200: { description: 'Joined workspace', content: { 'application/json': { schema: WorkspaceRefSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('The invitation is bound to another email'),
+      404: errorResponse('Invitation not found, expired or already accepted'),
+      409: errorResponse('Already a workspace member'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/workspaces/{key}/members/{userId}',
+    tags: ['workspaces'],
+    summary: 'Change a workspace member role with the last-owner guard; the owner only',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceMemberParams,
+      body: { content: { 'application/json': { schema: UpdateMemberInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Updated member', content: { 'application/json': { schema: MemberSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Member not found'),
+      409: errorResponse('The last owner cannot be demoted'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/workspaces/{key}/members/{userId}',
+    tags: ['workspaces'],
+    summary: 'Remove a workspace member with the last-owner guard; the owner only',
+    security: sessionAuth,
+    request: { params: WorkspaceMemberParams },
+    responses: {
+      204: { description: 'Member removed' },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Member not found'),
+      409: errorResponse('The last owner cannot be removed'),
+    },
+  });
+  registry.registerPath({
     method: 'get',
     path: '/api/today',
     tags: ['read-models'],
@@ -619,6 +725,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/projects/{key}/members',
     tags: ['members'],
     security: sessionAuth,
+    deprecated: true,
     request: {
       params: ProjectParams,
       body: { content: { 'application/json': { schema: AddMemberInputSchema } } },
@@ -628,7 +735,6 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       400: errorResponse('Validation failed'),
       403: errorResponse('Forbidden'),
       404: errorResponse('User not found'),
-      409: errorResponse('Member already exists'),
     },
   });
   registry.registerPath({
@@ -636,6 +742,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/projects/{key}/members/{userId}',
     tags: ['members'],
     security: sessionAuth,
+    deprecated: true,
     request: { params: MemberParams },
     responses: {
       204: { description: 'Member removed' },

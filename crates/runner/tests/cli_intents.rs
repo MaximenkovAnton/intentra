@@ -11,6 +11,9 @@ const ESCALATION: &str = "3d0f1d10-0000-4000-8000-000000000002";
 const USER: &str = "3d0f1d10-0000-4000-8000-000000000003";
 const AT: &str = "2026-12-03T00:00:00.000Z";
 
+type ExpectedRequest = (&'static str, String, Option<Value>);
+type ProjectCommandCase = (Vec<&'static str>, Vec<ExpectedRequest>);
+
 fn me_body(active_project: Option<&str>) -> String {
     json!({
         "id": "u1",
@@ -119,6 +122,23 @@ fn api(request: &RecordedRequest) -> Response {
     match (request.method.as_str(), path) {
         ("GET", "/api/auth/me") => Response::json(200, me_body(Some("demo"))),
         ("GET", "/api/projects") => Response::json(200, list(json!([]))),
+        ("GET", "/api/projects/demo") => Response::json(
+            200,
+            json!({
+                "id": "p1",
+                "key": "demo",
+                "name": "Demo",
+                "description": null,
+                "repoUrl": null,
+                "defaultBranch": "main",
+                "workspaceId": "w1",
+                "workspaceKey": "demo-ws",
+                "createdBy": "u1",
+                "createdAt": AT,
+                "archivedAt": null,
+            })
+            .to_string(),
+        ),
         ("GET", "/api/intents") => Response::json(200, list(json!([]))),
         ("GET", p) if p.ends_with("/spec/versions") => Response::json(200, list(json!([]))),
         ("GET", p)
@@ -222,18 +242,14 @@ fn request_body(request: &RecordedRequest) -> Value {
 
 #[test]
 fn projects_commands_send_the_documented_requests() {
-    let cases: Vec<(Vec<&str>, &str, String, Option<Value>)> = vec![
+    let cases: Vec<ProjectCommandCase> = vec![
         (
             vec!["projects", "list", "--output", "json"],
-            "GET",
-            "/api/projects".to_string(),
-            None,
+            vec![("GET", "/api/projects".to_string(), None)],
         ),
         (
             vec!["projects", "show", "--project", "demo", "--output", "json"],
-            "GET",
-            "/api/projects/demo".to_string(),
-            None,
+            vec![("GET", "/api/projects/demo".to_string(), None)],
         ),
         (
             vec![
@@ -250,15 +266,17 @@ fn projects_commands_send_the_documented_requests() {
                 "--default-branch",
                 "trunk",
             ],
-            "POST",
-            "/api/projects".to_string(),
-            Some(json!({
-                "key": "demo",
-                "name": "Demo",
-                "description": "A demo",
-                "repoUrl": "https://git.example/demo",
-                "defaultBranch": "trunk",
-            })),
+            vec![(
+                "POST",
+                "/api/projects".to_string(),
+                Some(json!({
+                    "key": "demo",
+                    "name": "Demo",
+                    "description": "A demo",
+                    "repoUrl": "https://git.example/demo",
+                    "defaultBranch": "trunk",
+                })),
+            )],
         ),
         (
             vec![
@@ -271,21 +289,22 @@ fn projects_commands_send_the_documented_requests() {
                 "--default-branch",
                 "main",
             ],
-            "PATCH",
-            "/api/projects/demo".to_string(),
-            Some(json!({"name": "Renamed", "defaultBranch": "main"})),
+            vec![(
+                "PATCH",
+                "/api/projects/demo".to_string(),
+                Some(json!({"name": "Renamed", "defaultBranch": "main"})),
+            )],
         ),
         (
             vec!["projects", "archive", "--project", "demo", "--yes"],
-            "DELETE",
-            "/api/projects/demo".to_string(),
-            None,
+            vec![("DELETE", "/api/projects/demo".to_string(), None)],
         ),
         (
             vec!["projects", "members", "list", "--project", "demo"],
-            "GET",
-            "/api/projects/demo/members".to_string(),
-            None,
+            vec![
+                ("GET", "/api/projects/demo".to_string(), None),
+                ("GET", "/api/workspaces/demo-ws/members".to_string(), None),
+            ],
         ),
         (
             vec![
@@ -299,9 +318,14 @@ fn projects_commands_send_the_documented_requests() {
                 "--role",
                 "editor",
             ],
-            "POST",
-            "/api/projects/demo/members".to_string(),
-            Some(json!({"email": "ada@example.com", "role": "editor"})),
+            vec![
+                ("GET", "/api/projects/demo".to_string(), None),
+                (
+                    "POST",
+                    "/api/workspaces/demo-ws/members".to_string(),
+                    Some(json!({"email": "ada@example.com", "role": "editor"})),
+                ),
+            ],
         ),
         (
             vec![
@@ -313,12 +337,17 @@ fn projects_commands_send_the_documented_requests() {
                 USER,
                 "--yes",
             ],
-            "DELETE",
-            format!("/api/projects/demo/members/{USER}"),
-            None,
+            vec![
+                ("GET", "/api/projects/demo".to_string(), None),
+                (
+                    "DELETE",
+                    format!("/api/workspaces/demo-ws/members/{USER}"),
+                    None,
+                ),
+            ],
         ),
     ];
-    for (args, method, path, body) in cases {
+    for (args, requests) in cases {
         let (home, stub) = setup();
         let output = run(&home, &args);
         assert_eq!(
@@ -327,15 +356,22 @@ fn projects_commands_send_the_documented_requests() {
             "{args:?}: {}",
             stderr_text(&output)
         );
-        let request = find(&stub, method, &path);
-        assert_eq!(
-            request.header("authorization"),
-            Some("Bearer token-a"),
-            "{args:?}"
-        );
-        if let Some(expected) = body {
-            assert_eq!(request_body(&request), expected, "{args:?}");
+        for (method, path, body) in requests {
+            let request = find(&stub, method, &path);
+            assert_eq!(
+                request.header("authorization"),
+                Some("Bearer token-a"),
+                "{args:?} {method} {path}"
+            );
+            if let Some(expected) = body {
+                assert_eq!(request_body(&request), expected, "{args:?}");
+            }
         }
+        assert!(
+            stub.requests_to("/api/projects/demo/members").is_empty(),
+            "{args:?} sent a project-member request: {:?}",
+            stub.requests()
+        );
         let _ = stub.finish();
     }
 }

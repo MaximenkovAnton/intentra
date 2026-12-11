@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import type { Logger } from 'pino';
 import type { Pool, PoolClient } from 'pg';
 import { loadConfig, type AppConfig } from '../src/config.js';
 import { createDatabase, type Database } from '../src/db/client.js';
@@ -76,6 +77,7 @@ export interface HarnessOptions {
   readonly releaseCacheDir?: string;
   readonly releaseFetchTimeoutMs?: number;
   readonly queryLog?: (query: string) => void;
+  readonly logger?: Logger;
 }
 
 export async function createHarness(
@@ -114,7 +116,7 @@ export async function createHarness(
     config,
     db,
     pool,
-    logger: createLogger('silent'),
+    logger: options.logger ?? createLogger('silent'),
     oidc,
     events,
     memory,
@@ -186,7 +188,7 @@ export async function waitForLockWaiters(client: PoolClient, expected: number): 
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
     const result = await client.query<{ count: string }>(
-      "select count(*)::text as count from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%for update%'",
+      "select count(*)::text as count from pg_stat_activity where wait_event_type = 'Lock' and (query ilike '%for update%' or query ilike '%for share%')",
     );
     if (Number(result.rows[0]?.count) >= expected) return;
     await new Promise((resolve) => setTimeout(resolve, 10));

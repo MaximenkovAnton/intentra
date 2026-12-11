@@ -17,7 +17,7 @@ import {
   type JobRow,
 } from '../db/schema.js';
 import { HttpError } from '../errors.js';
-import { resolveDecision } from '../intents/decisions.js';
+import { decisionScope, resolveDecision } from '../intents/decisions.js';
 import { resetAcceptance } from '../intents/acceptance.js';
 import { readPlan, transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
@@ -209,14 +209,14 @@ export async function acceptIntent(
     .from(decisions)
     .where(
       and(
-        eq(decisions.projectId, intent.projectId),
+        decisionScope({ workspaceId: intent.workspaceId, projectId: intent.projectId }),
         eq(decisions.intentId, intent.id),
         eq(decisions.status, 'accepted'),
       ),
     )
     .orderBy(desc(decisions.createdAt));
   await deps.memory.recordEpisode({
-    projectId: intent.projectId,
+    projectId: intent.projectId ?? '',
     intentId: intent.id,
     title: intent.title,
     statement: intent.statement,
@@ -302,6 +302,7 @@ export async function dropIntent(
     await resolveDecision(
       { db: tx, now: deps.now },
       {
+        workspaceId: current.workspaceId,
         projectId: current.projectId,
         intentId: current.id,
         question: `Why was intent "${current.title}" dropped?`,

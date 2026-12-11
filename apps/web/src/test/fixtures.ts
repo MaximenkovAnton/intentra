@@ -360,6 +360,7 @@ export const runnerSummary: RunnerSummary = {
   ownerName: "Ada Lovelace",
   lastSeenAt: twoMinutesAgo(),
   projectKeys: ["alpha"],
+  staleProjectKeys: [],
   activeJob,
 }
 
@@ -371,6 +372,7 @@ export const runnerDetail: RunnerDetail = {
   runner,
   ownerName: "Ada Lovelace",
   projectKeys: ["alpha"],
+  staleProjectKeys: [],
   activeJob,
   lastJob: null,
   heartbeat: { lastSeenAt: twoMinutesAgo(), ageMs: 120_000 },
@@ -382,7 +384,10 @@ export const runnerDetail: RunnerDetail = {
 
 export const intentSummary = {
   id: intentId,
+  workspaceId: "00000000-0000-4000-8000-0000000000aa",
+  workspaceKey: "alpha",
   project: { key: "alpha", name: "Alpha" },
+  projects: [{ key: "alpha", name: "Alpha" }],
   title: "Хранить интенты",
   status: "building",
   priority: "normal",

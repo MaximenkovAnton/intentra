@@ -19,7 +19,7 @@ import { effectiveWorkspace, workspaceMemberships } from '../read-models/context
 import { HttpError, isPgUniqueViolation } from '../errors.js';
 import { toProjectDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
-import { projectMembers, projects } from '../db/schema.js';
+import { projectMembers, projects, workspaces } from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
 
 const resolveCreateWorkspace = async (
@@ -39,6 +39,14 @@ const resolveCreateWorkspace = async (
 
 export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
+  const projectDto = async (project: Parameters<typeof toProjectDto>[0]) => {
+    const [workspace] = await deps.db
+      .select({ key: workspaces.key })
+      .from(workspaces)
+      .where(eq(workspaces.id, project.workspaceId))
+      .limit(1);
+    return toProjectDto(project, workspace?.key ?? '');
+  };
 
   typed.get(
     '/api/projects',
@@ -60,9 +68,14 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       if (cursor) conditions.push(afterCreatedAt(projects.createdAt, projects.id, cursor));
 
       const rows = await deps.db
-        .select({ project: projects, cursorAt: createdAtText(projects.createdAt) })
+        .select({
+          project: projects,
+          workspaceKey: workspaces.key,
+          cursorAt: createdAtText(projects.createdAt),
+        })
         .from(projects)
         .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
+        .innerJoin(workspaces, eq(workspaces.id, projects.workspaceId))
         .where(and(...conditions, eq(projectMembers.userId, user.id)))
         .orderBy(desc(projects.createdAt), desc(projects.id))
         .limit(limit + 1);
@@ -71,7 +84,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
         encodeCursor({ createdAt: row.cursorAt, id: row.project.id }),
       );
       return {
-        items: page.map((row) => toProjectDto(row.project)),
+        items: page.map((row) => toProjectDto(row.project, row.workspaceKey)),
         nextCursor,
       };
     },
@@ -120,7 +133,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
           target: project.key,
         });
         reply.status(201);
-        return toProjectDto(project);
+        return projectDto(project);
       } catch (error: unknown) {
         if (isPgUniqueViolation(error)) throw new HttpError('CONFLICT', 'Project key already exists');
         throw error;
@@ -137,7 +150,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
         response: { 200: ProjectSchema, 403: ApiErrorSchema, 404: ApiErrorSchema },
       },
     },
-    async (request) => toProjectDto(currentProject(request)),
+    async (request) => projectDto(currentProject(request)),
   );
 
   typed.patch(
@@ -172,7 +185,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
         target: project.key,
         meta: { fields: Object.keys(body) },
       });
-      return toProjectDto(updated);
+      return projectDto(updated);
     },
   );
 

@@ -1,0 +1,18 @@
+SET lock_timeout = '10s';
+UPDATE intents SET project_id = ip.project_id FROM intent_projects ip WHERE ip.intent_id = intents.id AND ip.position = 0 AND intents.project_id IS NULL;
+DROP TABLE IF EXISTS intent_projects;
+DROP TABLE IF EXISTS workspace_invitations;
+DROP INDEX IF EXISTS intents_workspace_created_idx;
+DROP INDEX IF EXISTS intents_workspace_status_created_idx;
+DROP INDEX IF EXISTS decisions_workspace_created_idx;
+ALTER TABLE intents DROP CONSTRAINT IF EXISTS intents_workspace_id_workspaces_id_fk;
+ALTER TABLE decisions DROP CONSTRAINT IF EXISTS decisions_workspace_id_workspaces_id_fk;
+ALTER TABLE intents DROP COLUMN IF EXISTS workspace_id;
+ALTER TABLE decisions DROP COLUMN IF EXISTS workspace_id;
+ALTER TABLE intents DROP CONSTRAINT IF EXISTS intents_project_id_projects_id_fk;
+ALTER TABLE intents ADD CONSTRAINT intents_project_id_projects_id_fk FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE cascade;
+ALTER TABLE decisions DROP CONSTRAINT IF EXISTS decisions_project_id_projects_id_fk;
+ALTER TABLE decisions ADD CONSTRAINT decisions_project_id_projects_id_fk FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE cascade;
+ALTER TABLE workspaces DROP CONSTRAINT IF EXISTS workspaces_reserved_interactive_share_check;
+ALTER TABLE workspaces DROP COLUMN IF EXISTS reserved_interactive_share;
+ALTER TABLE project_runners DROP COLUMN IF EXISTS stale_at;

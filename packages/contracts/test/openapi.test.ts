@@ -427,7 +427,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(80);
+    expect(sessionOperations).toHaveLength(86);
     expect(document.paths?.['/api/workspaces']?.get).toBeDefined();
     expect(document.paths?.['/api/workspaces']?.post).toBeDefined();
     expect(document.paths?.['/api/workspaces/{key}']?.get).toBeDefined();

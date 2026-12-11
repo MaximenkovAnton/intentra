@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::util::{expand_tilde, inside_roots, is_valid_ws_url};
@@ -104,7 +105,7 @@ pub struct Config {
     #[serde(default = "default_token_path")]
     pub token_path: String,
     #[serde(default)]
-    pub workspaces: BTreeMap<String, String>,
+    pub workspaces: IndexMap<String, String>,
     #[serde(default)]
     pub runtimes: BTreeMap<String, RuntimeConfig>,
     #[serde(default)]
@@ -246,7 +247,7 @@ mod tests {
         Config {
             server_url: "wss://intentra.example/api/runner".to_string(),
             token_path: "/tmp/intentra-token".to_string(),
-            workspaces: BTreeMap::new(),
+            workspaces: IndexMap::new(),
             runtimes: BTreeMap::new(),
             allow_roots: vec![],
             log_level: "info".to_string(),
@@ -288,12 +289,12 @@ mod tests {
         let mut config = base_config();
         config.allow_roots = vec![root.path().display().to_string()];
         config.workspaces =
-            BTreeMap::from([("p".to_string(), outside.path().display().to_string())]);
+            IndexMap::from([("p".to_string(), outside.path().display().to_string())]);
         assert!(matches!(
             config.validate(),
             Err(ConfigError::Workspace { .. })
         ));
-        config.workspaces = BTreeMap::from([("p".to_string(), root.path().display().to_string())]);
+        config.workspaces = IndexMap::from([("p".to_string(), root.path().display().to_string())]);
         assert!(config.validate().is_ok());
     }
 

@@ -145,7 +145,7 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const [now, setNow] = useState(() => Date.now())
   const projectId = intent.data?.intent.projectId
   const project = context.data?.projects.find((entry) => entry.id === projectId)
-  const role = projectRole(context.data, projectId)
+  const role = projectRole(context.data, projectId, intent.data?.intent.workspaceKey)
   const activeStartedAt = overview.data?.activeJob?.startedAt ?? null
 
   useEffect(() => {

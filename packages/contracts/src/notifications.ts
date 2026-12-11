@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './common.js';
-import { ProjectRefSchema } from './read-models.js';
+import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
+import { ProjectRefSchema } from './project.js';
 
 export const NotificationKindSchema = z.enum([
   'escalation',
@@ -18,7 +18,9 @@ export const NotificationItemSchema = z.object({
   kind: NotificationKindSchema,
   status: NotificationStatusSchema,
   title: z.string(),
+  workspaceId: IdSchema.nullable(),
   project: ProjectRefSchema.nullable(),
+  projectKeys: z.array(ProjectKeySchema),
   intentId: IdSchema.nullable(),
   runnerId: IdSchema.nullable(),
   createdAt: IsoDateSchema,

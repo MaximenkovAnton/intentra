@@ -1034,6 +1034,7 @@ export const en: typeof ru = {
     awaiting: "Awaiting acceptance",
     checkResult: "Check the result",
     openIntent: "Open intent",
+    noProjects: "No projects",
     allIntents: "All intents",
     resultsAll: "All",
     completed: "Completed",

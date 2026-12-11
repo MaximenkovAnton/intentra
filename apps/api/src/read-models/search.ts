@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { SearchHit, SearchResponse } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
+import { intentProjectKeys } from '../intents/scope.js';
 import { intents, memoryClaims, projects, projectRunners, runners } from '../db/schema.js';
 
 export const escapeLike = (value: string): string =>
@@ -27,13 +28,20 @@ const mergeHits = (groups: readonly (readonly SearchHit[])[], limit: number): re
     .slice(0, limit);
 };
 
+export interface SearchAccess {
+  readonly projectIds: readonly string[];
+  readonly workspaceIds: readonly string[];
+}
+
 export async function search(
   db: Database,
-  allowedProjectIds: readonly string[],
+  access: SearchAccess,
   query: string,
   limit: number,
 ): Promise<SearchResponse> {
-  if (allowedProjectIds.length === 0) {
+  const allowedProjectIds = access.projectIds;
+  const allowedWorkspaceIds = access.workspaceIds;
+  if (allowedProjectIds.length === 0 && allowedWorkspaceIds.length === 0) {
     return { query, projects: [], intents: [], runners: [], memory: [], total: 0 };
   }
   const pattern = `%${escapeLike(query)}%`;
@@ -42,6 +50,7 @@ export async function search(
       .select({
         id: projects.id,
         key: projects.key,
+        workspaceId: projects.workspaceId,
         title: projects.name,
         score: sql<number>`similarity(${projects.name}, ${query})`,
       })
@@ -65,13 +74,14 @@ export async function search(
         title: intents.title,
         subtitle: sql<string>`left(${intents.statement}, 200)`,
         projectKey: projects.key,
+        workspaceId: sql<string | null>`coalesce(${intents.workspaceId}, ${projects.workspaceId})`,
         score: sql<number>`greatest(similarity(${intents.title}, ${query}), similarity(${intents.statement}, ${query}))`,
       })
       .from(intents)
-      .innerJoin(projects, eq(intents.projectId, projects.id))
+      .leftJoin(projects, eq(intents.projectId, projects.id))
       .where(
         and(
-          inArray(intents.projectId, allowedProjectIds),
+          sql`coalesce(${intents.workspaceId}, ${projects.workspaceId}) = any(${sql.param(allowedWorkspaceIds)}::uuid[])`,
           isNull(projects.archivedAt),
           sql`(${intents.title} ilike ${pattern} escape '\\' or ${intents.statement} ilike ${pattern} escape '\\')`,
         ),
@@ -114,6 +124,7 @@ export async function search(
         title: memoryClaims.key,
         subtitle: memoryClaims.statement,
         projectKey: projects.key,
+        workspaceId: projects.workspaceId,
         score: sql<number>`greatest(similarity(${memoryClaims.key}, ${query}), similarity(${memoryClaims.statement}, ${query}))`,
       })
       .from(memoryClaims)
@@ -135,9 +146,15 @@ export async function search(
       .limit(limit),
   ]);
 
+  const intentScopeKeys = await intentProjectKeys(
+    db,
+    intentRows.map((row) => row.id),
+  );
   const projectsGroup: SearchHit[] = projectRows.map((row) => ({
     id: row.id,
     kind: 'project',
+    workspaceId: row.workspaceId,
+    projectKeys: [row.key],
     title: row.title,
     subtitle: row.key,
     projectKey: row.key,
@@ -146,6 +163,8 @@ export async function search(
   const intentsGroup: SearchHit[] = intentRows.map((row) => ({
     id: row.id,
     kind: 'intent',
+    workspaceId: row.workspaceId,
+    projectKeys: [...(intentScopeKeys.get(row.id) ?? [])],
     title: row.title,
     subtitle: row.subtitle,
     projectKey: row.projectKey,
@@ -154,6 +173,8 @@ export async function search(
   const runnersGroup: SearchHit[] = runnerRows.map((row) => ({
     id: row.id,
     kind: 'runner',
+    workspaceId: null,
+    projectKeys: [],
     title: row.title,
     subtitle: row.status,
     projectKey: null,
@@ -162,6 +183,8 @@ export async function search(
   const memoryGroup: SearchHit[] = memoryRows.map((row) => ({
     id: row.id,
     kind: 'memory',
+    workspaceId: row.workspaceId,
+    projectKeys: row.projectKey === null ? [] : [row.projectKey],
     title: row.title,
     subtitle: row.subtitle,
     projectKey: row.projectKey,

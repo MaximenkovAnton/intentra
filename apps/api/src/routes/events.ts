@@ -42,8 +42,13 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
         (typeof request.headers['last-event-id'] === 'string' ? request.headers['last-event-id'] : undefined);
       const project = request.query.project === undefined ? null : currentProject(request);
       let allowed = project === null ? new Set(await guards.allowedProjectIds(user)) : new Set<string>();
+      let allowedWorkspaces =
+        project === null ? new Set(await guards.allowedWorkspaceIds(user)) : new Set<string>();
 
-      const reloadAllowed = async (): Promise<Set<string> | null> => {
+      const reloadAllowed = async (): Promise<{
+        readonly projects: Set<string>;
+        readonly workspaces: Set<string>;
+      } | null> => {
         const authenticated = await findSession(deps.db, token, deps.now());
         if (!authenticated) return null;
         const current = toAuthUser(
@@ -51,7 +56,10 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
           authenticated.activeProjectKey,
           authenticated.activeWorkspaceKey,
         );
-        return new Set(await guards.allowedProjectIds(current));
+        return {
+          projects: new Set(await guards.allowedProjectIds(current)),
+          workspaces: new Set(await guards.allowedWorkspaceIds(current)),
+        };
       };
 
       const stillAuthorizedProject = async (): Promise<boolean> => {
@@ -86,7 +94,12 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
           }
         } else if (isNotificationEvent(event)) {
           if (event.recipientUserId === user.id) reply.raw.write(formatEvent(event));
-        } else if (event.projectId !== null && allowed.has(event.projectId)) {
+        } else if (
+          (event.projectId !== null && allowed.has(event.projectId)) ||
+          (event.projectId === null &&
+            event.workspaceId !== null &&
+            allowedWorkspaces.has(event.workspaceId))
+        ) {
           reply.raw.write(formatEvent(event));
         }
       }
@@ -129,12 +142,22 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
             close();
             return;
           }
-          allowed = current;
+          allowed = current.projects;
+          allowedWorkspaces = current.workspaces;
           if (notification) {
             reply.raw.write(formatEvent(event));
             return;
           }
-          if (event.projectId === null || !allowed.has(event.projectId)) return;
+          if (
+            !(
+              (event.projectId !== null && allowed.has(event.projectId)) ||
+              (event.projectId === null &&
+                event.workspaceId !== null &&
+                allowedWorkspaces.has(event.workspaceId))
+            )
+          ) {
+            return;
+          }
           reply.raw.write(formatEvent(event));
         });
       };
@@ -149,7 +172,8 @@ export function registerEventRoutes(app: FastifyInstance, deps: AppDeps, guards:
               close();
               return;
             }
-            allowed = current;
+            allowed = current.projects;
+            allowedWorkspaces = current.workspaces;
           } else if (!(await stillAuthorizedProject())) {
             close();
             return;

@@ -44,7 +44,7 @@ export const IntentOverviewTab = ({ intentId }: { intentId: string }) => {
   }, [activeStartedAt])
 
   const data = detail.data
-  const role = projectRole(context.data, data?.intent.projectId)
+  const role = projectRole(context.data, data?.intent.projectId, data?.intent.workspaceKey)
   const canAnswer = canEdit(role)
   const escalations = data?.openEscalations ?? []
   const pendingEscalations = escalations.filter(

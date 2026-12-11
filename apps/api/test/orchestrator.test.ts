@@ -27,6 +27,7 @@ import {
   intents,
   jobs,
   notifications,
+  projectRunners,
   projects,
   requirements,
   runners,
@@ -34,6 +35,7 @@ import {
   stages,
   taskRuns,
   verdicts,
+  workspaceMembers,
   type IntentRow,
   type JobRow,
   type NotificationRow,
@@ -249,7 +251,7 @@ const HELLO: WsMessage = {
   os: 'linux',
   arch: 'x86_64',
   adapters: [{ id: 'dsh', label: 'DSH' }],
-  workspaces: ['/tmp/intentra-workspace'],
+  workspaces: ['acme'],
 };
 
 const memorySpy: { episodes: EpisodeRecord[]; decisions: DecisionRecord[] } = {
@@ -432,6 +434,21 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         return row?.status;
       })
       .toBe('online');
+    mock.send({
+      type: 'heartbeat',
+      activeJobs: 0,
+      lastSeenAt: new Date().toISOString(),
+      cpuLoadPercent: 1,
+    });
+    await expect
+      .poll(async () => {
+        const [row] = await harness.db
+          .select({ cpuLoadPercent: runners.cpuLoadPercent })
+          .from(runners)
+          .where(eq(runners.id, runner.runnerId));
+        return row?.cpuLoadPercent;
+      })
+      .toBe(1);
     return mock;
   };
 
@@ -888,6 +905,101 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       .poll(detail)
       .toMatchObject({ cpuLoadPercent: null, memoryUsedBytes: null, memoryTotalBytes: null });
   });
+
+  it('stops offering jobs to a live runner after its owner is demoted', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const secondOwner = await seedUser(harness.db, { name: 'Second Owner' });
+    await addWorkspaceMember(harness.db, project.workspaceId, secondOwner.id, 'owner');
+    const secondHeaders = authCookie(await seedSession(harness.db, secondOwner.id));
+    const mock = await connectRunner(cookie, 'dsh-bound');
+
+    const bindingCount = async (): Promise<number> => {
+      const rows = await harness.db
+        .select({ projectId: projectRunners.projectId })
+        .from(projectRunners)
+        .where(eq(projectRunners.runnerId, mock.runnerId));
+      return rows.length;
+    };
+    await expect.poll(bindingCount).toBe(1);
+
+    const seedQueuedJob = async (title: string): Promise<string> => {
+      const [intent] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          workspaceId: project.workspaceId,
+          title,
+          statement: title,
+          status: 'building',
+          createdBy: owner.id,
+        })
+        .returning();
+      if (!intent) throw new Error('intent insert returned no row');
+      const [job] = await harness.db
+        .insert(jobs)
+        .values({
+          intentId: intent.id,
+          stageId: null,
+          runtime: 'test',
+          status: 'queued',
+          payload: {
+            kind: 'build',
+            prompt: 'demotion offer test',
+            context: '',
+            limits: { timeoutSeconds: 3600 },
+            dependsOn: [],
+            gateCriteria: [],
+          },
+          nextAttemptAt: new Date(Date.now() - 1_000),
+        })
+        .returning();
+      if (!job) throw new Error('job insert returned no row');
+      return job.id;
+    };
+
+    const firstJob = await seedQueuedJob('Live offer before demotion');
+    await harness.app.orchestrator.dispatch();
+    const offer = await nextOffer(mock);
+    expect(offer.stage).toBe('build');
+    expect(offer.jobId).toBe(firstJob);
+    await expect(mock.next(400)).rejects.toThrow(/timeout/);
+
+    mock.send({ type: 'job.accept', jobId: firstJob });
+    mock.send({ type: 'job.result', seq: 1, jobId: firstJob, status: 'succeeded', result: {} });
+    await expect
+      .poll(async () => {
+        const [row] = await harness.db
+          .select({ runnerSeq: jobs.runnerSeq })
+          .from(jobs)
+          .where(eq(jobs.id, firstJob));
+        return row?.runnerSeq;
+      })
+      .toBe(1);
+
+    await seedQueuedJob('Queued job after demotion');
+    const demoted = await harness.app.inject({
+      method: 'PATCH',
+      url: `/api/workspaces/acme/members/${owner.id}`,
+      headers: secondHeaders,
+      payload: { role: 'viewer' },
+    });
+    expect(demoted.statusCode).toBe(200);
+    expect(demoted.json<{ role: string }>().role).toBe('viewer');
+    const [member] = await harness.db
+      .select({ role: workspaceMembers.role })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, project.workspaceId),
+          eq(workspaceMembers.userId, owner.id),
+        ),
+      );
+    expect(member?.role).toBe('viewer');
+    await expect.poll(bindingCount).toBe(0);
+
+    await harness.app.orchestrator.dispatch();
+    await expect(mock.next(600)).rejects.toThrow(/timeout/);
+  }, 30_000);
 
   it(
     'drives intent, spec, critic, plan, build, review, verify and accept through a mock runner',

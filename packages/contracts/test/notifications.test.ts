@@ -28,6 +28,7 @@ describe('notification contracts', () => {
     expect(
       SseEventSchema.safeParse({
         id: 'evt-1',
+        workspaceId: null,
         type: 'notification.created',
         projectId: null,
         recipientUserId: USER_ID,
@@ -39,6 +40,7 @@ describe('notification contracts', () => {
     expect(
       SseEventSchema.safeParse({
         id: 'evt-2',
+        workspaceId: null,
         type: 'intent.updated',
         projectId: PROJECT_ID,
         recipientUserId: USER_ID,
@@ -49,6 +51,7 @@ describe('notification contracts', () => {
     expect(
       SseEventSchema.safeParse({
         id: 'evt-3',
+        workspaceId: null,
         type: 'intent.updated',
         recipientUserId: USER_ID,
         at: AT,
@@ -58,6 +61,7 @@ describe('notification contracts', () => {
     expect(
       SseEventSchema.safeParse({
         id: 'evt-4',
+        workspaceId: null,
         type: 'intent.updated',
         projectId: PROJECT_ID,
         recipientUserId: 'nope',
@@ -100,7 +104,9 @@ describe('notification contracts', () => {
       kind: 'acceptance',
       status: 'unread',
       title: 'Alpha rollout',
+      workspaceId: null,
       project: null,
+      projectKeys: [],
       intentId: INTENT_ID,
       runnerId: null,
       createdAt: AT,

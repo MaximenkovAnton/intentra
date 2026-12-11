@@ -139,7 +139,6 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: AppDeps, guards
           })
           .returning();
         if (!created) throw new HttpError('INTERNAL', 'Runner insert returned no row');
-        await tx.insert(projectRunners).values({ projectId: registration.projectId, runnerId: created.id });
         return created;
       });
 

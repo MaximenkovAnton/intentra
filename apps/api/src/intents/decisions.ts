@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { QueryExecutor } from '../db/client.js';
 import { decisions, type DecisionRow } from '../db/schema.js';
 import { HttpError } from '../errors.js';
@@ -11,7 +11,8 @@ export interface DecisionDeps {
 }
 
 export interface DecisionInput {
-  readonly projectId: string;
+  readonly workspaceId?: string | null;
+  readonly projectId: string | null;
   readonly intentId: string | null;
   readonly question: string;
   readonly answer: string;
@@ -27,14 +28,25 @@ export interface DecisionInput {
 const auditActorKind = (kind: DecisionInput['authorKind']): 'user' | 'runner' | 'system' =>
   kind === 'user' ? 'user' : kind === 'agent' ? 'runner' : 'system';
 
+export const decisionScope = (input: {
+  readonly workspaceId?: string | null;
+  readonly projectId: string | null;
+}): SQL =>
+  input.workspaceId !== null && input.workspaceId !== undefined
+    ? eq(decisions.workspaceId, input.workspaceId)
+    : input.projectId !== null
+      ? eq(decisions.projectId, input.projectId)
+      : sql`false`;
+
 export async function resolveDecision(deps: DecisionDeps, input: DecisionInput): Promise<DecisionRow> {
   let supersedesId = input.supersedesId ?? null;
+  const scope = decisionScope(input);
 
   if (supersedesId !== null) {
     const [previous] = await deps.db
       .select()
       .from(decisions)
-      .where(and(eq(decisions.id, supersedesId), eq(decisions.projectId, input.projectId)))
+      .where(and(eq(decisions.id, supersedesId), scope))
       .limit(1);
     if (!previous) throw new HttpError('NOT_FOUND', 'Decision to supersede not found');
     await deps.db.update(decisions).set({ status: 'superseded' }).where(eq(decisions.id, supersedesId));
@@ -44,7 +56,7 @@ export async function resolveDecision(deps: DecisionDeps, input: DecisionInput):
       .from(decisions)
       .where(
         and(
-          eq(decisions.projectId, input.projectId),
+          scope,
           inArray(decisions.status, ['accepted', 'provisional']),
           input.intentId === null ? isNull(decisions.intentId) : eq(decisions.intentId, input.intentId),
         ),
@@ -62,6 +74,7 @@ export async function resolveDecision(deps: DecisionDeps, input: DecisionInput):
   const [created] = await deps.db
     .insert(decisions)
     .values({
+      workspaceId: input.workspaceId ?? null,
       projectId: input.projectId,
       intentId: input.intentId,
       question: input.question,
@@ -80,7 +93,7 @@ export async function resolveDecision(deps: DecisionDeps, input: DecisionInput):
     actorKind: auditActorKind(input.authorKind),
     actorId: input.authorId,
     action: 'intent.decision.record',
-    target: input.projectId,
+    target: input.workspaceId ?? input.projectId ?? 'workspace',
     meta: { status: input.status, question: input.question },
   });
   return created;

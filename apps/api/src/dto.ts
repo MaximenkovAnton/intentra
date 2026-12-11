@@ -11,6 +11,7 @@ import type {
   Job,
   Member,
   Project,
+  ProjectRef,
   Requirement,
   Runner,
   RunnerLastUpdate,
@@ -41,7 +42,7 @@ import type {
 const iso = (value: Date): string => value.toISOString();
 const isoOrNull = (value: Date | null): string | null => (value ? value.toISOString() : null);
 
-export function toProjectDto(project: ProjectRow): Project {
+export function toProjectDto(project: ProjectRow, workspaceKey: string): Project {
   return {
     id: project.id,
     key: project.key,
@@ -53,6 +54,7 @@ export function toProjectDto(project: ProjectRow): Project {
     createdAt: iso(project.createdAt),
     archivedAt: isoOrNull(project.archivedAt),
     workspaceId: project.workspaceId,
+    workspaceKey,
   };
 }
 
@@ -116,10 +118,19 @@ export function intentPriorityOf(stored: string): IntentPriority {
   return parsed.success ? parsed.data : 'normal';
 }
 
-export function toIntentDto(intent: IntentRow): Intent {
+export interface IntentScopeDto {
+  readonly workspaceId: string;
+  readonly workspaceKey: string;
+  readonly projects: readonly ProjectRef[];
+}
+
+export function toIntentDto(intent: IntentRow, scope: IntentScopeDto): Intent {
   return {
     id: intent.id,
+    workspaceId: scope.workspaceId,
+    workspaceKey: scope.workspaceKey,
     projectId: intent.projectId,
+    projects: [...scope.projects],
     title: intent.title,
     statement: intent.statement,
     status: intent.status,
@@ -203,10 +214,12 @@ export function toEscalationDto(escalation: EscalationRow): Escalation {
   };
 }
 
-export function toDecisionDto(decision: DecisionRow): Decision {
+export function toDecisionDto(decision: DecisionRow, projectKeys: readonly string[] = []): Decision {
   return {
     id: decision.id,
+    workspaceId: decision.workspaceId,
     projectId: decision.projectId,
+    projectKeys: [...projectKeys],
     intentId: decision.intentId,
     question: decision.question,
     answer: decision.answer,

@@ -142,28 +142,22 @@ pub async fn run(options: &Options, renderer: &Renderer, command: ProjectsComman
 async fn members(options: &Options, renderer: &Renderer, command: MembersCommand) -> i32 {
     match command {
         MembersCommand::List => finish_list(
-            with_project(options, reqwest::Method::GET, "/members".to_string()).await,
+            workspace_members(options, reqwest::Method::GET, String::new(), None).await,
             renderer,
             "projects members list",
             &["email", "name", "role", "userId"],
         ),
-        MembersCommand::Add { email, role } => {
-            let path = match project_path(options, "/members").await {
-                Ok(path) => path,
-                Err(error) => return renderer.emit_error(&error),
-            };
-            finish(
-                call(
-                    options,
-                    reqwest::Method::POST,
-                    &path,
-                    Some(json!({"email": email, "role": role})),
-                )
-                .await,
-                renderer,
-                "projects members add",
+        MembersCommand::Add { email, role } => finish(
+            workspace_members(
+                options,
+                reqwest::Method::POST,
+                String::new(),
+                Some(json!({"email": email, "role": role})),
             )
-        }
+            .await,
+            renderer,
+            "projects members add",
+        ),
         MembersCommand::Remove { user_id } => {
             let user_id = match segment(&user_id, "user id") {
                 Ok(user_id) => user_id,
@@ -175,7 +169,14 @@ async fn members(options: &Options, renderer: &Renderer, command: MembersCommand
                 return code;
             }
             finish(
-                remove_member(options, &user_id).await,
+                workspace_members(
+                    options,
+                    reqwest::Method::DELETE,
+                    format!("/{user_id}"),
+                    None,
+                )
+                .await
+                .map(|_| json!({"userId": user_id, "removed": true})),
                 renderer,
                 "projects members remove",
             )
@@ -212,23 +213,33 @@ async fn archive(options: &Options) -> Result<Value, CliError> {
     Ok(json!({"key": key, "archived": true}))
 }
 
-async fn remove_member(options: &Options, user_id: &str) -> Result<Value, CliError> {
+async fn workspace_members(
+    options: &Options,
+    method: reqwest::Method,
+    suffix: String,
+    body: Option<Value>,
+) -> Result<Value, CliError> {
     let mut session = Session::open(options.server.as_deref())?;
-    let key = resolve_project(options, &mut session).await?;
-    session
+    let project_key = resolve_project(options, &mut session).await?;
+    let project = session
         .call(
-            reqwest::Method::DELETE,
-            &format!("/api/projects/{key}/members/{user_id}"),
+            reqwest::Method::GET,
+            &format!("/api/projects/{project_key}"),
             None,
         )
         .await?;
-    Ok(json!({"userId": user_id, "removed": true}))
-}
-
-async fn project_path(options: &Options, suffix: &str) -> Result<String, CliError> {
-    let mut session = Session::open(options.server.as_deref())?;
-    let key = resolve_project(options, &mut session).await?;
-    Ok(format!("/api/projects/{key}{suffix}"))
+    let workspace_key = project
+        .get("workspaceKey")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CliError::Failure("the project response has no workspaceKey".to_string()))?;
+    let workspace_key = segment(workspace_key, "workspace key")?;
+    session
+        .call(
+            method,
+            &format!("/api/workspaces/{workspace_key}/members{suffix}"),
+            body,
+        )
+        .await
 }
 
 async fn with_project(
@@ -434,9 +445,10 @@ without one. Calling it again on an archived project is a no-op. The caller must
     CommandDoc {
         path: "projects members list",
         summary: "List the members of the selected project.",
-        description: r#"Calls GET /api/projects/<key>/members and prints the members with
-email, name, role and userId. The project is selected by --project or the active project. The
-caller needs viewer access."#,
+        description: r#"Resolves the project's workspaceKey through GET /api/projects/<key>,
+then calls GET /api/workspaces/<workspaceKey>/members and prints the members with email, name,
+role and userId. The project is selected by --project or the active project. The caller needs
+viewer access."#,
         options: &["--project <KEY>", "--json", "--verbose", "--no-color"],
         examples: &[
             "intentra projects members list",
@@ -450,10 +462,11 @@ caller needs viewer access."#,
     CommandDoc {
         path: "projects members add",
         summary: "Add a project member by email.",
-        description: r#"Calls POST /api/projects/<key>/members with the email and role. The
-role defaults to viewer; owner and editor are also accepted. The user must have signed in at
-least once, otherwise the server answers 404 and the CLI exits 6. An existing member exits 7.
-The caller must be an owner."#,
+        description: r#"Resolves the project's workspaceKey through GET /api/projects/<key>,
+then calls POST /api/workspaces/<workspaceKey>/members with the email and role. The role defaults
+to viewer; owner and editor are also accepted. The user must have signed in at least once,
+otherwise the server answers 404 and the CLI exits 6. An existing member exits 7. The caller must
+be an owner."#,
         options: &[
             "--project <KEY>",
             "--email <EMAIL>",
@@ -472,9 +485,10 @@ The caller must be an owner."#,
     CommandDoc {
         path: "projects members remove",
         summary: "Remove a project member by user id.",
-        description: r#"Calls DELETE /api/projects/<key>/members/<userId>. The command confirms
-on a TTY and needs --yes without one. Removing the last owner exits 7; the caller must be an
-owner. Prints the removed user id."#,
+        description: r#"Resolves the project's workspaceKey through GET /api/projects/<key>,
+then calls DELETE /api/workspaces/<workspaceKey>/members/<userId>. The command confirms on a TTY
+and needs --yes without one. Removing the last owner exits 7; the caller must be an owner. Prints
+the removed user id."#,
         options: &["--project <KEY>", "USER_ID", "--yes", "--json", "--verbose"],
         examples: &[
             "intentra projects members remove 3d0f1d10-0000-4000-8000-000000000001 --yes",
