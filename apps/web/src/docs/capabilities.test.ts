@@ -156,14 +156,25 @@ describe("capability map", () => {
     }
     expect(statusById.get("web-intent-workspace")).toBe("status: delivered")
     const workspace = read("docs/capabilities/web-intent-workspace.md")
+    expect(workspace).toContain("## Home")
+    expect(workspace).toContain("## Intent index")
+    expect(workspace).toContain("web-app-shell.md")
+    expect(workspace).toContain("/work")
     for (const path of [
-      "apps/web/src/pages/OverviewPage.tsx",
-      "apps/web/src/pages/OverviewPage.test.tsx",
-      "apps/web/e2e/pulse-overview.spec.ts",
+      "apps/web/src/pages/IntentShellPage.tsx",
+      "apps/web/src/pages/intentList.ts",
     ]) {
       expect(workspace, `web-intent-workspace.md must name ${path}`).toContain(path)
     }
-    expect(workspace).toContain("## Home Overview")
+    for (const retired of [
+      "apps/web/src/pages/OverviewPage.tsx",
+      "apps/web/src/pages/IntentsPage.tsx",
+      "apps/web/src/components/IntentCreateDialog.tsx",
+      "apps/web/e2e/pulse-overview.spec.ts",
+      "apps/web/e2e/pulse-intents.spec.ts",
+    ]) {
+      expect(workspace, `web-intent-workspace.md must not name ${retired}`).not.toContain(retired)
+    }
     expect(statusById.get("web-pwa")).toBe("status: delivered")
     expect(statusById.get("web-agent-team")).toBe("status: delivered")
 
@@ -260,6 +271,32 @@ describe("capability map", () => {
     ]) {
       expect(workspaceSurface, `web-intent-workspace.md must name ${path}`).toContain(path)
     }
+  })
+
+  it("names the Work home entry points and tests in the app shell capability", () => {
+    const shell = read("docs/capabilities/web-app-shell.md")
+    for (const path of [
+      "apps/web/src/pages/WorkHomePage.tsx",
+      "apps/web/src/pages/workHome.ts",
+      "apps/web/src/components/work/",
+      "apps/web/src/components/shell/useRouteWorkspace.ts",
+      "apps/web/src/styles/screens.css",
+    ]) {
+      expect(shell, `web-app-shell.md must name ${path}`).toContain(path)
+      expect(existsInRepo(path), `${path} must exist for web-app-shell.md`).toBe(true)
+    }
+    for (const path of [
+      "apps/web/src/pages/WorkHomePage.test.tsx",
+      "apps/web/src/pages/workHome.test.ts",
+      "apps/web/src/pages/workHome.boundary.test.ts",
+      "apps/web/e2e/pulse-work.spec.ts",
+      "apps/web/e2e/pulse-layout.spec.ts",
+      "apps/web/e2e/pulse-a11y.spec.ts",
+    ]) {
+      expect(shell, `web-app-shell.md must name the test ${path}`).toContain(path)
+      expect(existsInRepo(path), `${path} must exist for web-app-shell.md`).toBe(true)
+    }
+    expect(shell).toContain("AC-1")
   })
 
   it("names the front office page in the intent workspace capability", () => {

@@ -48,6 +48,7 @@ export const renderMiniRouter = async (
   initialPath: string,
   root: () => ReactNode,
   routes: readonly MiniRoute[],
+  queryClient: ReturnType<typeof createTestQueryClient> = createTestQueryClient(),
 ) => {
   const rootRoute = createRootRoute({ component: root })
   const children = routes.map((route) =>
@@ -63,7 +64,7 @@ export const renderMiniRouter = async (
   })
   await router.load()
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <MotionProvider>
           <RouterProvider router={router} />

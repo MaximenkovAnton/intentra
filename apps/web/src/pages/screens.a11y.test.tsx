@@ -28,6 +28,7 @@ import {
   today,
   user,
   workflowList,
+  workView,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
@@ -41,6 +42,10 @@ const appRoutes = {
       projects: [alphaContextProject, betaContextProject],
     }),
   "GET /api/today": () => jsonResponse(today),
+  "GET /api/workspaces/platform/work": () => jsonResponse(workView),
+  "GET /api/notifications": () =>
+    jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+  "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
   "GET /api/intents": () => jsonResponse({ items: [intentSummary], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () =>
@@ -101,9 +106,7 @@ const accessibleName = (element: Element): string => {
 }
 
 const routes = [
-  { path: "/overview", heading: "Обзор" },
-  { path: "/intents", heading: "Интенты" },
-  { path: "/intents?project=alpha", heading: "Интенты" },
+  { path: "/work", heading: "Работа" },
   { path: "/projects", heading: "Проекты" },
   { path: "/projects/alpha", heading: "Alpha" },
   { path: "/projects/alpha/members", heading: "Alpha" },

@@ -48,6 +48,16 @@ while its `created_by` is still a project member: once that user is removed from
 `POST /api/runners/register` answers `401` `AUTH_REQUIRED` (`Invalid or expired registration
 token`) and creates no runner or project binding.
 
+## Work queue strip
+
+The Work home carries a read-only queue strip. It renders the per-project queued and active counts,
+the free/capacity slot line and the reserved slot count from the Work read model
+(`GET /api/workspaces/{key}/work`), and «Открыть очередь» links to `/runners`. The strip and
+`GET /api/workspaces/{key}/queue` report the same items, order and reason, because both nest the
+queue read model in `apps/api/src/read-models/queue.ts`. Only a workspace owner sees the strip. The
+decision is recorded in
+[2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md).
+
 ## Deep links
 
 `/runners?runner=<id>` is the deep-link entry point: a `runner_offline` notification links to it and

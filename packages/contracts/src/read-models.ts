@@ -99,6 +99,7 @@ export const IntentSummarySchema = z.object({
   prUrl: z.string().nullable(),
   createdAt: IsoDateSchema,
   acceptedAt: IsoDateSchema.nullable(),
+  pausedAt: IsoDateSchema.nullable(),
 });
 export type IntentSummary = z.infer<typeof IntentSummarySchema>;
 
@@ -217,5 +218,6 @@ export type SearchResponse = z.infer<typeof SearchResponseSchema>;
 export const SearchQuerySchema = z.object({
   q: z.string().trim().min(2).max(200),
   limit: z.coerce.number().int().min(1).max(50).default(50),
+  workspace: WorkspaceKeySchema.optional(),
 });
 export type SearchQuery = z.infer<typeof SearchQuerySchema>;

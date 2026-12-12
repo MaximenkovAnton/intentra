@@ -28,6 +28,7 @@ import { registerEmailUnsubscribeRoutes } from './routes/email-unsubscribe.js';
 import { registerReadModelRoutes } from './routes/read-models.js';
 import { registerWorkflowRoutes } from './routes/workflows.js';
 import { registerWorkspaceRoutes } from './routes/workspaces.js';
+import { registerWorkRoutes } from './routes/work.js';
 import { createOrchestrator } from './orchestrator/service.js';
 
 export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstance> {
@@ -106,6 +107,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   registerProjectRoutes(app, deps, guards);
   registerMemberRoutes(app, deps, guards);
   registerWorkspaceRoutes(app, deps, guards);
+  registerWorkRoutes(app, deps, guards);
   registerMemoryRoutes(app, deps, guards);
   registerRunnerRoutes(app, deps, guards);
   registerAdminReleaseRoutes(app, deps);

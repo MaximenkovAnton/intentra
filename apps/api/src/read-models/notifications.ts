@@ -48,6 +48,12 @@ const visibility = (
 
 const unreadOnly = (): SQL => and(isNull(notifications.readAt), isNull(notifications.resolvedAt)) as SQL;
 
+const inWorkspace = (workspaceId: string): SQL =>
+  or(
+    sql`exists (select 1 from ${projects} p where p.id = ${notifications.projectId} and p.workspace_id = ${workspaceId} and p.archived_at is null)`,
+    sql`exists (select 1 from ${intents} i left join ${projects} ip on ip.id = i.project_id where i.id = ${notifications.intentId} and coalesce(i.workspace_id, ip.workspace_id) = ${workspaceId})`,
+  ) as SQL;
+
 interface NotificationItemRow {
   readonly notification: NotificationRow;
   readonly projectKey: string | null;
@@ -95,8 +101,11 @@ export async function countUnread(
   userId: string,
   accessibleProjectIds: readonly string[],
   now: Date,
+  workspaceId?: string,
 ): Promise<number> {
-  return countUnreadRows(db, and(visibility(userId, accessibleProjectIds, now), unreadOnly()) as SQL);
+  const conditions = [visibility(userId, accessibleProjectIds, now), unreadOnly()];
+  if (workspaceId !== undefined) conditions.push(inWorkspace(workspaceId));
+  return countUnreadRows(db, and(...conditions) as SQL);
 }
 
 /**
@@ -127,6 +136,7 @@ export async function countUnreadForUser(db: Database, userId: string, now: Date
 export interface NotificationListFilter {
   readonly userId: string;
   readonly accessibleProjectIds: readonly string[];
+  readonly workspaceId?: string;
   readonly query: NotificationsQuery;
   readonly now: Date;
 }
@@ -136,6 +146,7 @@ export async function listNotifications(
   filter: NotificationListFilter,
 ): Promise<NotificationList> {
   const conditions: SQL[] = [visibility(filter.userId, filter.accessibleProjectIds, filter.now)];
+  if (filter.workspaceId !== undefined) conditions.push(inWorkspace(filter.workspaceId));
   if (filter.query.unread === 'true') conditions.push(unreadOnly());
   const cursor = filter.query.cursor === undefined ? null : decodeCursor(filter.query.cursor);
   if (cursor !== null) {
@@ -178,6 +189,7 @@ export async function listNotifications(
     filter.userId,
     filter.accessibleProjectIds,
     filter.now,
+    filter.workspaceId,
   );
   return {
     items: page.map((row) => itemOf(row, scopeKeys)),

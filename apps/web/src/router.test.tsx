@@ -26,6 +26,7 @@ import {
   specVersionList,
   today,
   user,
+  workView,
 } from "./test/fixtures"
 import { createTestQueryClient, renderApp } from "./test/render"
 
@@ -76,6 +77,10 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/auth/me": () => jsonResponse(user),
   "GET /api/me/context": () => jsonResponse(contextFor(role)),
   "GET /api/today": () => jsonResponse(today),
+  "GET /api/workspaces/platform/work": () => jsonResponse(workView),
+  "GET /api/notifications": () =>
+    jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+  "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
   "GET /api/intents": () => jsonResponse({ items: [intentSummary], nextCursor: null }),
   "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
@@ -196,7 +201,7 @@ const renderBoot = async (storage: BootStorage, resolveOwner: () => Promise<stri
   const restored = await cache.restore(queryClient, { resolveOwner })
   const router = createAppRouter(
     queryClient,
-    createMemoryHistory({ initialEntries: ["/overview"] }),
+    createMemoryHistory({ initialEntries: ["/work"] }),
   )
   render(
     <QueryClientProvider client={queryClient}>
@@ -232,7 +237,7 @@ describe("public entry", () => {
     expect(screen.getByRole("note")).toHaveTextContent("Регистрация пока закрыта")
     expect(screen.getByRole("link", { name: "Войти через Pocket ID" })).toHaveAttribute(
       "href",
-      "/api/auth/login?redirect=%2Foverview",
+      "/api/auth/login?redirect=%2Fwork",
     )
     expectNoShell()
     register.unmount()
@@ -289,8 +294,8 @@ describe("public entry", () => {
 
     installApiMock(appRoutes())
     const signedIn = renderApp("/register")
-    await waitFor(() => expect(signedIn.router.state.location.pathname).toBe("/overview"))
-    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+    await waitFor(() => expect(signedIn.router.state.location.pathname).toBe("/work"))
+    expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
     signedIn.unmount()
   })
 
@@ -361,16 +366,14 @@ describe("auth guard", () => {
     expect(view.router.options.scrollRestoration).toBe(true)
 
     resolveMe(jsonResponse(user))
-    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
     expect(screen.getAllByRole("navigation", { name: "Основная навигация" }).length).toBeGreaterThan(0)
-    expect(document.title).toBe("Обзор — Intentra")
+    expect(document.title).toBe("Работа — Intentra")
   })
 })
 
 const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?: string }> = [
-  { path: "/overview", heading: "Обзор" },
-  { path: "/work", heading: "Обзор" },
-  { path: "/intents", heading: "Интенты" },
+  { path: "/work", heading: "Работа" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/context`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}/execution`, heading: "Хранить интенты" },
@@ -395,28 +398,42 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?
 ]
 
 describe("authenticated routes", () => {
-  it("redirects the legacy today route to overview and keeps the project", async () => {
+  it("redirects /overview, /today and /intents to the Work home with the search preserved", async () => {
     await i18n.changeLanguage("ru")
-    installApiMock(appRoutes())
-    const view = renderApp("/today?project=alpha")
 
-    await waitFor(() => {
-      expect(view.router.state.location.pathname).toBe("/overview")
-    })
-    expect(view.router.state.location.search).toEqual({ project: "alpha" })
-    expect(await screen.findByRole("heading", { name: "Обзор", level: 1 })).toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: "Сегодня" })).toBeNull()
+    for (const legacy of ["/overview", "/today", "/intents"]) {
+      installApiMock(appRoutes())
+      const view = renderApp(`${legacy}?workspace=platform&project=alpha`)
+      await waitFor(() => {
+        expect(view.router.state.location.pathname, legacy).toBe("/work")
+      })
+      expect(view.router.state.location.search, legacy).toEqual({
+        workspace: "platform",
+        project: "alpha",
+      })
+      expect(view.router.history.length, legacy).toBe(1)
+      expect(
+        await screen.findByRole("heading", { name: "Работа", level: 1 }),
+        legacy,
+      ).toBeInTheDocument()
+      view.unmount()
+    }
   })
 
-  it("renders /work as the interim Work home and keeps the project search", async () => {
+  it("renders /work as the Work home and keeps the project search", async () => {
     await i18n.changeLanguage("ru")
     installApiMock(appRoutes())
     const view = renderApp("/work?project=alpha")
 
     expect(view.router.state.location.pathname).toBe("/work")
-    expect(view.router.state.location.search).toEqual({ project: "alpha" })
+    expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(view.router.state.location.search).toEqual({
+        workspace: "platform",
+        project: "alpha",
+      })
+    })
     expect(view.router.history.length).toBe(1)
-    expect(await screen.findByRole("heading", { name: "Обзор", level: 1 })).toBeInTheDocument()
     view.unmount()
   })
 
@@ -451,10 +468,15 @@ describe("authenticated routes", () => {
     installApiMock(appRoutes())
     const intentsView = renderApp("/projects/alpha/intents")
     await waitFor(() => {
-      expect(intentsView.router.state.location.pathname).toBe("/intents")
+      expect(intentsView.router.state.location.pathname).toBe("/work")
     })
-    expect((intentsView.router.state.location.search as { project?: string }).project).toBe("alpha")
-    expect(await screen.findByRole("heading", { name: "Интенты", level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(intentsView.router.state.location.search).toEqual({
+        workspace: "platform",
+        project: "alpha",
+      })
+    })
     expect(screen.queryByRole("heading", { name: "Alpha" })).toBeNull()
     intentsView.unmount()
 
@@ -472,42 +494,6 @@ describe("authenticated routes", () => {
       within(screen.getByRole("navigation", { name: "Навигационная цепочка" })).getByText("Alpha"),
     ).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Память" })).toBeNull()
-  })
-
-  it("validates and canonicalizes the intents search", async () => {
-    await i18n.changeLanguage("ru")
-
-    installApiMock(appRoutes())
-    const canonical = renderApp("/intents?q=%20abc%20&status=done,active&stage=build")
-    await waitFor(() => {
-      expect(canonical.router.state.location.search).toEqual({
-        q: "abc",
-        status: "active,done",
-        stage: "build",
-      })
-    })
-    canonical.unmount()
-
-    installApiMock(appRoutes())
-    const legacy = renderApp("/intents?status=building")
-    await waitFor(() => {
-      expect(legacy.router.state.location.search).toEqual({})
-    })
-    legacy.unmount()
-
-    installApiMock(appRoutes())
-    const mine = renderApp("/intents?author=me")
-    await waitFor(() => {
-      expect(mine.router.state.location.search).toEqual({})
-    })
-    mine.unmount()
-
-    installApiMock(appRoutes())
-    const all = renderApp("/intents?author=all")
-    await waitFor(() => {
-      expect(all.router.state.location.search).toEqual({ author: "all" })
-    })
-    all.unmount()
   })
 
   it("keeps every intent deep link on its own tab and selects exactly one tab", async () => {
@@ -616,29 +602,29 @@ describe("authenticated routes", () => {
       value: { register },
     })
     try {
-      window.history.replaceState(null, "", "/overview")
+      window.history.replaceState(null, "", "/work")
       installApiMock(appRoutes())
-      const withoutFlag = renderApp("/overview")
-      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+      const withoutFlag = renderApp("/work")
+      expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).not.toHaveBeenCalled()
       })
       withoutFlag.unmount()
 
-      window.history.replaceState(null, "", "/overview?sw=1")
+      window.history.replaceState(null, "", "/work?sw=1")
       installApiMock(appRoutes())
-      const withFlag = renderApp("/overview?sw=1")
-      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+      const withFlag = renderApp("/work?sw=1")
+      expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).toHaveBeenCalledTimes(1)
       })
       expect(register).toHaveBeenCalledWith("/sw.js")
       withFlag.unmount()
 
-      window.history.replaceState(null, "", "/overview?sw=1")
+      window.history.replaceState(null, "", "/work?sw=1")
       installApiMock(appRoutes())
-      const again = renderApp("/overview?sw=1")
-      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+      const again = renderApp("/work?sw=1")
+      expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).toHaveBeenCalledTimes(1)
       })
@@ -660,7 +646,7 @@ describe("persisted boot", () => {
       "GET /api/me/context": () => {
         throw new Error("offline")
       },
-      "GET /api/today": () => {
+      "GET /api/workspaces/platform/work": () => {
         throw new Error("offline")
       },
       "GET /api/notifications/unread-count": () => {
@@ -671,7 +657,8 @@ describe("persisted boot", () => {
     storage.seed(
       bootEnvelope(user.id, [
         queryEntry(["me"], user),
-        queryEntry(["today", null], today),
+        queryEntry(["me", "context"], meContext),
+        queryEntry(["work", "platform", "all", "all"], workView),
       ]),
     )
 
@@ -680,7 +667,7 @@ describe("persisted boot", () => {
     })
     expect(restored).toBe(true)
 
-    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
     expect(
       await screen.findByText("Нет связи. Показаны последние загруженные данные."),
     ).toBeInTheDocument()
@@ -709,22 +696,23 @@ describe("persisted boot", () => {
     installApiMock({
       "GET /api/auth/me": () => jsonResponse(user),
       "GET /api/me/context": () => jsonResponse(meContext),
-      "GET /api/today": () =>
+      "GET /api/workspaces/platform/work": () =>
         jsonResponse({
-          ...today,
-          requiresYou: { escalations: [], awaitingAcceptance: [] },
+          ...workView,
+          attention: [],
+          intents: { items: [], nextCursor: null },
         }),
       "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
     })
     const storage = createBootStorage()
-    storage.seed(bootEnvelope("user-a", [queryEntry(["today", null], today)]))
+    storage.seed(bootEnvelope("user-a", [queryEntry(["work", "platform", "all", "all"], workView)]))
 
     const { restored } = await renderBoot(storage, async () => user.id)
     expect(restored).toBe(false)
     expect(storage.peek()).toBeUndefined()
 
-    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
-    expect(screen.queryByText("Какую базу использовать?")).toBeNull()
+    expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
+    expect(screen.queryByText("Alpha question")).toBeNull()
   })
 })
 

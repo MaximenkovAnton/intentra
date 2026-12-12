@@ -79,18 +79,28 @@ export function registerReadModelRoutes(app: FastifyInstance, deps: AppDeps, gua
       preHandler: [guards.requireUser],
       schema: {
         querystring: SearchQuerySchema,
-        response: { 200: SearchResponseSchema, 400: ApiErrorSchema, 401: ApiErrorSchema },
+        response: { 200: SearchResponseSchema, 400: ApiErrorSchema, 401: ApiErrorSchema, 403: ApiErrorSchema },
       },
     },
     async (request) => {
       const user = currentUser(request);
-      const [allowedProjectIds, allowedWorkspaceIds] = await Promise.all([
+      const [allowedProjectIds, allowedWorkspaceIds, memberships] = await Promise.all([
         guards.allowedProjectIds(user),
         guards.allowedWorkspaceIds(user),
+        request.query.workspace === undefined
+          ? Promise.resolve([])
+          : workspaceMemberships(deps.db, user.id),
       ]);
+      const workspaceId =
+        request.query.workspace === undefined
+          ? undefined
+          : memberships.find((membership) => membership.key === request.query.workspace)?.id;
+      if (request.query.workspace !== undefined && workspaceId === undefined) {
+        throw new HttpError('FORBIDDEN', 'Forbidden');
+      }
       return search(
         deps.db,
-        { projectIds: allowedProjectIds, workspaceIds: allowedWorkspaceIds },
+        { projectIds: allowedProjectIds, workspaceIds: allowedWorkspaceIds, workspaceId },
         request.query.q,
         request.query.limit,
       );

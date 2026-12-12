@@ -31,6 +31,7 @@ const mergeHits = (groups: readonly (readonly SearchHit[])[], limit: number): re
 export interface SearchAccess {
   readonly projectIds: readonly string[];
   readonly workspaceIds: readonly string[];
+  readonly workspaceId?: string;
 }
 
 export async function search(
@@ -45,6 +46,7 @@ export async function search(
     return { query, projects: [], intents: [], runners: [], memory: [], total: 0 };
   }
   const pattern = `%${escapeLike(query)}%`;
+  const workspaceScope = access.workspaceId;
   const [projectRows, intentRows, runnerRows, memoryRows] = await Promise.all([
     db
       .select({
@@ -58,6 +60,7 @@ export async function search(
       .where(
         and(
           inArray(projects.id, allowedProjectIds),
+          workspaceScope === undefined ? undefined : eq(projects.workspaceId, workspaceScope),
           isNull(projects.archivedAt),
           sql`${projects.name} ilike ${pattern} escape '\\'`,
         ),
@@ -82,6 +85,9 @@ export async function search(
       .where(
         and(
           sql`coalesce(${intents.workspaceId}, ${projects.workspaceId}) = any(${sql.param(allowedWorkspaceIds)}::uuid[])`,
+          workspaceScope === undefined
+            ? undefined
+            : sql`coalesce(${intents.workspaceId}, ${projects.workspaceId}) = ${workspaceScope}`,
           isNull(projects.archivedAt),
           sql`(${intents.title} ilike ${pattern} escape '\\' or ${intents.statement} ilike ${pattern} escape '\\')`,
         ),
@@ -107,6 +113,7 @@ export async function search(
       .where(
         and(
           inArray(projectRunners.projectId, allowedProjectIds),
+          workspaceScope === undefined ? undefined : eq(projects.workspaceId, workspaceScope),
           isNull(projects.archivedAt),
           sql`${runners.name} ilike ${pattern} escape '\\'`,
         ),
@@ -132,6 +139,7 @@ export async function search(
       .where(
         and(
           inArray(memoryClaims.projectId, allowedProjectIds),
+          workspaceScope === undefined ? undefined : eq(projects.workspaceId, workspaceScope),
           isNull(projects.archivedAt),
           sql`(${memoryClaims.key} ilike ${pattern} escape '\\' or ${memoryClaims.statement} ilike ${pattern} escape '\\')`,
         ),

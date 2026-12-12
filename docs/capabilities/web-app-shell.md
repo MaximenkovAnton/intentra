@@ -46,6 +46,11 @@ entry points:
 - `apps/web/src/hooks/useVisualViewport.ts`
 - `apps/web/src/components/AuthenticatedShell.tsx`
 - `apps/web/src/components/RouteMetadata.tsx`
+- `apps/web/src/pages/WorkHomePage.tsx`
+- `apps/web/src/pages/workHome.ts`
+- `apps/web/src/components/work/`
+- `apps/web/src/components/shell/useRouteWorkspace.ts`
+- `apps/web/src/styles/screens.css`
 - `apps/web/src/styles/shell.css`
 tests:
 - `apps/web/src/components/shell/AppShell.test.tsx`
@@ -64,6 +69,11 @@ tests:
 - `apps/web/e2e/pulse-navigation.spec.ts`
 - `apps/web/e2e/pulse-states.spec.ts`
 - `apps/web/e2e/pulse-shell.spec.ts`
+- `apps/web/src/pages/WorkHomePage.test.tsx`
+- `apps/web/src/pages/workHome.test.ts`
+- `apps/web/src/pages/workHome.boundary.test.ts`
+- `apps/web/e2e/pulse-work.spec.ts`
+- `apps/web/e2e/pulse-layout.spec.ts`
 
 ## Switcher, palette and context
 
@@ -86,8 +96,8 @@ cached `MeContext` with the response; only one placement is visible per breakpoi
 sidebar and rail are hidden outside their widths and the phone chip is hidden above 767 px. The trigger carries the active workspace avatar, name
 and the caller's role; it does not show a project count because no read model exposes one. The list
 filters the workspaces the caller belongs to by name and key, the layer closes on selection and
-returns focus to the trigger, and the choice is not written into `?workspace=` because no route
-reads it yet.
+returns focus to the trigger. On `/work` the choice is written into `?workspace=`, and the Work
+home, the bell and the palette all read the effective workspace through `useRouteWorkspace`.
 
 The command palette searches the server through `GET /api/search` (two characters minimum, 150 ms
 debounce, projects, intents, runners and memory) and keeps its local commands and actions
@@ -100,6 +110,67 @@ toast host for an arrival. Details are in
 [`docs/adr/2026-11-28-in-app-notifications.md`](../adr/2026-11-28-in-app-notifications.md), with
 the toast decision in
 [`docs/adr/2026-12-10-arrival-toasts-removed.md`](../adr/2026-12-10-arrival-toasts-removed.md).
+
+## Work home
+
+The Work home is the authenticated home at `/work` and the entry for four jobs: create an intent,
+see where intents stand, open a notification and answer, and find a failure and recover. It reads
+one workspace-scoped read model, `GET /api/workspaces/{key}/work`; the server returns the counts,
+the attention targets, the queue and the health, and the page composes the blocks. The effective
+workspace comes from `useRouteWorkspace`, which accepts `?workspace=` only when the caller is a
+member and otherwise returns `me/context.activeWorkspace`.
+
+The header shows the workspace context `Пространство: <name> · <n> проект(ов)`, the status line
+`<n> ответа ждут · <n> исполнитель свободен`, and the create action. The create action and the shell
+«Новое намерение» action focus `#work-composer-statement`; the shell path uses `/work#create`.
+
+The composer takes a required statement «Что нужно сделать?» after `trim()`, an optional title
+capped at 200 characters, a scope chip that defaults to «Ассистент определит» and offers one project
+or «Все проекты (N)», and a priority chip that defaults to `normal`. Submit is disabled while the
+statement trims to empty, while the request is pending and while the browser is offline, with the
+reason «Создание подождёт сети — черновик сохранён.». A submit posts
+`POST /api/workspaces/{key}/intents` `{ title, statement, priority, projectKeys? }`, invalidates
+`["work"]` and `["intents"]`, and opens `/intents/{id}` with `replace: false`, so Back returns to
+Work with the filter and search intact.
+
+The filter bar has the five segments `Все`, `Ждёт меня`, `В работе`, `В очереди` and `Завершённые`
+with the server counts, the project chip row (`Все` plus one chip per project, written into
+`?project=`), and a search field that filters the loaded page by a case-insensitive title
+substring. The URL is canonical: `?segment=all` is omitted, `?workspace=` and `?project=` are
+written only when set, and an unknown value falls back to the effective workspace with the URL
+replaced.
+
+The attention card shows the decision kind, the intent title, the project chips, the open-question
+count and the age, and links to the exact target: `/intents/{id}?q={questionId}` for a question,
+`/intents/{id}?panel=acceptance` for acceptance, `/intents/{id}?panel=execution&task={taskId}` for
+a failed plan task, `/runners?runner={runnerId}` for an offline runner, and
+`/projects/{key}/runners` for a missing runner. A gate-failure card without a task id falls back to
+`/intents/{id}?panel=execution`. Opening a card mutates nothing; the card disappears when its
+source resolves.
+
+The intent row shows the title, the project chips, the status subtitle and the time, and the
+priority glyph. An editor sets the priority from the glyph menu and from the composer chip; a
+viewer sees the glyph without a menu and sends no write. The row is the only block that calls the
+priority, pause, resume and retry mutations.
+
+The queue strip shows per project `<key> · <queued> в очереди · <active> в работе`, the slot line
+`<free> из <capacity> свободно · <reserved> зарезервировано`, the legend
+`пакетные · интерактивные · свободно` and the link `Открыть очередь` to `/runners`. It renders the
+same queue as `GET /api/workspaces/{key}/queue` and only a workspace owner sees it.
+
+The system health block shows `Последние результаты`, `Проверки за сутки`,
+`<key> · <online> из <total> онлайн`, the as-of time `По состоянию на <time>` and the `Обновить`
+action that refetches `["work"]`. Health is workspace-scoped and is not narrowed by the project
+filter.
+
+The page has loading, error, empty and offline states: the skeleton while the read is pending, the
+error panel with «Повторить», the empty list copy «Пока ни одного намерения.», and the offline
+banner with the cached snapshot. A viewer reads every block and sends no write. At 1200 px and
+above the attention rail sits beside the list; on the tablet and the phone the rail stacks above
+the list in one column, and the phone layout has no horizontal overflow. Acceptance criteria AC-1
+to AC-9 cover the home, the project filter, the attention targets, the priority writes, the
+redirects, the layout and axe runs, the workspace-scoped bell, the palette scope and the retired old
+surfaces.
 
 ## Layout
 

@@ -230,6 +230,7 @@ export const useUpdateIntentPriority = (intentId: string) => {
         current === undefined ? current : { ...current, intent },
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+      void queryClient.invalidateQueries({ queryKey: ["work"] })
     },
   })
 }
@@ -297,6 +298,7 @@ export const useRetryIntent = (intentId: string) => {
         current === undefined ? current : { ...current, intent },
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+      void queryClient.invalidateQueries({ queryKey: ["work"] })
     },
   })
 }
@@ -312,6 +314,7 @@ export const usePauseIntent = (intentId: string) => {
         current === undefined ? current : { ...current, intent },
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+      void queryClient.invalidateQueries({ queryKey: ["work"] })
     },
   })
 }
@@ -327,6 +330,7 @@ export const useResumeIntent = (intentId: string) => {
         current === undefined ? current : { ...current, intent },
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+      void queryClient.invalidateQueries({ queryKey: ["work"] })
     },
   })
 }
@@ -402,6 +406,7 @@ const useIntentAction = (intentId: string) => {
     )
     void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
     void queryClient.invalidateQueries({ queryKey: ["today"] })
+    void queryClient.invalidateQueries({ queryKey: ["work"] })
   }
   return settle
 }

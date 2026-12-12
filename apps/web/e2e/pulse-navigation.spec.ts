@@ -1,39 +1,51 @@
 import { expect, test } from "@playwright/test"
 import { collectConsoleErrors, expectNoConsoleErrors, installPulseApi, intentId } from "./support/pulse"
 
-const LEGACY_REDIRECTS = [
-  {
-    from: "/projects/alpha/intents",
-    to: /\/intents\?project=alpha$/,
-    heading: { name: "Интенты", level: 1 },
-  },
-  {
-    from: "/projects/alpha/memory",
-    to: /\/memory\?project=alpha$/,
-    heading: { name: "Alpha", level: 1 },
-  },
+const WORK_REDIRECTS = [
+  "/overview?workspace=platform&project=alpha",
+  "/today?workspace=platform&project=alpha",
+  "/intents?workspace=platform&project=alpha",
 ]
 
-for (const route of LEGACY_REDIRECTS) {
-  test(`keeps the old link ${route.from} alive through its redirect`, async ({ page }) => {
+for (const from of WORK_REDIRECTS) {
+  test(`keeps the old link ${from} alive through the Work home`, async ({ page }) => {
     const consoleErrors = collectConsoleErrors(page)
     await installPulseApi(page, { role: "owner", signedIn: true })
 
-    await page.goto(route.from)
-    await expect(page).toHaveURL(route.to)
-    await expect(page.getByRole("heading", route.heading)).toBeVisible()
+    await page.goto(from)
+    await expect(page).toHaveURL(/\/work(\?.*)?$/)
+    const url = new URL(page.url())
+    expect(url.pathname).toBe("/work")
+    expect(url.searchParams.get("workspace")).toBe("platform")
+    expect(url.searchParams.get("project")).toBe("alpha")
+    await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
 
     expectNoConsoleErrors(consoleErrors)
   })
 }
 
-test("keeps the old link /today alive through its redirect", async ({ page }) => {
+test("keeps the old project index link /projects/alpha/intents alive through the Work home", async ({
+  page,
+}) => {
   const consoleErrors = collectConsoleErrors(page)
   await installPulseApi(page, { role: "owner", signedIn: true })
 
-  await page.goto("/today?project=alpha")
-  await expect(page).toHaveURL(/\/overview\?project=alpha$/)
-  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
+  await page.goto("/projects/alpha/intents")
+  await expect(page).toHaveURL(/\/work(\?.*)?$/)
+  expect(new URL(page.url()).pathname).toBe("/work")
+  expect(new URL(page.url()).searchParams.get("project")).toBe("alpha")
+  await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
+
+  expectNoConsoleErrors(consoleErrors)
+})
+
+test("keeps the old link /projects/alpha/memory alive through its redirect", async ({ page }) => {
+  const consoleErrors = collectConsoleErrors(page)
+  await installPulseApi(page, { role: "owner", signedIn: true })
+
+  await page.goto("/projects/alpha/memory")
+  await expect(page).toHaveURL(/\/memory\?project=alpha$/)
+  await expect(page.getByRole("heading", { name: "Alpha", level: 1 })).toBeVisible()
 
   expectNoConsoleErrors(consoleErrors)
 })

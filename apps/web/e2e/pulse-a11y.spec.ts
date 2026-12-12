@@ -8,8 +8,6 @@ const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 type Surface = { name: string; path: string; heading: string }
 
 const AUTHENTICATED_SURFACES: Surface[] = [
-  { name: "overview", path: "/overview", heading: "Обзор" },
-  { name: "intents", path: "/intents?project=alpha", heading: "Интенты" },
   { name: "intent", path: `/intents/${intentId}`, heading: intent.title },
   { name: "intent-execution", path: `/intents/${intentId}/execution`, heading: intent.title },
   { name: "intent-acceptance", path: `/intents/${intentId}/acceptance`, heading: intent.title },
@@ -31,6 +29,27 @@ const scan = async (page: Page, label: string): Promise<void> => {
   )
   expect(violations, `${label} has WCAG 2.2 AA violations`).toEqual([])
 }
+
+test("has no axe violations on the Work home at 390, 768 and 1200 px in both themes", async ({
+  page,
+}, testInfo) => {
+  await installPulseApi(page, { role: "owner", signedIn: true })
+
+  for (const width of [390, 768, 1200]) {
+    for (const theme of ["dark", "light"] as const) {
+      await setTheme(page, theme)
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto("/work")
+      await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
+      await expect(page.getByText("2 ответа ждут · 1 исполнитель свободен")).toBeVisible()
+      await scan(page, `work at ${String(width)} px in the ${theme} theme`)
+      await testInfo.attach(`work-${String(width)}-${theme}.png`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      })
+    }
+  }
+})
 
 for (const width of [390, 768, 1200]) {
   for (const theme of ["dark", "light"] as const) {
@@ -71,9 +90,9 @@ for (const width of [390, 1200]) {
 
 test("turns every animation off when the visitor prefers reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
-  await installPulseApi(page, { role: "owner", signedIn: true, todayDelayMs: 8000 })
-  await page.goto("/overview", { waitUntil: "commit" })
-  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
+  await installPulseApi(page, { role: "owner", signedIn: true, workDelayMs: 8000 })
+  await page.goto("/work", { waitUntil: "commit" })
+  await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
   await expect(page.locator(".p-skeleton").first()).toBeVisible({ timeout: 10_000 })
 
   const motion = await page.evaluate(() => {
@@ -107,9 +126,11 @@ for (const testCase of [
     )
     await installPulseApi(page, { role: "owner", signedIn: true })
     await page.setViewportSize({ width: testCase.width, height: 900 })
-    await page.goto("/overview")
+    await page.goto("/work")
     await page.addStyleTag({ content: TEXT_SPACING })
-    await expect(page.getByRole("heading", { name: testCase.locale === "en" ? "Overview" : "Обзор" })).toBeVisible()
+    await expect(
+      page.getByRole("heading", { name: testCase.locale === "en" ? "Work" : "Работа" }),
+    ).toBeVisible()
 
     const layout = await page.evaluate(() => ({
       documentWidth: document.documentElement.scrollWidth,
@@ -129,8 +150,8 @@ test("walks the keyboard from the skip link through the palette and back to the 
   page,
 }) => {
   await installPulseApi(page, { role: "owner", signedIn: true })
-  await page.goto("/overview")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await page.goto("/projects")
+  await expect(page.getByRole("heading", { name: "Проекты" })).toBeVisible()
 
   await page.keyboard.press("Tab")
   await expect(page.getByRole("link", { name: "Перейти к содержимому" })).toBeFocused()
@@ -160,7 +181,7 @@ test("walks the keyboard from the skip link through the palette and back to the 
   ).toBeFocused()
 
   await page.getByRole("link", { name: "Работа", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.tagName ?? ""))
     .toBe("H1")
@@ -168,8 +189,8 @@ test("walks the keyboard from the skip link through the palette and back to the 
 
 test("announces connectivity through exactly three polite live regions", async ({ context, page }) => {
   await installPulseApi(page, { role: "owner", signedIn: true })
-  await page.goto("/overview")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await page.goto("/work")
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
 
   const regions = page.locator('[aria-live="polite"]')
   await expect(regions).toHaveCount(3)
@@ -194,8 +215,8 @@ test("announces connectivity through exactly three polite live regions", async (
 test("keeps a solid 2 px focus ring in forced colors", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" })
   await installPulseApi(page, { role: "owner", signedIn: true })
-  await page.goto("/overview")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await page.goto("/work")
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await page.keyboard.press("Tab")
   const outline = await page.evaluate(() => {
     const style = getComputedStyle(document.activeElement ?? document.body)

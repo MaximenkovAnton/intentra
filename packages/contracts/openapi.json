@@ -1851,6 +1851,10 @@
               "unread_first"
             ],
             "default": "newest"
+          },
+          "workspace": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
           }
         }
       },
@@ -8052,6 +8056,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "pausedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
@@ -8074,7 +8085,8 @@
           "commit",
           "prUrl",
           "createdAt",
-          "acceptedAt"
+          "acceptedAt",
+          "pausedAt"
         ]
       },
       "IntentSummaryList": {
@@ -8333,6 +8345,13 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "pausedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
                 }
               },
               "required": [
@@ -8355,7 +8374,8 @@
                 "commit",
                 "prUrl",
                 "createdAt",
-                "acceptedAt"
+                "acceptedAt",
+                "pausedAt"
               ]
             }
           },
@@ -9659,6 +9679,9 @@
             "type": "integer",
             "minimum": 0
           },
+          "free": {
+            "type": "integer"
+          },
           "batchPausedAt": {
             "type": [
               "string",
@@ -9673,6 +9696,7 @@
           "online",
           "capacity",
           "reserved",
+          "free",
           "batchPausedAt"
         ]
       },
@@ -9696,11 +9720,26 @@
               "active": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "capacity": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "free": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reserved": {
+                "type": "integer",
+                "minimum": 0
               }
             },
             "required": [
               "queued",
-              "active"
+              "active",
+              "capacity",
+              "free",
+              "reserved"
             ]
           },
           "projects": {
@@ -9860,6 +9899,9 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "free": {
+                  "type": "integer"
+                },
                 "batchPausedAt": {
                   "type": [
                     "string",
@@ -9874,6 +9916,7 @@
                 "online",
                 "capacity",
                 "reserved",
+                "free",
                 "batchPausedAt"
               ]
             }
@@ -10541,6 +10584,13 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -10563,7 +10613,8 @@
                     "commit",
                     "prUrl",
                     "createdAt",
-                    "acceptedAt"
+                    "acceptedAt",
+                    "pausedAt"
                   ]
                 },
                 "maxItems": 20
@@ -10827,6 +10878,13 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "pausedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
                 }
               },
               "required": [
@@ -10849,7 +10907,8 @@
                 "commit",
                 "prUrl",
                 "createdAt",
-                "acceptedAt"
+                "acceptedAt",
+                "pausedAt"
               ]
             },
             "maxItems": 20
@@ -12041,11 +12100,1625 @@
             "minimum": 1,
             "maximum": 50,
             "default": 50
+          },
+          "workspace": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
           }
         },
         "required": [
           "q"
         ]
+      },
+      "WorkWorkspace": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "editor",
+              "viewer"
+            ]
+          },
+          "projectCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reservedInteractiveShare": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "role",
+          "projectCount",
+          "reservedInteractiveShare"
+        ]
+      },
+      "WorkAttention": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "question",
+              "acceptance",
+              "gate_failed",
+              "runner_offline",
+              "missing_runner"
+            ]
+          },
+          "intentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "intentTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "projectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            }
+          },
+          "questionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "questionCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "runnerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ageMs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "intentId",
+          "intentTitle",
+          "projectKeys",
+          "questionId",
+          "questionCount",
+          "taskId",
+          "runnerId",
+          "createdAt",
+          "ageMs"
+        ]
+      },
+      "WorkSegments": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mine": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "queued": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "all",
+          "mine",
+          "active",
+          "queued",
+          "done"
+        ]
+      },
+      "WorkHealth": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "workspaceId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "workspaceKey": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "project": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "key",
+                    "name"
+                  ]
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "key",
+                      "name"
+                    ]
+                  }
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "draft",
+                    "clarifying",
+                    "specified",
+                    "critiqued",
+                    "planned",
+                    "building",
+                    "verifying",
+                    "awaiting_acceptance",
+                    "accepted",
+                    "rejected",
+                    "cancelled",
+                    "dropped"
+                  ]
+                },
+                "priority": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "normal",
+                    "high",
+                    "urgent"
+                  ]
+                },
+                "author": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "avatarUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "name",
+                    "avatarUrl"
+                  ]
+                },
+                "stage": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "intake",
+                        "spec",
+                        "spec_critic",
+                        "plan",
+                        "build",
+                        "review",
+                        "verify",
+                        "accept",
+                        "discuss",
+                        "research",
+                        "reproduce",
+                        "tests",
+                        "docs"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "blocked",
+                        "cancelled"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "status"
+                  ]
+                },
+                "runner": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "activeSince": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "elapsedMs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "findings": {
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "blocking": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "open",
+                    "blocking"
+                  ]
+                },
+                "diff": {
+                  "type": "object",
+                  "properties": {
+                    "files": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "additions": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "deletions": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "files",
+                    "additions",
+                    "deletions"
+                  ]
+                },
+                "branch": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "commit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "prUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "acceptedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "pausedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "workspaceId",
+                "workspaceKey",
+                "project",
+                "projects",
+                "title",
+                "status",
+                "priority",
+                "author",
+                "stage",
+                "runner",
+                "activeSince",
+                "elapsedMs",
+                "findings",
+                "diff",
+                "branch",
+                "commit",
+                "prUrl",
+                "createdAt",
+                "acceptedAt",
+                "pausedAt"
+              ]
+            },
+            "maxItems": 3
+          },
+          "checks": {
+            "type": "object",
+            "properties": {
+              "windowMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "passed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "windowMs",
+              "passed",
+              "failed"
+            ]
+          },
+          "runners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "projectKey": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "online": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "projectKey",
+                "online",
+                "total"
+              ]
+            }
+          }
+        },
+        "required": [
+          "results",
+          "checks",
+          "runners"
+        ]
+      },
+      "WorkView": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "editor",
+                  "viewer"
+                ]
+              },
+              "projectCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reservedInteractiveShare": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "role",
+              "projectCount",
+              "reservedInteractiveShare"
+            ]
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "name"
+              ]
+            }
+          },
+          "attention": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "question",
+                    "acceptance",
+                    "gate_failed",
+                    "runner_offline",
+                    "missing_runner"
+                  ]
+                },
+                "intentId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "intentTitle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
+                "questionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "questionCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "taskId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "runnerId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ageMs": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "intentId",
+                "intentTitle",
+                "projectKeys",
+                "questionId",
+                "questionCount",
+                "taskId",
+                "runnerId",
+                "createdAt",
+                "ageMs"
+              ]
+            },
+            "maxItems": 50
+          },
+          "segments": {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mine": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "active": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queued": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "done": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "all",
+              "mine",
+              "active",
+              "queued",
+              "done"
+            ]
+          },
+          "intents": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "project": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "key",
+                        "name"
+                      ]
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "key",
+                          "name"
+                        ]
+                      }
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "clarifying",
+                        "specified",
+                        "critiqued",
+                        "planned",
+                        "building",
+                        "verifying",
+                        "awaiting_acceptance",
+                        "accepted",
+                        "rejected",
+                        "cancelled",
+                        "dropped"
+                      ]
+                    },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
+                    "author": {
+                      "type": "object",
+                      "properties": {
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "avatarUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "userId",
+                        "name",
+                        "avatarUrl"
+                      ]
+                    },
+                    "stage": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "intake",
+                            "spec",
+                            "spec_critic",
+                            "plan",
+                            "build",
+                            "review",
+                            "verify",
+                            "accept",
+                            "discuss",
+                            "research",
+                            "reproduce",
+                            "tests",
+                            "docs"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "blocked",
+                            "cancelled"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "status"
+                      ]
+                    },
+                    "runner": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "activeSince": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "elapsedMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "findings": {
+                      "type": "object",
+                      "properties": {
+                        "open": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blocking": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "open",
+                        "blocking"
+                      ]
+                    },
+                    "diff": {
+                      "type": "object",
+                      "properties": {
+                        "files": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "additions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "deletions": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "files",
+                        "additions",
+                        "deletions"
+                      ]
+                    },
+                    "branch": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "commit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "prUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "acceptedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "workspaceId",
+                    "workspaceKey",
+                    "project",
+                    "projects",
+                    "title",
+                    "status",
+                    "priority",
+                    "author",
+                    "stage",
+                    "runner",
+                    "activeSince",
+                    "elapsedMs",
+                    "findings",
+                    "diff",
+                    "branch",
+                    "commit",
+                    "prUrl",
+                    "createdAt",
+                    "acceptedAt",
+                    "pausedAt"
+                  ]
+                }
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "items",
+              "nextCursor"
+            ]
+          },
+          "queue": {
+            "type": "object",
+            "properties": {
+              "workspaceKey": {
+                "type": "string"
+              },
+              "generatedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "totals": {
+                "type": "object",
+                "properties": {
+                  "queued": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "active": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "capacity": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "free": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reserved": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "queued",
+                  "active",
+                  "capacity",
+                  "free",
+                  "reserved"
+                ]
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "projectKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "projectName": {
+                      "type": "string"
+                    },
+                    "queued": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "active": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "jobId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "intentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "intentTitle": {
+                            "type": "string"
+                          },
+                          "intentPriority": {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "normal",
+                              "high",
+                              "urgent"
+                            ]
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "intake",
+                              "spec",
+                              "spec_critic",
+                              "plan",
+                              "build",
+                              "review",
+                              "verify",
+                              "accept",
+                              "discuss",
+                              "research",
+                              "reproduce",
+                              "tests",
+                              "docs"
+                            ]
+                          },
+                          "lane": {
+                            "type": "string",
+                            "enum": [
+                              "batch",
+                              "interactive"
+                            ]
+                          },
+                          "position": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "waiting_slot",
+                              "reserved_for_interactive",
+                              "batch_paused",
+                              "runner_offline",
+                              "no_runner",
+                              "intent_paused"
+                            ]
+                          },
+                          "wait": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "minMs": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "maxMs": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "minMs",
+                              "maxMs"
+                            ]
+                          },
+                          "queuedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "intentId",
+                          "intentTitle",
+                          "intentPriority",
+                          "kind",
+                          "lane",
+                          "position",
+                          "reason",
+                          "wait",
+                          "queuedAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "projectKey",
+                    "projectName",
+                    "queued",
+                    "active",
+                    "items"
+                  ]
+                }
+              },
+              "runners": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "runnerId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "online": {
+                      "type": "boolean"
+                    },
+                    "capacity": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "reserved": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "free": {
+                      "type": "integer"
+                    },
+                    "batchPausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "runnerId",
+                    "name",
+                    "online",
+                    "capacity",
+                    "reserved",
+                    "free",
+                    "batchPausedAt"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "workspaceKey",
+              "generatedAt",
+              "totals",
+              "projects",
+              "runners"
+            ]
+          },
+          "health": {
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "project": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "key",
+                        "name"
+                      ]
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "key",
+                          "name"
+                        ]
+                      }
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "clarifying",
+                        "specified",
+                        "critiqued",
+                        "planned",
+                        "building",
+                        "verifying",
+                        "awaiting_acceptance",
+                        "accepted",
+                        "rejected",
+                        "cancelled",
+                        "dropped"
+                      ]
+                    },
+                    "priority": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
+                    "author": {
+                      "type": "object",
+                      "properties": {
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "avatarUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "userId",
+                        "name",
+                        "avatarUrl"
+                      ]
+                    },
+                    "stage": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "intake",
+                            "spec",
+                            "spec_critic",
+                            "plan",
+                            "build",
+                            "review",
+                            "verify",
+                            "accept",
+                            "discuss",
+                            "research",
+                            "reproduce",
+                            "tests",
+                            "docs"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "blocked",
+                            "cancelled"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "status"
+                      ]
+                    },
+                    "runner": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "activeSince": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "elapsedMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "findings": {
+                      "type": "object",
+                      "properties": {
+                        "open": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blocking": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "open",
+                        "blocking"
+                      ]
+                    },
+                    "diff": {
+                      "type": "object",
+                      "properties": {
+                        "files": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "additions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "deletions": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "files",
+                        "additions",
+                        "deletions"
+                      ]
+                    },
+                    "branch": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "commit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "prUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "acceptedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "pausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "workspaceId",
+                    "workspaceKey",
+                    "project",
+                    "projects",
+                    "title",
+                    "status",
+                    "priority",
+                    "author",
+                    "stage",
+                    "runner",
+                    "activeSince",
+                    "elapsedMs",
+                    "findings",
+                    "diff",
+                    "branch",
+                    "commit",
+                    "prUrl",
+                    "createdAt",
+                    "acceptedAt",
+                    "pausedAt"
+                  ]
+                },
+                "maxItems": 3
+              },
+              "checks": {
+                "type": "object",
+                "properties": {
+                  "windowMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "passed": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "windowMs",
+                  "passed",
+                  "failed"
+                ]
+              },
+              "runners": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "projectKey": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                    },
+                    "online": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "projectKey",
+                    "online",
+                    "total"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "results",
+              "checks",
+              "runners"
+            ]
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "workspace",
+          "projects",
+          "attention",
+          "segments",
+          "intents",
+          "queue",
+          "health",
+          "generatedAt"
+        ]
+      },
+      "WorkQuery": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "segment": {
+            "type": "string",
+            "enum": [
+              "all",
+              "mine",
+              "active",
+              "queued",
+              "done"
+            ],
+            "default": "all"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 50
+          }
+        }
       },
       "UpdateAsset": {
         "type": "object",
@@ -15471,11 +17144,26 @@
                         "active": {
                           "type": "integer",
                           "minimum": 0
+                        },
+                        "capacity": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "free": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "reserved": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       },
                       "required": [
                         "queued",
-                        "active"
+                        "active",
+                        "capacity",
+                        "free",
+                        "reserved"
                       ]
                     },
                     "projects": {
@@ -15635,6 +17323,9 @@
                             "type": "integer",
                             "minimum": 0
                           },
+                          "free": {
+                            "type": "integer"
+                          },
                           "batchPausedAt": {
                             "type": [
                               "string",
@@ -15649,6 +17340,7 @@
                           "online",
                           "capacity",
                           "reserved",
+                          "free",
                           "batchPausedAt"
                         ]
                       }
@@ -15660,6 +17352,1239 @@
                     "totals",
                     "projects",
                     "runners"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}/work": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Workspace Work home: attention, segment counts, one intent page, the queue and system health",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": false,
+            "name": "project",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "mine",
+                "active",
+                "queued",
+                "done"
+              ],
+              "default": "all"
+            },
+            "required": false,
+            "name": "segment",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace Work read model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workspace": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "owner",
+                            "editor",
+                            "viewer"
+                          ]
+                        },
+                        "projectCount": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "reservedInteractiveShare": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name",
+                        "role",
+                        "projectCount",
+                        "reservedInteractiveShare"
+                      ]
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "key",
+                          "name"
+                        ]
+                      }
+                    },
+                    "attention": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "question",
+                              "acceptance",
+                              "gate_failed",
+                              "runner_offline",
+                              "missing_runner"
+                            ]
+                          },
+                          "intentId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "intentTitle": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
+                          "questionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "questionCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taskId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "runnerId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ageMs": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "intentId",
+                          "intentTitle",
+                          "projectKeys",
+                          "questionId",
+                          "questionCount",
+                          "taskId",
+                          "runnerId",
+                          "createdAt",
+                          "ageMs"
+                        ]
+                      },
+                      "maxItems": 50
+                    },
+                    "segments": {
+                      "type": "object",
+                      "properties": {
+                        "all": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "mine": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "active": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "queued": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "done": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "all",
+                        "mine",
+                        "active",
+                        "queued",
+                        "done"
+                      ]
+                    },
+                    "intents": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "workspaceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "workspaceKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                              },
+                              "project": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "key": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "key",
+                                  "name"
+                                ]
+                              },
+                              "projects": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "key": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "key",
+                                    "name"
+                                  ]
+                                }
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "clarifying",
+                                  "specified",
+                                  "critiqued",
+                                  "planned",
+                                  "building",
+                                  "verifying",
+                                  "awaiting_acceptance",
+                                  "accepted",
+                                  "rejected",
+                                  "cancelled",
+                                  "dropped"
+                                ]
+                              },
+                              "priority": {
+                                "type": "string",
+                                "enum": [
+                                  "low",
+                                  "normal",
+                                  "high",
+                                  "urgent"
+                                ]
+                              },
+                              "author": {
+                                "type": "object",
+                                "properties": {
+                                  "userId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "avatarUrl": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "userId",
+                                  "name",
+                                  "avatarUrl"
+                                ]
+                              },
+                              "stage": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "intake",
+                                      "spec",
+                                      "spec_critic",
+                                      "plan",
+                                      "build",
+                                      "review",
+                                      "verify",
+                                      "accept",
+                                      "discuss",
+                                      "research",
+                                      "reproduce",
+                                      "tests",
+                                      "docs"
+                                    ]
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pending",
+                                      "running",
+                                      "succeeded",
+                                      "failed",
+                                      "blocked",
+                                      "cancelled"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "status"
+                                ]
+                              },
+                              "runner": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              "activeSince": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "elapsedMs": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "findings": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "blocking": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "blocking"
+                                ]
+                              },
+                              "diff": {
+                                "type": "object",
+                                "properties": {
+                                  "files": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "additions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "deletions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "files",
+                                  "additions",
+                                  "deletions"
+                                ]
+                              },
+                              "branch": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "commit": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "prUrl": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "acceptedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "pausedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "workspaceId",
+                              "workspaceKey",
+                              "project",
+                              "projects",
+                              "title",
+                              "status",
+                              "priority",
+                              "author",
+                              "stage",
+                              "runner",
+                              "activeSince",
+                              "elapsedMs",
+                              "findings",
+                              "diff",
+                              "branch",
+                              "commit",
+                              "prUrl",
+                              "createdAt",
+                              "acceptedAt",
+                              "pausedAt"
+                            ]
+                          }
+                        },
+                        "nextCursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor"
+                      ]
+                    },
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "workspaceKey": {
+                          "type": "string"
+                        },
+                        "generatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "totals": {
+                          "type": "object",
+                          "properties": {
+                            "queued": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "active": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "capacity": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "free": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "reserved": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "queued",
+                            "active",
+                            "capacity",
+                            "free",
+                            "reserved"
+                          ]
+                        },
+                        "projects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "projectKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                              },
+                              "projectName": {
+                                "type": "string"
+                              },
+                              "queued": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "active": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "jobId": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "intentId": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "intentTitle": {
+                                      "type": "string"
+                                    },
+                                    "intentPriority": {
+                                      "type": "string",
+                                      "enum": [
+                                        "low",
+                                        "normal",
+                                        "high",
+                                        "urgent"
+                                      ]
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "intake",
+                                        "spec",
+                                        "spec_critic",
+                                        "plan",
+                                        "build",
+                                        "review",
+                                        "verify",
+                                        "accept",
+                                        "discuss",
+                                        "research",
+                                        "reproduce",
+                                        "tests",
+                                        "docs"
+                                      ]
+                                    },
+                                    "lane": {
+                                      "type": "string",
+                                      "enum": [
+                                        "batch",
+                                        "interactive"
+                                      ]
+                                    },
+                                    "position": {
+                                      "type": "integer",
+                                      "minimum": 1
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "waiting_slot",
+                                        "reserved_for_interactive",
+                                        "batch_paused",
+                                        "runner_offline",
+                                        "no_runner",
+                                        "intent_paused"
+                                      ]
+                                    },
+                                    "wait": {
+                                      "type": [
+                                        "object",
+                                        "null"
+                                      ],
+                                      "properties": {
+                                        "minMs": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "maxMs": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "minMs",
+                                        "maxMs"
+                                      ]
+                                    },
+                                    "queuedAt": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    }
+                                  },
+                                  "required": [
+                                    "jobId",
+                                    "intentId",
+                                    "intentTitle",
+                                    "intentPriority",
+                                    "kind",
+                                    "lane",
+                                    "position",
+                                    "reason",
+                                    "wait",
+                                    "queuedAt"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "projectKey",
+                              "projectName",
+                              "queued",
+                              "active",
+                              "items"
+                            ]
+                          }
+                        },
+                        "runners": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "runnerId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "online": {
+                                "type": "boolean"
+                              },
+                              "capacity": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "reserved": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "free": {
+                                "type": "integer"
+                              },
+                              "batchPausedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "runnerId",
+                              "name",
+                              "online",
+                              "capacity",
+                              "reserved",
+                              "free",
+                              "batchPausedAt"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "workspaceKey",
+                        "generatedAt",
+                        "totals",
+                        "projects",
+                        "runners"
+                      ]
+                    },
+                    "health": {
+                      "type": "object",
+                      "properties": {
+                        "results": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "workspaceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "workspaceKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                              },
+                              "project": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "key": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "key",
+                                  "name"
+                                ]
+                              },
+                              "projects": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "key": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "key",
+                                    "name"
+                                  ]
+                                }
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "draft",
+                                  "clarifying",
+                                  "specified",
+                                  "critiqued",
+                                  "planned",
+                                  "building",
+                                  "verifying",
+                                  "awaiting_acceptance",
+                                  "accepted",
+                                  "rejected",
+                                  "cancelled",
+                                  "dropped"
+                                ]
+                              },
+                              "priority": {
+                                "type": "string",
+                                "enum": [
+                                  "low",
+                                  "normal",
+                                  "high",
+                                  "urgent"
+                                ]
+                              },
+                              "author": {
+                                "type": "object",
+                                "properties": {
+                                  "userId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "avatarUrl": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "userId",
+                                  "name",
+                                  "avatarUrl"
+                                ]
+                              },
+                              "stage": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "intake",
+                                      "spec",
+                                      "spec_critic",
+                                      "plan",
+                                      "build",
+                                      "review",
+                                      "verify",
+                                      "accept",
+                                      "discuss",
+                                      "research",
+                                      "reproduce",
+                                      "tests",
+                                      "docs"
+                                    ]
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pending",
+                                      "running",
+                                      "succeeded",
+                                      "failed",
+                                      "blocked",
+                                      "cancelled"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "status"
+                                ]
+                              },
+                              "runner": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              "activeSince": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "elapsedMs": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "findings": {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "blocking": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "blocking"
+                                ]
+                              },
+                              "diff": {
+                                "type": "object",
+                                "properties": {
+                                  "files": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "additions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "deletions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "files",
+                                  "additions",
+                                  "deletions"
+                                ]
+                              },
+                              "branch": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "commit": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "prUrl": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "acceptedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "pausedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "workspaceId",
+                              "workspaceKey",
+                              "project",
+                              "projects",
+                              "title",
+                              "status",
+                              "priority",
+                              "author",
+                              "stage",
+                              "runner",
+                              "activeSince",
+                              "elapsedMs",
+                              "findings",
+                              "diff",
+                              "branch",
+                              "commit",
+                              "prUrl",
+                              "createdAt",
+                              "acceptedAt",
+                              "pausedAt"
+                            ]
+                          },
+                          "maxItems": 3
+                        },
+                        "checks": {
+                          "type": "object",
+                          "properties": {
+                            "windowMs": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0
+                            },
+                            "passed": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "failed": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "windowMs",
+                            "passed",
+                            "failed"
+                          ]
+                        },
+                        "runners": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "projectKey": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                              },
+                              "online": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "total": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "projectKey",
+                              "online",
+                              "total"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "results",
+                        "checks",
+                        "runners"
+                      ]
+                    },
+                    "generatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "workspace",
+                    "projects",
+                    "attention",
+                    "segments",
+                    "intents",
+                    "queue",
+                    "health",
+                    "generatedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
                   ]
                 }
               }
@@ -17920,6 +20845,13 @@
                                   "null"
                                 ],
                                 "format": "date-time"
+                              },
+                              "pausedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
                               }
                             },
                             "required": [
@@ -17942,7 +20874,8 @@
                               "commit",
                               "prUrl",
                               "createdAt",
-                              "acceptedAt"
+                              "acceptedAt",
+                              "pausedAt"
                             ]
                           },
                           "maxItems": 20
@@ -18206,6 +21139,13 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "pausedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
                           }
                         },
                         "required": [
@@ -18228,7 +21168,8 @@
                           "commit",
                           "prUrl",
                           "createdAt",
-                          "acceptedAt"
+                          "acceptedAt",
+                          "pausedAt"
                         ]
                       },
                       "maxItems": 20
@@ -24712,6 +27653,13 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "pausedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
                           }
                         },
                         "required": [
@@ -24734,7 +27682,8 @@
                           "commit",
                           "prUrl",
                           "createdAt",
-                          "acceptedAt"
+                          "acceptedAt",
+                          "pausedAt"
                         ]
                       }
                     },
@@ -33589,7 +36538,7 @@
             "bearerSession": []
           }
         ],
-        "summary": "Notification inbox, newest first or unread first for the bell",
+        "summary": "Notification inbox, newest first or unread first for the bell, optionally scoped to one workspace",
         "parameters": [
           {
             "schema": {
@@ -33635,6 +36584,15 @@
             },
             "required": false,
             "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": false,
+            "name": "workspace",
             "in": "query"
           }
         ],
@@ -33853,6 +36811,42 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "The workspace is not a membership of the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
           }
         }
       }
@@ -33870,7 +36864,18 @@
             "bearerSession": []
           }
         ],
-        "summary": "Unread notification count of the current user",
+        "summary": "Unread notification count of the current user, optionally scoped to one workspace",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": false,
+            "name": "workspace",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Unread count",
@@ -33893,6 +36898,42 @@
           },
           "401": {
             "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The workspace is not a membership of the caller",
             "content": {
               "application/json": {
                 "schema": {
@@ -35609,6 +38650,15 @@
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": false,
+            "name": "workspace",
             "in": "query"
           }
         ],
