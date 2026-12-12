@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 import { ProjectRefSchema } from './project.js';
+import { WorkspaceKeySchema } from './workspace.js';
 
 export const NotificationKindSchema = z.enum([
   'escalation',
@@ -60,5 +61,11 @@ export const NotificationsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(50),
   unread: z.enum(['true', 'false']).optional(),
   sort: z.enum(['newest', 'unread_first']).default('newest'),
+  workspace: WorkspaceKeySchema.optional(),
 });
 export type NotificationsQuery = z.infer<typeof NotificationsQuerySchema>;
+
+export const NotificationUnreadCountQuerySchema = z.object({
+  workspace: WorkspaceKeySchema.optional(),
+});
+export type NotificationUnreadCountQuery = z.infer<typeof NotificationUnreadCountQuerySchema>;

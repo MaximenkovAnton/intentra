@@ -104,6 +104,20 @@ export const auditLayout = async (page: Page, label: string): Promise<void> => {
     `${label} has no page-level horizontal scroll`,
   ).toBeLessThanOrEqual(width.clientWidth)
 
+  const clipped = await page.evaluate(() =>
+    [...document.querySelectorAll("button, label")]
+      .filter((element) => {
+        const rect = element.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return false
+        return element.scrollHeight > element.clientHeight + 1
+      })
+      .map((element) => {
+        const text = element.getAttribute("aria-label") ?? (element.textContent ?? "").trim().slice(0, 60)
+        return `${text === "" ? element.tagName.toLowerCase() : text} is clipped`
+      }),
+  )
+  expect(clipped, `${label} has no clipped controls`).toEqual([])
+
   const boxes = await collectInteractiveBoxes(page)
   const overlapping: string[] = []
   const tooClose: string[] = []

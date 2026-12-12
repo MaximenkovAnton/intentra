@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { i18n } from "../../i18n"
 import { installApiMock, jsonResponse } from "../../test/apiMock"
-import { intentId } from "../../test/fixtures"
+import { intentId, meContext } from "../../test/fixtures"
 import { renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import type { NotificationItem } from "../../api/types"
 import { NotificationBell } from "./NotificationBell"
@@ -69,16 +69,55 @@ const requestsTo = (
     return request.method.toUpperCase() === method && url.pathname === path
   })
 
+const contextRoutes = { "GET /api/me/context": () => jsonResponse(meContext) }
+
 describe("NotificationBell", () => {
+  it("counts the unseen notifications of the active workspace", async () => {
+    await i18n.changeLanguage("ru")
+    const fetchMock = installApiMock({
+      ...contextRoutes,
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 3 }),
+      "GET /api/notifications": () => jsonResponse({ items: rows, nextCursor: null, unreadCount: 3 }),
+    })
+    await renderMiniRouter("/work", () => <NotificationBell />, SHELL_ROUTES)
+
+    const trigger = await screen.findByRole("button", { name: "Уведомления, 3 новых" })
+    const badge = trigger.querySelector(".p-topbar__bell-badge")
+    expect(badge?.textContent).toBe("3")
+
+    await waitFor(() => {
+      const scoped = requestsTo(fetchMock, "GET", "/api/notifications/unread-count").filter(
+        ([request]) =>
+          new URL(request.url, "http://localhost").searchParams.get("workspace") === "platform",
+      )
+      expect(scoped).toHaveLength(1)
+    })
+  })
+
+  it("hides the badge when the count is zero", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...contextRoutes,
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+    })
+    await renderMiniRouter("/work", () => <NotificationBell />, SHELL_ROUTES)
+
+    const trigger = await screen.findByRole("button", { name: "Уведомления" })
+    await waitFor(() => {
+      expect(trigger.querySelector(".p-topbar__bell-badge")).toBeNull()
+    })
+  })
+
   it("shows the badge, the five-row popover and returns focus", async () => {
     await i18n.changeLanguage("ru")
     const fetchMock = installApiMock({
+      ...contextRoutes,
       "GET /api/notifications/unread-count": () => jsonResponse({ count: 120 }),
       "GET /api/notifications": () =>
         jsonResponse({ items: rows, nextCursor: null, unreadCount: 120 }),
     })
     const user = userEvent.setup()
-    await renderMiniRouter("/overview", () => <NotificationBell />, SHELL_ROUTES)
+    await renderMiniRouter("/work", () => <NotificationBell />, SHELL_ROUTES)
 
     const trigger = await screen.findByRole("button", { name: "Уведомления, 99+ новых" })
     expect(trigger).toHaveClass("p-topbar__bell")
@@ -102,6 +141,7 @@ describe("NotificationBell", () => {
     const requestUrl = new URL(listRequest[0].url, "http://localhost")
     expect(requestUrl.searchParams.get("sort")).toBe("unread_first")
     expect(requestUrl.searchParams.get("limit")).toBe("5")
+    expect(requestUrl.searchParams.get("workspace")).toBe("platform")
 
     const renderedRows = document.querySelectorAll(".p-notification-row")
     expect(renderedRows).toHaveLength(5)

@@ -125,10 +125,10 @@ describe("useProjectEvents", () => {
     })
 
     const cases = [
-      { type: "question.batch_created", keys: [["intents"], ["today"]] },
+      { type: "question.batch_created", keys: [["intents"], ["today"], ["work"]] },
       {
         type: "question.batch_answered",
-        keys: [["intents"], ["today"], ["notifications"]],
+        keys: [["intents"], ["today"], ["notifications"], ["work"]],
       },
     ] as const
 

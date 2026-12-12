@@ -15,6 +15,7 @@ import {
   createHarness,
   hasDatabase,
   resetDatabase,
+  seedProjectInWorkspace,
   seedSession,
   seedUser,
   seedWorkspace,
@@ -597,5 +598,67 @@ describe.skipIf(!hasDatabase)('notifications', () => {
     const afterDayTwo = await harness.db.select().from(notifications);
     expect(afterDayTwo.map((row) => row.id)).toEqual([boundaryRead.id]);
     expect(await unreadCountOf(fixture.owner)).toBe(0);
+  });
+
+  it('scopes the unread count and the list to one workspace', async () => {
+    const fixture = await seedAlpha(harness.db);
+    const design = await seedWorkspace(harness.db, 'design', 'Дизайн-система');
+    await addWorkspaceMember(harness.db, design.id, fixture.owner.id, 'owner');
+    const designProject = await seedProjectInWorkspace(
+      harness.db,
+      design.id,
+      fixture.owner.id,
+      'design',
+      'Design',
+    );
+    const designIntent = first(
+      await harness.db
+        .insert(intents)
+        .values({
+          projectId: designProject.id,
+          title: 'Design intent',
+          statement: 'Design statement.',
+          status: 'draft',
+          createdBy: fixture.owner.id,
+        })
+        .returning(),
+      'design intent',
+    );
+
+    for (const title of ['alpha one', 'alpha two', 'alpha three']) {
+      await seedNotification(harness.db, {
+        userId: fixture.owner.id,
+        projectId: fixture.project.id,
+        intentId: fixture.intent.id,
+        kind: 'acceptance',
+        title,
+      });
+    }
+    await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: designProject.id,
+      intentId: designIntent.id,
+      kind: 'acceptance',
+      title: 'design row',
+    });
+    await seedWorkspace(harness.db, 'elsewhere', 'Elsewhere');
+
+    const listIn = async (workspace: string): Promise<NotificationList> =>
+      (await get(fixture.owner, `/api/notifications?workspace=${workspace}`)).json<NotificationList>();
+    const countIn = async (workspace: string): Promise<number> =>
+      (await get(fixture.owner, `/api/notifications/unread-count?workspace=${workspace}`)).json<NotificationUnreadCount>().count;
+
+    expect(await countIn('alpha')).toBe(3);
+    expect(await countIn('design')).toBe(1);
+    expect(await unreadCountOf(fixture.owner)).toBe(4);
+    expect((await listIn('alpha')).items.map((item) => item.title).sort()).toEqual([
+      'alpha one',
+      'alpha three',
+      'alpha two',
+    ]);
+    expect((await listIn('design')).items.map((item) => item.title)).toEqual(['design row']);
+    const forbidden = await get(fixture.owner, '/api/notifications/unread-count?workspace=elsewhere');
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json<{ code: string }>().code).toBe('FORBIDDEN');
   });
 });

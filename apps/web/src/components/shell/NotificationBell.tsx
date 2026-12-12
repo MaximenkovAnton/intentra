@@ -7,14 +7,22 @@ import {
   useUnreadCount,
 } from "../../api/readModels"
 import { BellIcon } from "../../ui/icons"
-import { Button, Popover } from "../../ui/primitives"
+import { Button } from "../../ui/primitives/Button"
+import { Popover } from "../../ui/primitives/Popover"
 import { NotificationRow } from "./NotificationRow"
+import { useRouteWorkspace } from "./useRouteWorkspace"
 
 const badgeText = (count: number): string => (count > 99 ? "99+" : String(count))
 
-const PopoverContent = ({ onNavigate }: { onNavigate: () => void }) => {
+const PopoverContent = ({
+  workspaceKey,
+  onNavigate,
+}: {
+  workspaceKey: string | null
+  onNavigate: () => void
+}) => {
   const { t } = useTranslation()
-  const notifications = useNotifications({ sort: "unread_first", limit: 5 })
+  const notifications = useNotifications({ sort: "unread_first", limit: 5 }, workspaceKey)
   const markAllRead = useMarkAllNotificationsRead()
   const items = notifications.data?.items ?? []
 
@@ -53,7 +61,9 @@ const PopoverContent = ({ onNavigate }: { onNavigate: () => void }) => {
 
 export const NotificationBell = () => {
   const { t } = useTranslation()
-  const unread = useUnreadCount()
+  const route = useRouteWorkspace()
+  const workspaceKey = route.workspace?.key ?? null
+  const unread = useUnreadCount(workspaceKey)
   const [open, setOpen] = useState(false)
   const count = unread.data?.count ?? 0
   const label =
@@ -84,6 +94,7 @@ export const NotificationBell = () => {
       onOpenChange={setOpen}
     >
       <PopoverContent
+        workspaceKey={workspaceKey}
         onNavigate={() => {
           setOpen(false)
         }}

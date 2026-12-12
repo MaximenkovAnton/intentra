@@ -37,13 +37,26 @@ export async function workspaceQueue(
   workspace: WorkspaceRow,
   share: number,
   now: Date,
+  projectKey?: string,
 ): Promise<QueueView> {
+  const projectConditions = [eq(projects.workspaceId, workspace.id), isNull(projects.archivedAt)];
+  if (projectKey !== undefined) projectConditions.push(eq(projects.key, projectKey));
   const projectRows = await db
     .select({ id: projects.id, key: projects.key, name: projects.name })
     .from(projects)
-    .where(and(eq(projects.workspaceId, workspace.id), isNull(projects.archivedAt)))
+    .where(and(...projectConditions))
     .orderBy(asc(projects.key));
   const projectById = new Map(projectRows.map((project) => [project.id, project]));
+  const projectIds = [...projectById.keys()];
+  if (projectIds.length === 0) {
+    return {
+      workspaceKey: workspace.key,
+      generatedAt: now.toISOString(),
+      totals: { queued: 0, active: 0, capacity: 0, free: 0, reserved: 0 },
+      projects: [],
+      runners: [],
+    };
+  }
 
   const jobRows: readonly QueuedJobRow[] = await db
     .select({
@@ -62,8 +75,8 @@ export async function workspaceQueue(
     .innerJoin(intents, eq(jobs.intentId, intents.id))
     .where(
       and(
-        eq(intents.workspaceId, workspace.id),
         inArray(jobs.status, ['queued', 'offered', 'running']),
+        sql`coalesce(${jobs.payload}->>'projectId', ${intents.projectId}::text) = any(${sql.param(projectIds)}::text[])`,
       ),
     );
 
@@ -83,6 +96,7 @@ export async function workspaceQueue(
     .where(
       and(
         eq(projects.workspaceId, workspace.id),
+        inArray(projectRunners.projectId, projectIds),
         isNull(projectRunners.staleAt),
         isNull(runners.revokedAt),
         isNull(projects.archivedAt),
@@ -118,6 +132,7 @@ export async function workspaceQueue(
         online,
         capacity: binding.capacity,
         reserved: reservedSlots(binding.capacity, share),
+        free: binding.capacity - (activeByRunner.get(binding.runnerId) ?? 0),
         batchPausedAt: binding.batchPausedAt?.toISOString() ?? null,
       },
       free: binding.capacity - (activeByRunner.get(binding.runnerId) ?? 0),
@@ -207,6 +222,9 @@ export async function workspaceQueue(
     totals: {
       queued: projectEntries.reduce((sum, project) => sum + project.queued, 0),
       active: projectEntries.reduce((sum, project) => sum + project.active, 0),
+      capacity: [...runnerStates.values()].reduce((sum, state) => sum + state.view.capacity, 0),
+      free: [...runnerStates.values()].reduce((sum, state) => sum + Math.max(0, state.free), 0),
+      reserved: [...runnerStates.values()].reduce((sum, state) => sum + state.view.reserved, 0),
     },
     projects: projectEntries,
     runners: [...runnerStates.values()].map((state) => state.view).sort((left, right) =>

@@ -62,7 +62,7 @@ test("Marina lands on the public page, signs in, follows the legacy tabs and acc
   expect(decodeURIComponent(page.url())).toContain(`/intents/${intentId}/spec`)
 
   await page.getByRole("link", { name: "Войти через Pocket ID" }).click()
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   expect(state.signedIn).toBe(true)
 
   await page.goto(`/intents/${intentId}/spec`)

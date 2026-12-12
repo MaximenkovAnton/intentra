@@ -81,7 +81,13 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    allowed workspaces; `?project=` keeps project filtering. Both sets are recomputed from
    `workspace_members` on every event and heartbeat, so a removed member receives no further
    project-less frame.
-4. Intent lifecycle: a new intent is stored as `draft` and enqueues nothing. Until the human starts
+4. Product reads: the web home reads one workspace-scoped read model,
+   `GET /api/workspaces/{key}/work`. One response carries the workspace, its projects, the
+   attention cards, the five segment counts, one page of intents, the queue and the system health,
+   and the web composes nothing. `GET /api/today` is the CLI read model after this slice: the
+   released `intentra` CLI reads it and the web stops calling it. The decision is recorded in
+   [2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md).
+5. Intent lifecycle: a new intent is stored as `draft` and enqueues nothing. Until the human starts
    it, each user message enqueues at most one stage-less `discuss` job; the job reads the last 20
    messages, answers in chat under the front-office prompt and has no stage row, and its reply
    becomes an assistant intent message. A burst of messages drains through one follow-up that
@@ -190,7 +196,7 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    jobs and stays at one. It never runs two jobs of one intent at the same time when one of them
    works on the intent branch directly, because that branch can only be checked out once; jobs of
    different intents have separate branches and run together.
-5. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
+6. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
    context pack as it is at that stage, and every stage prompt carries the results of the stages
    before it: the writer revises the previous spec against the current findings and may change only
    the criteria those findings name (drift is a mechanical `scope` finding), the spec critic
@@ -249,7 +255,7 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    running keeps running and reports as usual. Both actions need the editor role and write an
    `intent.pause`/`intent.resume` audit entry; the intent payloads carry `pausedAt` so the client
    shows the paused state.
-6. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
+7. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.
 

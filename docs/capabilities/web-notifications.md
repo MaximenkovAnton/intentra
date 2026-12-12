@@ -74,8 +74,8 @@ accessible non-archived projects and the 90-day window:
 
 | Method/path | Returns / use |
 |---|---|
-| `GET /api/notifications?cursor&limit&unread&sort` | `NotificationList`; newest-first pages of 50 (max), `?unread=true`, `sort=unread_first` for the bell without a cursor |
-| `GET /api/notifications/unread-count` | `{ count }` for the bell |
+| `GET /api/notifications?cursor&limit&unread&sort&workspace` | `NotificationList`; newest-first pages of 50 (max), `?unread=true`, `sort=unread_first` for the bell without a cursor, `?workspace=<key>` for one workspace |
+| `GET /api/notifications/unread-count?workspace` | `{ count }` for the bell; `?workspace=<key>` scopes it |
 | `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; idempotent, another user's or hidden row is `404` |
 | `POST /api/notifications/read-all` | `{ updated, unreadCount }`; a repeated call is `updated: 0` |
 
@@ -89,6 +89,13 @@ and the project-scoped stream never carries them. Resolving a row publishes no f
 `["notifications"]` queries. The shell owns the one `EventSource` per tab; a cold failure shows
 «Повторить», a failed refetch the cached page with «Журнал уведомлений недоступен — показаны
 сохранённые данные», and offline «Нет связи. Показаны последние загруженные данные.».
+
+The bell and the inbox are workspace-scoped. Both send `workspace=<effective key>` to the list and
+to the unread count, so the badge is the unseen notifications of the active workspace and a zero
+count hides it; a key the caller does not belong to answers `403 FORBIDDEN`. The parameter is
+additive and the released CLI keeps the unscoped read. The Work attention count is the unresolved
+decisions and the bell badge is the unseen count, so the two may differ
+([`docs/adr/2026-12-09-notifications-and-journal.md`](../adr/2026-12-09-notifications-and-journal.md) A7).
 
 ## Channels
 

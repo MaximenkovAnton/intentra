@@ -62,6 +62,7 @@ import {
   NotificationListSchema,
   NotificationReadAckSchema,
   NotificationReadAllSchema,
+  NotificationUnreadCountQuerySchema,
   NotificationUnreadCountSchema,
   NotificationsQuerySchema,
 } from './notifications.js';
@@ -157,6 +158,14 @@ import {
   TodaySchema,
   WeekPointSchema,
 } from './read-models.js';
+import {
+  WorkAttentionSchema,
+  WorkHealthSchema,
+  WorkQuerySchema,
+  WorkSegmentsSchema,
+  WorkViewSchema,
+  WorkWorkspaceSchema,
+} from './work.js';
 import {
   ChannelSchema,
   ReleasePublishInputSchema,
@@ -325,6 +334,12 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('SearchHit', SearchHitSchema);
   registry.register('SearchResponse', SearchResponseSchema);
   registry.register('SearchQuery', SearchQuerySchema);
+  registry.register('WorkWorkspace', WorkWorkspaceSchema);
+  registry.register('WorkAttention', WorkAttentionSchema);
+  registry.register('WorkSegments', WorkSegmentsSchema);
+  registry.register('WorkHealth', WorkHealthSchema);
+  registry.register('WorkView', WorkViewSchema);
+  registry.register('WorkQuery', WorkQuerySchema);
   registry.register('UpdateAsset', UpdateAssetSchema);
   registry.register('UpdateManifest', UpdateManifestSchema);
   registry.register('ReleasePublishInput', ReleasePublishInputSchema);
@@ -517,6 +532,19 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     request: { params: WorkspaceParams },
     responses: {
       200: { description: 'Workspace queue read model', content: { 'application/json': { schema: QueueViewSchema } } },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/work',
+    tags: ['workspaces'],
+    security: sessionAuth,
+    summary: 'Workspace Work home: attention, segment counts, one intent page, the queue and system health',
+    request: { params: WorkspaceParams, query: WorkQuerySchema },
+    responses: {
+      200: { description: 'Workspace Work read model', content: { 'application/json': { schema: WorkViewSchema } } },
+      400: errorResponse('Validation failed'),
       403: errorResponse('Forbidden'),
     },
   });
@@ -1486,12 +1514,13 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/notifications',
     tags: ['notifications'],
     security: sessionAuth,
-    summary: 'Notification inbox, newest first or unread first for the bell',
+    summary: 'Notification inbox, newest first or unread first for the bell, optionally scoped to one workspace',
     request: { query: NotificationsQuerySchema },
     responses: {
       200: { description: 'Notification page', content: { 'application/json': { schema: NotificationListSchema } } },
       400: errorResponse('Validation failed'),
       401: errorResponse('Authentication required'),
+      403: errorResponse('The workspace is not a membership of the caller'),
     },
   });
   registry.registerPath({
@@ -1499,13 +1528,15 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/notifications/unread-count',
     tags: ['notifications'],
     security: sessionAuth,
-    summary: 'Unread notification count of the current user',
+    summary: 'Unread notification count of the current user, optionally scoped to one workspace',
+    request: { query: NotificationUnreadCountQuerySchema },
     responses: {
       200: {
         description: 'Unread count',
         content: { 'application/json': { schema: NotificationUnreadCountSchema } },
       },
       401: errorResponse('Authentication required'),
+      403: errorResponse('The workspace is not a membership of the caller'),
     },
   });
   registry.registerPath({

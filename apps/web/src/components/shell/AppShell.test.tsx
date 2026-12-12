@@ -283,10 +283,10 @@ describe("AppShell", () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     const user = userEvent.setup()
-    const view = renderApp("/overview")
+    const view = renderApp("/work")
 
     expect(
-      await screen.findByRole("heading", { name: "Обзор", level: 1 }),
+      await screen.findByRole("heading", { name: "Работа", level: 1 }),
     ).not.toHaveFocus()
 
     await user.tab()

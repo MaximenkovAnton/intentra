@@ -144,8 +144,11 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
           onUserMenuOpenChange={setUserMenuOpen}
           onLogout={handleLogout}
         />
-        <Sidebar onNewIntent={() => void navigate({ to: "/intents" })} isAdmin={isAdmin} />
-        <Rail onNewIntent={() => void navigate({ to: "/intents" })} isAdmin={isAdmin} />
+        <Sidebar
+          onNewIntent={() => void navigate({ to: "/work", hash: "create" })}
+          isAdmin={isAdmin}
+        />
+        <Rail onNewIntent={() => void navigate({ to: "/work", hash: "create" })} isAdmin={isAdmin} />
         <main id="main-content" tabIndex={-1} className="p-shell__main">
           {children ?? <Outlet />}
         </main>

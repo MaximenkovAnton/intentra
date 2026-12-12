@@ -48,11 +48,8 @@ entry points:
 - `apps/web/src/components/intent`
 - `apps/web/src/api/readModels.ts`
 - `apps/web/src/styles/screens.css`
-- `apps/web/src/pages/IntentsPage.tsx`
 - `apps/web/src/pages/intentList.ts`
-- `apps/web/src/components/IntentCreateDialog.tsx`
 - `apps/web/src/api/queries.ts`
-- `apps/web/src/pages/OverviewPage.tsx`
 
 
 ## Tests
@@ -73,12 +70,7 @@ tests:
 - `apps/web/e2e/intent-workspace.spec.ts`
 - `apps/web/e2e/pulse-flows.spec.ts`
 - `apps/web/e2e/pulse-navigation.spec.ts`
-- `apps/web/src/pages/IntentsPage.test.tsx`
 - `apps/web/src/pages/intentList.test.ts`
-- `apps/web/src/components/IntentCreateDialog.test.tsx`
-- `apps/web/e2e/pulse-intents.spec.ts`
-- `apps/web/src/pages/OverviewPage.test.tsx`
-- `apps/web/e2e/pulse-overview.spec.ts`
 
 ## Contract
 
@@ -142,30 +134,24 @@ The pipelines behind the rail, the task steps and the start and drop actions are
 - The build diff summary keeps a secondary disclosure on the task page's build step, so removing
   the Build tab does not silently drop the only diff view. Upgrade: a typed file-level diff read
   model.
-- Full cursor accumulation, then a client-side reveal: upgrade at ~300 accessible intents or when
-  `GET /api/intents` gains `group`/`sort`/`q`.
-- «В очереди» means the pre-execution statuses (`draft`…`planned`), not "a job waiting for a
-  runner"; the list DTO has no active job. Upgrade: `activeJob` on `IntentSummary`.
+- «В очереди» means the pre-execution statuses (`draft` through `planned`), not "a job waiting for
+  a runner"; the row DTO has no active job. Upgrade: `activeJob` on `IntentSummary`.
 - The 4–7 dots are one aggregate live dot while building. Upgrade: a task-count summary on
   `IntentSummary`.
-- Search matches the title only. Upgrade: `q` on `GET /api/intents` (the trigram indexes exist),
-  never `/api/search`.
-- Rejected, cancelled and dropped rows have no completion time: they show `—` after the accepted
-  rows and sort by `createdAt`. Upgrade: a `completedAt`/terminal-transition timestamp.
-- The reveal count is a module map for the SPA session. Upgrade: `sessionStorage` or a `shown` URL
-  param when a hard reload or a shareable height is required.
+- Search matches the title of the loaded page only. Upgrade: `q` on the Work read model (the
+  trigram indexes exist), never `/api/search`.
+- Rejected, cancelled and dropped rows have no completion time. Upgrade: a `completedAt` or
+  terminal-transition timestamp.
 
-## Home Overview
+## Home
 
-`/overview` is the canonical authenticated home; `/today` is a client-side redirect that keeps
-`?project=`. The screen is project-scoped and has three zones: «Требует внимания» (open escalations
-answered inline through the existing sheet and intents awaiting acceptance as navigation to
-`/intents/:id/acceptance` — the accept action stays on the acceptance tab), «В работе» (only
-`building` and `verifying`, each a title link and the ten `ProgressDots`), and the right column with
-«Состояние системы» (the four real runner states from `today.runners`: online, online with an active
-job, offline, revoked) and «Последние результаты» (the three newest accepted by `acceptedAt`). It
-calls `GET /api/today` once plus `GET /api/intents?status=accepted&limit=50` and invents no metric;
-the group and dots rules stay in `intentList.ts`.
+The authenticated home is the Work home at `/work`, documented in
+[`web-app-shell.md`](web-app-shell.md#work-home): the header, the composer, the filter bar, the
+attention cards, the intent rows, the queue strip and the system health. `/overview` and `/today`
+redirect to `/work` with `?workspace=` and `?project=` preserved. The old `OverviewPage` and its
+project-scoped `GET /api/today` reads are retired from the web; `/api/today` stays the CLI read
+model
+([2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md)).
 
 ## Intent controls
 
@@ -203,27 +189,13 @@ has a stage row or an active job. The drop action posts to `POST /api/intents/:i
 reason of 1..2000 characters, requires that reason, and is hidden on a terminal intent. A viewer
 gets neither control, and the API enforces the same editor rule.
 
-## Intents index
+## Intent index
 
-`/intents` is one continuous list over the accumulated `IntentSummary` pages of `GET /api/intents`:
-three groups В работе → В очереди → Завершённые, ordered by `activeSince` DESC, `createdAt` ASC and
-completion time DESC, with the queued group ordered by `priority rank descending`, then `createdAt`
-ASC and then `id`; a sticky panel with a title search, the three groups, a project listbox, a stage
-listbox, an author listbox and «Новое намерение»; every row is the title, ten `ProgressDots`, the
-time in state, a priority `StatusBadge` (urgent danger, high warning, normal and low neutral) and the
-author `Avatar` with the name, with the status badge kept for done-group rows. The author listbox
-offers «Мои» (the default), «Все» and one option per distinct loaded author id sorted by name in the
-current locale; the filter is client-side over the accumulated pages, so it narrows what loaded and
-never reaches `GET /api/intents`. The URL carries `q`, `status` (the three group ids), `project`,
-`stage` and `?author=` as `me`, `all` or a user id, with `me` canonicalized away; the page fetches
-each cursor page of the `project`/`stage` set before it renders, then reveals 8 rows and 4 more from
-a scroll sentinel with the reveal height kept per canonical search for Back. An empty list shows
-«У вас пока нет намерений» with a «Все» action when «Мои» is the only filter and other authors are
-loaded, «Ничего не найдено» with «Сбросить фильтры» under any search, state, project, stage or author
-filter, and «Пока ни одного намерения.» otherwise. The client-side model lives in
-`apps/web/src/pages/intentList.ts` (`groupOf`, `groupIntents`, `dotsFor`, `dotsLabel`, `matchesQuery`,
-`matchesAuthor`, `canonicalSearch`, the reveal helpers), so `ux2-overview-page` can reuse the
-status→group and status→dots rules. Every status maps to exactly one group; `dropped` is in `done`,
-so a dropped intent renders under «Завершённые» with the «Отброшен» badge and an unknown
-completion time (`—`). The decision record is
-[2026-12-06-intent-index-priority-author.md](../adr/2026-12-06-intent-index-priority-author.md).
+The intent list is the Work home list at `/work`, documented in
+[`web-app-shell.md`](web-app-shell.md#work-home): five segments (`all`, `mine`, `active`, `queued`,
+`done`) with the server counts, the project filter and a title search over the loaded page. `/intents`
+redirects to `/work`, and the old `IntentsPage` index, its create dialog and the `pulse-intents`
+spec are deleted. The pure helpers the Work row calls stay in
+`apps/web/src/pages/intentList.ts` (`groupOf`, `dotsFor`), and
+`apps/web/src/pages/intentList.test.ts` covers them. The priority and author decision stays recorded
+in [2026-12-06-intent-index-priority-author.md](../adr/2026-12-06-intent-index-priority-author.md).

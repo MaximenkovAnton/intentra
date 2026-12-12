@@ -93,8 +93,11 @@ describe("repository documentation", () => {
       expect(webUi, `web-ui.md must document ${route}`).toContain(route)
     }
     expect(webUi).toContain("/api/projects/:key/memory/search")
-    expect(webUi).toContain("legacy redirect to /overview")
-    expect(webUi).toContain("| `/overview` (`?project=`) |")
+    for (const redirect of ["`/overview`", "`/today`", "`/intents`"]) {
+      expect(webUi, `web-ui.md must document the ${redirect} redirect row`).toContain(
+        `| ${redirect} | redirect to \`/work\``,
+      )
+    }
     expect(webUi).toContain("Planned (owner)")
     expect(webUi).not.toContain("not part of the current router")
 
@@ -122,7 +125,7 @@ describe("repository documentation", () => {
   it("documents the ux-refresh routes and the shell contract", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     for (const literal of [
-      "| `/overview` (`?project=`) |",
+      "| `/work` (`?workspace=`, `?project=`, `?segment=`) |",
       "| `/intents/:id/context` |",
       "| `/intents/:id/execution` |",
       "| `/intents/:id/acceptance` |",
@@ -626,19 +629,12 @@ describe("repository documentation", () => {
     expect(existsSync(join(repoRoot, "docs/adr/2026-12-05-intent-priority-queue.md"))).toBe(true)
   })
 
-  it("records the intent index priority and author in the capability map and the ADR", () => {
+  it("records the intent index priority and author in the ADR and points the index to Work", () => {
     const capability = readDoc("docs/capabilities/web-intent-workspace.md")
     const adr = readDoc("docs/adr/2026-12-06-intent-index-priority-author.md")
     const webUi = readDoc("docs/development/web-ui.md")
     const changelog = readDoc("CHANGELOG.md")
 
-    for (const literal of [
-      "priority rank descending",
-      "?author=",
-      "apps/web/src/components/IntentCreateDialog.test.tsx",
-    ]) {
-      expect(capability).toContain(literal)
-    }
     for (const literal of [
       "# 2026-12-06: Intent index priority and author",
       "Status: accepted",
@@ -647,7 +643,17 @@ describe("repository documentation", () => {
     ]) {
       expect(adr).toContain(literal)
     }
-    expect(webUi).toContain("?author=")
+    expect(capability).toContain("## Intent index")
+    expect(capability).toContain("web-app-shell.md")
+    expect(capability).toContain("apps/web/src/pages/intentList.ts")
+    for (const retired of [
+      "apps/web/src/pages/IntentsPage.tsx",
+      "apps/web/src/components/IntentCreateDialog.test.tsx",
+      "apps/web/e2e/pulse-intents.spec.ts",
+    ]) {
+      expect(capability, `web-intent-workspace.md must not name ${retired}`).not.toContain(retired)
+    }
+    expect(webUi).toContain("| `/work` (`?workspace=`, `?project=`, `?segment=`) |")
     expect(changelog).toContain("docs/adr/2026-12-06-intent-index-priority-author.md")
   })
 
@@ -808,15 +814,20 @@ describe("repository documentation", () => {
     const capability = readDoc("docs/capabilities/web-intent-workspace.md")
     const adr = readDoc("docs/adr/2026-11-30-intent-index-list-model.md")
 
-    expect(capability).toContain("## Intents index")
+    expect(capability).toContain("## Intent index")
     for (const path of [
-      "apps/web/src/pages/IntentsPage.tsx",
       "apps/web/src/pages/intentList.ts",
-      "apps/web/src/pages/IntentsPage.test.tsx",
       "apps/web/src/pages/intentList.test.ts",
-      "apps/web/e2e/pulse-intents.spec.ts",
     ]) {
       expect(capability, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+    for (const retired of [
+      "apps/web/src/pages/IntentsPage.tsx",
+      "apps/web/src/pages/IntentsPage.test.tsx",
+      "apps/web/src/components/IntentCreateDialog.test.tsx",
+      "apps/web/e2e/pulse-intents.spec.ts",
+    ]) {
+      expect(capability, `web-intent-workspace.md must not name ${retired}`).not.toContain(retired)
     }
     expect(adr).toContain("Status: accepted")
     expect(adr).toContain("Supersedes: 2026-11-27-pulse-screen-data-flow.md decision 5")

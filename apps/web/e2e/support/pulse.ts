@@ -7,6 +7,12 @@ export const intentId = "00000000-0000-4000-8000-000000000003"
 export const escalationId = "00000000-0000-4000-8000-000000000004"
 export const teammateId = "00000000-0000-4000-8000-000000000028"
 export const runnerId = "00000000-0000-4000-8000-000000000021"
+export const workspaceId = "00000000-0000-4000-8000-0000000000a1"
+export const questionIntentId = "00000000-0000-4000-8000-000000000101"
+export const failedIntentId = "00000000-0000-4000-8000-000000000104"
+export const acceptanceIntentId = "00000000-0000-4000-8000-000000000105"
+export const firstQuestionId = "00000000-0000-4000-8000-000000000201"
+export const offlineRunnerId = "00000000-0000-4000-8000-000000000301"
 
 export type Role = "owner" | "editor" | "viewer"
 
@@ -44,7 +50,10 @@ export const member = (role: Role) => ({
 
 export const intent = {
   id: intentId,
+  workspaceId,
+  workspaceKey: "platform",
   projectId,
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
   title: "Хранить интенты",
   statement: "Нужно хранить интенты и их историю.",
   status: "awaiting_acceptance",
@@ -427,7 +436,10 @@ export const revokedRunner = {
 
 const intentSummary = (status: string) => ({
   id: intentId,
-  project: { key: "alpha", name: "Alpha" },
+  workspaceId,
+  workspaceKey: "platform",
+  project: { id: projectId, key: "alpha", name: "Alpha" },
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
   title: intent.title,
   status,
   priority: "normal",
@@ -443,12 +455,13 @@ const intentSummary = (status: string) => ({
   prUrl: null,
   createdAt: intent.createdAt,
   acceptedAt: null,
+  pausedAt: null,
 })
 
 const acceptedResults = [
-  { id: "00000000-0000-4000-8000-000000000101", title: "Результат A", acceptedAt: "2026-01-04T10:00:00.000Z" },
-  { id: "00000000-0000-4000-8000-000000000102", title: "Результат B", acceptedAt: "2026-01-03T10:00:00.000Z" },
-  { id: "00000000-0000-4000-8000-000000000103", title: "Результат C", acceptedAt: "2026-01-02T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000111", title: "Результат A", acceptedAt: "2026-01-04T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000112", title: "Результат B", acceptedAt: "2026-01-03T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000113", title: "Результат C", acceptedAt: "2026-01-02T10:00:00.000Z" },
 ].map((entry) => ({
   ...intentSummary("accepted"),
   id: entry.id,
@@ -456,6 +469,155 @@ const acceptedResults = [
   stage: null,
   acceptedAt: entry.acceptedAt,
 }))
+
+const workAttention = [
+  {
+    id: `question:${questionIntentId}`,
+    kind: "question",
+    intentId: questionIntentId,
+    intentTitle: "Ответить на вопрос",
+    projectKeys: ["alpha"],
+    questionId: firstQuestionId,
+    questionCount: 2,
+    taskId: null,
+    runnerId: null,
+    createdAt: "2026-01-05T09:00:00.000Z",
+    ageMs: 7_200_000,
+  },
+  {
+    id: `acceptance:${acceptanceIntentId}`,
+    kind: "acceptance",
+    intentId: acceptanceIntentId,
+    intentTitle: "Принять UI",
+    projectKeys: ["alpha"],
+    questionId: null,
+    questionCount: 0,
+    taskId: null,
+    runnerId: null,
+    createdAt: "2026-01-05T08:00:00.000Z",
+    ageMs: 10_800_000,
+  },
+  {
+    id: `gate_failed:${failedIntentId}`,
+    kind: "gate_failed",
+    intentId: failedIntentId,
+    intentTitle: "Починить проверку",
+    projectKeys: ["alpha"],
+    questionId: null,
+    questionCount: 0,
+    taskId: "task-1",
+    runnerId: null,
+    createdAt: "2026-01-05T07:00:00.000Z",
+    ageMs: 14_400_000,
+  },
+  {
+    id: `runner_offline:${offlineRunnerId}`,
+    kind: "runner_offline",
+    intentId: null,
+    intentTitle: null,
+    projectKeys: ["alpha"],
+    questionId: null,
+    questionCount: 0,
+    taskId: null,
+    runnerId: offlineRunnerId,
+    createdAt: "2026-01-05T06:00:00.000Z",
+    ageMs: 18_000_000,
+  },
+]
+
+export const emptyWorkView = () => ({
+  workspace: {
+    key: "platform",
+    name: "Платформа",
+    role: "owner",
+    projectCount: 1,
+    reservedInteractiveShare: 50,
+  },
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
+  attention: [],
+  segments: { all: 0, mine: 0, active: 0, queued: 0, done: 0 },
+  intents: { items: [], nextCursor: null },
+  queue: {
+    workspaceKey: "platform",
+    generatedAt: "2026-01-05T10:00:00.000Z",
+    totals: { queued: 0, active: 0, capacity: 0, free: 0, reserved: 0 },
+    projects: [],
+    runners: [],
+  },
+  health: {
+    results: [],
+    checks: { windowMs: 86_400_000, passed: 0, failed: 0 },
+    runners: [{ projectKey: "alpha", online: 0, total: 0 }],
+  },
+  generatedAt: "2026-01-05T10:00:00.000Z",
+})
+
+export type WorkFilter = { project?: string | null; segment?: string | null }
+
+const segmentOfStatus = (status: string): "active" | "queued" | "done" => {
+  if (["building", "verifying", "awaiting_acceptance"].includes(status)) return "active"
+  if (["accepted", "rejected", "cancelled", "dropped"].includes(status)) return "done"
+  return "queued"
+}
+
+export const platformWorkView = (role: Role = "owner", filter: WorkFilter = {}) => {
+  const project = filter.project ?? null
+  const segment = filter.segment ?? "all"
+  const inProject = (projectKeys: string[]): boolean =>
+    project === null || projectKeys.includes(project)
+  const items = [
+    { ...intentSummary("building"), id: questionIntentId, title: "Ответить на вопрос" },
+    { ...intentSummary("awaiting_acceptance"), id: acceptanceIntentId, title: "Принять UI" },
+    { ...intentSummary("building"), id: failedIntentId, title: "Починить проверку" },
+  ].filter(
+    (item) =>
+      inProject(item.projects.map((entry) => entry.key)) &&
+      (segment === "all" || segmentOfStatus(item.status) === segment),
+  )
+  const narrowsQueue = project !== null && project !== "alpha"
+  return {
+    workspace: {
+      key: "platform",
+      name: "Платформа",
+      role,
+      projectCount: 1,
+      reservedInteractiveShare: 50,
+    },
+    projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
+    attention: workAttention.filter((card) => inProject(card.projectKeys)),
+    segments: { all: 3, mine: 2, active: 2, queued: 1, done: 0 },
+    intents: { items, nextCursor: null },
+    queue: {
+      workspaceKey: "platform",
+      generatedAt: "2026-01-05T10:00:00.000Z",
+      totals: narrowsQueue
+        ? { queued: 0, active: 0, capacity: 0, free: 0, reserved: 0 }
+        : { queued: 1, active: 1, capacity: 2, free: 1, reserved: 1 },
+      projects: narrowsQueue
+        ? []
+        : [{ projectKey: "alpha", projectName: "Alpha", queued: 1, active: 1, items: [] }],
+      runners: narrowsQueue
+        ? []
+        : [
+            {
+              runnerId,
+              name: runner.name,
+              online: true,
+              capacity: 2,
+              reserved: 1,
+              free: 1,
+              batchPausedAt: null,
+            },
+          ],
+    },
+    health: {
+      results: acceptedResults,
+      checks: { windowMs: 86_400_000, passed: 1, failed: 0 },
+      runners: [{ projectKey: "alpha", online: 1, total: 1 }],
+    },
+    generatedAt: "2026-01-05T10:00:00.000Z",
+  }
+}
 
 export type ChannelPatch = {
   preferences?: { kind: string; channel: string; enabled: boolean }[]
@@ -476,6 +638,10 @@ export type PulseState = {
   todayDelayMs: number
   todayFailsAfterFirst: boolean
   todayCalls: number
+  workMode: "data" | "empty" | "error"
+  workDelayMs: number
+  workCalls: number
+  createBody: unknown
   channelPatches: ChannelPatch[]
 }
 
@@ -528,6 +694,8 @@ export type PulseOptions = {
   todayMode?: "data" | "empty" | "error"
   todayDelayMs?: number
   todayFailsAfterFirst?: boolean
+  workMode?: "data" | "empty" | "error"
+  workDelayMs?: number
   isAdmin?: boolean
   noProjects?: boolean
   officeFlow?: boolean
@@ -557,6 +725,10 @@ export const installPulseApi = async (
     todayDelayMs: options.todayDelayMs ?? 0,
     todayFailsAfterFirst: options.todayFailsAfterFirst ?? false,
     todayCalls: 0,
+    workMode: options.workMode ?? "data",
+    workDelayMs: options.workDelayMs ?? 0,
+    workCalls: 0,
+    createBody: null,
     channelPatches: [],
   }
 
@@ -582,7 +754,7 @@ export const installPulseApi = async (
   )
   await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
     state.signedIn = true
-    return route.fulfill({ status: 302, headers: { location: "/overview" } })
+    return route.fulfill({ status: 302, headers: { location: "/work" } })
   })
   const platformWorkspace: { key: string; name: string; role: Role } = {
     key: "platform",
@@ -627,6 +799,47 @@ export const installPulseApi = async (
     }
     return json(route, contextWith(platformWorkspace))
   })
+  await page.route("**/api/workspaces/platform/work*", async (route) => {
+    state.workCalls += 1
+    if (state.workDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, state.workDelayMs))
+    }
+    if (state.workMode === "error") {
+      return json(route, { code: "INTERNAL", message: "boom" }, 500)
+    }
+    if (state.workMode === "empty") {
+      return json(route, emptyWorkView())
+    }
+    const url = new URL(route.request().url())
+    return json(
+      route,
+      platformWorkView(role, {
+        project: url.searchParams.get("project"),
+        segment: url.searchParams.get("segment"),
+      }),
+    )
+  })
+  await page.route("**/api/workspaces/platform/intents", (route) => {
+    if (route.request().method() !== "POST") return route.fallback()
+    const body = route.request().postDataJSON() as {
+      title?: string
+      statement?: string
+      priority?: string
+      projectKeys?: string[]
+    }
+    state.createBody = body
+    return json(
+      route,
+      {
+        ...intent,
+        title: body.title ?? intent.title,
+        statement: body.statement ?? intent.statement,
+        priority: body.priority ?? intent.priority,
+        status: "draft",
+      },
+      201,
+    )
+  })
   await page.route("**/api/memory/health", (route) =>
     json(route, {
       degraded: false,
@@ -657,10 +870,21 @@ export const installPulseApi = async (
       json(route, { items: [agentSkill], nextCursor: null }),
     )
   }
-  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )
+  await page.route("**/api/search*", (route) => {
+    const url = new URL(route.request().url())
+    return json(route, {
+      query: url.searchParams.get("q") ?? "",
+      projects: [],
+      intents: [],
+      runners: [],
+      memory: [],
+      total: 0,
+    })
+  })
   let pausedAt: string | null = null
   let channelSettings = initialChannelSettings()
   await page.route("**/api/channels", (route) => {

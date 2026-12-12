@@ -95,6 +95,7 @@ const intentSummary = {
   prUrl: 'https://github.com/acme/alpha/pull/7',
   createdAt: '2026-11-22T22:30:00.000Z',
   acceptedAt: null,
+  pausedAt: null,
 };
 
 const runner = {

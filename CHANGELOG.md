@@ -49,6 +49,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   queue with position, reason, lane and `wait: null`, plus the bound runners and the workspace
   total. SSE publishes `queue.updated`. Decisions:
   [2026-12-12-queue-lane-and-read-model.md](docs/adr/2026-12-12-queue-lane-and-read-model.md).
+- Work home: `/work` is the workspace-scoped home with one composer, five segments with server
+  counts, the project filter, the attention cards with exact targets, the queue strip and system
+  health. `GET /api/workspaces/{key}/work` is the one read model, `/api/today` stays the CLI read
+  model, the bell and search are workspace-scoped, and `/overview`, `/today` and `/intents`
+  redirect to `/work`. Decisions:
+  [2026-12-12-work-home-and-read-model.md](docs/adr/2026-12-12-work-home-and-read-model.md).
 
 ### Changed
 

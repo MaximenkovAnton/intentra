@@ -16,6 +16,7 @@ import { isTerminalStatus } from '../intents/state.js';
 import { intentScope, intentScopes } from '../intents/scope.js';
 import { afterCreatedAt, createdAtText, encodeCursor, pageOf } from '../pagination.js';
 import { intentPriorityOf, toIntentAuthorDto, toIntentDto, toIntentMessageDto } from '../dto.js';
+import type { IntentScopeDto } from '../dto.js';
 import { intentWorkflowFor, nextStageOf } from '../workflows/navigation.js';
 import {
   activeJobOrder,
@@ -71,8 +72,12 @@ export interface IntentSummaryViewer {
 export interface IntentSummaryFilter {
   readonly viewer: IntentSummaryViewer;
   readonly projectId?: string;
+  readonly workspaceId?: string;
   readonly status?: IntentStatus;
+  readonly statuses?: readonly IntentStatus[];
   readonly stage?: StageKind;
+  readonly conditions?: readonly SQL[];
+  readonly orderBy?: 'created' | 'accepted';
   readonly cursor?: IntentSummaryCursor;
   readonly limit: number;
 }
@@ -225,6 +230,7 @@ const summaryOf = (
     prUrl: link.prUrl,
     createdAt: iso(row.intent.createdAt),
     acceptedAt: isoOrNull(row.intent.acceptedAt),
+    pausedAt: isoOrNull(row.intent.pausedAt),
   };
 };
 
@@ -232,6 +238,7 @@ export async function projectIntentSummaries(
   db: Database,
   rows: readonly IntentRowWithProject[],
   now: Date,
+  existingScopes?: ReadonlyMap<string, IntentScopeDto>,
 ): Promise<readonly IntentSummary[]> {
   const ids = rows.map((row) => row.intent.id);
   if (ids.length === 0) return [];
@@ -283,7 +290,7 @@ export async function projectIntentSummaries(
     artifactsByIntent.set(entry.artifact.intentId, list);
   }
 
-  const scopes = await intentScopes(db, rows.map((row) => row.intent));
+  const scopes = existingScopes ?? (await intentScopes(db, rows.map((row) => row.intent)));
   return rows.map((row) => {
     const scope = scopes.get(row.intent.id) ?? {
       workspaceId: row.intent.workspaceId ?? '',
@@ -372,21 +379,37 @@ const summaryRows = (db: Database) =>
     .leftJoin(projects, eq(intents.projectId, projects.id))
     .innerJoin(users, eq(intents.createdBy, users.id));
 
-export async function listIntents(
-  db: Database,
-  filter: IntentSummaryFilter,
-  now: Date,
-): Promise<IntentSummaryPage> {
+const summaryConditions = (filter: IntentSummaryFilter): SQL[] => {
   const conditions: SQL[] = [
     sql`not exists (select 1 from ${projects} where ${projects.id} = ${intents.projectId} and ${projects.archivedAt} is not null)`,
     sql`exists (select 1 from ${workspaceMembers} where ${workspaceMembers.workspaceId} = coalesce(${intents.workspaceId}, (select ${projects.workspaceId} from ${projects} where ${projects.id} = ${intents.projectId})) and ${workspaceMembers.userId} = ${filter.viewer.id})`,
   ];
+  if (filter.workspaceId !== undefined) {
+    conditions.push(
+      sql`coalesce(${intents.workspaceId}, (select ${projects.workspaceId} from ${projects} where ${projects.id} = ${intents.projectId})) = ${filter.workspaceId}`,
+    );
+  }
   if (filter.status !== undefined) conditions.push(eq(intents.status, filter.status));
+  if (filter.statuses !== undefined) conditions.push(inArray(intents.status, [...filter.statuses]));
   if (filter.stage !== undefined) {
     conditions.push(
       sql`(select s.kind from ${stages} s where s.intent_id = ${intents.id} order by s.started_at desc nulls last, s.id desc limit 1) = ${filter.stage}`,
     );
   }
+  conditions.push(...(filter.conditions ?? []));
+  return conditions;
+};
+
+export interface IntentSummaryRows {
+  readonly page: readonly IntentRowWithProject[];
+  readonly nextCursor: string | null;
+}
+
+export async function intentSummaryRows(
+  db: Database,
+  filter: IntentSummaryFilter,
+): Promise<IntentSummaryRows> {
+  const conditions = summaryConditions(filter);
   if (filter.projectId !== undefined) {
     const { page, nextCursor } = await projectIntentCandidates(db, {
       projectId: filter.projectId,
@@ -395,25 +418,39 @@ export async function listIntents(
       limit: filter.limit,
     });
     const ids = page.map((row) => row.intent.id);
-    if (ids.length === 0) return { items: [], nextCursor };
+    if (ids.length === 0) return { page: [], nextCursor };
     const rows = await summaryRows(db).where(inArray(intents.id, ids));
     const byId = new Map(rows.map((row) => [row.intent.id, row]));
-    const ordered = page.flatMap((row) => {
-      const hydrated = byId.get(row.intent.id);
-      return hydrated === undefined ? [] : [hydrated];
-    });
-    return { items: [...(await projectIntentSummaries(db, ordered, now))], nextCursor };
+    return {
+      page: page.flatMap((row) => {
+        const hydrated = byId.get(row.intent.id);
+        return hydrated === undefined ? [] : [hydrated];
+      }),
+      nextCursor,
+    };
   }
   if (filter.cursor !== undefined) {
     conditions.push(afterCreatedAt(intents.createdAt, intents.id, filter.cursor));
   }
+  const order =
+    filter.orderBy === 'accepted'
+      ? [desc(intents.acceptedAt), desc(intents.id)]
+      : [desc(intents.createdAt), desc(intents.id)];
   const rows = await summaryRows(db)
     .where(and(...conditions))
-    .orderBy(desc(intents.createdAt), desc(intents.id))
+    .orderBy(...order)
     .limit(filter.limit + 1);
-  const { page, nextCursor } = pageOf(rows, filter.limit, (row) =>
+  return pageOf(rows, filter.limit, (row) =>
     encodeCursor({ createdAt: row.cursorAt, id: row.intent.id }),
   );
+}
+
+export async function listIntents(
+  db: Database,
+  filter: IntentSummaryFilter,
+  now: Date,
+): Promise<IntentSummaryPage> {
+  const { page, nextCursor } = await intentSummaryRows(db, filter);
   return { items: [...(await projectIntentSummaries(db, page, now))], nextCursor };
 }
 

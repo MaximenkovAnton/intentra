@@ -66,7 +66,7 @@ const installApi = async (page: Page): Promise<void> => {
       ],
     }),
   )
-  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )

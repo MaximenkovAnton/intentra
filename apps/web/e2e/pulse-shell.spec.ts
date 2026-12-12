@@ -25,7 +25,7 @@ test("tablet shell keeps the rail in the left grid area", async ({ page }) => {
   for (const width of [1024, 768]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto("/work")
-    await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
 
     const rail = page.locator(".p-shell__rail")
     await expect(rail).toBeVisible()
@@ -44,7 +44,7 @@ test("phone shell has the mark, full-width search and bottom nav", async ({ page
   await page.setViewportSize({ width: 390, height: 844 })
   await installPulseApi(page, { role: "owner", signedIn: true })
   await page.goto("/work")
-  await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
 
   const bottom = page.locator(".p-shell__bottom")
   await expect(page.locator(".p-topbar__mark")).toBeVisible()
@@ -78,7 +78,7 @@ test("shows exactly one workspace switcher per breakpoint", async ({ page }) => 
   for (const { width, container } of breakpoints) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto("/work")
-    await expect(page.getByRole("heading", { name: "Обзор", level: 1 })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
 
     await expect(page.locator(".p-workspace-switcher:visible")).toHaveCount(1)
     await expect(page.locator(".p-workspace-switcher__trigger:visible")).toHaveCount(1)

@@ -8,6 +8,7 @@ import type { IntentScopeDto } from '../dto.js';
 export async function intentScopes(
   db: Database,
   rows: readonly IntentRow[],
+  workspace?: { readonly id: string; readonly key: string },
 ): Promise<ReadonlyMap<string, IntentScopeDto>> {
   if (rows.length === 0) return new Map();
   const ids = rows.map((row) => row.id);
@@ -49,13 +50,16 @@ export async function intentScopes(
     resolved.set(row.id, { workspaceId, projects: scope });
   }
   const workspaceRows =
-    workspaceIds.size === 0
+    workspace !== undefined || workspaceIds.size === 0
       ? []
       : await db
           .select({ id: workspaces.id, key: workspaces.key })
           .from(workspaces)
           .where(inArray(workspaces.id, [...workspaceIds]));
-  const keyById = new Map(workspaceRows.map((workspace) => [workspace.id, workspace.key]));
+  const keyById =
+    workspace === undefined
+      ? new Map(workspaceRows.map((row) => [row.id, row.key]))
+      : new Map([[workspace.id, workspace.key]]);
   const result = new Map<string, IntentScopeDto>();
   for (const [intentId, entry] of resolved) {
     if (entry.workspaceId === null) continue;

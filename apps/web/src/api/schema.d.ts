@@ -1089,6 +1089,9 @@ export interface paths {
                             totals: {
                                 queued: number;
                                 active: number;
+                                capacity: number;
+                                free: number;
+                                reserved: number;
                             };
                             projects: {
                                 projectKey: string;
@@ -1125,9 +1128,313 @@ export interface paths {
                                 online: boolean;
                                 capacity: number;
                                 reserved: number;
+                                free: number;
                                 /** Format: date-time */
                                 batchPausedAt: string | null;
                             }[];
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{key}/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workspace Work home: attention, segment counts, one intent page, the queue and system health */
+        get: {
+            parameters: {
+                query?: {
+                    project?: string;
+                    segment?: "all" | "mine" | "active" | "queued" | "done";
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Workspace Work read model */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            workspace: {
+                                key: string;
+                                name: string;
+                                /** @enum {string} */
+                                role: "owner" | "editor" | "viewer";
+                                projectCount: number;
+                                reservedInteractiveShare: number;
+                            };
+                            projects: {
+                                /** Format: uuid */
+                                id: string;
+                                key: string;
+                                name: string;
+                            }[];
+                            attention: {
+                                id: string;
+                                /** @enum {string} */
+                                kind: "question" | "acceptance" | "gate_failed" | "runner_offline" | "missing_runner";
+                                /** Format: uuid */
+                                intentId: string | null;
+                                intentTitle: string | null;
+                                projectKeys: string[];
+                                /** Format: uuid */
+                                questionId: string | null;
+                                questionCount: number;
+                                taskId: string | null;
+                                /** Format: uuid */
+                                runnerId: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                                ageMs: number;
+                            }[];
+                            segments: {
+                                all: number;
+                                mine: number;
+                                active: number;
+                                queued: number;
+                                done: number;
+                            };
+                            intents: {
+                                items: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    workspaceId: string;
+                                    workspaceKey: string;
+                                    project: {
+                                        /** Format: uuid */
+                                        id: string;
+                                        key: string;
+                                        name: string;
+                                    } | null;
+                                    projects: {
+                                        /** Format: uuid */
+                                        id: string;
+                                        key: string;
+                                        name: string;
+                                    }[];
+                                    title: string;
+                                    /** @enum {string} */
+                                    status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                    /** @enum {string} */
+                                    priority: "low" | "normal" | "high" | "urgent";
+                                    author: {
+                                        /** Format: uuid */
+                                        userId: string;
+                                        name: string;
+                                        avatarUrl: string | null;
+                                    };
+                                    stage: {
+                                        /** @enum {string} */
+                                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                                        /** @enum {string} */
+                                        status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                                    } | null;
+                                    runner: {
+                                        /** Format: uuid */
+                                        id: string;
+                                        name: string;
+                                    } | null;
+                                    /** Format: date-time */
+                                    activeSince: string;
+                                    elapsedMs: number;
+                                    findings: {
+                                        open: number;
+                                        blocking: number;
+                                    };
+                                    diff: {
+                                        files: number;
+                                        additions: number;
+                                        deletions: number;
+                                    };
+                                    branch: string | null;
+                                    commit: string | null;
+                                    prUrl: string | null;
+                                    /** Format: date-time */
+                                    createdAt: string;
+                                    /** Format: date-time */
+                                    acceptedAt: string | null;
+                                    /** Format: date-time */
+                                    pausedAt: string | null;
+                                }[];
+                                nextCursor: string | null;
+                            };
+                            queue: {
+                                workspaceKey: string;
+                                /** Format: date-time */
+                                generatedAt: string;
+                                totals: {
+                                    queued: number;
+                                    active: number;
+                                    capacity: number;
+                                    free: number;
+                                    reserved: number;
+                                };
+                                projects: {
+                                    projectKey: string;
+                                    projectName: string;
+                                    queued: number;
+                                    active: number;
+                                    items: {
+                                        /** Format: uuid */
+                                        jobId: string;
+                                        /** Format: uuid */
+                                        intentId: string;
+                                        intentTitle: string;
+                                        /** @enum {string} */
+                                        intentPriority: "low" | "normal" | "high" | "urgent";
+                                        /** @enum {string} */
+                                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                                        /** @enum {string} */
+                                        lane: "batch" | "interactive";
+                                        position: number;
+                                        /** @enum {string} */
+                                        reason: "waiting_slot" | "reserved_for_interactive" | "batch_paused" | "runner_offline" | "no_runner" | "intent_paused";
+                                        wait: {
+                                            minMs: number;
+                                            maxMs: number;
+                                        } | null;
+                                        /** Format: date-time */
+                                        queuedAt: string;
+                                    }[];
+                                }[];
+                                runners: {
+                                    /** Format: uuid */
+                                    runnerId: string;
+                                    name: string;
+                                    online: boolean;
+                                    capacity: number;
+                                    reserved: number;
+                                    free: number;
+                                    /** Format: date-time */
+                                    batchPausedAt: string | null;
+                                }[];
+                            };
+                            health: {
+                                results: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    workspaceId: string;
+                                    workspaceKey: string;
+                                    project: {
+                                        /** Format: uuid */
+                                        id: string;
+                                        key: string;
+                                        name: string;
+                                    } | null;
+                                    projects: {
+                                        /** Format: uuid */
+                                        id: string;
+                                        key: string;
+                                        name: string;
+                                    }[];
+                                    title: string;
+                                    /** @enum {string} */
+                                    status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                    /** @enum {string} */
+                                    priority: "low" | "normal" | "high" | "urgent";
+                                    author: {
+                                        /** Format: uuid */
+                                        userId: string;
+                                        name: string;
+                                        avatarUrl: string | null;
+                                    };
+                                    stage: {
+                                        /** @enum {string} */
+                                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                                        /** @enum {string} */
+                                        status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                                    } | null;
+                                    runner: {
+                                        /** Format: uuid */
+                                        id: string;
+                                        name: string;
+                                    } | null;
+                                    /** Format: date-time */
+                                    activeSince: string;
+                                    elapsedMs: number;
+                                    findings: {
+                                        open: number;
+                                        blocking: number;
+                                    };
+                                    diff: {
+                                        files: number;
+                                        additions: number;
+                                        deletions: number;
+                                    };
+                                    branch: string | null;
+                                    commit: string | null;
+                                    prUrl: string | null;
+                                    /** Format: date-time */
+                                    createdAt: string;
+                                    /** Format: date-time */
+                                    acceptedAt: string | null;
+                                    /** Format: date-time */
+                                    pausedAt: string | null;
+                                }[];
+                                checks: {
+                                    windowMs: number;
+                                    passed: number;
+                                    failed: number;
+                                };
+                                runners: {
+                                    projectKey: string;
+                                    online: number;
+                                    total: number;
+                                }[];
+                            };
+                            /** Format: date-time */
+                            generatedAt: string;
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
                         };
                     };
                 };
@@ -2027,6 +2334,8 @@ export interface paths {
                                     createdAt: string;
                                     /** Format: date-time */
                                     acceptedAt: string | null;
+                                    /** Format: date-time */
+                                    pausedAt: string | null;
                                 }[];
                             };
                             inMotion: {
@@ -2088,6 +2397,8 @@ export interface paths {
                                 createdAt: string;
                                 /** Format: date-time */
                                 acceptedAt: string | null;
+                                /** Format: date-time */
+                                pausedAt: string | null;
                             }[];
                             runners: {
                                 /** Format: uuid */
@@ -4546,6 +4857,8 @@ export interface paths {
                                 createdAt: string;
                                 /** Format: date-time */
                                 acceptedAt: string | null;
+                                /** Format: date-time */
+                                pausedAt: string | null;
                             }[];
                             nextCursor: string | null;
                         };
@@ -7864,7 +8177,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Notification inbox, newest first or unread first for the bell */
+        /** Notification inbox, newest first or unread first for the bell, optionally scoped to one workspace */
         get: {
             parameters: {
                 query?: {
@@ -7872,6 +8185,7 @@ export interface paths {
                     limit?: number;
                     unread?: "true" | "false";
                     sort?: "newest" | "unread_first";
+                    workspace?: string;
                 };
                 header?: never;
                 path?: never;
@@ -7947,6 +8261,20 @@ export interface paths {
                         };
                     };
                 };
+                /** @description The workspace is not a membership of the caller */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
             };
         };
         put?: never;
@@ -7964,10 +8292,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Unread notification count of the current user */
+        /** Unread notification count of the current user, optionally scoped to one workspace */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    workspace?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -7987,6 +8317,20 @@ export interface paths {
                 };
                 /** @description Authentication required */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The workspace is not a membership of the caller */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8696,6 +9040,7 @@ export interface paths {
                 query: {
                     q: string;
                     limit?: number;
+                    workspace?: string;
                 };
                 header?: never;
                 path?: never;
@@ -10935,6 +11280,7 @@ export interface components {
              * @enum {string}
              */
             sort: "newest" | "unread_first";
+            workspace?: string;
         };
         ChannelSettings: {
             channels: {
@@ -12359,6 +12705,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             acceptedAt: string | null;
+            /** Format: date-time */
+            pausedAt: string | null;
         };
         IntentSummaryList: {
             items: {
@@ -12420,6 +12768,8 @@ export interface components {
                 createdAt: string;
                 /** Format: date-time */
                 acceptedAt: string | null;
+                /** Format: date-time */
+                pausedAt: string | null;
             }[];
             nextCursor: string | null;
         };
@@ -12685,6 +13035,7 @@ export interface components {
             online: boolean;
             capacity: number;
             reserved: number;
+            free: number;
             /** Format: date-time */
             batchPausedAt: string | null;
         };
@@ -12695,6 +13046,9 @@ export interface components {
             totals: {
                 queued: number;
                 active: number;
+                capacity: number;
+                free: number;
+                reserved: number;
             };
             projects: {
                 projectKey: string;
@@ -12731,6 +13085,7 @@ export interface components {
                 online: boolean;
                 capacity: number;
                 reserved: number;
+                free: number;
                 /** Format: date-time */
                 batchPausedAt: string | null;
             }[];
@@ -12885,6 +13240,8 @@ export interface components {
                     createdAt: string;
                     /** Format: date-time */
                     acceptedAt: string | null;
+                    /** Format: date-time */
+                    pausedAt: string | null;
                 }[];
             };
             inMotion: {
@@ -12946,6 +13303,8 @@ export interface components {
                 createdAt: string;
                 /** Format: date-time */
                 acceptedAt: string | null;
+                /** Format: date-time */
+                pausedAt: string | null;
             }[];
             runners: {
                 /** Format: uuid */
@@ -13186,6 +13545,358 @@ export interface components {
         };
         SearchQuery: {
             q: string;
+            /** @default 50 */
+            limit: number;
+            workspace?: string;
+        };
+        WorkWorkspace: {
+            key: string;
+            name: string;
+            /** @enum {string} */
+            role: "owner" | "editor" | "viewer";
+            projectCount: number;
+            reservedInteractiveShare: number;
+        };
+        WorkAttention: {
+            id: string;
+            /** @enum {string} */
+            kind: "question" | "acceptance" | "gate_failed" | "runner_offline" | "missing_runner";
+            /** Format: uuid */
+            intentId: string | null;
+            intentTitle: string | null;
+            projectKeys: string[];
+            /** Format: uuid */
+            questionId: string | null;
+            questionCount: number;
+            taskId: string | null;
+            /** Format: uuid */
+            runnerId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            ageMs: number;
+        };
+        WorkSegments: {
+            all: number;
+            mine: number;
+            active: number;
+            queued: number;
+            done: number;
+        };
+        WorkHealth: {
+            results: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                workspaceId: string;
+                workspaceKey: string;
+                project: {
+                    /** Format: uuid */
+                    id: string;
+                    key: string;
+                    name: string;
+                } | null;
+                projects: {
+                    /** Format: uuid */
+                    id: string;
+                    key: string;
+                    name: string;
+                }[];
+                title: string;
+                /** @enum {string} */
+                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                /** @enum {string} */
+                priority: "low" | "normal" | "high" | "urgent";
+                author: {
+                    /** Format: uuid */
+                    userId: string;
+                    name: string;
+                    avatarUrl: string | null;
+                };
+                stage: {
+                    /** @enum {string} */
+                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                    /** @enum {string} */
+                    status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                } | null;
+                runner: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** Format: date-time */
+                activeSince: string;
+                elapsedMs: number;
+                findings: {
+                    open: number;
+                    blocking: number;
+                };
+                diff: {
+                    files: number;
+                    additions: number;
+                    deletions: number;
+                };
+                branch: string | null;
+                commit: string | null;
+                prUrl: string | null;
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                acceptedAt: string | null;
+                /** Format: date-time */
+                pausedAt: string | null;
+            }[];
+            checks: {
+                windowMs: number;
+                passed: number;
+                failed: number;
+            };
+            runners: {
+                projectKey: string;
+                online: number;
+                total: number;
+            }[];
+        };
+        WorkView: {
+            workspace: {
+                key: string;
+                name: string;
+                /** @enum {string} */
+                role: "owner" | "editor" | "viewer";
+                projectCount: number;
+                reservedInteractiveShare: number;
+            };
+            projects: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+                name: string;
+            }[];
+            attention: {
+                id: string;
+                /** @enum {string} */
+                kind: "question" | "acceptance" | "gate_failed" | "runner_offline" | "missing_runner";
+                /** Format: uuid */
+                intentId: string | null;
+                intentTitle: string | null;
+                projectKeys: string[];
+                /** Format: uuid */
+                questionId: string | null;
+                questionCount: number;
+                taskId: string | null;
+                /** Format: uuid */
+                runnerId: string | null;
+                /** Format: date-time */
+                createdAt: string;
+                ageMs: number;
+            }[];
+            segments: {
+                all: number;
+                mine: number;
+                active: number;
+                queued: number;
+                done: number;
+            };
+            intents: {
+                items: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    workspaceId: string;
+                    workspaceKey: string;
+                    project: {
+                        /** Format: uuid */
+                        id: string;
+                        key: string;
+                        name: string;
+                    } | null;
+                    projects: {
+                        /** Format: uuid */
+                        id: string;
+                        key: string;
+                        name: string;
+                    }[];
+                    title: string;
+                    /** @enum {string} */
+                    status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                    /** @enum {string} */
+                    priority: "low" | "normal" | "high" | "urgent";
+                    author: {
+                        /** Format: uuid */
+                        userId: string;
+                        name: string;
+                        avatarUrl: string | null;
+                    };
+                    stage: {
+                        /** @enum {string} */
+                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                        /** @enum {string} */
+                        status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                    } | null;
+                    runner: {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                    } | null;
+                    /** Format: date-time */
+                    activeSince: string;
+                    elapsedMs: number;
+                    findings: {
+                        open: number;
+                        blocking: number;
+                    };
+                    diff: {
+                        files: number;
+                        additions: number;
+                        deletions: number;
+                    };
+                    branch: string | null;
+                    commit: string | null;
+                    prUrl: string | null;
+                    /** Format: date-time */
+                    createdAt: string;
+                    /** Format: date-time */
+                    acceptedAt: string | null;
+                    /** Format: date-time */
+                    pausedAt: string | null;
+                }[];
+                nextCursor: string | null;
+            };
+            queue: {
+                workspaceKey: string;
+                /** Format: date-time */
+                generatedAt: string;
+                totals: {
+                    queued: number;
+                    active: number;
+                    capacity: number;
+                    free: number;
+                    reserved: number;
+                };
+                projects: {
+                    projectKey: string;
+                    projectName: string;
+                    queued: number;
+                    active: number;
+                    items: {
+                        /** Format: uuid */
+                        jobId: string;
+                        /** Format: uuid */
+                        intentId: string;
+                        intentTitle: string;
+                        /** @enum {string} */
+                        intentPriority: "low" | "normal" | "high" | "urgent";
+                        /** @enum {string} */
+                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                        /** @enum {string} */
+                        lane: "batch" | "interactive";
+                        position: number;
+                        /** @enum {string} */
+                        reason: "waiting_slot" | "reserved_for_interactive" | "batch_paused" | "runner_offline" | "no_runner" | "intent_paused";
+                        wait: {
+                            minMs: number;
+                            maxMs: number;
+                        } | null;
+                        /** Format: date-time */
+                        queuedAt: string;
+                    }[];
+                }[];
+                runners: {
+                    /** Format: uuid */
+                    runnerId: string;
+                    name: string;
+                    online: boolean;
+                    capacity: number;
+                    reserved: number;
+                    free: number;
+                    /** Format: date-time */
+                    batchPausedAt: string | null;
+                }[];
+            };
+            health: {
+                results: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    workspaceId: string;
+                    workspaceKey: string;
+                    project: {
+                        /** Format: uuid */
+                        id: string;
+                        key: string;
+                        name: string;
+                    } | null;
+                    projects: {
+                        /** Format: uuid */
+                        id: string;
+                        key: string;
+                        name: string;
+                    }[];
+                    title: string;
+                    /** @enum {string} */
+                    status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                    /** @enum {string} */
+                    priority: "low" | "normal" | "high" | "urgent";
+                    author: {
+                        /** Format: uuid */
+                        userId: string;
+                        name: string;
+                        avatarUrl: string | null;
+                    };
+                    stage: {
+                        /** @enum {string} */
+                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                        /** @enum {string} */
+                        status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                    } | null;
+                    runner: {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                    } | null;
+                    /** Format: date-time */
+                    activeSince: string;
+                    elapsedMs: number;
+                    findings: {
+                        open: number;
+                        blocking: number;
+                    };
+                    diff: {
+                        files: number;
+                        additions: number;
+                        deletions: number;
+                    };
+                    branch: string | null;
+                    commit: string | null;
+                    prUrl: string | null;
+                    /** Format: date-time */
+                    createdAt: string;
+                    /** Format: date-time */
+                    acceptedAt: string | null;
+                    /** Format: date-time */
+                    pausedAt: string | null;
+                }[];
+                checks: {
+                    windowMs: number;
+                    passed: number;
+                    failed: number;
+                };
+                runners: {
+                    projectKey: string;
+                    online: number;
+                    total: number;
+                }[];
+            };
+            /** Format: date-time */
+            generatedAt: string;
+        };
+        WorkQuery: {
+            project?: string;
+            /**
+             * @default all
+             * @enum {string}
+             */
+            segment: "all" | "mine" | "active" | "queued" | "done";
+            cursor?: string;
             /** @default 50 */
             limit: number;
         };

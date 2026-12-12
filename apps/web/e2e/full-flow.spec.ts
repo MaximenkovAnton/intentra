@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import type { Page, Route } from "@playwright/test"
-import { workflowList } from "./support/pulse"
+import { platformWorkView, workflowList } from "./support/pulse"
 
 const userId = "00000000-0000-4000-8000-000000000002"
 const projectId = "00000000-0000-4000-8000-000000000001"
@@ -239,17 +239,13 @@ const installApi = async (
   )
   await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
     state.signedIn = true
-    return route.fulfill({ status: 302, headers: { location: "/overview" } })
+    return route.fulfill({ status: 302, headers: { location: "/work" } })
   })
   await page.route("**/api/projects/alpha/members", (route) =>
     json(route, { items: [member(role)], nextCursor: null }),
   )
-  await page.route("**/api/projects/alpha/intents", (route) => {
-    if (route.request().method() === "POST") {
-      state.created = true
-      return json(route, intent, 201)
-    }
-    return json(route, {
+  await page.route("**/api/projects/alpha/intents", (route) =>
+    json(route, {
       items: state.created
         ? [
             {
@@ -260,14 +256,22 @@ const installApi = async (
           ]
         : [],
       nextCursor: null,
-    })
+    }),
+  )
+  await page.route("**/api/workspaces/platform/intents", (route) => {
+    if (route.request().method() !== "POST") return route.fallback()
+    state.created = true
+    return json(route, intent, 201)
   })
+  await page.route("**/api/workspaces/platform/work*", (route) =>
+    json(route, platformWorkView(role)),
+  )
   await page.route("**/api/projects/alpha", (route) => json(route, project))
   await page.route("**/api/projects", (route) =>
     route.request().method() === "GET" ? json(route, { items: [project], nextCursor: null }) : json(route, project, 201),
   )
   await page.route("**/api/runners", (route) => json(route, { items: [], nextCursor: null }))
-  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )
@@ -345,6 +349,8 @@ const installApi = async (
   await page.route("**/api/me/context*", (route) =>
     json(route, {
       user,
+      workspaces: [{ key: "platform", name: "Платформа", role }],
+      activeWorkspace: { key: "platform", name: "Платформа", role },
       activeProject: { key: "alpha", name: "Alpha", role },
       projects: [
         {
@@ -411,23 +417,11 @@ test("signs in, creates an intent, answers the escalation, reads the four tabs a
   const state = await installApi(page, "owner", true)
 
   await page.goto("/login")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
 
-  await page.goto("/projects/alpha/intents")
-  await expect(page).toHaveURL(/\/intents\?project=alpha/)
-  await expect(page.getByRole("heading", { name: "Интенты", level: 1 })).toBeVisible()
-  await page.locator("#main-content").getByRole("button", { name: "Новое намерение" }).click()
-  await expect(page.getByRole("heading", { name: "Новый интент" })).toBeVisible()
-  await page.getByLabel("Название").fill("Хранить интенты")
-  await page.getByLabel("Намерение", { exact: true }).fill("Нужно хранить интенты и их историю.")
-  await page.getByRole("button", { name: "Создать интент" }).click()
-  await expect(
-    page.locator("#main-content").getByRole("link", { name: "Хранить интенты" }),
-  ).toBeVisible()
-  await page
-    .locator("#main-content")
-    .getByRole("link", { name: "Хранить интенты" })
-    .click()
+  await page.getByLabel("Что нужно сделать?").fill("Нужно хранить интенты и их историю.")
+  await page.getByRole("button", { name: "Создать" }).click()
+  await expect(page).toHaveURL(/\/intents\/[0-9a-f-]{36}$/)
 
   await expect(page.getByRole("heading", { name: "Хранить интенты" })).toBeVisible()
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
@@ -450,8 +444,9 @@ test("signs in, creates an intent, answers the escalation, reads the four tabs a
 
   await page.getByRole("tab", { name: "Контекст", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/context$`))
-  await expect(page.getByRole("region", { name: "Участники" })).toBeVisible()
-  await expect(page.getByText("Владелец")).toBeVisible()
+  const participants = page.getByRole("region", { name: "Участники" })
+  await expect(participants).toBeVisible()
+  await expect(participants.getByText("Владелец")).toBeVisible()
 
   await page.getByRole("tab", { name: "Исполнение", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/execution$`))
@@ -472,6 +467,9 @@ test("shows a viewer only read-only screens", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
   await installApi(page, "viewer", true)
 
+  await page.goto("/work")
+  await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
+
   await page.goto(`/intents/${intentId}`)
   await expect(page.getByRole("heading", { name: "Хранить интенты" })).toBeVisible()
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
@@ -479,12 +477,6 @@ test("shows a viewer only read-only screens", async ({ page }) => {
   expect(await page.getByLabel("Сообщение").count()).toBe(0)
   expect(await page.getByRole("button", { name: "Принять", exact: true }).count()).toBe(0)
   expect(await page.getByRole("button", { name: "Отменить интент" }).count()).toBe(0)
-
-  await page.goto("/intents?project=alpha")
-  await expect(
-    page.getByText("Создавать интенты может редактор или владелец проекта."),
-  ).toBeVisible()
-  expect(await page.getByRole("button", { name: "Создать интент" }).count()).toBe(0)
 
   expect(consoleErrors).toEqual([])
 })

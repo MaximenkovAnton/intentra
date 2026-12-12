@@ -21,7 +21,7 @@ writes `--visual-viewport-height` and `--keyboard-inset` on the document root.
 The router (`src/router.tsx`) has exactly two layout branches:
 
 - **public** (`PublicLayout`): `/`, `/login`, `/auth/error`, `/$` (public 404). `/` and `/login`
-  redirect a signed-in visitor to `/overview`; `/login` carries `?returnTo=` into the Pocket ID link.
+  redirect a signed-in visitor to `/work`; `/login` carries `?returnTo=` into the Pocket ID link.
 - **authenticated** (`AuthenticatedShell`, guarded by `beforeLoad` on `GET /api/auth/me`): every
   product route. A `401` becomes `/login?returnTo=<path+search+hash>`; a non-auth failure renders
   the boot error screen on the same path.
@@ -36,15 +36,15 @@ These are the routes registered in `src/router.tsx`:
 
 | Route | Screen | Data |
 |---|---|---|
-| `/` | public landing: hero with the illustrative product demo, problem, a new way to work, four steps, five ambition levels, trust and the final CTA | — (signed-in → `/overview`); no new API call |
-| `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/overview`) |
+| `/` | public landing: hero with the illustrative product demo, problem, a new way to work, four steps, five ambition levels, trust and the final CTA | — (signed-in → `/work`); no new API call |
+| `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/work`) |
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/$` | public not-found surface | — |
-| `/work` (`?project=`) | Work home until slice 8: renders the existing Overview page (`OverviewPage`) with the `h1` «Обзор», keeps `?project=`, and is the brand and Work navigation target; slice 8 replaces the component and adds the redirects from `/overview`, `/today` and `/intents` | `GET /api/today` and one `GET /api/intents?status=accepted` (the Overview reads) |
-| `/today` (`?project=`) | legacy redirect to /overview, keeping `?project=` | — |
-| `/intents` (`?q=`, `?status=`, `?project=`, `?stage=`, `?author=`) | global intents index: one list grouped В работе → В очереди → Завершённые (dropped rows count as done), a sticky panel with a title search, the three group filters, a project listbox, a stage listbox, an author listbox and «Новое намерение», and an 8+4 reveal from a scroll sentinel; `?status=` holds the three group ids; `?project=` scopes it to one project; `?author=` is `me` (canonicalized away), `all` or a user id and defaults to the current user; the queued group orders by priority rank descending, then `createdAt` and `id`; a row shows the priority badge and the author | `GET /api/intents` (all accessible projects; `?project=`/`?stage=` narrow; the cursor pages are accumulated client-side), `POST /api/projects/:key/intents` |
-| `/overview` (`?project=`) | canonical authenticated home: «Требует внимания» (escalations and awaiting acceptance), «В работе» (building/verifying title + ten dots), «Состояние системы» (the four real runner states) and «Последние результаты» (the three latest accepted) | `GET /api/today` and one `GET /api/intents?status=accepted` |
+| `/work` (`?workspace=`, `?project=`, `?segment=`) | workspace-scoped Work home: the header with the workspace context line, the status line and the create action; the composer («Что нужно сделать?», the optional title, the scope chip, the priority chip and «Создать»); the filter bar with five segments and their server counts (Все, Ждёт меня, В работе, В очереди, Завершённые), the project chip row and a title search of the loaded page; the attention rail of decision cards with exact targets; the intent list of `IntentSummary` rows with project chips, the priority glyph and the time; the queue strip with per-project counts, the slot line and «Открыть очередь» to `/runners`; and the system health block (latest results, checks in the last day, runners online, «Обновить»); loading, error, empty and offline states; `/work#create` and the header action focus the composer | one `GET /api/workspaces/{key}/work` (server counts, targets, queue and health), `POST /api/workspaces/{key}/intents`, `PATCH /api/intents/{id}` |
+| `/overview` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=` | — |
+| `/today` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=` | — |
+| `/intents` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=`; the old `?q=`, `?status=`, `?stage=` and `?author=` are dropped | — |
 | `/intents/:id` (`?office=1`) | intent workspace «Обзор»: breadcrumb «Намерения › …», `h1`, state badge, time-in-state, ten dots and the `statement`; «Текущее положение» with «Что уже установлено», «Что происходит сейчас», «Какой шаг ожидается», «Требует вашего решения», the link «Проверить результат» to the acceptance tab and the «Front Office» navigation to `/intents/:id/office`; a compact stage rail built from the intent workflow, with stage labels by kind and each step marked done, current or queued; `?office=1` is accepted and ignored: it opens the default «Обзор» tab and no dialog | intent detail, `GET /api/intents/:id/overview`, `/plan`, `/evidence`, `/me/context`, `GET /api/workflows`; spec accept and the rework/cancel/pause/resume/retry/resume-stage mutations; the header shows the status badge, the priority badge, a «На паузе» badge while `intent.pausedAt` is set, and the editor actions — «Пауза» next to «Отменить интент», «Продолжить» in its place while paused, «Повторить стадию» when the latest stage failed |
 | `/intents/:id/context` | «Контекст» workspace tab: the request, objective and success signals, in-scope/out-of-scope bounds, clarifications and decisions, memory, the shared participants block (owner and participants, «Вы» for the viewer), the open-escalation count and the «Front Office» navigation to `/intents/:id/office`; no fabricated values | intent detail, `GET /api/intents/:id/evidence` (decisions), `/overview`, `/memory`, `/me/context` |
 | `/intents/:id/execution` | «Исполнение» workspace tab: one hierarchy — intent root → plan tasks → each task's workflow steps — through the shared `IntentRow`, each task's catalog workflow title, collapse and a task-title link to the task page, the task's jobs ordered by that workflow and then `review`; the honest empty state when the plan has no tasks, and no universal Spec/Critic/Plan/Build list | intent detail, `GET /api/intents/:id/plan`, `/evidence` (jobs, verdicts, stages, gates), `/overview` (active job), `GET /api/workflows` |
@@ -59,7 +59,7 @@ These are the routes registered in `src/router.tsx`:
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
 | `/projects/:key/settings` | project settings tab | `GET/PATCH /api/projects/:key` |
 | `/projects/:key/runners` | project runners tab grouped by owner with a collapsed «Отозванные» section | `GET /api/projects/:key/runners`, registration-token mutation |
-| `/projects/:key/intents` | redirects to `/intents?project=:key` | — |
+| `/projects/:key/intents` | redirects to `/work?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
 | `/runners` (`?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners` (summary with `ownerName` and telemetry), `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
@@ -70,7 +70,7 @@ These are the routes registered in `src/router.tsx`:
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
-redirects to `/intents?project=:key` and `/projects/:key/memory` redirects to `/memory?project=` with
+redirects to `/work?project=:key` and `/projects/:key/memory` redirects to `/memory?project=` with
 the project key.
 The intent subtree is `/intents/:id` plus the three routed tabs `/intents/:id/context`,
 `/intents/:id/execution` and `/intents/:id/acceptance` beside «Обзор», the standalone task route
@@ -117,19 +117,20 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 |---|---|
 | `GET /api/me/context` | the user, every accessible project with the caller's role and counts, and one resolved `activeProject` |
 | `GET /api/workflows` | the intent and task workflow catalog: each workflow's `id`, `title`, `scope` (`intent`/`task`) and ordered `stages` (`id`, `kind`, `title`, optional `maxRounds`); the web caches it under `["workflows"]` with `staleTime` 5 min and takes stage order and workflow titles from it |
-| `GET /api/today` | the scoped project, `requiresYou`, `inMotion`, `runners` and a rolling 7-day accepted-intent week |
-| `GET /api/intents` | intent summaries across all accessible projects; `?project=` and `?stage=` narrow, cursor paging. `/intents` sends neither `status` nor `q` and applies its groups, order, title search and author filter client-side |
+| `GET /api/workspaces/{key}/work` | the Work read model: `workspace`, `projects`, `attention[]`, the five `segments` counts, one `intents` page with `nextCursor`, `queue` and `health`; `?project=`, `?segment=`, `?cursor=` and `?limit=` narrow it, and the route requires `workspaceAccess('viewer')` |
+| `GET /api/today` | the CLI read model after this slice: the scoped project, `requiresYou`, `inMotion`, `runners` and a rolling 7-day accepted-intent week. The released `intentra` CLI reads it; the web no longer calls it |
+| `GET /api/intents` | intent summaries across all accessible projects; `?project=` and `?stage=` narrow, cursor paging. The Work list reads one page from the Work model and the intent workspace reads this endpoint |
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
 | `GET /api/runners` | one summary statement over the caller's runners: `ownerName`, caller-visible `projectKeys`/`activeJob`, `adapters` and the reported telemetry, plus one batched releases query |
 | `GET /api/runners/:id` | runner detail scoped to the caller's projects with `ownerName`; `PATCH /api/runners/:id` renames it for the runner owner only |
 | `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
-| `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200 |
+| `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200; `?workspace=<key>` narrows all four groups and answers `403` for a non-member |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
 | `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |
-| `GET /api/notifications` | the caller's inbox, newest-first pages of 50 (max) with `nextCursor` and `unreadCount`; `?unread=true` filters, `sort=unread_first` serves the bell |
-| `GET /api/notifications/unread-count` | the caller's unread count for the badge |
+| `GET /api/notifications` | the caller's inbox, newest-first pages of 50 (max) with `nextCursor` and `unreadCount`; `?unread=true` filters, `sort=unread_first` serves the bell, `?workspace=<key>` scopes the list and answers `403` for a non-member |
+| `GET /api/notifications/unread-count` | the caller's unread count for the badge; `?workspace=<key>` scopes it |
 | `PATCH /api/notifications/{id}/read` | mark one owned row read; idempotent, a non-owner or hidden row is `404` |
 | `POST /api/notifications/read-all` | mark every unread unresolved owned row read and return `updated` |
 | `GET /api/projects/:key/memory/bundle` | the project claims (newest first, `?status=`/`?intent=` narrow) and the newest decisions |
@@ -137,19 +138,21 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/memory/health` | per-service `falkordb`/`qdrant`/`ollama` state behind `degraded` |
 
 The screens consume only these read-model DTOs (never the legacy project-scoped screen endpoints),
-and each render makes one call per read model: Today is `GET /api/today`, the intent list is one
-`GET /api/intents` per filter/page, the project overview adds one `GET /api/intents?limit=5`,
-the global runners page is one `GET /api/runners` and the project tab is one
-`GET /api/projects/:key/runners`; the workflow catalog is one `GET /api/workflows` shared by every
-intent surface and cached for 5 minutes. The active project is stored in the profile **and** carried in
+and each render makes one call per read model: the Work home is one
+`GET /api/workspaces/{key}/work` (counts, targets, queue and health), the intent workspace reads
+`GET /api/intents` per page, the global runners page is one `GET /api/runners` and the project tab
+is one `GET /api/projects/:key/runners`; the workflow catalog is one `GET /api/workflows` shared by
+every intent surface and cached for 5 minutes. The composer creates through
+`POST /api/workspaces/{key}/intents` and a success opens `/intents/{id}`. The active project is stored in the profile **and** carried in
 `?project=` on list routes: a URL value wins over the stored `activeProject`, and choosing a
 project PATCHes `/api/auth/me` and re-reads the global surfaces without navigating away. The shell
 resolves the user, every accessible project, the caller's role and the counts from exactly one
 `GET /api/me/context`.
 
 Query budgets (inclusive statements per request, measured in the API tests): `/api/intents` 1..6,
-`/api/today` 1..10, `/api/me/context` 1..4, `/api/runners/:id` 1..6, `/api/search` 1..7. The budget
-is a statement count, not a latency SLO, and a per-row loop fails it.
+`/api/workspaces/{key}/work` 1..24, `/api/today` 1..10, `/api/me/context` 1..4, `/api/runners/:id`
+1..6, `/api/search` 1..7. The budget is a statement count, not a latency SLO, and a per-row loop
+fails it.
 
 ## Shell and preferences
 
@@ -164,8 +167,9 @@ workspace switcher is the primary context control: exactly one visible trigger p
 bottom of the sidebar, the bottom of the rail and the phone top bar). It shows the workspace
 avatar, name and role from `GET /api/me/context` and no project count, because no read model
 exposes one; a choice is persisted with `PATCH /api/me/context` `{ workspaceKey }`, replaces the
-cached context, closes the layer and returns focus to the trigger. It is not written into
-`?workspace=` because no route reads it yet. The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
+cached context, closes the layer and returns focus to the trigger. On `/work` the choice is written
+into `?workspace=`, and the Work home, the bell and the palette read the effective workspace through
+`useRouteWorkspace`. The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
 `Ctrl+Enter` new-tab, `Escape` and a Tab trap; it stays closed while the «Ещё» sheet or the avatar
 menu is open. The top bar carries the notification bell with the `99+` badge and a 360 px popover
 at every breakpoint; on the phone the «Ещё» sheet also lists the inbox. The account menu holds the
@@ -216,7 +220,7 @@ back to `/projects` and no retry action, because retrying cannot grant membershi
 shares one user-scoped `GET /api/events` stream (no `project` query) and pages read its status from
 the shell context instead of opening their own. The project-scoped hook `useProjectEvents` stays in
 `src/api/events.ts` with its tests, but no page imports it. The stream listens to every contract
-event type, invalidates the affected query prefixes (`intents*`, `today`, `runners`, `memory`,
+event type, invalidates the affected query prefixes (`intents*`, `work`, `runners`, `memory`,
 `notifications`) and reconnects with exponential backoff from 1 s to 30 s, passing the last event
 id. Replay and live delivery apply the same server-side filters, including the recipient filter for
 the two notification types. The stream status drives the honest «live updates paused» banner and
@@ -235,14 +239,18 @@ window cleaned up once per UTC day.
 
 | Method/path | Returns / use |
 |---|---|
-| `GET /api/notifications?cursor&limit&unread&sort` | `NotificationList` (`items`, `nextCursor`, `unreadCount`), newest-first pages of 50 (max); `?unread=true` filters, `sort=unread_first` serves the bell and never pages |
-| `GET /api/notifications/unread-count` | `{ count }` for the bell |
+| `GET /api/notifications?cursor&limit&unread&sort&workspace` | `NotificationList` (`items`, `nextCursor`, `unreadCount`), newest-first pages of 50 (max); `?unread=true` filters, `sort=unread_first` serves the bell and never pages, `?workspace=<key>` scopes the list |
+| `GET /api/notifications/unread-count?workspace` | `{ count }` for the bell; `?workspace=<key>` scopes it |
 | `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; idempotent (an already read row keeps its `readAt`), `404` for another user's row or a hidden project |
 | `POST /api/notifications/read-all` | `{ updated, unreadCount }`; a repeated call is `updated: 0` |
 
 All four require a session; there is no project role on an inbox row. Every read applies the
 recipient predicate and the 90-day window, so another user's row and an inaccessible project's row
-are both `404`, never `403`.
+are both `404`, never `403`. The bell and the inbox send `workspace=<effective key>`, so the badge
+counts the unseen rows of the active workspace and a zero count hides it; a workspace the caller
+does not belong to answers `403 FORBIDDEN`. The parameter is additive and the CLI keeps the
+unscoped read. The Work attention count is the unresolved decisions and the bell badge is the
+unseen count, so the two may differ.
 
 The two SSE types are `notification.created` and `notification.read`. Notification frames are
 recipient-addressed: they carry `recipientUserId` and `projectId: null` (the row may point at a
@@ -333,10 +341,10 @@ parses that unknown JSON defensively and returns only those fields.
 
 Some screens stay reachable and explain the state where the control plane has no endpoint yet:
 
-- **Overview.** `/overview` is project-scoped (`GET /api/today` answers one project); the four
-  runner counters come from `today.runners` and the results are the 50 newest by `createdAt`
-  accepted intents re-sorted by `acceptedAt` on the client, because `GET /api/intents` has no
-  `acceptedAt` order.
+- **Work.** The Work home reads one workspace-scoped model. The attention list is capped at 50 and
+  unpaginated, the title search filters the loaded page only, and an owner-only runner-offline row
+  with no project is not attributable to any workspace bell. The CLI keeps `GET /api/today`; the
+  web no longer reads it ([2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md)).
 - **Settings.** User and organisation management is delegated to Pocket ID; `/settings` shows
   identity, the IANA time zone, language, theme and animation, plus the «Настройки уведомлений»
   link to `/settings/notifications`, where the event multi-select, quiet hours and push devices
@@ -364,6 +372,8 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   intent deep links, titles and `h1` focus), `src/auth/returnTo.test.ts`,
   `src/components/{SignedInRedirect,SessionExpiryRedirect}.test.tsx`,
   `src/pages/{LandingPage,RegistrationPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
+  `src/pages/WorkHomePage.test.tsx`, `src/pages/workHome.test.ts`,
+  `src/pages/workHome.boundary.test.ts`,
   `src/components/shell/{AppShell,TopBar,BottomBar,WorkspaceSwitcherHost,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
   `src/hooks/useVisualViewport.test.ts`,
   `src/ui/primitives/{Segmented,Combobox,InlineEdit,Priority,Panel,BackRow,StickyAction}.test.tsx`,
@@ -384,9 +394,11 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   intent creation → escalation answer → the four workspace tabs → accept on «Приёмка», the legacy
   URL redirect, and the viewer read-only checks, asserting no console errors and no password fields;
   `e2e/intent-workspace.spec.ts` proves the workspace at 390 px without horizontal overflow and the
-  execution tree → task page → browser Back round-trip; `e2e/agents.spec.ts` covers the
-  instance-admin catalogue at 390/768/1200 px in RU and EN: the zero-horizontal-scroll layout
-  (including the phone create sheet) and the axe scan.
+  execution tree → task page → browser Back round-trip; `e2e/pulse-work.spec.ts` proves the Work
+  home, the composer create and the attention target, while `src/pages/WorkHomePage.test.tsx` and
+  `apps/api/test/work-home.test.ts` prove the project filter; `e2e/agents.spec.ts`
+  covers the instance-admin catalogue at 390/768/1200 px in RU and EN: the zero-horizontal-scroll
+  layout (including the phone create sheet) and the axe scan.
 
 Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
 `pnpm --filter @intentra/web build`, and `pnpm --filter @intentra/web budget` (run after `build`).
@@ -397,8 +409,7 @@ The SPA is installable: `/manifest.webmanifest` declares `Intentra`, `start_url:
 `scope: "/"`, `display: "standalone"`, both theme colours and one self-contained SVG icon declared
 as `purpose: any` and `purpose: maskable`. `index.html` links the manifest and carries a default
 `theme-color`; `applyTheme` rewrites it to `#E7EDF1`/`#05070A` when the resolved theme changes.
-An installed app starts at `/work`, which renders the existing Overview page until slice 8 ships
-the Work page.
+An installed app starts at `/work`, the Work home.
 
 `public/sw.js` is the single worker for push (`pulse-channels`) and lifecycle (`pulse-pwa`). The
 build injects the precache list from `dist/.vite/manifest.json`, the shell files and the four
@@ -410,8 +421,9 @@ woff2 fonts, and the build fails above 2097152 bytes. The worker also handles `S
 `intentra-*` cache.
 
 Read data survives a reload through the persisted TanStack Query cache in IndexedDB
-`intentra.read-cache`: allow-listed root reads only, TTL 604800000 ms, serialized cap 4194304 bytes
-with oldest-query eviction, envelope `{buster, ownerId, createdAt, clientState}`. The snapshot is
+`intentra.read-cache`: allow-listed root reads only (the Work key `["work"]` is one), TTL
+604800000 ms, serialized cap 4194304 bytes with oldest-query eviction, envelope
+`{buster, ownerId, createdAt, clientState}`. The snapshot is
 restored before the router is created, and its `ownerId` is compared with the network `/api/auth/me`
 id; another account's snapshot is discarded before the first authenticated render, a network failure
 keeps it for the offline shell, a 401 clears it. Root screens keep their data and show
@@ -449,11 +461,11 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 | Spec | Proves |
 |---|---|
 | `e2e/pulse-flows.spec.ts` | the three acceptance flows: Anton answers an escalation on a 390 phone and accepts on a 1200 desktop, Marina lands publicly, signs in through the `returnTo` path, reads the spec and accepts, Viktor finds the failed `tests` gate on the runner and sends the intent to rework with the real `{reason, target}` body |
-| `e2e/pulse-a11y.spec.ts` | axe on Overview, `/intents` and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
-| `e2e/pulse-overview.spec.ts` | the three Overview zones from the today and accepted read models and the 390 px scroll containment |
-| `e2e/pulse-navigation.spec.ts` | `/projects/:key/intents` → `/intents?project=key`, `/projects/:key/memory` → `/memory?project=key`, deep-linked intent tabs, the ignored `?office=1` parameter, and the public 404 |
-| `e2e/pulse-states.spec.ts` | empty Overview with the create-project action, Overview error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
-| `e2e/pulse-layout.spec.ts` | the layout audit on the Work shell at 1440, 1280, 1024, 768, 390 and 720 px: no page-level horizontal scroll, no overlapping interactive elements and at least 8 px between neighbouring interactive elements |
+| `e2e/pulse-a11y.spec.ts` | axe on the Work home and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
+| `e2e/pulse-work.spec.ts` | the Work home from the work read model: the header status, the composer creates an intent and opens `/intents/{id}`, and the attention card opens its exact question target; the project filter is proved in `src/pages/WorkHomePage.test.tsx` and `apps/api/test/work-home.test.ts`, the layout audit in `e2e/pulse-layout.spec.ts` |
+| `e2e/pulse-navigation.spec.ts` | `/overview`, `/today` and `/intents` → `/work` with the search preserved, `/projects/:key/intents` → `/work?project=key`, `/projects/:key/memory` → `/memory?project=key`, deep-linked intent tabs, the ignored `?office=1` parameter, and the public 404 |
+| `e2e/pulse-states.spec.ts` | the empty Work home with the create action, the Work error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
+| `e2e/pulse-layout.spec.ts` | the layout audit on the Work home at 1440, 1280, 1024, 768, 390 and 720 px: no page-level horizontal scroll, no overlapping interactive elements and at least 8 px between neighbouring interactive elements |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
 | `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/workspace tabs/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
@@ -482,7 +494,8 @@ The authenticated shell keeps the Intentra brand at the top of the sidebar (desk
 768–1199 px rail uses the mark), puts «Новое намерение» above the sections in the sidebar and the
 rail, and has no brand in the desktop topbar; the phone topbar carries the mark and the workspace
 chip first. The sections are Work, Projects, Runners, Memory and Settings, plus Agents for an
-instance admin; `/overview` and `/intents` stay routable but leave the primary navigation. The
+instance admin; `/overview`, `/today` and `/intents` redirect to `/work` and leave the primary
+navigation. The
 workspace switcher sits at the bottom of the sidebar, at the bottom of
 the rail above the account and settings slots, and in the phone top bar, rendered from
 `apps/web/src/components/shell/WorkspaceSwitcherHost.tsx` with the presentational

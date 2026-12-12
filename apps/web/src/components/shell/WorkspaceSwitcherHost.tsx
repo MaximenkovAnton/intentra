@@ -1,22 +1,24 @@
+import { useLocation, useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { useMeContext, useSetActiveWorkspace } from "../../api/readModels"
-import { WorkspaceSwitcher } from "../../ui/primitives"
-import type { WorkspaceSwitcherOption } from "../../ui/primitives"
+import { useSetActiveWorkspace } from "../../api/readModels"
+import { WorkspaceSwitcher } from "../../ui/primitives/WorkspaceSwitcher"
+import type { WorkspaceSwitcherOption } from "../../ui/primitives/WorkspaceSwitcher"
+import { useRouteWorkspace } from "./useRouteWorkspace"
 
 export const WorkspaceSwitcherHost = () => {
   const { t } = useTranslation()
-  const context = useMeContext()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const route = useRouteWorkspace()
   const setActiveWorkspace = useSetActiveWorkspace()
-  const active = context.data?.activeWorkspace
-  if (active === undefined || active === null) return null
+  const active = route.workspace
+  if (active === null) return null
 
-  const workspaces: WorkspaceSwitcherOption[] = (context.data?.workspaces ?? []).map(
-    (workspace) => ({
-      key: workspace.key,
-      name: workspace.name,
-      roleLabel: t(`workspace.switcher.roles.${workspace.role}`),
-    }),
-  )
+  const workspaces: WorkspaceSwitcherOption[] = route.workspaces.map((workspace) => ({
+    key: workspace.key,
+    name: workspace.name,
+    roleLabel: t(`workspace.switcher.roles.${workspace.role}`),
+  }))
 
   return (
     <WorkspaceSwitcher
@@ -28,7 +30,19 @@ export const WorkspaceSwitcherHost = () => {
       emptyText={t("workspace.switcher.empty")}
       closeLabel={t("common.close")}
       onSelect={(workspaceKey) => {
-        setActiveWorkspace.mutate({ workspaceKey })
+        setActiveWorkspace.mutate(
+          { workspaceKey },
+          {
+            onSuccess: () => {
+              if (location.pathname !== "/work") return
+              void navigate({
+                to: "/work",
+                search: (previous) => ({ ...previous, workspace: workspaceKey }),
+                replace: true,
+              })
+            },
+          },
+        )
       }}
     />
   )

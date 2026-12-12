@@ -51,6 +51,7 @@ export const QueueRunnerSchema = z.object({
   online: z.boolean(),
   capacity: z.number().int().min(1),
   reserved: z.number().int().nonnegative(),
+  free: z.number().int(),
   batchPausedAt: IsoDateSchema.nullable(),
 });
 export type QueueRunner = z.infer<typeof QueueRunnerSchema>;
@@ -58,6 +59,9 @@ export type QueueRunner = z.infer<typeof QueueRunnerSchema>;
 export const QueueTotalsSchema = z.object({
   queued: z.number().int().nonnegative(),
   active: z.number().int().nonnegative(),
+  capacity: z.number().int().nonnegative(),
+  free: z.number().int().nonnegative(),
+  reserved: z.number().int().nonnegative(),
 });
 export type QueueTotals = z.infer<typeof QueueTotalsSchema>;
 

@@ -1339,6 +1339,30 @@ describe.skipIf(!hasDatabase)('read models', () => {
     ).toBe(50);
   });
 
+  it('scopes search to one workspace', async () => {
+    const memberHeaders = await sessionHeaders(fixture.member);
+    const searchIn = async (workspace: string) =>
+      harness.app.inject({
+        method: 'GET',
+        url: `/api/search?q=Alp&workspace=${workspace}`,
+        headers: memberHeaders,
+      });
+
+    const alpha = await searchIn('alpha');
+    expect(alpha.statusCode).toBe(200);
+    const alphaHits = alpha.json<SearchResponse>();
+    expect(alphaHits.intents.map((hit) => hit.title)).toContain('Alpha rollout');
+    expect(alphaHits.intents.map((hit) => hit.title)).not.toContain('Alpha gamma leak');
+    expect(alphaHits.intents.map((hit) => hit.title)).not.toContain('Alpha omega archive');
+
+    const betaHits = (await searchIn('beta')).json<SearchResponse>();
+    expect(betaHits.intents.map((hit) => hit.title)).not.toContain('Alpha rollout');
+
+    const gamma = await searchIn('gamma');
+    expect(gamma.statusCode).toBe(403);
+    expect(gamma.json<{ code: string }>().code).toBe('FORBIDDEN');
+  });
+
   it('groups a null-batch escalation as a one-question decision batch', async () => {
     const memberHeaders = await sessionHeaders(fixture.member);
     const row = first(
@@ -1616,6 +1640,8 @@ describe.skipIf(!hasDatabase)('read models', () => {
     // 8: the merged session guard touches the session row once per request (AC-RM-14 budget +1).
     // 9: the shared scope-key loader adds one batched query (+1, not per row).
     await budget('/api/search?q=Alp', 1, 9);
+    // 22: the Work guards and one aggregate read for the workspace snapshot.
+    await budget('/api/workspaces/alpha/work', 1, 24);
 
     // The control proves the counter is live: two raw statements must count.
     const control = await captureQueries(harness.pool, async () => {
