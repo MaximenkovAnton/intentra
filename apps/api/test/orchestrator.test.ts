@@ -6,14 +6,20 @@ import { JobPayloadSchema, type IntentCard, type IntentPriority, type JobPayload
 import {
   addWorkspaceMember,
   authCookie,
+  connectRunner as connectHarnessRunner,
   createHarness,
+  createMockRunner as createHarnessMockRunner,
   hasDatabase,
+  registerRunner as registerHarnessRunner,
   resetDatabase,
+  RUNNER_HELLO as HELLO,
   seedProject,
   seedSession,
   seedUser,
   sha256,
   type Harness,
+  type MockRunner,
+  type WsMessage,
 } from './harness.js';
 import { INTENT_CARD, VALID_SPEC } from './fixtures.js';
 import {
@@ -57,8 +63,6 @@ import {
 } from '../src/orchestrator/jobs.js';
 import type { Database } from '../src/db/client.js';
 import { createLogger } from '../src/logger.js';
-
-type WsMessage = Record<string, unknown>;
 
 const isRecord = (value: unknown): value is WsMessage =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -236,24 +240,6 @@ const INTENT_ROUTES: { kind: IntentCard['kind']; workflow: string; nextStage: st
   { kind: 'research', workflow: 'research', nextStage: 'research' },
 ];
 
-interface MockRunner {
-  readonly runnerId: string;
-  readonly ws: WebSocket;
-  next(timeoutMs?: number): Promise<WsMessage>;
-  send(message: WsMessage): void;
-  close(): void;
-}
-
-const HELLO: WsMessage = {
-  type: 'hello',
-  protocolVersion: 1,
-  runnerVersion: '0.1.0',
-  os: 'linux',
-  arch: 'x86_64',
-  adapters: [{ id: 'dsh', label: 'DSH' }],
-  workspaces: ['acme'],
-};
-
 const memorySpy: { episodes: EpisodeRecord[]; decisions: DecisionRecord[] } = {
   episodes: [],
   decisions: [],
@@ -295,10 +281,11 @@ const fakeMemory = (): MemoryApi => ({
 describe.skipIf(!hasDatabase)('orchestrator', () => {
   let harness: Harness;
   let port = 0;
+  let clock: Date | null = null;
   const mocks: MockRunner[] = [];
 
   beforeAll(async () => {
-    harness = await createHarness({}, { memory: fakeMemory() });
+    harness = await createHarness({}, { memory: fakeMemory(), now: () => clock ?? new Date() });
     await harness.app.listen({ host: '127.0.0.1', port: 0 });
     const address = harness.app.server.address();
     if (typeof address !== 'object' || address === null) throw new Error('app is not listening');
@@ -308,6 +295,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     await harness.close();
   });
   beforeEach(async () => {
+    clock = null;
     await resetDatabase(harness.db);
     memorySpy.episodes.length = 0;
     memorySpy.decisions.length = 0;
@@ -331,56 +319,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
   };
 
   const createMockRunner = async (runnerId: string, token: string): Promise<MockRunner> => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/runners/ws?token=${encodeURIComponent(token)}`);
-    const queue: WsMessage[] = [];
-    const waiters: { resolve: (message: WsMessage) => void; timer: NodeJS.Timeout }[] = [];
-    ws.on('message', (data: { toString(): string }) => {
-      const parsed: unknown = JSON.parse(data.toString());
-      if (!isRecord(parsed)) return;
-      const waiter = waiters.shift();
-      if (waiter === undefined) {
-        queue.push(parsed);
-        return;
-      }
-      clearTimeout(waiter.timer);
-      waiter.resolve(parsed);
-    });
-    await new Promise<void>((resolve, reject) => {
-      ws.once('open', () => resolve());
-      ws.once('error', reject);
-    });
-    const mock: MockRunner = {
-      runnerId,
-      ws,
-      next: (timeoutMs = 15_000) => {
-        const queued = queue.shift();
-        if (queued !== undefined) return Promise.resolve(queued);
-        // The stack names the test line that waits, so a timeout says which offer is missing.
-        const callSite = new Error('next() call site').stack ?? '';
-        return new Promise((resolve, reject) => {
-          const waiter = {
-            resolve,
-            timer: setTimeout(() => {
-              // A timed-out waiter must not swallow the next message: drop it before rejecting.
-              const index = waiters.indexOf(waiter);
-              if (index !== -1) waiters.splice(index, 1);
-              void (async () => {
-                let state = 'runner state unavailable';
-                try {
-                  state = await describeJobs(runnerId);
-                } catch {
-                  // The snapshot is a diagnostic; the timeout is the failure.
-                }
-                reject(new Error(`timeout waiting for a runner message (${state})\n${callSite}`));
-              })();
-            }, timeoutMs),
-          };
-          waiters.push(waiter);
-        });
-      },
-      send: (message) => ws.send(JSON.stringify(message)),
-      close: () => ws.close(),
-    };
+    const mock = await createHarnessMockRunner(port, runnerId, token, () => describeJobs(runnerId));
     mocks.push(mock);
     return mock;
   };
@@ -392,63 +331,20 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return { owner, project, cookie };
   };
 
-  const registerRunner = async (
+  const registerRunner = (
     cookie: Record<string, string>,
     name = 'dsh-laptop',
     projectKey = 'acme',
-  ) => {
-    const tokenResponse = await harness.app.inject({
-      method: 'POST',
-      url: `/api/projects/${projectKey}/runners/registration-token`,
-      headers: cookie,
-    });
-    expect(tokenResponse.statusCode).toBe(201);
-    const registrationToken = tokenResponse.json<{ token: string }>().token;
-    const registered = await harness.app.inject({
-      method: 'POST',
-      url: '/api/runners/register',
-      payload: {
-        registrationToken,
-        name,
-        os: 'linux',
-        arch: 'x86_64',
-        version: '0.1.0',
-        capabilities: ['dsh'],
-      },
-    });
-    expect(registered.statusCode).toBe(201);
-    return registered.json<{ runnerId: string; token: string }>();
-  };
+  ): Promise<{ runnerId: string; token: string }> =>
+    registerHarnessRunner(harness.app, cookie, name, projectKey);
 
   const connectRunner = async (
     cookie: Record<string, string>,
     name?: string,
     hello: WsMessage = HELLO,
   ): Promise<MockRunner> => {
-    const runner = await registerRunner(cookie, name);
-    const mock = await createMockRunner(runner.runnerId, runner.token);
-    mock.send(hello);
-    await expect
-      .poll(async () => {
-        const [row] = await harness.db.select().from(runners).where(eq(runners.id, runner.runnerId));
-        return row?.status;
-      })
-      .toBe('online');
-    mock.send({
-      type: 'heartbeat',
-      activeJobs: 0,
-      lastSeenAt: new Date().toISOString(),
-      cpuLoadPercent: 1,
-    });
-    await expect
-      .poll(async () => {
-        const [row] = await harness.db
-          .select({ cpuLoadPercent: runners.cpuLoadPercent })
-          .from(runners)
-          .where(eq(runners.id, runner.runnerId));
-        return row?.cpuLoadPercent;
-      })
-      .toBe(1);
+    const mock = await connectHarnessRunner(harness.app, harness.db, port, cookie, name, hello);
+    mocks.push(mock);
     return mock;
   };
 
@@ -3093,6 +2989,9 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       .from(escalations)
       .where(eq(escalations.intentId, intent.id));
     if (escalation === undefined) throw new Error('escalation was not stored');
+    expect(escalation.batchId).toBe(escalation.id);
+    expect(escalation.kind).toBe('decision');
+    expect(escalation.position).toBe(0);
 
     const answered = await harness.app.inject({
       method: 'POST',
@@ -5573,4 +5472,335 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       expect(row?.status).toBe('planned');
     }, 20_000);
   });
+
+  const batchQuestions = (questions: readonly Record<string, unknown>[], batchId: string) => ({
+    batchId,
+    questions,
+  });
+
+  const batchDecision = (
+    id: string,
+    question: string,
+    first: string,
+    second: string,
+    defaultOption = 'b',
+  ): Record<string, unknown> => ({
+    id,
+    kind: 'decision',
+    stage: 'review',
+    question,
+    context: 'Both options fit the budget.',
+    trigger: 'E2',
+    options: [
+      { id: 'a', label: first },
+      { id: 'b', label: second },
+    ],
+    defaultOption,
+  });
+
+  const batchRowsOf = async (intentId: string) =>
+    harness.db
+      .select()
+      .from(escalations)
+      .where(eq(escalations.intentId, intentId))
+      .orderBy(asc(escalations.position));
+
+  const backdateOpenQuestions = async (intentId: string, at: Date): Promise<void> => {
+    await harness.db
+      .update(escalations)
+      .set({ createdAt: new Date(at.getTime() - 31 * 60_000) })
+      .where(and(eq(escalations.intentId, intentId), eq(escalations.status, 'open')));
+  };
+
+  it('expires a whole batch, applies every default and answers the waiting runner once', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    const { job } = await seedRunningJob(intent.id, mock.runnerId, 'review', 'orchestrator-api');
+    const base = new Date();
+    clock = base;
+    mock.send({
+      type: 'job.question',
+      seq: 1,
+      jobId: job.id,
+      question: batchQuestions(
+        [
+          batchDecision('q1', 'Which store backs the queue?', 'Postgres', 'SQLite'),
+          batchDecision('q2', 'Which store backs the cache?', 'Redis', 'Postgres', 'a'),
+        ],
+        'batch-expiry',
+      ),
+    });
+    await expect.poll(async () => (await batchRowsOf(intent.id)).length).toBe(2);
+    await backdateOpenQuestions(intent.id, base);
+    const seen: { type: string; data?: Record<string, unknown> }[] = [];
+    const unsubscribe = harness.events.subscribe((event) => seen.push(event));
+
+    await harness.app.orchestrator.expireDue(intent);
+
+    const rows = await batchRowsOf(intent.id);
+    expect(rows.map((row) => row.status)).toEqual(['expired', 'expired']);
+    const stored = await harness.db
+      .select()
+      .from(decisions)
+      .where(eq(decisions.intentId, intent.id));
+    expect(stored).toHaveLength(2);
+    expect(stored.map((row) => row.status)).toEqual(['provisional', 'provisional']);
+    expect(stored.map((row) => row.rationale)).toEqual([
+      'Escalation timed out; the default option was applied',
+      'Escalation timed out; the default option was applied',
+    ]);
+    const events = seen.filter((event) => event.type === 'question.batch_answered');
+    expect(events).toHaveLength(1);
+    expect(events[0]?.data).toMatchObject({ batchId: 'batch-expiry', status: 'expired' });
+    expect((events[0]?.data?.['questionIds'] as string[]).length).toBe(2);
+
+    const answer = await mock.next();
+    expect(text(answer, 'type')).toBe('job.answer');
+    expect(answer.answer).toMatchObject({
+      batchId: 'batch-expiry',
+      answers: [{ label: 'SQLite' }, { label: 'Redis' }],
+    });
+    expect((answer.answer as { answers: unknown[] }).answers).toHaveLength(2);
+    unsubscribe();
+  }, 20_000);
+
+  it('a viewer GET expires a due batch and answers the waiting runner once', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const viewer = await seedUser(harness.db, { name: 'Viewer' });
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.id, 'viewer');
+    const viewerHeaders = authCookie(await seedSession(harness.db, viewer.id));
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    const { job } = await seedRunningJob(intent.id, mock.runnerId, 'review', 'orchestrator-api');
+    const base = new Date();
+    clock = base;
+    mock.send({
+      type: 'job.question',
+      seq: 1,
+      jobId: job.id,
+      question: batchQuestions(
+        [batchDecision('q1', 'Which store backs the queue?', 'Postgres', 'SQLite')],
+        'batch-viewer',
+      ),
+    });
+    await expect.poll(async () => (await batchRowsOf(intent.id)).length).toBe(1);
+    await backdateOpenQuestions(intent.id, base);
+    const seen: string[] = [];
+    const unsubscribe = harness.events.subscribe((event) => seen.push(event.type));
+
+    const response = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${intent.id}`,
+      headers: viewerHeaders,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json<{ openEscalations: unknown[] }>().openEscalations).toHaveLength(0);
+    const rows = await batchRowsOf(intent.id);
+    expect(rows.map((row) => row.status)).toEqual(['expired']);
+    expect(
+      await harness.db.select().from(decisions).where(eq(decisions.intentId, intent.id)),
+    ).toHaveLength(1);
+    expect(seen.filter((type) => type === 'question.batch_answered')).toHaveLength(1);
+    const answer = await mock.next();
+    expect(text(answer, 'type')).toBe('job.answer');
+    expect((answer.answer as { answers: unknown[] }).answers).toHaveLength(1);
+    unsubscribe();
+  }, 20_000);
+
+  it('expires only the open questions of a partially answered batch', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    const { job } = await seedRunningJob(intent.id, mock.runnerId, 'review', 'orchestrator-api');
+    const base = new Date();
+    clock = base;
+    mock.send({
+      type: 'job.question',
+      seq: 1,
+      jobId: job.id,
+      question: batchQuestions(
+        [
+          batchDecision('q1', 'Which store backs the queue?', 'Postgres', 'SQLite'),
+          batchDecision('q2', 'Which store backs the cache?', 'Redis', 'Postgres', 'a'),
+        ],
+        'batch-partial',
+      ),
+    });
+    await expect.poll(async () => (await batchRowsOf(intent.id)).length).toBe(2);
+    const [firstRow, secondRow] = await batchRowsOf(intent.id);
+    if (firstRow === undefined || secondRow === undefined) throw new Error('batch was not stored');
+    const answered = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/answer`,
+      headers: cookie,
+      payload: { escalationId: firstRow.id, optionId: 'b' },
+    });
+    expect(answered.statusCode).toBe(200);
+    await backdateOpenQuestions(intent.id, base);
+
+    await harness.app.orchestrator.expireDue(intent);
+
+    const rows = await batchRowsOf(intent.id);
+    expect(rows.map((row) => row.status)).toEqual(['answered', 'expired']);
+    const stored = await harness.db
+      .select()
+      .from(decisions)
+      .where(eq(decisions.intentId, intent.id));
+    expect(stored.map((row) => row.status)).toEqual(['accepted', 'provisional']);
+    const answer = await mock.next();
+    expect(text(answer, 'type')).toBe('job.answer');
+    expect(answer.answer).toMatchObject({
+      batchId: 'batch-partial',
+      answers: [{ optionId: 'b', label: 'SQLite' }, { label: 'Redis' }],
+    });
+    expect((answer.answer as { answers: unknown[] }).answers).toHaveLength(2);
+  }, 20_000);
+
+  it('two expiry passes apply the defaults once', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    const { job } = await seedRunningJob(intent.id, mock.runnerId, 'review', 'orchestrator-api');
+    const base = new Date();
+    clock = base;
+    mock.send({
+      type: 'job.question',
+      seq: 1,
+      jobId: job.id,
+      question: batchQuestions(
+        [
+          batchDecision('q1', 'Which store backs the queue?', 'Postgres', 'SQLite'),
+          batchDecision('q2', 'Which store backs the cache?', 'Redis', 'Postgres', 'a'),
+        ],
+        'batch-twice',
+      ),
+    });
+    await expect.poll(async () => (await batchRowsOf(intent.id)).length).toBe(2);
+    await backdateOpenQuestions(intent.id, base);
+    const seen: string[] = [];
+    const unsubscribe = harness.events.subscribe((event) => seen.push(event.type));
+
+    await Promise.all([
+      harness.app.orchestrator.expireDue(intent),
+      harness.app.orchestrator.expireDue(intent),
+    ]);
+
+    expect(
+      await harness.db.select().from(decisions).where(eq(decisions.intentId, intent.id)),
+    ).toHaveLength(2);
+    expect(seen.filter((type) => type === 'question.batch_answered')).toHaveLength(1);
+    const answer = await mock.next();
+    expect(text(answer, 'type')).toBe('job.answer');
+    expect((answer.answer as { answers: unknown[] }).answers).toHaveLength(2);
+    await expect(mock.next(500)).rejects.toThrow();
+    unsubscribe();
+  }, 20_000);
+
+  it("answers a mock runner's question batch in one job.answer", async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    await harness.db
+      .update(intents)
+      .set({ workspaceId: project.workspaceId })
+      .where(eq(intents.id, intent.id));
+    const { job } = await seedRunningJob(intent.id, mock.runnerId, 'review', 'orchestrator-api');
+    mock.send({
+      type: 'job.question',
+      seq: 1,
+      jobId: job.id,
+      question: batchQuestions(
+        [
+          {
+            id: 'q1',
+            kind: 'scope',
+            stage: 'review',
+            question: 'Какие проекты затронуть?',
+            context: 'The scope question comes first.',
+            trigger: 'E5',
+            options: [
+              { id: 'o1', label: 'Acme', projectKeys: ['acme'] },
+              { id: 'o2', label: 'None', projectKeys: [] },
+            ],
+            defaultOption: 'o1',
+          },
+          batchDecision('q2', 'Which store backs the queue?', 'Postgres', 'SQLite'),
+        ],
+        'batch-runner',
+      ),
+    });
+    await expect.poll(async () => (await batchRowsOf(intent.id)).length).toBe(2);
+    const [scopeRow, decisionRow] = await batchRowsOf(intent.id);
+    if (scopeRow === undefined || decisionRow === undefined) throw new Error('batch was not stored');
+
+    const answered = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/answers`,
+      headers: cookie,
+      payload: {
+        batchId: 'batch-runner',
+        answers: [
+          { escalationId: scopeRow.id, optionId: 'o1' },
+          { escalationId: decisionRow.id, customAnswer: 'SQLite' },
+        ],
+      },
+    });
+    expect(answered.statusCode).toBe(200);
+    const answer = await mock.next();
+    expect(text(answer, 'type')).toBe('job.answer');
+    const payload = answer.answer as {
+      batchId: string;
+      answers: { optionId?: string; label: string }[];
+    };
+    expect(payload.batchId).toBe('batch-runner');
+    expect(payload.answers).toHaveLength(2);
+    expect(payload.answers[0]?.optionId).toBe('o1');
+    expect(payload.answers[1]?.label).toBe('SQLite');
+    await expect(mock.next(500)).rejects.toThrow();
+  }, 20_000);
+
+  it('sends the legacy frame to a released runner answered through the batch route', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    const { job } = await seedRunningJob(intent.id, mock.runnerId, 'review', 'orchestrator-api');
+    mock.send({
+      type: 'job.question',
+      seq: 1,
+      jobId: job.id,
+      question: {
+        stage: 'review',
+        question: 'Which store backs the queue?',
+        context: 'A released runner asks one question.',
+        trigger: 'E2',
+        options: [
+          { id: 'a', label: 'Postgres' },
+          { id: 'b', label: 'SQLite' },
+        ],
+        defaultOption: 'a',
+      },
+    });
+    await expect.poll(async () => (await batchRowsOf(intent.id)).length).toBe(1);
+    const [row] = await batchRowsOf(intent.id);
+    if (row === undefined) throw new Error('the legacy question was not stored');
+    expect(row.batchId).toBe(row.id);
+    expect(row.kind).toBe('decision');
+    expect(row.position).toBe(0);
+
+    const answered = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${intent.id}/answers`,
+      headers: cookie,
+      payload: {
+        batchId: row.id,
+        answers: [{ escalationId: row.id, optionId: 'b' }],
+      },
+    });
+    expect(answered.statusCode).toBe(200);
+    const answer = await mock.next();
+    expect(text(answer, 'type')).toBe('job.answer');
+    expect(answer.answer).toEqual({ escalationId: row.id, optionId: 'b', label: 'SQLite' });
+    expect(answer.answer).not.toHaveProperty('answers');
+  }, 20_000);
 });

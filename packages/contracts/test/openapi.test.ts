@@ -427,7 +427,12 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(86);
+    expect(sessionOperations).toHaveLength(87);
+    expect(document.paths?.['/api/intents/{id}/answers']?.post).toBeDefined();
+    expect(document.paths?.['/api/intents/{id}/answer']?.post?.deprecated).toBe(true);
+    expect(document.components?.schemas?.AnswerBatchInput).toBeDefined();
+    expect(document.components?.schemas?.BatchAnswerChoice).toBeDefined();
+    expect(document.components?.schemas?.IntentBatchAnswerResult).toBeDefined();
     expect(document.paths?.['/api/workspaces']?.get).toBeDefined();
     expect(document.paths?.['/api/workspaces']?.post).toBeDefined();
     expect(document.paths?.['/api/workspaces/{key}']?.get).toBeDefined();

@@ -16,6 +16,7 @@ import {
   answerEscalation,
   createIntent,
   escalate,
+  expireDueEscalations,
   postMessage,
   submitIntentCard,
   type Actor,
@@ -171,6 +172,9 @@ describe.skipIf(!hasDatabase)('intent services', () => {
     const escalation = await escalate(deps(), actor, intent, CARD_INPUT);
     expect(escalation.status).toBe('open');
     expect(escalation.options).toHaveLength(2);
+    expect(escalation.batchId).toBe(escalation.id);
+    expect(escalation.kind).toBe('decision');
+    expect(escalation.position).toBe(0);
 
     const result = await answerEscalation(deps(), actor, intent, {
       escalationId: escalation.id,
@@ -185,15 +189,25 @@ describe.skipIf(!hasDatabase)('intent services', () => {
     expect(seen).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          type: 'escalation.created',
-          data: expect.objectContaining({ id: escalation.id, intentId: intent.id }),
+          type: 'question.batch_created',
+          data: expect.objectContaining({
+            batchId: escalation.id,
+            questionIds: [escalation.id],
+            intentId: intent.id,
+          }),
         }),
         expect.objectContaining({
-          type: 'escalation.answered',
-          data: expect.objectContaining({ id: escalation.id, status: 'answered' }),
+          type: 'question.batch_answered',
+          data: expect.objectContaining({
+            batchId: escalation.id,
+            questionIds: [escalation.id],
+            status: 'answered',
+          }),
         }),
       ]),
     );
+    expect(seen.some((event) => event.type === 'escalation.created')).toBe(false);
+    expect(seen.some((event) => event.type === 'escalation.answered')).toBe(false);
     unsubscribe();
 
     const [stored] = await harness.db
@@ -298,6 +312,9 @@ describe.skipIf(!hasDatabase)('intent services', () => {
       .update(escalations)
       .set({ createdAt: new Date(Date.now() - 31 * 60 * 1000) })
       .where(eq(escalations.id, escalation.id));
+
+    const expired = await expireDueEscalations(deps(), actor, intent);
+    expect(expired.map((row) => row.id)).toEqual([escalation.id]);
 
     await expect(
       answerEscalation(deps(), actor, intent, { escalationId: escalation.id, optionId: 'cli' }),

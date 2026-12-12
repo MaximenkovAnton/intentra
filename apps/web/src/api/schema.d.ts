@@ -1830,6 +1830,9 @@ export interface paths {
                                     id: string;
                                     /** Format: uuid */
                                     intentId: string;
+                                    batchId: string;
+                                    /** @enum {string} */
+                                    kind: "scope" | "decision";
                                     stage: string;
                                     question: string;
                                     context: string;
@@ -1841,6 +1844,7 @@ export interface paths {
                                         cost?: string;
                                         risk?: string;
                                         reversible?: boolean;
+                                        projectKeys?: string[];
                                     }[];
                                     recommendation: string | null;
                                     defaultOption: string;
@@ -4427,6 +4431,9 @@ export interface paths {
                                 id: string;
                                 /** Format: uuid */
                                 intentId: string;
+                                batchId: string;
+                                /** @enum {string} */
+                                kind: "scope" | "decision";
                                 stage: string;
                                 question: string;
                                 context: string;
@@ -4438,6 +4445,7 @@ export interface paths {
                                     cost?: string;
                                     risk?: string;
                                     reversible?: boolean;
+                                    projectKeys?: string[];
                                 }[];
                                 recommendation: string | null;
                                 defaultOption: string;
@@ -4940,7 +4948,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer an escalation; the answer becomes an accepted decision */
+        /**
+         * Answer an escalation; the answer becomes an accepted decision
+         * @deprecated
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4974,6 +4985,9 @@ export interface paths {
                                 id: string;
                                 /** Format: uuid */
                                 intentId: string;
+                                batchId: string;
+                                /** @enum {string} */
+                                kind: "scope" | "decision";
                                 stage: string;
                                 question: string;
                                 context: string;
@@ -4985,6 +4999,7 @@ export interface paths {
                                     cost?: string;
                                     risk?: string;
                                     reversible?: boolean;
+                                    projectKeys?: string[];
                                 }[];
                                 recommendation: string | null;
                                 defaultOption: string;
@@ -5085,6 +5100,194 @@ export interface paths {
                     };
                 };
                 /** @description Escalation expired and applied its default */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/intents/{id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer every open question of a batch; the answers become accepted decisions */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        batchId: string;
+                        answers: {
+                            /** Format: uuid */
+                            escalationId: string;
+                            optionId?: string;
+                            customAnswer?: string;
+                            note?: string;
+                            /** @enum {boolean} */
+                            unsure?: true;
+                            projectKeys?: string[];
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Batch answered */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            batchId: string;
+                            answers: {
+                                escalation: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    intentId: string;
+                                    batchId: string;
+                                    /** @enum {string} */
+                                    kind: "scope" | "decision";
+                                    stage: string;
+                                    question: string;
+                                    context: string;
+                                    options: {
+                                        id: string;
+                                        label: string;
+                                        meaning?: string;
+                                        when?: string;
+                                        cost?: string;
+                                        risk?: string;
+                                        reversible?: boolean;
+                                        projectKeys?: string[];
+                                    }[];
+                                    recommendation: string | null;
+                                    defaultOption: string;
+                                    /** Format: date-time */
+                                    expiresAt: string | null;
+                                    /** @enum {string} */
+                                    status: "open" | "answered" | "expired" | "cancelled";
+                                    answerOption: string | null;
+                                    answerNote: string | null;
+                                    /** Format: uuid */
+                                    answeredBy: string | null;
+                                    /** Format: date-time */
+                                    answeredAt: string | null;
+                                    /** Format: uuid */
+                                    decisionId: string | null;
+                                };
+                                decision: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    /** Format: uuid */
+                                    workspaceId: string | null;
+                                    /** Format: uuid */
+                                    projectId: string | null;
+                                    projectKeys: string[];
+                                    /** Format: uuid */
+                                    intentId: string | null;
+                                    question: string;
+                                    answer: string;
+                                    rationale: string | null;
+                                    alternatives: string[];
+                                    /** @enum {string} */
+                                    status: "accepted" | "provisional" | "superseded";
+                                    /** Format: uuid */
+                                    supersedesId: string | null;
+                                    authorKind: string;
+                                    authorId: string;
+                                    evidence: string | null;
+                                    /** Format: date-time */
+                                    createdAt: string;
+                                };
+                            }[];
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description A question of the batch is already resolved */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The batch expired and applied its defaults */
                 410: {
                     headers: {
                         [name: string]: unknown;
@@ -10041,7 +10244,7 @@ export interface components {
         SseEvent: {
             id: string;
             /** @enum {string} */
-            type: "intent.updated" | "stage.updated" | "job.updated" | "escalation.created" | "escalation.answered" | "finding.created" | "runner.updated" | "memory.updated" | "notification.created" | "notification.read";
+            type: "intent.updated" | "stage.updated" | "job.updated" | "question.batch_created" | "question.batch_answered" | "finding.created" | "runner.updated" | "memory.updated" | "notification.created" | "notification.read";
             /** Format: uuid */
             projectId: string | null;
             /** Format: uuid */
@@ -10527,6 +10730,9 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 intentId: string;
+                batchId: string;
+                /** @enum {string} */
+                kind: "scope" | "decision";
                 stage: string;
                 question: string;
                 context: string;
@@ -10538,6 +10744,7 @@ export interface components {
                     cost?: string;
                     risk?: string;
                     reversible?: boolean;
+                    projectKeys?: string[];
                 }[];
                 recommendation: string | null;
                 defaultOption: string;
@@ -10598,6 +10805,9 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 intentId: string;
+                batchId: string;
+                /** @enum {string} */
+                kind: "scope" | "decision";
                 stage: string;
                 question: string;
                 context: string;
@@ -10609,6 +10819,7 @@ export interface components {
                     cost?: string;
                     risk?: string;
                     reversible?: boolean;
+                    projectKeys?: string[];
                 }[];
                 recommendation: string | null;
                 defaultOption: string;
@@ -10675,6 +10886,94 @@ export interface components {
             optionId?: string;
             customAnswer?: string;
             note?: string;
+        };
+        AnswerBatchInput: {
+            batchId: string;
+            answers: {
+                /** Format: uuid */
+                escalationId: string;
+                optionId?: string;
+                customAnswer?: string;
+                note?: string;
+                /** @enum {boolean} */
+                unsure?: true;
+                projectKeys?: string[];
+            }[];
+        };
+        BatchAnswerChoice: {
+            /** Format: uuid */
+            escalationId: string;
+            optionId?: string;
+            customAnswer?: string;
+            note?: string;
+            /** @enum {boolean} */
+            unsure?: true;
+            projectKeys?: string[];
+        };
+        IntentBatchAnswerResult: {
+            batchId: string;
+            answers: {
+                escalation: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    intentId: string;
+                    batchId: string;
+                    /** @enum {string} */
+                    kind: "scope" | "decision";
+                    stage: string;
+                    question: string;
+                    context: string;
+                    options: {
+                        id: string;
+                        label: string;
+                        meaning?: string;
+                        when?: string;
+                        cost?: string;
+                        risk?: string;
+                        reversible?: boolean;
+                        projectKeys?: string[];
+                    }[];
+                    recommendation: string | null;
+                    defaultOption: string;
+                    /** Format: date-time */
+                    expiresAt: string | null;
+                    /** @enum {string} */
+                    status: "open" | "answered" | "expired" | "cancelled";
+                    answerOption: string | null;
+                    answerNote: string | null;
+                    /** Format: uuid */
+                    answeredBy: string | null;
+                    /** Format: date-time */
+                    answeredAt: string | null;
+                    /** Format: uuid */
+                    decisionId: string | null;
+                };
+                decision: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    workspaceId: string | null;
+                    /** Format: uuid */
+                    projectId: string | null;
+                    projectKeys: string[];
+                    /** Format: uuid */
+                    intentId: string | null;
+                    question: string;
+                    answer: string;
+                    rationale: string | null;
+                    alternatives: string[];
+                    /** @enum {string} */
+                    status: "accepted" | "provisional" | "superseded";
+                    /** Format: uuid */
+                    supersedesId: string | null;
+                    authorKind: string;
+                    authorId: string;
+                    evidence: string | null;
+                    /** Format: date-time */
+                    createdAt: string;
+                };
+            }[];
         };
         ReworkIntentInput: {
             reason: string;
@@ -11089,6 +11388,9 @@ export interface components {
             id: string;
             /** Format: uuid */
             intentId: string;
+            batchId: string;
+            /** @enum {string} */
+            kind: "scope" | "decision";
             stage: string;
             question: string;
             context: string;
@@ -11100,6 +11402,7 @@ export interface components {
                 cost?: string;
                 risk?: string;
                 reversible?: boolean;
+                projectKeys?: string[];
             }[];
             recommendation: string | null;
             defaultOption: string;
@@ -11675,6 +11978,9 @@ export interface components {
             id: string;
             /** Format: uuid */
             intentId: string;
+            batchId: string;
+            /** @enum {string} */
+            kind: "scope" | "decision";
             stage: string;
             question: string;
             context: string;
@@ -11686,6 +11992,7 @@ export interface components {
                 cost?: string;
                 risk?: string;
                 reversible?: boolean;
+                projectKeys?: string[];
             }[];
             recommendation: string | null;
             defaultOption: string;
@@ -11720,6 +12027,9 @@ export interface components {
                     id: string;
                     /** Format: uuid */
                     intentId: string;
+                    batchId: string;
+                    /** @enum {string} */
+                    kind: "scope" | "decision";
                     stage: string;
                     question: string;
                     context: string;
@@ -11731,6 +12041,7 @@ export interface components {
                         cost?: string;
                         risk?: string;
                         reversible?: boolean;
+                        projectKeys?: string[];
                     }[];
                     recommendation: string | null;
                     defaultOption: string;

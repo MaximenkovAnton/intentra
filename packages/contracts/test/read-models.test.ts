@@ -132,6 +132,8 @@ const runnerSummary = {
 const escalation = {
   id: ESCALATION_ID,
   intentId: INTENT_ID,
+  batchId: ESCALATION_ID,
+  kind: 'decision',
   stage: 'intake',
   question: 'Which runtime?',
   context: 'No existing stack',

@@ -7,6 +7,7 @@ import type { RouteHandler } from "../test/apiMock"
 import {
   alphaContextProject,
   awaitingIntentSummary,
+  emptyEvidence,
   intentId,
   intentSummary,
   meContext,
@@ -369,11 +370,25 @@ describe("OverviewPage", () => {
 
   it("answers an escalation in place", async () => {
     let answerBody: unknown = null
+    const batchId = "00000000-0000-4000-8000-000000000000:1796947200000000000:1"
+    const batchEscalation = { ...todayEscalation, batchId, kind: "decision" as const }
     const mock = install({
-      "GET /api/today": () => jsonResponse({ ...quietToday, requiresYou: { escalations: [todayEscalation], awaitingAcceptance: [] } }),
-      [`POST /api/intents/${intentId}/answer`]: async (request) => {
+      "GET /api/today": () =>
+        jsonResponse({
+          ...quietToday,
+          requiresYou: { escalations: [batchEscalation], awaitingAcceptance: [] },
+        }),
+      [`POST /api/intents/${intentId}/answers`]: async (request) => {
         answerBody = await request.json()
-        return jsonResponse({ ...todayEscalation, status: "answered", answerOption: "postgres" })
+        return jsonResponse({
+          batchId,
+          answers: [
+            {
+              escalation: { ...batchEscalation, status: "answered", answerOption: "postgres" },
+              decision: { ...emptyEvidence.decisions[0], answer: "PostgreSQL" },
+            },
+          ],
+        })
       },
     })
     const user = userEvent.setup()
@@ -389,7 +404,10 @@ describe("OverviewPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Ответить" }))
 
     expect(await screen.findByText("Ответ отправлен · сборка продолжается")).toBeInTheDocument()
-    expect(answerBody).toEqual({ escalationId: todayEscalation.id, optionId: "postgres" })
+    expect(answerBody).toEqual({
+      batchId,
+      answers: [{ escalationId: todayEscalation.id, optionId: "postgres" }],
+    })
     await waitFor(() => {
       expect(calls(mock, "GET", "/api/today")).toHaveLength(2)
     })

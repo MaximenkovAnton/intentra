@@ -26,7 +26,12 @@ test("Anton answers the escalation on a phone and accepts the same intent on a d
   await expect(page.getByRole("heading", { name: intent.title })).toBeVisible()
   await expect(page.getByText(escalation.question)).toBeVisible()
   await answerEscalation(page, escalation.question)
-  await expect.poll(() => state.answerBody).toEqual({ escalationId: escalation.id, optionId: "sqlite" })
+  await expect
+    .poll(() => state.answerBody)
+    .toEqual({
+      batchId: escalation.id,
+      answers: [{ escalationId: escalation.id, optionId: "sqlite" }],
+    })
   await expect(page.getByRole("dialog")).toBeHidden()
 
   await page.setViewportSize({ width: 1200, height: 900 })

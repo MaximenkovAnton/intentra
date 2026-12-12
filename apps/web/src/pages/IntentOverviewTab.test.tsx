@@ -34,6 +34,9 @@ const routes = (overrides: Record<string, RouteHandler> = {}) => ({
   ...overrides,
 })
 
+const batchId = "00000000-0000-4000-8000-000000000000:1796947200000000000:1"
+const batchEscalation = { ...escalation, batchId, kind: "decision" as const }
+
 describe("IntentOverviewTab", () => {
   it("renders the delivery rail from the catalog", async () => {
     await i18n.changeLanguage("ru")
@@ -121,11 +124,18 @@ describe("IntentOverviewTab", () => {
     let answerBody: unknown = null
     installApiMock(
       routes({
-        [`POST /api/intents/${intentId}/answer`]: async (request: Request) => {
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({ ...intentDetail, openEscalations: [batchEscalation] }),
+        [`POST /api/intents/${intentId}/answers`]: async (request: Request) => {
           answerBody = await request.json()
           return jsonResponse({
-            escalation: { ...escalation, status: "answered", answerOption: "sqlite" },
-            decision: { ...emptyEvidence.decisions[0], answer: "SQLite" },
+            batchId,
+            answers: [
+              {
+                escalation: { ...batchEscalation, status: "answered", answerOption: "sqlite" },
+                decision: { ...emptyEvidence.decisions[0], answer: "SQLite" },
+              },
+            ],
           })
         },
       }),
@@ -143,7 +153,7 @@ describe("IntentOverviewTab", () => {
     await userEventApi.click(within(dialog).getByRole("button", { name: "Ответить" }))
 
     await waitFor(() => {
-      expect(answerBody).toEqual({ escalationId, optionId: "sqlite" })
+      expect(answerBody).toEqual({ batchId, answers: [{ escalationId, optionId: "sqlite" }] })
     })
   })
 
@@ -152,11 +162,18 @@ describe("IntentOverviewTab", () => {
     let answerBody: unknown = null
     installApiMock(
       routes({
-        [`POST /api/intents/${intentId}/answer`]: async (request: Request) => {
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({ ...intentDetail, openEscalations: [batchEscalation] }),
+        [`POST /api/intents/${intentId}/answers`]: async (request: Request) => {
           answerBody = await request.json()
           return jsonResponse({
-            escalation: { ...escalation, status: "answered", answerOption: "custom" },
-            decision: { ...emptyEvidence.decisions[0], answer: "SQLite с WAL" },
+            batchId,
+            answers: [
+              {
+                escalation: { ...batchEscalation, status: "answered", answerOption: "custom" },
+                decision: { ...emptyEvidence.decisions[0], answer: "SQLite с WAL" },
+              },
+            ],
           })
         },
       }),
@@ -175,7 +192,10 @@ describe("IntentOverviewTab", () => {
     await userEventApi.click(within(dialog).getByRole("button", { name: "Ответить" }))
 
     await waitFor(() => {
-      expect(answerBody).toEqual({ escalationId, customAnswer: "SQLite с WAL" })
+      expect(answerBody).toEqual({
+        batchId,
+        answers: [{ escalationId, customAnswer: "SQLite с WAL" }],
+      })
     })
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull()

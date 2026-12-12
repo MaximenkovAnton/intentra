@@ -1986,7 +1986,7 @@ describe.skipIf(!hasDatabase)('intent scope migration', () => {
         { conname: 'intents_project_id_projects_id_fk', confdeltype: 'c' },
       ]);
 
-      // Leave the shared test database at 0016 for the rest of the suite.
+      // Leave the shared test database fully migrated for the rest of the suite.
       await applyIntentScope(db, pool);
       expect(await tableExists(pool, 'intent_projects')).toBe(true);
       const restored = await pool.query<{ project_id: string | null; workspace_id: string | null }>(
@@ -1995,6 +1995,194 @@ describe.skipIf(!hasDatabase)('intent scope migration', () => {
       );
       expect(restored.rows[0]?.project_id).toBe(projectId);
       expect(restored.rows[0]?.workspace_id).toBe(workspaceId);
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+const batchedQuestionsTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0017_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0017_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const batchedQuestionsUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${batchedQuestionsTag()}.sql`), 'utf8');
+
+const batchedQuestionsDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0017_batched_questions_down.sql'), 'utf8');
+
+const batchedQuestionsJournalEntry = (): JournalEntry => {
+  const entry = journalEntries().find((candidate) => candidate.tag === '0017_batched_questions');
+  if (entry === undefined) throw new Error('the journal has no 0017_batched_questions entry');
+  return entry;
+};
+
+const reachPre0017 = async (pool: MigrationPool): Promise<void> => {
+  if (!(await columnExists(pool, 'escalations', 'batch_id'))) return;
+  for (const statement of downStatements(batchedQuestionsDownSql())) await pool.query(statement);
+};
+
+const applyBatchedQuestions = async (
+  db: Parameters<typeof runMigrations>[0],
+  pool: MigrationPool,
+): Promise<void> => {
+  await pool.query('delete from drizzle.__drizzle_migrations where created_at >= $1', [
+    batchedQuestionsJournalEntry().when,
+  ]);
+  await runMigrations(db);
+};
+
+const seedBatchedIntent = async (
+  pool: MigrationPool,
+  label: string,
+): Promise<{ readonly intentId: string }> => {
+  const owner = await seedMigrationUser(pool, label);
+  const workspaceId = await defaultWorkspaceId(pool);
+  const projectId = await firstId(
+    pool,
+    `insert into projects (key, name, created_by, workspace_id) values ($1, $2, $3, $4) returning id`,
+    [`${label}-${randomUUID().slice(0, 8)}`, 'Batched project', owner.id, workspaceId],
+  );
+  const intentId = await firstId(
+    pool,
+    `insert into intents (workspace_id, project_id, title, statement, created_by) values ($1, $2, $3, $4, $5) returning id`,
+    [workspaceId, projectId, 'Batched questions', 'A row written by the previous API', owner.id],
+  );
+  return { intentId };
+};
+
+describe.skipIf(!hasDatabase)('batched questions migration', () => {
+  it('applies the batched questions migration 0017', async () => {
+    const upSql = batchedQuestionsUpSql();
+    const up = upStatements(upSql);
+    const entry = batchedQuestionsJournalEntry();
+
+    expect(batchedQuestionsTag()).toBe('0017_batched_questions');
+    expect(up[0]).toBe("SET lock_timeout = '10s';");
+    expect(upSql).toContain('ADD COLUMN IF NOT EXISTS "batch_id" text');
+    expect(upSql).toContain('ADD COLUMN IF NOT EXISTS "kind" text');
+    expect(upSql).toContain('ADD COLUMN IF NOT EXISTS "position" integer DEFAULT 0 NOT NULL');
+    expect(upSql).toContain('UPDATE "escalations" SET "batch_id" = "id"::text WHERE "batch_id" IS NULL');
+    expect(upSql).toContain(`UPDATE "escalations" SET "kind" = 'decision' WHERE "kind" IS NULL`);
+    expect(upSql).toContain('CREATE INDEX IF NOT EXISTS "escalations_intent_batch_idx"');
+    expect(up.at(-1)).toBe('ANALYZE "escalations";');
+    expect(upSql).not.toContain('CREATE INDEX CONCURRENTLY');
+    expect(entry.idx).toBe(17);
+    const entries = journalEntries();
+    const previous = entries[entries.findIndex((candidate) => candidate.idx === entry.idx) - 1];
+    expect(previous).toBeDefined();
+    expect(entry.when).toBeGreaterThan(previous?.when ?? 0);
+    expect(entry.when).toBeLessThanOrEqual(Date.now());
+    expect(existsSync(join(drizzleDir, 'meta', '0017_snapshot.json'))).toBe(true);
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await reachPre0017(pool);
+      expect(await columnExists(pool, 'escalations', 'batch_id')).toBe(false);
+      expect(await columnExists(pool, 'escalations', 'kind')).toBe(false);
+      expect(await columnExists(pool, 'escalations', 'position')).toBe(false);
+      const { intentId } = await seedBatchedIntent(pool, 'batched-owner');
+      const escalationId = await firstId(
+        pool,
+        `insert into escalations (intent_id, stage, question, context, default_option) values ($1, $2, $3, $4, $5) returning id`,
+        [intentId, 'intake', 'Which store backs the queue?', 'A pre-0017 row', 'a'],
+      );
+
+      await applyBatchedQuestions(db, pool);
+      const recorded = await pool.query<{ hash: string }>(
+        `select hash from drizzle.__drizzle_migrations where created_at = $1`,
+        [entry.when],
+      );
+      expect(recorded.rows).toHaveLength(1);
+      expect(recorded.rows[0]?.hash).toBe(createHash('sha256').update(upSql).digest('hex'));
+
+      expect(await columnOf(pool, 'escalations', 'batch_id')).toMatchObject({
+        udt_name: 'text',
+        is_nullable: 'YES',
+      });
+      expect(await columnOf(pool, 'escalations', 'kind')).toMatchObject({
+        udt_name: 'text',
+        is_nullable: 'YES',
+      });
+      expect(await columnOf(pool, 'escalations', 'position')).toMatchObject({
+        udt_name: 'int4',
+        is_nullable: 'NO',
+        column_default: '0',
+      });
+      const backfilled = await pool.query<{
+        batch_id: string | null;
+        kind: string | null;
+        position: number;
+      }>(`select batch_id, kind, position::int as position from escalations where id = $1`, [
+        escalationId,
+      ]);
+      expect(backfilled.rows[0]).toEqual({
+        batch_id: escalationId,
+        kind: 'decision',
+        position: 0,
+      });
+      expect(
+        (await indexDefs(pool, ['escalations_intent_batch_idx'])).get(
+          'escalations_intent_batch_idx',
+        ),
+      ).toContain('(intent_id, batch_id)');
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('rehearses the 0017 rollback on a one-question batch', async () => {
+    const downSql = batchedQuestionsDownSql();
+    const down = downStatements(downSql);
+    expect(down[0]).toBe("SET lock_timeout = '10s';");
+    expect(downSql).toContain('DROP INDEX IF EXISTS "escalations_intent_batch_idx"');
+    expect(downSql).toContain('DROP COLUMN IF EXISTS "position"');
+    expect(downSql).toContain('DROP COLUMN IF EXISTS "kind"');
+    expect(downSql).toContain('DROP COLUMN IF EXISTS "batch_id"');
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      if (!(await columnExists(pool, 'escalations', 'batch_id'))) {
+        await applyBatchedQuestions(db, pool);
+      }
+      const { intentId } = await seedBatchedIntent(pool, 'batched-rollback-owner');
+      const escalationId = randomUUID();
+      await pool.query(
+        `insert into escalations (id, intent_id, batch_id, kind, position, stage, question, context, default_option) values ($1, $2, $3, 'decision', 0, 'intake', $4, $5, 'a')`,
+        [escalationId, intentId, escalationId, 'Rollback question', 'A one-question batch'],
+      );
+
+      for (const statement of down) await pool.query(statement);
+
+      expect(await columnExists(pool, 'escalations', 'batch_id')).toBe(false);
+      expect(await columnExists(pool, 'escalations', 'kind')).toBe(false);
+      expect(await columnExists(pool, 'escalations', 'position')).toBe(false);
+      expect(await indexState(pool, 'escalations_intent_batch_idx')).toBeNull();
+      const survivor = await pool.query<{ question: string; status: string }>(
+        `select question, status from escalations where id = $1`,
+        [escalationId],
+      );
+      expect(survivor.rows[0]).toEqual({ question: 'Rollback question', status: 'open' });
+
+      await applyBatchedQuestions(db, pool);
+      expect(await columnExists(pool, 'escalations', 'batch_id')).toBe(true);
+      const restored = await pool.query<{
+        batch_id: string | null;
+        kind: string | null;
+        position: number;
+      }>(`select batch_id, kind, position::int as position from escalations where id = $1`, [
+        escalationId,
+      ]);
+      expect(restored.rows[0]).toEqual({
+        batch_id: escalationId,
+        kind: 'decision',
+        position: 0,
+      });
     } finally {
       await pool.end();
     }

@@ -3,6 +3,7 @@ import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 import { DecisionSchema } from './decision.js';
 import {
   AnswerChoiceSchema,
+  BatchIdSchema,
   EscalationSchema,
   exactlyOneAnswer,
 } from './escalation.js';
@@ -113,6 +114,44 @@ export const AnswerIntentInputSchema = z
     path: ['optionId'],
   });
 export type AnswerIntentInput = z.infer<typeof AnswerIntentInputSchema>;
+
+export const BatchAnswerChoiceSchema = z
+  .object({
+    escalationId: IdSchema,
+    optionId: z.string().min(1).max(200).optional(),
+    customAnswer: z.string().trim().min(1).max(2000).optional(),
+    note: z.string().max(2000).optional(),
+    unsure: z.literal(true).optional(),
+    projectKeys: z.array(ProjectKeySchema).max(100).optional(),
+  })
+  .refine(
+    (value) =>
+      [value.optionId, value.customAnswer, value.unsure, value.projectKeys].filter(
+        (item) => item !== undefined,
+      ).length === 1,
+    {
+      message: 'Exactly one of optionId, customAnswer, unsure or projectKeys is required',
+      path: ['optionId'],
+    },
+  );
+export type BatchAnswerChoice = z.infer<typeof BatchAnswerChoiceSchema>;
+
+export const AnswerBatchInputSchema = z.object({
+  batchId: BatchIdSchema,
+  answers: z.array(BatchAnswerChoiceSchema).min(1),
+});
+export type AnswerBatchInput = z.infer<typeof AnswerBatchInputSchema>;
+
+export const IntentBatchAnswerResultSchema = z.object({
+  batchId: BatchIdSchema,
+  answers: z.array(
+    z.object({
+      escalation: EscalationSchema,
+      decision: DecisionSchema,
+    }),
+  ),
+});
+export type IntentBatchAnswerResult = z.infer<typeof IntentBatchAnswerResultSchema>;
 
 export const ReworkIntentInputSchema = z.object({
   reason: z.string().min(1).max(2000),

@@ -1453,8 +1453,8 @@
               "intent.updated",
               "stage.updated",
               "job.updated",
-              "escalation.created",
-              "escalation.answered",
+              "question.batch_created",
+              "question.batch_answered",
               "finding.created",
               "runner.updated",
               "memory.updated",
@@ -3502,6 +3502,18 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "batchId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "scope",
+                    "decision"
+                  ]
+                },
                 "stage": {
                   "type": "string"
                 },
@@ -3542,6 +3554,14 @@
                       },
                       "reversible": {
                         "type": "boolean"
+                      },
+                      "projectKeys": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                        },
+                        "maxItems": 100
                       }
                     },
                     "required": [
@@ -3615,6 +3635,8 @@
               "required": [
                 "id",
                 "intentId",
+                "batchId",
+                "kind",
                 "stage",
                 "question",
                 "context",
@@ -3847,6 +3869,18 @@
                 "type": "string",
                 "format": "uuid"
               },
+              "batchId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "scope",
+                  "decision"
+                ]
+              },
               "stage": {
                 "type": "string"
               },
@@ -3887,6 +3921,14 @@
                     },
                     "reversible": {
                       "type": "boolean"
+                    },
+                    "projectKeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "maxItems": 100
                     }
                   },
                   "required": [
@@ -3960,6 +4002,8 @@
             "required": [
               "id",
               "intentId",
+              "batchId",
+              "kind",
               "stage",
               "question",
               "context",
@@ -4182,6 +4226,394 @@
         },
         "required": [
           "escalationId"
+        ]
+      },
+      "AnswerBatchInput": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "escalationId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "optionId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "customAnswer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "unsure": {
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ]
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  },
+                  "maxItems": 100
+                }
+              },
+              "required": [
+                "escalationId"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "batchId",
+          "answers"
+        ]
+      },
+      "BatchAnswerChoice": {
+        "type": "object",
+        "properties": {
+          "escalationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "optionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "customAnswer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "unsure": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "projectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "escalationId"
+        ]
+      },
+      "IntentBatchAnswerResult": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "escalation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "intentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "batchId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "scope",
+                        "decision"
+                      ]
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "context": {
+                      "type": "string"
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "meaning": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "when": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "cost": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "risk": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "reversible": {
+                            "type": "boolean"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            },
+                            "maxItems": 100
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      },
+                      "minItems": 2,
+                      "maxItems": 4
+                    },
+                    "recommendation": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "defaultOption": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "expiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "answered",
+                        "expired",
+                        "cancelled"
+                      ]
+                    },
+                    "answerOption": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "answerNote": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "answeredBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "answeredAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "decisionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "intentId",
+                    "batchId",
+                    "kind",
+                    "stage",
+                    "question",
+                    "context",
+                    "options",
+                    "recommendation",
+                    "defaultOption",
+                    "expiresAt",
+                    "status",
+                    "answerOption",
+                    "answerNote",
+                    "answeredBy",
+                    "answeredAt",
+                    "decisionId"
+                  ]
+                },
+                "decision": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "workspaceId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "projectKeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      }
+                    },
+                    "intentId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "type": "string"
+                    },
+                    "rationale": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "alternatives": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "accepted",
+                        "provisional",
+                        "superseded"
+                      ]
+                    },
+                    "supersedesId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "authorKind": {
+                      "type": "string"
+                    },
+                    "authorId": {
+                      "type": "string"
+                    },
+                    "evidence": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "workspaceId",
+                    "projectId",
+                    "projectKeys",
+                    "intentId",
+                    "question",
+                    "answer",
+                    "rationale",
+                    "alternatives",
+                    "status",
+                    "supersedesId",
+                    "authorKind",
+                    "authorId",
+                    "evidence",
+                    "createdAt"
+                  ]
+                }
+              },
+              "required": [
+                "escalation",
+                "decision"
+              ]
+            }
+          }
+        },
+        "required": [
+          "batchId",
+          "answers"
         ]
       },
       "ReworkIntentInput": {
@@ -5977,6 +6409,18 @@
             "type": "string",
             "format": "uuid"
           },
+          "batchId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "scope",
+              "decision"
+            ]
+          },
           "stage": {
             "type": "string"
           },
@@ -6017,6 +6461,14 @@
                 },
                 "reversible": {
                   "type": "boolean"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  },
+                  "maxItems": 100
                 }
               },
               "required": [
@@ -6090,6 +6542,8 @@
         "required": [
           "id",
           "intentId",
+          "batchId",
+          "kind",
           "stage",
           "question",
           "context",
@@ -8709,6 +9163,18 @@
             "type": "string",
             "format": "uuid"
           },
+          "batchId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "scope",
+              "decision"
+            ]
+          },
           "stage": {
             "type": "string"
           },
@@ -8749,6 +9215,14 @@
                 },
                 "reversible": {
                   "type": "boolean"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  },
+                  "maxItems": 100
                 }
               },
               "required": [
@@ -8825,6 +9299,8 @@
         "required": [
           "id",
           "intentId",
+          "batchId",
+          "kind",
           "stage",
           "question",
           "context",
@@ -8905,6 +9381,18 @@
                       "type": "string",
                       "format": "uuid"
                     },
+                    "batchId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "scope",
+                        "decision"
+                      ]
+                    },
                     "stage": {
                       "type": "string"
                     },
@@ -8945,6 +9433,14 @@
                           },
                           "reversible": {
                             "type": "boolean"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            },
+                            "maxItems": 100
                           }
                         },
                         "required": [
@@ -9021,6 +9517,8 @@
                   "required": [
                     "id",
                     "intentId",
+                    "batchId",
+                    "kind",
                     "stage",
                     "question",
                     "context",
@@ -15916,6 +16414,18 @@
                                 "type": "string",
                                 "format": "uuid"
                               },
+                              "batchId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "scope",
+                                  "decision"
+                                ]
+                              },
                               "stage": {
                                 "type": "string"
                               },
@@ -15956,6 +16466,14 @@
                                     },
                                     "reversible": {
                                       "type": "boolean"
+                                    },
+                                    "projectKeys": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                      },
+                                      "maxItems": 100
                                     }
                                   },
                                   "required": [
@@ -16032,6 +16550,8 @@
                             "required": [
                               "id",
                               "intentId",
+                              "batchId",
+                              "kind",
                               "stage",
                               "question",
                               "context",
@@ -23140,6 +23660,18 @@
                             "type": "string",
                             "format": "uuid"
                           },
+                          "batchId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "scope",
+                              "decision"
+                            ]
+                          },
                           "stage": {
                             "type": "string"
                           },
@@ -23180,6 +23712,14 @@
                                 },
                                 "reversible": {
                                   "type": "boolean"
+                                },
+                                "projectKeys": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                  },
+                                  "maxItems": 100
                                 }
                               },
                               "required": [
@@ -23253,6 +23793,8 @@
                         "required": [
                           "id",
                           "intentId",
+                          "batchId",
+                          "kind",
                           "stage",
                           "question",
                           "context",
@@ -24647,6 +25189,7 @@
             "bearerSession": []
           }
         ],
+        "deprecated": true,
         "summary": "Answer an escalation; the answer becomes an accepted decision",
         "parameters": [
           {
@@ -24709,6 +25252,18 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "batchId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "scope",
+                            "decision"
+                          ]
+                        },
                         "stage": {
                           "type": "string"
                         },
@@ -24749,6 +25304,14 @@
                               },
                               "reversible": {
                                 "type": "boolean"
+                              },
+                              "projectKeys": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                },
+                                "maxItems": 100
                               }
                             },
                             "required": [
@@ -24822,6 +25385,8 @@
                       "required": [
                         "id",
                         "intentId",
+                        "batchId",
+                        "kind",
                         "stage",
                         "question",
                         "context",
@@ -25095,6 +25660,576 @@
           },
           "410": {
             "description": "Escalation expired and applied its default",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intents/{id}/answers": {
+      "post": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Answer every open question of a batch; the answers become accepted decisions",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "batchId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "answers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "escalationId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "optionId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "customAnswer": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        "note": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "unsure": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "projectKeys": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "maxItems": 100
+                        }
+                      },
+                      "required": [
+                        "escalationId"
+                      ]
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "batchId",
+                  "answers"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "batchId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "escalation": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "intentId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "batchId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "scope",
+                                  "decision"
+                                ]
+                              },
+                              "stage": {
+                                "type": "string"
+                              },
+                              "question": {
+                                "type": "string"
+                              },
+                              "context": {
+                                "type": "string"
+                              },
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "meaning": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "when": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "cost": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "risk": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "reversible": {
+                                      "type": "boolean"
+                                    },
+                                    "projectKeys": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                      },
+                                      "maxItems": 100
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "label"
+                                  ]
+                                },
+                                "minItems": 2,
+                                "maxItems": 4
+                              },
+                              "recommendation": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "defaultOption": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "expiresAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "answered",
+                                  "expired",
+                                  "cancelled"
+                                ]
+                              },
+                              "answerOption": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "answerNote": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "answeredBy": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "uuid"
+                              },
+                              "answeredAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "decisionId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "uuid"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "intentId",
+                              "batchId",
+                              "kind",
+                              "stage",
+                              "question",
+                              "context",
+                              "options",
+                              "recommendation",
+                              "defaultOption",
+                              "expiresAt",
+                              "status",
+                              "answerOption",
+                              "answerNote",
+                              "answeredBy",
+                              "answeredAt",
+                              "decisionId"
+                            ]
+                          },
+                          "decision": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "workspaceId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "uuid"
+                              },
+                              "projectId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "uuid"
+                              },
+                              "projectKeys": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                }
+                              },
+                              "intentId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "uuid"
+                              },
+                              "question": {
+                                "type": "string"
+                              },
+                              "answer": {
+                                "type": "string"
+                              },
+                              "rationale": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "alternatives": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "accepted",
+                                  "provisional",
+                                  "superseded"
+                                ]
+                              },
+                              "supersedesId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "uuid"
+                              },
+                              "authorKind": {
+                                "type": "string"
+                              },
+                              "authorId": {
+                                "type": "string"
+                              },
+                              "evidence": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "workspaceId",
+                              "projectId",
+                              "projectKeys",
+                              "intentId",
+                              "question",
+                              "answer",
+                              "rationale",
+                              "alternatives",
+                              "status",
+                              "supersedesId",
+                              "authorKind",
+                              "authorId",
+                              "evidence",
+                              "createdAt"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "escalation",
+                          "decision"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "batchId",
+                    "answers"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A question of the batch is already resolved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The batch expired and applied its defaults",
             "content": {
               "application/json": {
                 "schema": {

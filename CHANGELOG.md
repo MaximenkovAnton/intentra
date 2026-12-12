@@ -31,6 +31,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the mark when the key returns, deletes the row on lost access and writes no binding at
   registration. The dispatcher reads the active bindings at offer time, so a demoted owner stops
   receiving offers at once.
+- Batched questions and the runner protocol: one intake round asks every material question in one
+  `user-question/ask` call with the scope question first, and migration 0017 stores the batch on
+  `escalations` (nullable `batch_id` and `kind`, `position`, one-question backfill).
+  `POST /api/intents/{id}/answers` stores one decision per question, writes the scope
+  `projectKeys` in the same transaction and rejects a partial batch; the kept
+  `POST /api/intents/{id}/answer` answers one open row and stays `deprecated`. The wire carries
+  `batchId`/`questions`/`answers` at `PROTOCOL_VERSION = 1`, a released runner's single-question
+  path keeps working, the DSH host keys pending by `batchId`, and SSE publishes
+  `question.batch_created`/`question.batch_answered`. Decisions:
+  [2026-12-11-batched-questions-and-runner-protocol.md](docs/adr/2026-12-11-batched-questions-and-runner-protocol.md).
 
 ### Changed
 

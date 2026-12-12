@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import {
+  AnswerBatchInputSchema,
   AnswerIntentInputSchema,
   ApiErrorSchema,
   CreateIntentInputSchema,
@@ -10,6 +11,7 @@ import {
   EvidenceSchema,
   FindingListSchema,
   IntentAnswerResultSchema,
+  IntentBatchAnswerResultSchema,
   IntentCardSchema,
   IntentDetailSchema,
   IntentListSchema,
@@ -63,12 +65,10 @@ import {
 import {
   INTENT_CARD_ARTIFACT,
   createIntent,
-  expireDueEscalations,
   loadSpecBundle,
   postMessage,
   readPlan,
   setIntentPriority,
-  type Actor,
   type IntentDeps,
 } from '../intents/service.js';
 
@@ -78,7 +78,6 @@ const ListQuery = z.object({
   cursor: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(50),
 });
-const SYSTEM_ACTOR: Actor = { kind: 'system', id: 'system:expiry' };
 
 export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
@@ -87,6 +86,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     events: deps.events,
     memory: deps.memory,
     now: deps.now,
+    logger: deps.logger,
     channels: deps.channels,
   };
   const intentDto = async (intent: IntentRow) =>
@@ -241,13 +241,18 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     },
     async (request) => {
       const intent = currentIntent(request);
-      await expireDueEscalations(intentDeps, SYSTEM_ACTOR, intent);
+      await app.orchestrator.expireDue(intent);
       const [open, meta, participants] = await Promise.all([
         deps.db
           .select()
           .from(escalations)
           .where(and(eq(escalations.intentId, intent.id), eq(escalations.status, 'open')))
-          .orderBy(desc(escalations.createdAt)),
+          .orderBy(
+            sql`case when ${escalations.kind} = 'scope' then 0 else 1 end`,
+            asc(escalations.position),
+            asc(escalations.createdAt),
+            asc(escalations.id),
+          ),
         readArtifactMeta(deps.db, intent.id, INTENT_CARD_ARTIFACT),
         intentParticipants(deps.db, intent),
       ]);
@@ -341,7 +346,37 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
+      await app.orchestrator.expireDue(intent);
       return app.orchestrator.answerEscalation(
+        { kind: 'user', id: user.id },
+        intent,
+        request.body,
+      );
+    },
+  );
+
+  typed.post(
+    '/api/intents/:id/answers',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('editor')],
+      schema: {
+        params: IntentParams,
+        body: AnswerBatchInputSchema,
+        response: {
+          200: IntentBatchAnswerResultSchema,
+          400: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+          410: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      await app.orchestrator.expireDue(intent);
+      return app.orchestrator.answerQuestionBatch(
         { kind: 'user', id: user.id },
         intent,
         request.body,

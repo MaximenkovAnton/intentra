@@ -1,11 +1,17 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './common.js';
+import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 
 export const EscalationStatusSchema = z.enum(['open', 'answered', 'expired', 'cancelled']);
 export type EscalationStatus = z.infer<typeof EscalationStatusSchema>;
 
 export const EscalationTriggerSchema = z.enum(['E1', 'E2', 'E3', 'E4', 'E5']);
 export type EscalationTrigger = z.infer<typeof EscalationTriggerSchema>;
+
+export const BatchIdSchema = z.string().min(1).max(200);
+export type BatchId = z.infer<typeof BatchIdSchema>;
+
+export const QuestionKindSchema = z.enum(['scope', 'decision']);
+export type QuestionKind = z.infer<typeof QuestionKindSchema>;
 
 export const EscalationOptionSchema = z.object({
   id: z.string().min(1),
@@ -15,12 +21,15 @@ export const EscalationOptionSchema = z.object({
   cost: z.string().min(1).optional(),
   risk: z.string().min(1).optional(),
   reversible: z.boolean().optional(),
+  projectKeys: z.array(ProjectKeySchema).max(100).optional(),
 });
 export type EscalationOption = z.infer<typeof EscalationOptionSchema>;
 
 export const EscalationSchema = z.object({
   id: IdSchema,
   intentId: IdSchema,
+  batchId: BatchIdSchema,
+  kind: QuestionKindSchema,
   stage: z.string(),
   question: z.string(),
   context: z.string(),
@@ -45,8 +54,21 @@ export const CreateEscalationInputSchema = z.object({
   options: z.array(EscalationOptionSchema).min(2).max(4),
   recommendation: z.string().min(1).max(2000).optional(),
   defaultOption: z.string().min(1),
+  kind: QuestionKindSchema.optional(),
 });
 export type CreateEscalationInput = z.infer<typeof CreateEscalationInputSchema>;
+
+export const BatchQuestionSchema = CreateEscalationInputSchema.extend({
+  id: z.string().min(1).max(200),
+  kind: QuestionKindSchema,
+});
+export type BatchQuestion = z.infer<typeof BatchQuestionSchema>;
+
+export const QuestionBatchSchema = z.object({
+  batchId: BatchIdSchema,
+  questions: z.array(BatchQuestionSchema).min(1),
+});
+export type QuestionBatch = z.infer<typeof QuestionBatchSchema>;
 
 export const AnswerChoiceSchema = z.object({
   optionId: z.string().min(1).optional(),

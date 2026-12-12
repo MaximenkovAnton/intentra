@@ -162,4 +162,24 @@ describe('module boundaries', () => {
 
     expect(offenders).toEqual(['apps/api/src/orchestrator/bindings.ts']);
   });
+
+  it('writes escalations only through the intent service', async () => {
+    const sources = await readSources(API_SRC);
+    expect(sources.length).toBeGreaterThan(20);
+
+    const write = /\.(insert|update|delete)\(\s*escalations\b/;
+    const normalized = sources.map((source) => ({
+      path: source.path,
+      text: source.text.replace(/\s+/g, ' '),
+    }));
+    const offenders = normalized
+      .filter((source) => write.test(source.text) && source.path !== 'apps/api/src/intents/service.ts')
+      .map((source) => source.path);
+
+    expect(offenders).toEqual([]);
+    const serviceWrites = normalized.filter(
+      (source) => source.path === 'apps/api/src/intents/service.ts' && write.test(source.text),
+    );
+    expect(serviceWrites).toHaveLength(1);
+  });
 });

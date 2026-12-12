@@ -679,6 +679,60 @@ describe("repository documentation", () => {
     expect(existsSync(join(repoRoot, "docs/adr/2026-12-09-workspace-membership.md"))).toBe(true)
   })
 
+  it("documents the batched questions and the runner protocol", () => {
+    const adrPath = "docs/adr/2026-12-11-batched-questions-and-runner-protocol.md"
+    const adr = readDoc(adrPath)
+    const index = readDoc("docs/capabilities/index.md")
+    const changelog = readDoc("CHANGELOG.md")
+
+    expect(existsSync(join(repoRoot, adrPath)), `${adrPath} must exist`).toBe(true)
+    expect(adr).toContain("# 2026-12-11: Batched questions and the runner protocol")
+    for (const literal of [
+      "Accepted",
+      "batchId",
+      "/api/intents/{id}/answers",
+      "0017",
+      "question.batch_created",
+      "question.batch_answered",
+      "job.question",
+      "job-answer-batch.json",
+      "## Rollback",
+    ]) {
+      expect(adr, `the batched questions ADR must record ${literal}`).toContain(literal)
+    }
+
+    const rowOf = (prefix: string): string => {
+      const row = index.split(/\r?\n/).find((line) => line.startsWith(prefix))
+      expect(row, `the ${prefix} row is missing`).toBeDefined()
+      return row ?? ""
+    }
+
+    const grill = rowOf("| Intent grill:")
+    for (const literal of [
+      "asks every material question in one `user-question/ask` call with the scope question first",
+      "one `batchId` groups the questions",
+      "rejects a partial batch",
+      "`question.batch_created`/`question.batch_answered`",
+      "`apps/api/test/answers-batch.test.ts`",
+      "../adr/2026-12-11-batched-questions-and-runner-protocol.md",
+    ]) {
+      expect(grill, `the Intent grill row must record ${literal}`).toContain(literal)
+    }
+
+    const scope = rowOf("| Intent scope:")
+    for (const literal of [
+      "the typed `projectKeys` answer is written through `POST /api/intents/{id}/answers` in the same transaction as the decisions",
+      "`no projects`",
+      "`apps/api/test/answers-batch.test.ts`",
+    ]) {
+      expect(scope, `the Intent scope row must record ${literal}`).toContain(literal)
+    }
+
+    expect(changelog).toContain("[Unreleased]")
+    expect(changelog).toContain("0017")
+    expect(changelog).toContain(adrPath)
+  })
+
   it("keeps the relative links of the documented files intact", () => {
     const docs = [
       "docs/adr/2026-11-29-intentra-administrator-and-agent-team.md",

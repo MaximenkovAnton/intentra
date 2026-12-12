@@ -59,6 +59,8 @@ export const intent = {
 export const escalation = {
   id: escalationId,
   intentId,
+  batchId: escalationId,
+  kind: "decision",
   stage: "intake",
   question: "Какую базу использовать?",
   context: "Проект новый, данных нет.",
@@ -742,36 +744,42 @@ export const installPulseApi = async (
       nextCursor: null,
     })
   })
-  await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/answers$/, (route) => {
     const body = route.request().postDataJSON() as {
-      optionId?: string
-      customAnswer?: string
+      batchId?: string
+      answers?: { escalationId?: string; optionId?: string; customAnswer?: string }[]
     }
     state.answerBody = body
     state.intentStatus = "awaiting_acceptance"
-    const custom = body.customAnswer ?? null
-    const option = escalation.options.find((entry) => entry.id === body.optionId)
+    const answer = body.answers?.[0]
+    const custom = answer?.customAnswer ?? null
+    const option = escalation.options.find((entry) => entry.id === answer?.optionId)
     return json(route, {
-      escalation: {
-        ...escalation,
-        status: "answered",
-        answerOption: custom === null ? (body.optionId ?? null) : "custom",
-      },
-      decision: {
-        id: "00000000-0000-4000-8000-000000000005",
-        projectId,
-        intentId,
-        question: escalation.question,
-        answer: custom ?? option?.label ?? "",
-        rationale: null,
-        alternatives: ["PostgreSQL"],
-        status: "accepted",
-        supersedesId: null,
-        authorKind: "user",
-        authorId: userId,
-        evidence: null,
-        createdAt: "2026-01-01T00:00:00.000Z",
-      },
+      batchId: body.batchId,
+      answers: [
+        {
+          escalation: {
+            ...escalation,
+            status: "answered",
+            answerOption: custom === null ? (answer?.optionId ?? null) : "custom",
+          },
+          decision: {
+            id: "00000000-0000-4000-8000-000000000005",
+            projectId,
+            intentId,
+            question: escalation.question,
+            answer: custom ?? option?.label ?? "",
+            rationale: null,
+            alternatives: ["PostgreSQL"],
+            status: "accepted",
+            supersedesId: null,
+            authorKind: "user",
+            authorId: userId,
+            evidence: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      ],
     })
   })
   await page.route(/\/api\/intents\/[0-9a-f-]+\/start$/, (route) => {

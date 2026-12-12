@@ -1,16 +1,34 @@
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type {
+  AnswerBatchInput,
   AnswerIntentInput,
   DropIntentInput,
   IntentAnswerResult,
+  IntentBatchAnswerResult,
+  JobAnswer,
   JobIsolation,
   ReworkIntentInput,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
-import { intents, jobs, projects, type IntentRow, type StageRow } from '../db/schema.js';
-import { answerEscalation, type Actor } from '../intents/service.js';
+import {
+  decisions,
+  escalations,
+  intents,
+  jobs,
+  projects,
+  type EscalationRow,
+  type IntentRow,
+  type StageRow,
+} from '../db/schema.js';
+import {
+  answerEscalation,
+  answerQuestionBatch,
+  batchFilter,
+  expireDueEscalations,
+  type Actor,
+} from '../intents/service.js';
 import { HttpError } from '../errors.js';
 import {
   claimJob,
@@ -43,6 +61,8 @@ import { buildEvidence, renderPrometheusMetrics } from './metrics.js';
 
 const TICK_MS = 5_000;
 
+const SYSTEM_ACTOR: Actor = { kind: 'system', id: 'system:expiry' };
+
 const runtimeOf = (adapters: ReadonlySet<string>): string => {
   if (adapters.has('dsh')) return 'dsh';
   const first = adapters.values().next();
@@ -68,6 +88,12 @@ export interface Orchestrator {
   sweep(): Promise<number>;
   accept(actor: Actor, intent: IntentRow): Promise<AcceptResult>;
   answerEscalation(actor: Actor, intent: IntentRow, input: AnswerIntentInput): Promise<IntentAnswerResult>;
+  answerQuestionBatch(
+    actor: Actor,
+    intent: IntentRow,
+    input: AnswerBatchInput,
+  ): Promise<IntentBatchAnswerResult>;
+  expireDue(intent: IntentRow): Promise<void>;
   rework(actor: Actor, intent: IntentRow, input: ReworkIntentInput): Promise<IntentRow>;
   cancel(actor: Actor, intent: IntentRow): Promise<IntentRow>;
   evidence(intent: IntentRow): Promise<Awaited<ReturnType<typeof buildEvidence>>>;
@@ -166,6 +192,106 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
       session.activeJobs.map((active) => ({ runnerId: session.runnerId, jobId: active.jobId })),
     );
 
+  const batchRows = async (
+    intentId: string,
+    batchId: string,
+  ): Promise<readonly EscalationRow[]> =>
+    deps.db
+      .select()
+      .from(escalations)
+      .where(and(eq(escalations.intentId, intentId), batchFilter(batchId)))
+      .orderBy(asc(escalations.position), asc(escalations.id));
+
+  const decisionAnswers = async (
+    rows: readonly EscalationRow[],
+  ): Promise<ReadonlyMap<string, string>> => {
+    const ids = rows.flatMap((row) => (row.decisionId === null ? [] : [row.decisionId]));
+    if (ids.length === 0) return new Map();
+    const stored = await deps.db
+      .select({ id: decisions.id, answer: decisions.answer })
+      .from(decisions)
+      .where(inArray(decisions.id, ids));
+    return new Map(stored.map((row) => [row.id, row.answer]));
+  };
+
+  const labelOf = (
+    row: EscalationRow,
+    answers: ReadonlyMap<string, string>,
+  ): string => {
+    const decisionAnswer = row.decisionId === null ? undefined : answers.get(row.decisionId);
+    if (decisionAnswer !== undefined) return decisionAnswer;
+    if (row.answerOption === 'custom') return row.answerCustom ?? row.question;
+    const option = row.options.find((item) => item.id === row.answerOption);
+    return option?.label ?? row.answerOption ?? row.defaultOption;
+  };
+
+  const readyForAnswer = (row: EscalationRow): boolean =>
+    row.status === 'answered' || row.status === 'expired';
+
+  const broadcastAnswer = async (
+    intent: IntentRow,
+    answer: JobAnswer['answer'],
+  ): Promise<void> => {
+    const running = await deps.db
+      .select({ id: jobs.id, runnerId: jobs.runnerId })
+      .from(jobs)
+      .where(and(eq(jobs.intentId, intent.id), eq(jobs.status, 'running'), isNotNull(jobs.runnerId)));
+    for (const job of running) {
+      if (job.runnerId === null) continue;
+      hub.sendAnswer(job.runnerId, { type: 'job.answer', jobId: job.id, answer });
+    }
+  };
+
+  const sendBatchAnswer = async (intent: IntentRow, batchId: string): Promise<void> => {
+    const rows = await batchRows(intent.id, batchId);
+    if (rows.length === 0) return;
+    const first = rows[0];
+    if (first === undefined) return;
+    const answersByDecision = await decisionAnswers(rows);
+    if (rows.length === 1) {
+      const row = first;
+      const legacy = row.batchId === null || row.batchId === row.id;
+      if (legacy) {
+        if (!readyForAnswer(row) || row.answerOption === null) return;
+        await broadcastAnswer(intent, {
+          escalationId: row.id,
+          optionId: row.answerOption,
+          label: labelOf(row, answersByDecision),
+        });
+        return;
+      }
+      if (!rows.every(readyForAnswer)) return;
+      await broadcastAnswer(intent, {
+        batchId,
+        answers: [
+          {
+            ...(row.status === 'answered' && row.answerOption !== null && row.answerOption !== 'custom'
+              ? { optionId: row.answerOption }
+              : {}),
+            label: labelOf(row, answersByDecision),
+          },
+        ],
+      });
+      return;
+    }
+    if (!rows.every(readyForAnswer)) return;
+    await broadcastAnswer(intent, {
+      batchId,
+      answers: rows.map((row) => ({
+        ...(row.status === 'answered' && row.answerOption !== null && row.answerOption !== 'custom'
+          ? { optionId: row.answerOption }
+          : {}),
+        label: labelOf(row, answersByDecision),
+      })),
+    });
+  };
+
+  const expireDue = async (intent: IntentRow): Promise<void> => {
+    const expired = await expireDueEscalations(orchestratorDeps, SYSTEM_ACTOR, intent);
+    const batchIds = [...new Set(expired.map((row) => row.batchId ?? row.id))];
+    for (const batchId of batchIds) await sendBatchAnswer(intent, batchId);
+  };
+
   /**
    * A connection may keep claiming a job that the centre already requeued, expired or cancelled
    * (a lost result, a stage cancellation, a previous control-plane process). Such a session would
@@ -201,6 +327,7 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
             control.setJobActive(jobId, active);
           },
           dispatch,
+          expireDue,
           answer: (answer) => {
             hub.sendAnswer(runnerId, answer);
           },
@@ -326,37 +453,15 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     accept: (actor, intent) => acceptIntent(orchestratorDeps, actor, intent),
     answerEscalation: async (actor, intent, input) => {
       const result = await answerEscalation(orchestratorDeps, actor, intent, input);
-      // Several tasks of one intent can run at once, and the escalation row does not name the job
-      // that asked: hand the answer to every running job of the intent, and only the job waiting
-      // on that question consumes it.
-      const running = await deps.db
-        .select({ id: jobs.id, runnerId: jobs.runnerId })
-        .from(jobs)
-        .where(and(eq(jobs.intentId, intent.id), eq(jobs.status, 'running'), isNotNull(jobs.runnerId)));
-      const answerOption = result.escalation.answerOption;
-      if (answerOption !== null) {
-        // The custom branch sends its sentinel plus the stored text (the decision carries it); a
-        // ready option keeps sending the option id and its label.
-        const label =
-          answerOption === 'custom'
-            ? result.decision.answer
-            : result.escalation.options.find((option) => option.id === answerOption)?.label ??
-              answerOption;
-        for (const job of running) {
-          if (job.runnerId === null) continue;
-          hub.sendAnswer(job.runnerId, {
-            type: 'job.answer',
-            jobId: job.id,
-            answer: {
-              escalationId: result.escalation.id,
-              optionId: answerOption,
-              label,
-            },
-          });
-        }
-      }
+      await sendBatchAnswer(intent, result.escalation.batchId);
       return result;
     },
+    answerQuestionBatch: async (actor, intent, input) => {
+      const result = await answerQuestionBatch(orchestratorDeps, actor, intent, input);
+      await sendBatchAnswer(intent, result.batchId);
+      return result;
+    },
+    expireDue,
     rework: async (actor, intent, input) => {
       const updated = await reworkIntent(orchestratorDeps, actor, intent, input);
       await kickoff(updated, input.target, input.reason);
