@@ -32,6 +32,7 @@ import type {
   MemoryProbe,
   NotificationKind,
   ProjectRole,
+  QuestionKind,
   RunnerStatus,
   SpecStatus,
   StageKind,
@@ -465,6 +466,9 @@ export const escalations = pgTable(
     intentId: uuid('intent_id')
       .notNull()
       .references(() => intents.id, { onDelete: 'cascade' }),
+    batchId: text('batch_id'),
+    kind: text('kind').$type<QuestionKind>(),
+    position: integer('position').notNull().default(0),
     stage: text('stage').notNull(),
     question: text('question').notNull(),
     context: text('context').notNull(),
@@ -482,6 +486,7 @@ export const escalations = pgTable(
   },
   (table) => [
     index('escalations_intent_status_idx').on(table.intentId, table.status),
+    index('escalations_intent_batch_idx').on(table.intentId, table.batchId),
     index('escalations_answered_by_idx').on(table.answeredBy),
     index('escalations_decision_idx').on(table.decisionId),
     index('escalations_status_created_idx').on(table.status, table.createdAt),

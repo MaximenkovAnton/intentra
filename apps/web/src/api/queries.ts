@@ -250,14 +250,16 @@ export const useSendIntentMessage = (intentId: string) => {
   })
 }
 
+export type AnswerEscalationInput = AnswerIntentInput & { batchId: string }
+
 export const useAnswerEscalation = (intentId: string) => {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: AnswerIntentInput) =>
+    mutationFn: ({ batchId, ...answer }: AnswerEscalationInput) =>
       unwrapResponse(
-        api.POST("/api/intents/{id}/answer", {
+        api.POST("/api/intents/{id}/answers", {
           params: { path: { id: intentId } },
-          body: input,
+          body: { batchId, answers: [answer] },
         }),
       ),
     onSuccess: () => {

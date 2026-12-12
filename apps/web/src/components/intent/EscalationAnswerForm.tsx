@@ -46,13 +46,21 @@ export const EscalationAnswerForm = ({
       }
       setValidation(null)
       answer.mutate(
-        { escalationId: escalation.id, customAnswer, ...withNote },
+        { batchId: escalation.batchId, escalationId: escalation.id, customAnswer, ...withNote },
         { onSuccess },
       )
       return
     }
     setValidation(null)
-    answer.mutate({ escalationId: escalation.id, optionId: option, ...withNote }, { onSuccess })
+    answer.mutate(
+      {
+        batchId: escalation.batchId,
+        escalationId: escalation.id,
+        optionId: option,
+        ...withNote,
+      },
+      { onSuccess },
+    )
   }
 
   if (sent) {

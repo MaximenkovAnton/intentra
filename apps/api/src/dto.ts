@@ -198,6 +198,8 @@ export function toEscalationDto(escalation: EscalationRow): Escalation {
   return {
     id: escalation.id,
     intentId: escalation.intentId,
+    batchId: escalation.batchId ?? escalation.id,
+    kind: escalation.kind ?? 'decision',
     stage: escalation.stage,
     question: escalation.question,
     context: escalation.context,

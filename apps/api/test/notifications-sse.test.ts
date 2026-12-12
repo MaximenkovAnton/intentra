@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import type { SseEvent } from '@intentra/contracts';
+import type { QuestionBatch, SseEvent } from '@intentra/contracts';
 import {
   NotificationCreatedDataSchema,
   NotificationReadDataSchema,
@@ -34,6 +34,7 @@ import {
   notifyEscalationCreated,
   notifyEscalationResolved,
 } from '../src/notifications/service.js';
+import { answerQuestionBatch, storeQuestionBatch } from '../src/intents/service.js';
 
 const CLOCK = new Date('2026-11-28T00:00:00.000Z');
 
@@ -409,5 +410,106 @@ describe.skipIf(!hasDatabase)('notification events', () => {
       webStream.abort();
       removedStream.abort();
     }
+  });
+
+  it('emits one batch event instead of the per-question escalation events', async () => {
+    const seen: SseEvent[] = [];
+    const unsubscribe = harness.events.subscribe((event) => seen.push(event));
+    const intent = first(
+      await harness.db
+        .insert(intents)
+        .values({
+          projectId: fixture.project.id,
+          workspaceId: fixture.project.workspaceId,
+          title: 'Batch intent',
+          statement: 'One batch of two questions.',
+          status: 'clarifying',
+          createdBy: fixture.recipient.id,
+        })
+        .returning(),
+      'batch intent',
+    );
+    const batch: QuestionBatch = {
+      batchId: 'batch-sse-1',
+      questions: [
+        {
+          id: 'q1',
+          kind: 'scope',
+          stage: 'intake',
+          question: 'Какие проекты затронуть?',
+          context: 'The workspace has one project.',
+          trigger: 'E5',
+          options: [
+            { id: 'o1', label: 'Alpha', projectKeys: ['alpha'] },
+            { id: 'o2', label: 'All projects', projectKeys: ['alpha'] },
+          ],
+          defaultOption: 'o1',
+        },
+        {
+          id: 'q2',
+          kind: 'decision',
+          stage: 'intake',
+          question: 'Which store backs the queue?',
+          context: 'Both options fit the budget.',
+          trigger: 'E2',
+          options: [
+            { id: 'a', label: 'Postgres' },
+            { id: 'b', label: 'SQLite' },
+          ],
+          defaultOption: 'a',
+        },
+      ],
+    };
+    const stored = await storeQuestionBatch(
+      harness,
+      { kind: 'agent', id: 'runner-1' },
+      intent,
+      batch,
+    );
+    const [scopeRow, decisionRow] = stored;
+    if (scopeRow === undefined || decisionRow === undefined) {
+      throw new Error('the batch was not stored');
+    }
+    const created = seen.filter((event) => event.type === 'question.batch_created');
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      projectId: fixture.project.id,
+      workspaceId: fixture.project.workspaceId,
+    });
+    expect(created[0]?.data).toMatchObject({
+      batchId: batch.batchId,
+      questionIds: [scopeRow.id, decisionRow.id],
+      intentId: intent.id,
+    });
+
+    seen.length = 0;
+    await answerQuestionBatch(
+      harness,
+      { kind: 'user', id: fixture.recipient.id },
+      intent,
+      {
+        batchId: batch.batchId,
+        answers: [
+          { escalationId: scopeRow.id, projectKeys: ['alpha'] },
+          { escalationId: decisionRow.id, optionId: 'b' },
+        ],
+      },
+    );
+    const answered = seen.filter((event) => event.type === 'question.batch_answered');
+    expect(answered).toHaveLength(1);
+    expect(answered[0]).toMatchObject({
+      projectId: fixture.project.id,
+      workspaceId: fixture.project.workspaceId,
+    });
+    expect(answered[0]?.data).toMatchObject({
+      batchId: batch.batchId,
+      questionIds: [scopeRow.id, decisionRow.id],
+      intentId: intent.id,
+      status: 'answered',
+    });
+    const types: string[] = seen.map((event) => event.type);
+    expect(types.includes('escalation.created')).toBe(false);
+    expect(types.includes('escalation.answered')).toBe(false);
+    unsubscribe();
   });
 });

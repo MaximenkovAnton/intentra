@@ -30,6 +30,7 @@ export type AuditAction =
   | 'intent.spec.submit'
   | 'intent.plan.submit'
   | 'intent.escalate'
+  | 'intent.questions.answer'
   | 'intent.escalation.expire'
   | 'intent.escalation.answer'
   | 'intent.decision.record'

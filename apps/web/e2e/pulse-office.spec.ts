@@ -65,7 +65,10 @@ test("answers an escalation with a custom variant and sends the typed text", asy
 
   await expect
     .poll(() => state.answerBody)
-    .toEqual({ escalationId: escalation.id, customAnswer: "SQLite с WAL" })
+    .toEqual({
+      batchId: escalation.id,
+      answers: [{ escalationId: escalation.id, customAnswer: "SQLite с WAL" }],
+    })
   await expect(card).toHaveCount(1)
   await expect(card.getByText("Ответ отправлен")).toBeVisible()
   await expect(card.getByRole("radio")).toHaveCount(0)

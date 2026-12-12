@@ -89,6 +89,8 @@ describe('escalation contract', () => {
   const escalation = (count: number) => ({
     id: '00000000-0000-4000-8000-000000000001',
     intentId: '00000000-0000-4000-8000-000000000002',
+    batchId: '00000000-0000-4000-8000-000000000001',
+    kind: 'decision',
     stage: 'intake',
     question: 'Which runtime?',
     context: 'No existing stack',

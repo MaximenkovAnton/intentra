@@ -84,6 +84,9 @@ const storedMessage = message({
   createdAt: "2026-01-01T00:03:00.000Z",
 })
 
+const batchId = "00000000-0000-4000-8000-000000000000:1796947200000000000:1"
+const batchEscalation = { ...escalation, batchId, kind: "decision" as const }
+
 describe("IntentOfficePage", () => {
   it("renders the standalone front office page", async () => {
     await i18n.changeLanguage("ru")
@@ -236,7 +239,9 @@ describe("IntentOfficePage", () => {
     })
     installApiMock(
       routes({
-        [`POST /api/intents/${intentId}/answer`]: async (request: Request) => {
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({ ...intentDetail, openEscalations: [batchEscalation] }),
+        [`POST /api/intents/${intentId}/answers`]: async (request: Request) => {
           bodies.push(await request.json())
           return answerDelivered
         },
@@ -253,12 +258,19 @@ describe("IntentOfficePage", () => {
     await userEventApi.click(screen.getByRole("button", { name: "Ответить" }))
 
     await waitFor(() => {
-      expect(bodies).toEqual([{ escalationId, customAnswer: "SQLite с WAL" }])
+      expect(bodies).toEqual([
+        { batchId, answers: [{ escalationId, customAnswer: "SQLite с WAL" }] },
+      ])
     })
     deliverAnswer(
       jsonResponse({
-        escalation: { ...escalation, status: "answered", answerOption: "custom" },
-        decision: { ...emptyEvidence.decisions[0], answer: "SQLite с WAL" },
+        batchId,
+        answers: [
+          {
+            escalation: { ...batchEscalation, status: "answered", answerOption: "custom" },
+            decision: { ...emptyEvidence.decisions[0], answer: "SQLite с WAL" },
+          },
+        ],
       }),
     )
     expect(await screen.findByText("Ответ отправлен")).toBeInTheDocument()
@@ -267,12 +279,66 @@ describe("IntentOfficePage", () => {
     )
   })
 
+  it("answers a one-question batch through the batch route", async () => {
+    await i18n.changeLanguage("ru")
+    const paths: string[] = []
+    const bodies: unknown[] = []
+    let legacyCalls = 0
+    installApiMock(
+      routes({
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({ ...intentDetail, openEscalations: [batchEscalation] }),
+        [`POST /api/intents/${intentId}/answers`]: async (request: Request) => {
+          paths.push(new URL(request.url, "http://localhost").pathname)
+          bodies.push(await request.json())
+          return jsonResponse({
+            batchId,
+            answers: [
+              {
+                escalation: {
+                  ...batchEscalation,
+                  status: "answered",
+                  answerOption: "sqlite",
+                },
+                decision: { ...emptyEvidence.decisions[0], answer: "SQLite" },
+              },
+            ],
+          })
+        },
+        [`POST /api/intents/${intentId}/answer`]: () => {
+          legacyCalls += 1
+          return jsonResponse({ code: "INTERNAL", message: "legacy route" }, 500)
+        },
+      }),
+    )
+    const userEventApi = userEvent.setup()
+    renderApp(`/intents/${intentId}/office`)
+
+    await userEventApi.click(await screen.findByRole("radio", { name: "SQLite" }))
+    await userEventApi.click(screen.getByRole("button", { name: "Ответить" }))
+
+    await waitFor(() => {
+      expect(paths).toEqual([`/api/intents/${intentId}/answers`])
+    })
+    const body = bodies[0] as
+      | { batchId?: string; answers?: { escalationId: string; optionId?: string }[] }
+      | undefined
+    expect(body?.batchId).toBe(batchId)
+    expect(body?.answers).toHaveLength(1)
+    expect(body?.answers?.[0]).toEqual({ escalationId, optionId: "sqlite" })
+    expect(body?.answers?.[0]?.optionId).not.toBe(
+      escalation.recommendation ?? escalation.defaultOption,
+    )
+    expect(legacyCalls).toBe(0)
+    expect(await screen.findByText("Ответ отправлен")).toBeInTheDocument()
+  })
+
   it("requires text for the custom variant", async () => {
     await i18n.changeLanguage("ru")
     let answerCalls = 0
     installApiMock(
       routes({
-        [`POST /api/intents/${intentId}/answer`]: () => {
+        [`POST /api/intents/${intentId}/answers`]: () => {
           answerCalls += 1
           return jsonResponse({}, 500)
         },

@@ -1329,6 +1329,39 @@ describe.skipIf(!hasDatabase)('read models', () => {
     ).toBe(50);
   });
 
+  it('groups a null-batch escalation as a one-question decision batch', async () => {
+    const memberHeaders = await sessionHeaders(fixture.member);
+    const row = first(
+      await harness.db
+        .insert(escalations)
+        .values({
+          intentId: fixture.i1.id,
+          stage: 'intake',
+          question: 'Which environment gets the rollout?',
+          context: 'The read model falls back to the row id.',
+          options: [
+            { id: 'staging', label: 'Staging' },
+            { id: 'production', label: 'Production' },
+          ],
+          defaultOption: 'staging',
+          status: 'open',
+          batchId: null,
+          kind: null,
+          createdAt: CLOCK,
+        })
+        .returning(),
+      'null-batch escalation',
+    );
+    const response = await get(memberHeaders, `/api/intents/${fixture.i1.id}`);
+    expect(response.statusCode).toBe(200);
+    const detail = response.json<IntentDetail>();
+    const found = detail.openEscalations.find((item) => item.id === row.id);
+    if (found === undefined) throw new Error('the open escalation is missing');
+    expect(found.batchId).toBe(row.id);
+    expect(found.kind).toBe('decision');
+    expect(found.status).toBe('open');
+  });
+
   it('carries workspaceId and the scope keys and records an anchorless drop decision', async () => {
     const member = await seedUser(harness.db, { name: 'Scope Member' });
     const workspace = await seedWorkspace(harness.db, 'demo-scope', 'Demo Scope');

@@ -72,10 +72,13 @@ import {
   UnsubscribeResultSchema,
 } from './channels.js';
 import {
+  AnswerBatchInputSchema,
   AnswerIntentInputSchema,
+  BatchAnswerChoiceSchema,
   CreateIntentInputSchema,
   DropIntentInputSchema,
   IntentAnswerResultSchema,
+  IntentBatchAnswerResultSchema,
   IntentCardSchema,
   IntentDetailSchema,
   IntentListSchema,
@@ -256,6 +259,9 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('IntentPriority', IntentPrioritySchema);
   registry.register('PostIntentMessageInput', PostIntentMessageInputSchema);
   registry.register('AnswerIntentInput', AnswerIntentInputSchema);
+  registry.register('AnswerBatchInput', AnswerBatchInputSchema);
+  registry.register('BatchAnswerChoice', BatchAnswerChoiceSchema);
+  registry.register('IntentBatchAnswerResult', IntentBatchAnswerResultSchema);
   registry.register('ReworkIntentInput', ReworkIntentInputSchema);
   registry.register('DropIntentInput', DropIntentInputSchema);
   registry.register('SpecBundle', SpecBundleSchema);
@@ -1080,6 +1086,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/intents/{id}/answer',
     tags: ['intents'],
     security: sessionAuth,
+    deprecated: true,
     summary: 'Answer an escalation; the answer becomes an accepted decision',
     request: {
       params: IntentParams,
@@ -1092,6 +1099,25 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       404: errorResponse('Not found'),
       409: errorResponse('Escalation is already resolved'),
       410: errorResponse('Escalation expired and applied its default'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/answers',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Answer every open question of a batch; the answers become accepted decisions',
+    request: {
+      params: IntentParams,
+      body: { content: { 'application/json': { schema: AnswerBatchInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Batch answered', content: { 'application/json': { schema: IntentBatchAnswerResultSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('A question of the batch is already resolved'),
+      410: errorResponse('The batch expired and applied its defaults'),
     },
   });
   registry.registerPath({

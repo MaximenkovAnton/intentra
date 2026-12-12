@@ -52,6 +52,8 @@ const intent = {
 const escalation = {
   id: escalationId,
   intentId,
+  batchId: escalationId,
+  kind: "decision",
   stage: "intake",
   question: "Какую базу использовать?",
   context: "Проект новый, данных нет.",
@@ -269,26 +271,31 @@ const installApi = async (
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )
-  await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/answers$/, (route) => {
     state.answerBody = route.request().postDataJSON()
     state.intentStatus = "awaiting_acceptance"
     return json(route, {
-      escalation: { ...escalation, status: "answered", answerOption: "sqlite" },
-      decision: {
-        id: "00000000-0000-4000-8000-000000000005",
-        projectId,
-        intentId,
-        question: escalation.question,
-        answer: "SQLite",
-        rationale: null,
-        alternatives: ["PostgreSQL"],
-        status: "accepted",
-        supersedesId: null,
-        authorKind: "user",
-        authorId: userId,
-        evidence: null,
-        createdAt: "2026-01-01T00:00:00.000Z",
-      },
+      batchId: escalationId,
+      answers: [
+        {
+          escalation: { ...escalation, status: "answered", answerOption: "sqlite" },
+          decision: {
+            id: "00000000-0000-4000-8000-000000000005",
+            projectId,
+            intentId,
+            question: escalation.question,
+            answer: "SQLite",
+            rationale: null,
+            alternatives: ["PostgreSQL"],
+            status: "accepted",
+            supersedesId: null,
+            authorKind: "user",
+            authorId: userId,
+            evidence: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      ],
     })
   })
   await page.route(/\/api\/intents\/[0-9a-f-]+\/accept$/, (route) => {
@@ -432,7 +439,10 @@ test("signs in, creates an intent, answers the escalation, reads the four tabs a
   await page.getByRole("radio", { name: /SQLite/ }).check()
   await page.getByRole("dialog").getByRole("button", { name: "Ответить" }).click()
   await expect.poll(() => state.answerBody).not.toBeNull()
-  expect(state.answerBody).toEqual({ escalationId, optionId: "sqlite" })
+  expect(state.answerBody).toEqual({
+    batchId: escalationId,
+    answers: [{ escalationId, optionId: "sqlite" }],
+  })
 
   await page.getByRole("tab", { name: "Обзор", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}$`))

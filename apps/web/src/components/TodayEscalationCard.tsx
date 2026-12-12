@@ -24,7 +24,7 @@ export const TodayEscalationCard = ({
   const handleSubmit = () => {
     if (selected === null) return
     answer.mutate(
-      { escalationId: escalation.id, optionId: selected },
+      { batchId: escalation.batchId, escalationId: escalation.id, optionId: selected },
       {
         onSuccess: () => {
           setAnswered(true)

@@ -135,6 +135,32 @@ describe('prompt templates', () => {
     );
   });
 
+  it('renders one batch instruction and puts the scope question first', () => {
+    const workspaceProjects = [
+      { key: 'core', name: 'Core' },
+      { key: 'api', name: 'API' },
+    ];
+    const prompt = frontOfficePrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(prompt).toContain('Ask every material question in one user-question/ask call.');
+    expect(prompt).toContain('The first question is always the scope question: kind scope');
+    expect(prompt).toContain('Какие проекты затронуть?');
+    expect(prompt).toContain('projectKeys: [<the project key(s) it stands for>]');
+    expect(prompt).toContain('recommendation, never preselected');
+    expect(prompt).not.toContain('Ask in rounds: one question per decision');
+    expect(prompt.indexOf('The first question is always the scope question')).toBeLessThan(
+      prompt.indexOf('## Workspace projects'),
+    );
+    expect(prompt.indexOf('The first question is always the scope question')).toBeLessThan(
+      prompt.indexOf('## Conversation'),
+    );
+  });
+
   it('renders a discussion prompt that answers the chat and submits no card', () => {
     const prompt = discussionPrompt({
       title: 'Intent-driven flow',

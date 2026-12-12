@@ -1,13 +1,20 @@
 import type { Channels } from '../channels/service.js';
-import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import type { FastifyBaseLogger } from 'fastify';
+import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type {
+  AnswerBatchInput,
   AnswerIntentInput,
+  BatchAnswerChoice,
   CreateEscalationInput,
+  EscalationOption,
   IntentAnswerResult,
+  IntentBatchAnswerResult,
   IntentCard,
   IntentPriority,
   IntentStatus,
+  QuestionBatch,
+  QuestionKind,
   WorkflowId,
   Plan,
   FindingInput,
@@ -19,7 +26,7 @@ import type {
   SubmitVerdictInput,
 } from '@intentra/contracts';
 import { JobPayloadSchema, PlanSchema } from '@intentra/contracts';
-import type { Database, QueryExecutor } from '../db/client.js';
+import type { Database, DatabaseTransaction, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
 import { notifyEscalationCreated, notifyEscalationResolved } from '../notifications/service.js';
@@ -37,6 +44,7 @@ import {
   requirements,
   specs,
   verdicts,
+  type DecisionRow,
   type EscalationRow,
   type FindingRow,
   type IntentMessageRow,
@@ -45,8 +53,8 @@ import {
   type SpecRow,
   type VerdictRow,
 } from '../db/schema.js';
-import { HttpError } from '../errors.js';
-import { anchorProjectId, intentProjectKeys } from './scope.js';
+import { HttpError, isPgUniqueViolation } from '../errors.js';
+import { intentProjectKeys } from './scope.js';
 import { workflowForIntentKind } from '../workflows/catalog.js';
 import { hasStage, intentWorkflowFor } from '../workflows/navigation.js';
 import {
@@ -82,6 +90,7 @@ export interface IntentDeps {
   readonly now: () => Date;
   readonly testRefs?: TestRefChecker;
   readonly channels?: Channels;
+  readonly logger?: Pick<FastifyBaseLogger, 'warn'>;
 }
 
 export interface Actor {
@@ -662,6 +671,260 @@ export async function submitPlan(
   return { plan, findings: findingRows };
 }
 
+const lockIntentStatus = async (
+  tx: DatabaseTransaction,
+  intentId: string,
+): Promise<IntentStatus> => {
+  const locked = await tx.execute<{ id: string; status: string }>(
+    sql`select id, status from intents where id = ${intentId} for update`,
+  );
+  const row = locked.rows[0];
+  if (row === undefined) throw new HttpError('NOT_FOUND', 'Intent not found');
+  return row.status as IntentStatus;
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const batchFilter = (batchId: string) =>
+  UUID_PATTERN.test(batchId)
+    ? or(eq(escalations.batchId, batchId), and(isNull(escalations.batchId), eq(escalations.id, batchId)))
+    : eq(escalations.batchId, batchId);
+
+const isQuestionBatch = (input: CreateEscalationInput | QuestionBatch): input is QuestionBatch =>
+  'batchId' in input;
+
+const questionValues = (
+  intentId: string,
+  question: CreateEscalationInput,
+  batch: { readonly batchId: string; readonly kind: QuestionKind; readonly position: number },
+): typeof escalations.$inferInsert => ({
+  intentId,
+  batchId: batch.batchId,
+  kind: batch.kind,
+  position: batch.position,
+  stage: question.stage,
+  question: question.question,
+  context: question.context,
+  options: question.options,
+  recommendation: question.recommendation ?? null,
+  defaultOption: question.defaultOption,
+});
+
+const publishBatchEvent = (
+  deps: IntentDeps,
+  intent: IntentRow,
+  status: 'created' | 'answered' | 'expired',
+  batchId: string,
+  questionIds: readonly string[],
+): void => {
+  deps.events.publish({
+    type: status === 'created' ? 'question.batch_created' : 'question.batch_answered',
+    projectId: intent.projectId,
+    workspaceId: intent.workspaceId,
+    data: {
+      batchId,
+      questionIds: [...questionIds],
+      intentId: intent.id,
+      ...(status === 'created' ? {} : { status }),
+    },
+  });
+};
+
+const notifyCreatedQuestions = async (
+  deps: IntentDeps,
+  intent: IntentRow,
+  actor: Actor,
+  rows: readonly EscalationRow[],
+): Promise<void> => {
+  if (intent.projectId === null) return;
+  for (const row of rows) {
+    await notifyEscalationCreated(deps, {
+      escalationId: row.id,
+      intentId: intent.id,
+      projectId: intent.projectId,
+      title: intent.title,
+      actorUserId: actor.id,
+    });
+  }
+};
+
+const projectIdsForKeys = async (
+  tx: DatabaseTransaction,
+  workspaceId: string | null,
+  keys: readonly string[],
+): Promise<readonly string[]> => {
+  if (workspaceId === null) {
+    throw new HttpError('VALIDATION', 'The intent has no workspace to scope');
+  }
+  if (keys.length === 0) return [];
+  const rows = await tx
+    .select({ id: projects.id, key: projects.key })
+    .from(projects)
+    .where(
+      and(
+        inArray(projects.key, [...keys]),
+        eq(projects.workspaceId, workspaceId),
+        isNull(projects.archivedAt),
+      ),
+    );
+  const byKey = new Map(rows.map((row) => [row.key, row.id]));
+  const unknown = keys.filter((key) => !byKey.has(key));
+  if (unknown.length > 0) {
+    throw new HttpError('VALIDATION', 'Every project key must name a project of the intent workspace', {
+      unknown,
+    });
+  }
+  return keys.flatMap((key) => {
+    const id = byKey.get(key);
+    return id === undefined ? [] : [id];
+  });
+};
+
+const replaceIntentScope = async (
+  tx: DatabaseTransaction,
+  intentId: string,
+  projectIds: readonly string[],
+): Promise<void> => {
+  await tx.delete(intentProjects).where(eq(intentProjects.intentId, intentId));
+  if (projectIds.length === 0) return;
+  await tx.insert(intentProjects).values(
+    projectIds.map((projectId, position) => ({
+      intentId,
+      projectId,
+      position,
+    })),
+  );
+};
+
+interface AnswerPlan {
+  readonly row: EscalationRow;
+  readonly answer: string;
+  readonly answerOption: string | null;
+  readonly answerCustom: string | null;
+  readonly note: string | null;
+  readonly status: 'accepted' | 'provisional';
+  readonly rationale: string | null;
+  readonly evidence: string;
+  readonly alternatives: readonly string[];
+  readonly projectIds: readonly string[] | null;
+}
+
+const alternativeLabels = (row: EscalationRow, excluded?: string): readonly string[] =>
+  row.options.filter((item) => item.id !== excluded).map((item) => item.label);
+
+const planAnswer = async (
+  tx: DatabaseTransaction,
+  intent: IntentRow,
+  row: EscalationRow,
+  choice: BatchAnswerChoice,
+  batchId: string,
+): Promise<AnswerPlan> => {
+  const kind = row.kind ?? 'decision';
+  const optionOf = (id: string | null | undefined): EscalationOption | undefined =>
+    id === null || id === undefined ? undefined : row.options.find((item) => item.id === id);
+  if (kind === 'scope') {
+    if (choice.customAnswer !== undefined || choice.unsure !== undefined) {
+      throw new HttpError('VALIDATION', 'A scope question takes projectKeys or a scope option');
+    }
+    let projectKeys: readonly string[];
+    let answerOption: string | null = null;
+    if (choice.optionId !== undefined) {
+      const option = optionOf(choice.optionId);
+      if (option === undefined) {
+        throw new HttpError('VALIDATION', 'Unknown escalation option', {
+          options: row.options.map((item) => item.id),
+        });
+      }
+      if (option.projectKeys === undefined) {
+        throw new HttpError('VALIDATION', 'The scope option carries no projectKeys', {
+          options: row.options.map((item) => item.id),
+        });
+      }
+      projectKeys = option.projectKeys;
+      answerOption = option.id;
+    } else if (choice.projectKeys !== undefined) {
+      projectKeys = choice.projectKeys;
+    } else {
+      throw new HttpError('VALIDATION', 'A scope question takes projectKeys or a scope option');
+    }
+    if (new Set(projectKeys).size !== projectKeys.length) {
+      throw new HttpError('VALIDATION', 'A project appears twice in the scope', {
+        duplicates: projectKeys,
+      });
+    }
+    const projectIds = await projectIdsForKeys(tx, intent.workspaceId, projectKeys);
+    const answer = projectKeys.length === 0 ? 'no projects' : projectKeys.join(', ');
+    return {
+      row,
+      answer,
+      answerOption,
+      answerCustom: null,
+      note: choice.note ?? null,
+      status: 'accepted',
+      rationale: choice.note ?? null,
+      evidence: `escalation:${row.id}`,
+      alternatives: alternativeLabels(row),
+      projectIds,
+    };
+  }
+  if (choice.projectKeys !== undefined) {
+    throw new HttpError('VALIDATION', 'A decision question takes optionId, customAnswer or unsure');
+  }
+  if (choice.optionId !== undefined) {
+    const option = optionOf(choice.optionId);
+    if (option === undefined) {
+      throw new HttpError('VALIDATION', 'Unknown escalation option', {
+        options: row.options.map((item) => item.id),
+      });
+    }
+    return {
+      row,
+      answer: option.label,
+      answerOption: option.id,
+      answerCustom: null,
+      note: choice.note ?? null,
+      status: 'accepted',
+      rationale: choice.note ?? null,
+      evidence: `escalation:${row.id}`,
+      alternatives: alternativeLabels(row, option.id),
+      projectIds: null,
+    };
+  }
+  if (choice.customAnswer !== undefined) {
+    const answer = choice.customAnswer.trim();
+    if (answer.length === 0) throw new HttpError('VALIDATION', 'A custom answer is required');
+    return {
+      row,
+      answer,
+      answerOption: 'custom',
+      answerCustom: answer,
+      note: choice.note ?? null,
+      status: 'accepted',
+      rationale: choice.note ?? null,
+      evidence: `escalation:${row.id}`,
+      alternatives: alternativeLabels(row),
+      projectIds: null,
+    };
+  }
+  const recommended = row.recommendation === null ? undefined : optionOf(row.recommendation);
+  const chosen = recommended ?? optionOf(row.defaultOption);
+  const answerOption = chosen?.id ?? row.defaultOption;
+  return {
+    row,
+    answer: chosen?.label ?? row.defaultOption,
+    answerOption,
+    answerCustom: null,
+    note: choice.note ?? null,
+    status: 'provisional',
+    rationale: 'unsure',
+    evidence: `unsure:${batchId}`,
+    alternatives: alternativeLabels(row, answerOption),
+    projectIds: null,
+  };
+};
+
+class SkipExpiryBatch extends Error {}
+
 export async function expireDueEscalations(
   deps: IntentDeps,
   actor: Actor,
@@ -669,65 +932,135 @@ export async function expireDueEscalations(
 ): Promise<readonly EscalationRow[]> {
   const now = deps.now();
   const cutoff = new Date(now.getTime() - ESCALATION_TTL_MS);
-  const due = await deps.db
-    .select()
-    .from(escalations)
-    .where(
-      and(
-        eq(escalations.intentId, intent.id),
-        eq(escalations.status, 'open'),
-        lt(escalations.createdAt, cutoff),
-      ),
-    );
-  const expired: EscalationRow[] = [];
-  for (const escalation of due) {
-    const option = escalation.options.find((item) => item.id === escalation.defaultOption);
-    const decision = await resolveDecision(
-      { db: deps.db, now: deps.now },
-      {
-        workspaceId: intent.workspaceId,
-        projectId: intent.projectId,
-        intentId: intent.id,
-        question: escalation.question,
-        answer: option?.label ?? escalation.defaultOption,
-        status: 'provisional',
-        authorKind: 'system',
-        authorId: 'system:escalation-expiry',
-        rationale: 'Escalation timed out; the default option was applied',
-        evidence: `timeout:${escalation.id}`,
-      },
-    );
-    const [updated] = await deps.db
-      .update(escalations)
-      .set({
-        status: 'expired',
-        answerOption: escalation.defaultOption,
-        answerNote: 'Expired: the default option was applied as a provisional decision',
-        answeredAt: now,
-        decisionId: decision.id,
-      })
-      .where(and(eq(escalations.id, escalation.id), eq(escalations.status, 'open')))
-      .returning();
-    if (!updated) continue;
-    expired.push(updated);
-    deps.events.publish({
-      type: 'escalation.answered',
-      projectId: intent.projectId,
-      data: { id: updated.id, intentId: intent.id, status: 'expired', decisionId: decision.id },
-    });
-    await notifyEscalationResolved(deps, updated.id);
-  }
-  if (expired.length > 0) {
-    publishIntent(deps, intent);
+  const expiredBatches = await deps.db.transaction(async (tx) => {
+    const status = await lockIntentStatus(tx, intent.id);
+    if (isTerminalStatus(status)) return [];
+    const due = await tx
+      .select()
+      .from(escalations)
+      .where(
+        and(
+          eq(escalations.intentId, intent.id),
+          eq(escalations.status, 'open'),
+          lt(escalations.createdAt, cutoff),
+        ),
+      );
+    const groups = new Map<string, EscalationRow[]>();
+    for (const row of due) {
+      const batchId = row.batchId ?? row.id;
+      const group = groups.get(batchId);
+      if (group === undefined) groups.set(batchId, [row]);
+      else group.push(row);
+    }
+    const batches: { readonly batchId: string; readonly rows: EscalationRow[] }[] = [];
+    for (const [batchId, rows] of groups) {
+      try {
+        const updatedRows = await tx.transaction(async (batchTx) => {
+          const updated: EscalationRow[] = [];
+          for (const row of rows) {
+            const option = row.options.find((item) => item.id === row.defaultOption);
+            const decision = await resolveDecision(
+              { db: batchTx, now: deps.now },
+              {
+                workspaceId: intent.workspaceId,
+                projectId: intent.projectId,
+                intentId: intent.id,
+                question: row.question,
+                answer: option?.label ?? row.defaultOption,
+                status: 'provisional',
+                authorKind: 'system',
+                authorId: 'system:escalation-expiry',
+                rationale: 'Escalation timed out; the default option was applied',
+                evidence: `timeout:${batchId}`,
+              },
+            );
+            const [rowUpdated] = await batchTx
+              .update(escalations)
+              .set({
+                status: 'expired',
+                answerOption: row.defaultOption,
+                answerNote: 'Expired: the default option was applied as a provisional decision',
+                answeredAt: now,
+                decisionId: decision.id,
+              })
+              .where(and(eq(escalations.id, row.id), eq(escalations.status, 'open')))
+              .returning();
+            if (rowUpdated === undefined) throw new SkipExpiryBatch(batchId);
+            updated.push(rowUpdated);
+          }
+          return updated;
+        });
+        batches.push({ batchId, rows: updatedRows });
+      } catch (error: unknown) {
+        if (!(error instanceof SkipExpiryBatch)) throw error;
+      }
+    }
+    return batches;
+  });
+  const expired = expiredBatches.flatMap((batch) => batch.rows);
+  if (expired.length === 0) return expired;
+  for (const batch of expiredBatches) {
+    publishBatchEvent(deps, intent, 'expired', batch.batchId, batch.rows.map((row) => row.id));
     await recordAudit(deps.db, {
       actorKind: auditActorKind(actor),
       actorId: actor.id,
       action: 'intent.escalation.expire',
       target: intent.id,
-      meta: { count: expired.length },
+      meta: { batchId: batch.batchId },
     });
+    for (const row of batch.rows) await notifyEscalationResolved(deps, row.id);
   }
+  publishIntent(deps, intent);
   return expired;
+}
+
+export async function storeQuestionBatch(
+  deps: IntentDeps,
+  actor: Actor,
+  intent: IntentRow,
+  input: CreateEscalationInput | QuestionBatch,
+): Promise<readonly EscalationRow[]> {
+  if (isTerminalStatus(intent.status)) throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
+  if (!isQuestionBatch(input)) return [await escalate(deps, actor, intent, input)];
+  const batch = input;
+  const questions = batch.questions;
+  for (const question of questions) {
+    const problems = escalationCardProblems(question);
+    if (problems.length > 0) throw new HttpError('VALIDATION', 'Invalid escalation card', { problems });
+  }
+  const created = await deps.db.transaction(async (tx) => {
+    const status = await lockIntentStatus(tx, intent.id);
+    if (isTerminalStatus(status)) throw new HttpError('CONFLICT', `Intent is ${status}`);
+    const [existing] = await tx
+      .select({ id: escalations.id })
+      .from(escalations)
+      .where(and(eq(escalations.intentId, intent.id), eq(escalations.batchId, batch.batchId)))
+      .limit(1);
+    if (existing !== undefined) return [];
+    return tx
+      .insert(escalations)
+      .values(
+        questions.map((question, position) =>
+          questionValues(intent.id, question, {
+            batchId: batch.batchId,
+            kind: question.kind,
+            position,
+          }),
+        ),
+      )
+      .returning();
+  });
+  const first = created[0];
+  if (first === undefined) return created;
+  publishBatchEvent(
+    deps,
+    intent,
+    'created',
+    first.batchId ?? first.id,
+    created.map((row) => row.id),
+  );
+  await notifyCreatedQuestions(deps, intent, actor, created);
+  return created;
 }
 
 export async function escalate(
@@ -737,34 +1070,37 @@ export async function escalate(
   input: CreateEscalationInput,
 ): Promise<EscalationRow> {
   if (isTerminalStatus(intent.status)) throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
-  await expireDueEscalations(deps, actor, intent);
   const problems = escalationCardProblems(input);
   if (problems.length > 0) throw new HttpError('VALIDATION', 'Invalid escalation card', { problems });
-  const existing = await deps.db.select().from(escalations).where(eq(escalations.intentId, intent.id));
-  const repeated = existing.find((row) => sameQuestion(row.question, input.question));
-  if (repeated) {
-    throw new HttpError('CONFLICT', `The question was already asked (${repeated.status})`, {
-      escalationId: repeated.id,
-    });
-  }
-  const [created] = await deps.db
-    .insert(escalations)
-    .values({
-      intentId: intent.id,
-      stage: input.stage,
-      question: input.question,
-      context: input.context,
-      options: input.options,
-      recommendation: input.recommendation ?? null,
-      defaultOption: input.defaultOption,
-    })
-    .returning();
-  if (!created) throw new Error('escalation insert returned no row');
-  deps.events.publish({
-    type: 'escalation.created',
-    projectId: intent.projectId,
-    data: { id: created.id, intentId: intent.id, stage: created.stage, question: created.question },
+  const created = await deps.db.transaction(async (tx) => {
+    const status = await lockIntentStatus(tx, intent.id);
+    if (isTerminalStatus(status)) throw new HttpError('CONFLICT', `Intent is ${status}`);
+    const existing = await tx
+      .select()
+      .from(escalations)
+      .where(eq(escalations.intentId, intent.id));
+    const repeated = existing.find((row) => sameQuestion(row.question, input.question));
+    if (repeated !== undefined) {
+      throw new HttpError('CONFLICT', `The question was already asked (${repeated.status})`, {
+        escalationId: repeated.id,
+      });
+    }
+    const id = randomUUID();
+    const [row] = await tx
+      .insert(escalations)
+      .values({
+        id,
+        ...questionValues(intent.id, input, {
+          batchId: id,
+          kind: input.kind ?? 'decision',
+          position: 0,
+        }),
+      })
+      .returning();
+    if (row === undefined) throw new Error('escalation insert returned no row');
+    return row;
   });
+  publishBatchEvent(deps, intent, 'created', created.id, [created.id]);
   publishIntent(deps, intent);
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
@@ -773,14 +1109,160 @@ export async function escalate(
     target: intent.id,
     meta: { trigger: input.trigger, escalationId: created.id },
   });
-  await notifyEscalationCreated(deps, {
-    escalationId: created.id,
-    intentId: intent.id,
-    projectId: anchorProjectId(intent),
-    title: intent.title,
-    actorUserId: actor.id,
-  });
+  await notifyCreatedQuestions(deps, intent, actor, [created]);
   return created;
+}
+
+export async function answerQuestionBatch(
+  deps: IntentDeps,
+  actor: Actor,
+  intent: IntentRow,
+  input: AnswerBatchInput,
+): Promise<IntentBatchAnswerResult> {
+  if (isTerminalStatus(intent.status)) throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
+  const outcome = await (async () => {
+    try {
+      return await deps.db.transaction(async (tx) => {
+        const status = await lockIntentStatus(tx, intent.id);
+        if (isTerminalStatus(status)) throw new HttpError('CONFLICT', `Intent is ${status}`);
+        const rows = await tx
+          .select()
+          .from(escalations)
+          .where(and(eq(escalations.intentId, intent.id), batchFilter(input.batchId)))
+          .orderBy(asc(escalations.position), asc(escalations.id));
+        if (rows.length === 0) throw new HttpError('NOT_FOUND', 'Question batch not found');
+        const expired = rows.filter((row) => row.status === 'expired');
+        const resolved = rows.filter((row) => row.status !== 'open');
+        if (resolved.length > 0) {
+          if (expired.length === rows.length) {
+            throw new HttpError(
+              'ESCALATION_EXPIRED',
+              'The question batch expired; its defaults were applied',
+              { decisionIds: expired.map((row) => row.decisionId) },
+            );
+          }
+          throw new HttpError('CONFLICT', 'The question batch is already resolved', {
+            answered: resolved.map((row) => row.id),
+          });
+        }
+        const choices = new Map<string, BatchAnswerChoice>();
+        const duplicate: string[] = [];
+        for (const choice of input.answers) {
+          if (choices.has(choice.escalationId)) duplicate.push(choice.escalationId);
+          else choices.set(choice.escalationId, choice);
+        }
+        const openIds = rows.map((row) => row.id);
+        const openIdSet = new Set(openIds);
+        const missing = openIds.filter((id) => !choices.has(id));
+        const unknown = input.answers
+          .map((choice) => choice.escalationId)
+          .filter((id) => !openIdSet.has(id));
+        if (missing.length > 0 || unknown.length > 0 || duplicate.length > 0) {
+          throw new HttpError('VALIDATION', 'Answer every open question of the batch once', {
+            missing,
+            unknown,
+            duplicate,
+          });
+        }
+        const plans: AnswerPlan[] = [];
+        let scopeProjectIds: readonly string[] | null = null;
+        for (const row of rows) {
+          const choice = choices.get(row.id);
+          if (choice === undefined) throw new HttpError('VALIDATION', 'An answer is missing');
+          const plan = await planAnswer(tx, intent, row, choice, input.batchId);
+          plans.push(plan);
+          if (plan.projectIds !== null) scopeProjectIds = plan.projectIds;
+        }
+        if (scopeProjectIds !== null) {
+          await replaceIntentScope(tx, intent.id, scopeProjectIds);
+        }
+        const answers: { readonly row: EscalationRow; readonly decision: DecisionRow }[] = [];
+        for (const plan of plans) {
+          const decision = await resolveDecision(
+            { db: tx, now: deps.now },
+            {
+              workspaceId: intent.workspaceId,
+              projectId: intent.projectId,
+              intentId: intent.id,
+              question: plan.row.question,
+              answer: plan.answer,
+              status: plan.status,
+              authorKind: 'user',
+              authorId: actor.id,
+              rationale: plan.rationale,
+              alternatives: plan.alternatives,
+              evidence: plan.evidence,
+            },
+          );
+          const [updated] = await tx
+            .update(escalations)
+            .set({
+              status: 'answered',
+              answerOption: plan.answerOption,
+              answerCustom: plan.answerCustom,
+              answerNote: plan.note,
+              answeredBy: actor.id,
+              answeredAt: deps.now(),
+              decisionId: decision.id,
+            })
+            .where(and(eq(escalations.id, plan.row.id), eq(escalations.status, 'open')))
+            .returning();
+          if (updated === undefined) {
+            throw new HttpError('CONFLICT', 'A question of the batch was resolved concurrently', {
+              answered: [plan.row.id],
+            });
+          }
+          answers.push({ row: updated, decision });
+        }
+        return answers;
+      });
+    } catch (error: unknown) {
+      if (isPgUniqueViolation(error)) {
+        throw new HttpError('CONFLICT', 'The intent scope was written concurrently');
+      }
+      throw error;
+    }
+  })();
+  for (const answer of outcome) {
+    if (intent.projectId === null) continue;
+    try {
+      await deps.memory.recordDecision({
+        projectId: intent.projectId,
+        intentId: intent.id,
+        decisionId: answer.decision.id,
+        question: answer.decision.question,
+        answer: answer.decision.answer,
+        rationale: answer.decision.rationale,
+        status: answer.decision.status,
+      });
+    } catch (error: unknown) {
+      deps.logger?.warn({ err: error }, 'memory decision write failed');
+    }
+  }
+  publishBatchEvent(
+    deps,
+    intent,
+    'answered',
+    input.batchId,
+    outcome.map((answer) => answer.row.id),
+  );
+  publishIntent(deps, intent);
+  await recordAudit(deps.db, {
+    actorKind: auditActorKind(actor),
+    actorId: actor.id,
+    action: 'intent.questions.answer',
+    target: intent.id,
+    meta: { batchId: input.batchId, count: outcome.length },
+  });
+  for (const answer of outcome) await notifyEscalationResolved(deps, answer.row.id);
+  const scopeKeys = await intentProjectKeys(deps.db, [intent.id]);
+  return {
+    batchId: input.batchId,
+    answers: outcome.map((answer) => ({
+      escalation: toEscalationDto(answer.row),
+      decision: toDecisionDto(answer.decision, scopeKeys.get(intent.id) ?? []),
+    })),
+  };
 }
 
 export async function answerEscalation(
@@ -790,107 +1272,116 @@ export async function answerEscalation(
   input: AnswerIntentInput,
 ): Promise<IntentAnswerResult> {
   if (isTerminalStatus(intent.status)) throw new HttpError('CONFLICT', `Intent is ${intent.status}`);
-  await expireDueEscalations(deps, actor, intent);
-  const [escalation] = await deps.db
-    .select()
-    .from(escalations)
-    .where(and(eq(escalations.id, input.escalationId), eq(escalations.intentId, intent.id)))
-    .limit(1);
-  if (!escalation) throw new HttpError('NOT_FOUND', 'Escalation not found');
-  if (escalation.status === 'expired') {
-    throw new HttpError('ESCALATION_EXPIRED', 'Escalation expired; its default was applied', {
-      decisionId: escalation.decisionId,
-    });
-  }
-  if (escalation.status !== 'open') throw new HttpError('CONFLICT', `Escalation is ${escalation.status}`);
-  const custom = input.customAnswer;
-  const optionId = input.optionId;
-  if ((custom === undefined) === (optionId === undefined)) {
-    throw new HttpError('VALIDATION', 'Exactly one of optionId or customAnswer is required');
-  }
-  let answer: string;
-  let answerOption: string;
-  let answerCustom: string | null;
-  let alternatives: readonly string[];
-  if (custom !== undefined) {
-    answer = custom.trim();
-    if (answer.length === 0) throw new HttpError('VALIDATION', 'A custom answer is required');
-    answerOption = 'custom';
-    answerCustom = answer;
-    alternatives = escalation.options.map((item) => item.label);
-  } else {
-    const option = escalation.options.find((item) => item.id === optionId);
-    if (!option) {
-      throw new HttpError('VALIDATION', 'Unknown escalation option', {
-        options: escalation.options.map((item) => item.id),
+  const answered = await deps.db.transaction(async (tx) => {
+    const status = await lockIntentStatus(tx, intent.id);
+    if (isTerminalStatus(status)) throw new HttpError('CONFLICT', `Intent is ${status}`);
+    const [escalation] = await tx
+      .select()
+      .from(escalations)
+      .where(and(eq(escalations.id, input.escalationId), eq(escalations.intentId, intent.id)))
+      .limit(1);
+    if (escalation === undefined) throw new HttpError('NOT_FOUND', 'Escalation not found');
+    if (escalation.status === 'expired') {
+      throw new HttpError('ESCALATION_EXPIRED', 'Escalation expired; its default was applied', {
+        decisionId: escalation.decisionId,
       });
     }
-    answer = option.label;
-    answerOption = option.id;
-    answerCustom = null;
-    alternatives = escalation.options
-      .filter((item) => item.id !== optionId)
-      .map((item) => item.label);
-  }
-  const decision = await resolveDecision(
-    { db: deps.db, now: deps.now },
-    {
-      workspaceId: intent.workspaceId,
-      projectId: intent.projectId,
-      intentId: intent.id,
-      question: escalation.question,
-      answer,
-      status: 'accepted',
-      authorKind: 'user',
-      authorId: actor.id,
-      rationale: input.note ?? null,
-      alternatives,
-      evidence: `escalation:${escalation.id}`,
-    },
-  );
-  const [updated] = await deps.db
-    .update(escalations)
-    .set({
-      status: 'answered',
-      answerOption,
-      answerCustom,
-      answerNote: input.note ?? null,
-      answeredBy: actor.id,
-      answeredAt: deps.now(),
-      decisionId: decision.id,
-    })
-    .where(and(eq(escalations.id, escalation.id), eq(escalations.status, 'open')))
-    .returning();
-  if (!updated) throw new HttpError('CONFLICT', 'Escalation was resolved concurrently');
-  if (intent.projectId !== null) {
-    await deps.memory.recordDecision({
-      projectId: intent.projectId,
-      intentId: intent.id,
-      decisionId: decision.id,
-      question: decision.question,
-      answer: decision.answer,
-      rationale: decision.rationale,
-      status: decision.status,
-    });
-  }
-  deps.events.publish({
-    type: 'escalation.answered',
-    projectId: intent.projectId,
-    data: { id: updated.id, intentId: intent.id, status: 'answered', decisionId: decision.id },
+    if (escalation.status !== 'open') {
+      throw new HttpError('CONFLICT', `Escalation is ${escalation.status}`, {
+        answered: [escalation.id],
+      });
+    }
+    const choice: BatchAnswerChoice =
+      input.customAnswer !== undefined
+        ? {
+            escalationId: escalation.id,
+            customAnswer: input.customAnswer,
+            ...(input.note === undefined ? {} : { note: input.note }),
+          }
+        : {
+            escalationId: escalation.id,
+            optionId: input.optionId ?? '',
+            ...(input.note === undefined ? {} : { note: input.note }),
+          };
+    const plan = await planAnswer(
+      tx,
+      intent,
+      escalation,
+      choice,
+      escalation.batchId ?? escalation.id,
+    );
+    if (plan.projectIds !== null) await replaceIntentScope(tx, intent.id, plan.projectIds);
+    const decision = await resolveDecision(
+      { db: tx, now: deps.now },
+      {
+        workspaceId: intent.workspaceId,
+        projectId: intent.projectId,
+        intentId: intent.id,
+        question: escalation.question,
+        answer: plan.answer,
+        status: plan.status,
+        authorKind: 'user',
+        authorId: actor.id,
+        rationale: plan.rationale,
+        alternatives: plan.alternatives,
+        evidence: plan.evidence,
+      },
+    );
+    const [updated] = await tx
+      .update(escalations)
+      .set({
+        status: 'answered',
+        answerOption: plan.answerOption,
+        answerCustom: plan.answerCustom,
+        answerNote: plan.note,
+        answeredBy: actor.id,
+        answeredAt: deps.now(),
+        decisionId: decision.id,
+        ...(escalation.batchId === null ? { batchId: escalation.id } : {}),
+        ...(escalation.kind === null ? { kind: 'decision' as const } : {}),
+        position: escalation.position,
+      })
+      .where(and(eq(escalations.id, escalation.id), eq(escalations.status, 'open')))
+      .returning();
+    if (updated === undefined) throw new HttpError('CONFLICT', 'Escalation was resolved concurrently');
+    return { escalation: updated, decision };
+  }).catch((error: unknown) => {
+    if (isPgUniqueViolation(error)) {
+      throw new HttpError('CONFLICT', 'The intent scope was written concurrently');
+    }
+    throw error;
   });
+  if (intent.projectId !== null) {
+    try {
+      await deps.memory.recordDecision({
+        projectId: intent.projectId,
+        intentId: intent.id,
+        decisionId: answered.decision.id,
+        question: answered.decision.question,
+        answer: answered.decision.answer,
+        rationale: answered.decision.rationale,
+        status: answered.decision.status,
+      });
+    } catch (error: unknown) {
+      deps.logger?.warn({ err: error }, 'memory decision write failed');
+    }
+  }
+  publishBatchEvent(deps, intent, 'answered', answered.escalation.batchId ?? answered.escalation.id, [
+    answered.escalation.id,
+  ]);
   publishIntent(deps, intent);
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
     action: 'intent.escalation.answer',
     target: intent.id,
-    meta: { escalationId: updated.id, decisionId: decision.id },
+    meta: { escalationId: answered.escalation.id, decisionId: answered.decision.id },
   });
-  await notifyEscalationResolved(deps, updated.id);
+  await notifyEscalationResolved(deps, answered.escalation.id);
   const scopeKeys = await intentProjectKeys(deps.db, [intent.id]);
   return {
-    escalation: toEscalationDto(updated),
-    decision: toDecisionDto(decision, scopeKeys.get(intent.id) ?? []),
+    escalation: toEscalationDto(answered.escalation),
+    decision: toDecisionDto(answered.decision, scopeKeys.get(intent.id) ?? []),
   };
 }
 
