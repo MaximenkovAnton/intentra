@@ -41,6 +41,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   path keeps working, the DSH host keys pending by `batchId`, and SSE publishes
   `question.batch_created`/`question.batch_answered`. Decisions:
   [2026-12-11-batched-questions-and-runner-protocol.md](docs/adr/2026-12-11-batched-questions-and-runner-protocol.md).
+- Queue, interactive lane and batch pause: every job stores its lane (`batch` or `interactive`,
+  written by one mapper), a capacity above 1 reserves interactive slots by the D6 formula from the
+  workspace `reservedInteractiveShare`, and batch offers fill only the unreserved slots.
+  `PUT /api/runners/{id}/batch-pause` pauses new batch offers for the runner owner while
+  interactive work keeps flowing, and `GET /api/workspaces/{key}/queue` returns the per-project
+  queue with position, reason, lane and `wait: null`, plus the bound runners and the workspace
+  total. SSE publishes `queue.updated`. Decisions:
+  [2026-12-12-queue-lane-and-read-model.md](docs/adr/2026-12-12-queue-lane-and-read-model.md).
 
 ### Changed
 
@@ -51,6 +59,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one million intents or decisions, or a measured window over the agreed budget, run
   `apps/api/drizzle/pre/0016_intent_scope_precreate.sql` before the deploy. `docs/operations/deploy.md`
   states the windows and the trigger. 0017 contracts the nullable workspace columns later.
+- Migration 0019 takes a read-only window on `jobs` and `runners`. The first `ALTER TABLE "jobs"`
+  holds `ACCESS EXCLUSIVE` for the whole file while it adds the lane column, validates its CHECK
+  and rewrites the interactive rows; that backfill scans all of `jobs` once under the lock, even
+  though only some rows change. Run the migration before the api rollout, and roll back the
+  previous image first, then `rollback/0019_queue_lane_down.sql`. Above 500,000 jobs run
+  `apps/api/drizzle/pre/0019_queue_lane_precreate.sql` first; it removes the CHECK validation
+  scan, not the backfill scan. `docs/operations/deploy.md` states the window and the trigger.
 
 ## [0.7.0] - 2026-12-07
 

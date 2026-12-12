@@ -43,6 +43,8 @@ export type AuditAction =
   | 'intent.rework'
   | 'intent.cancel'
   | 'runner.rename'
+  | 'runner.batch_pause'
+  | 'runner.batch_resume'
   | 'user.profile.update'
   | 'intent.retry'
   | 'intent.start'

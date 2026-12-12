@@ -12,6 +12,7 @@ import {
   InvitationListSchema,
   MemberListSchema,
   MemberSchema,
+  QueueViewSchema,
   UpdateMemberInputSchema,
   UpdateWorkspaceInputSchema,
   WorkspaceDetailSchema,
@@ -38,6 +39,7 @@ import {
   type WorkspaceRow,
 } from '../db/schema.js';
 import { workspaceMemberships } from '../read-models/context.js';
+import { workspaceQueue } from '../read-models/queue.js';
 import { recordAudit } from '../services/audit.js';
 import {
   changeWorkspaceMemberRole,
@@ -207,6 +209,21 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
       },
     },
     async (request) => workspaceDetail(deps.db, currentWorkspace(request), currentWorkspaceRole(request)),
+  );
+
+  typed.get(
+    '/api/workspaces/:key/queue',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('viewer')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        response: { 200: QueueViewSchema, 403: ApiErrorSchema },
+      },
+    },
+    async (request) => {
+      const workspace = currentWorkspace(request);
+      return workspaceQueue(deps.db, workspace, workspace.reservedInteractiveShare, deps.now());
+    },
   );
 
   typed.patch(

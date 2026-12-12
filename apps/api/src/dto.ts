@@ -104,6 +104,7 @@ export function toRunnerDto(runner: RunnerRow, view: RunnerUpdateView): Runner {
     memoryTotalBytes: runner.memoryTotalBytes,
     status: runner.status,
     lastSeenAt: isoOrNull(runner.lastSeenAt),
+    batchPausedAt: isoOrNull(runner.batchPausedAt),
     revokedAt: isoOrNull(runner.revokedAt),
     pinnedVersion: runner.pinnedVersion,
     autoUpdate: runner.autoUpdate,

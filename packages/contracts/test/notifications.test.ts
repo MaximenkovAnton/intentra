@@ -20,7 +20,7 @@ const AT = '2026-11-28T00:00:00.000Z';
 
 describe('notification contracts', () => {
   it('parses the notification contracts and the extended event', () => {
-    expect(EventTypeSchema.options).toHaveLength(10);
+    expect(EventTypeSchema.options).toHaveLength(11);
     expect(EventTypeSchema.options).toEqual(
       expect.arrayContaining(['notification.created', 'notification.read']),
     );

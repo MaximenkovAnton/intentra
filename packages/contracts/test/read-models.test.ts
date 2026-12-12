@@ -113,6 +113,7 @@ const runner = {
   memoryTotalBytes: 17179869184,
   status: 'online',
   lastSeenAt: '2026-11-27T22:29:57.000Z',
+  batchPausedAt: null,
   revokedAt: null,
   pinnedVersion: null,
   autoUpdate: true,

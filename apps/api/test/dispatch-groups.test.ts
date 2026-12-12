@@ -246,7 +246,7 @@ describe.skipIf(!hasDatabase)('project-bound dispatch and runner groups', () => 
     await seedJob(intent.id, { projectId: alpha.id });
     await seedJob(intent.id, { projectId: web.id });
     await seedJob(intent.id, { projectId: beta.id });
-    const runnerA = await startRunner(headers, 'runner-a', 'alpha', ['alpha', 'web'], 2);
+    const runnerA = await startRunner(headers, 'runner-a', 'alpha', ['alpha', 'web'], 3);
     const runnerB = await startRunner(headers, 'runner-b', 'beta', ['beta'], 1);
 
     await harness.app.orchestrator.dispatch();
@@ -486,7 +486,7 @@ describe.skipIf(!hasDatabase)('project-bound dispatch and runner groups', () => 
     const { owner, alpha, beta, headers } = await setup();
     const intent = await seedIntent({ owner, anchor: alpha, scope: [alpha, beta] });
     const pinned = await startRunner(headers, 'pinned-runner', 'alpha', ['alpha', 'beta'], 2);
-    const other = await startRunner(headers, 'other-runner', 'alpha', ['alpha', 'beta'], 2);
+    const other = await startRunner(headers, 'other-runner', 'alpha', ['alpha', 'beta'], 3);
     const seeded = await harness.app.inject({
       method: 'PUT',
       url: `/api/intents/${intent.id}/runner-groups`,
@@ -535,7 +535,7 @@ describe.skipIf(!hasDatabase)('project-bound dispatch and runner groups', () => 
     const { owner, alpha, beta, headers } = await setup();
     const intent = await seedIntent({ owner, anchor: alpha, scope: [alpha, beta] });
     const pinned = await startRunner(headers, 'pinned-runner', 'alpha', ['alpha', 'beta'], 2);
-    const other = await startRunner(headers, 'other-runner', 'alpha', ['alpha', 'beta'], 2);
+    const other = await startRunner(headers, 'other-runner', 'alpha', ['alpha', 'beta'], 3);
     const seeded = await harness.app.inject({
       method: 'PUT',
       url: `/api/intents/${intent.id}/runner-groups`,

@@ -1057,6 +1057,104 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/workspaces/{key}/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workspace queue: per project the queued items with position, reason, lane and wait, and the bound runners */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Workspace queue read model */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            workspaceKey: string;
+                            /** Format: date-time */
+                            generatedAt: string;
+                            totals: {
+                                queued: number;
+                                active: number;
+                            };
+                            projects: {
+                                projectKey: string;
+                                projectName: string;
+                                queued: number;
+                                active: number;
+                                items: {
+                                    /** Format: uuid */
+                                    jobId: string;
+                                    /** Format: uuid */
+                                    intentId: string;
+                                    intentTitle: string;
+                                    /** @enum {string} */
+                                    intentPriority: "low" | "normal" | "high" | "urgent";
+                                    /** @enum {string} */
+                                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                                    /** @enum {string} */
+                                    lane: "batch" | "interactive";
+                                    position: number;
+                                    /** @enum {string} */
+                                    reason: "waiting_slot" | "reserved_for_interactive" | "batch_paused" | "runner_offline" | "no_runner" | "intent_paused";
+                                    wait: {
+                                        minMs: number;
+                                        maxMs: number;
+                                    } | null;
+                                    /** Format: date-time */
+                                    queuedAt: string;
+                                }[];
+                            }[];
+                            runners: {
+                                /** Format: uuid */
+                                runnerId: string;
+                                name: string;
+                                online: boolean;
+                                capacity: number;
+                                reserved: number;
+                                /** Format: date-time */
+                                batchPausedAt: string | null;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces/{key}/members": {
         parameters: {
             query?: never;
@@ -2016,6 +2114,8 @@ export interface paths {
                                 /** Format: date-time */
                                 lastSeenAt: string | null;
                                 /** Format: date-time */
+                                batchPausedAt: string | null;
+                                /** Format: date-time */
                                 revokedAt: string | null;
                                 pinnedVersion: string | null;
                                 autoUpdate: boolean;
@@ -2766,6 +2866,8 @@ export interface paths {
                                 /** Format: date-time */
                                 lastSeenAt: string | null;
                                 /** Format: date-time */
+                                batchPausedAt: string | null;
+                                /** Format: date-time */
                                 revokedAt: string | null;
                                 pinnedVersion: string | null;
                                 autoUpdate: boolean;
@@ -2878,6 +2980,8 @@ export interface paths {
                                 status: "online" | "offline" | "revoked";
                                 /** Format: date-time */
                                 lastSeenAt: string | null;
+                                /** Format: date-time */
+                                batchPausedAt: string | null;
                                 /** Format: date-time */
                                 revokedAt: string | null;
                                 pinnedVersion: string | null;
@@ -3220,6 +3324,8 @@ export interface paths {
                                 /** Format: date-time */
                                 lastSeenAt: string | null;
                                 /** Format: date-time */
+                                batchPausedAt: string | null;
+                                /** Format: date-time */
                                 revokedAt: string | null;
                                 pinnedVersion: string | null;
                                 autoUpdate: boolean;
@@ -3411,6 +3517,8 @@ export interface paths {
                             /** Format: date-time */
                             lastSeenAt: string | null;
                             /** Format: date-time */
+                            batchPausedAt: string | null;
+                            /** Format: date-time */
                             revokedAt: string | null;
                             pinnedVersion: string | null;
                             autoUpdate: boolean;
@@ -3472,6 +3580,133 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/runners/{id}/batch-pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pause or resume new batch offers on a runner; the owner only and idempotent */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        paused: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Runner with batchPausedAt set or cleared */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            /** Format: uuid */
+                            ownerUserId: string;
+                            os: string;
+                            arch: string;
+                            version: string;
+                            capabilities: string[];
+                            /** @default [] */
+                            adapters: {
+                                id: string;
+                                label: string;
+                            }[];
+                            maxConcurrentJobs: number | null;
+                            cpuCores: number | null;
+                            cpuLoadPercent: number | null;
+                            memoryUsedBytes: number | null;
+                            memoryTotalBytes: number | null;
+                            /** @enum {string} */
+                            status: "online" | "offline" | "revoked";
+                            /** Format: date-time */
+                            lastSeenAt: string | null;
+                            /** Format: date-time */
+                            batchPausedAt: string | null;
+                            /** Format: date-time */
+                            revokedAt: string | null;
+                            pinnedVersion: string | null;
+                            autoUpdate: boolean;
+                            latestVersion: string | null;
+                            updateAvailable: boolean;
+                            lastUpdate: {
+                                fromVersion: string;
+                                toVersion: string;
+                                /** @enum {string} */
+                                status: "applied" | "rolled_back" | "failed";
+                                reason: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                            } | null;
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/admin/releases": {
@@ -10510,6 +10745,8 @@ export interface components {
             /** Format: date-time */
             lastSeenAt: string | null;
             /** Format: date-time */
+            batchPausedAt: string | null;
+            /** Format: date-time */
             revokedAt: string | null;
             pinnedVersion: string | null;
             autoUpdate: boolean;
@@ -10550,6 +10787,8 @@ export interface components {
                 status: "online" | "offline" | "revoked";
                 /** Format: date-time */
                 lastSeenAt: string | null;
+                /** Format: date-time */
+                batchPausedAt: string | null;
                 /** Format: date-time */
                 revokedAt: string | null;
                 pinnedVersion: string | null;
@@ -10596,7 +10835,7 @@ export interface components {
         SseEvent: {
             id: string;
             /** @enum {string} */
-            type: "intent.updated" | "stage.updated" | "job.updated" | "question.batch_created" | "question.batch_answered" | "finding.created" | "runner.updated" | "memory.updated" | "notification.created" | "notification.read";
+            type: "intent.updated" | "stage.updated" | "job.updated" | "question.batch_created" | "question.batch_answered" | "finding.created" | "runner.updated" | "queue.updated" | "memory.updated" | "notification.created" | "notification.read";
             /** Format: uuid */
             projectId: string | null;
             /** Format: uuid */
@@ -12209,6 +12448,8 @@ export interface components {
             /** Format: date-time */
             lastSeenAt: string | null;
             /** Format: date-time */
+            batchPausedAt: string | null;
+            /** Format: date-time */
             revokedAt: string | null;
             pinnedVersion: string | null;
             autoUpdate: boolean;
@@ -12265,6 +12506,8 @@ export interface components {
                 status: "online" | "offline" | "revoked";
                 /** Format: date-time */
                 lastSeenAt: string | null;
+                /** Format: date-time */
+                batchPausedAt: string | null;
                 /** Format: date-time */
                 revokedAt: string | null;
                 pinnedVersion: string | null;
@@ -12325,6 +12568,8 @@ export interface components {
                 /** Format: date-time */
                 lastSeenAt: string | null;
                 /** Format: date-time */
+                batchPausedAt: string | null;
+                /** Format: date-time */
                 revokedAt: string | null;
                 pinnedVersion: string | null;
                 autoUpdate: boolean;
@@ -12382,6 +12627,116 @@ export interface components {
                 additions: number;
                 deletions: number;
             };
+        };
+        QueueItem: {
+            /** Format: uuid */
+            jobId: string;
+            /** Format: uuid */
+            intentId: string;
+            intentTitle: string;
+            /** @enum {string} */
+            intentPriority: "low" | "normal" | "high" | "urgent";
+            /** @enum {string} */
+            kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+            /** @enum {string} */
+            lane: "batch" | "interactive";
+            position: number;
+            /** @enum {string} */
+            reason: "waiting_slot" | "reserved_for_interactive" | "batch_paused" | "runner_offline" | "no_runner" | "intent_paused";
+            wait: {
+                minMs: number;
+                maxMs: number;
+            } | null;
+            /** Format: date-time */
+            queuedAt: string;
+        };
+        QueueProject: {
+            projectKey: string;
+            projectName: string;
+            queued: number;
+            active: number;
+            items: {
+                /** Format: uuid */
+                jobId: string;
+                /** Format: uuid */
+                intentId: string;
+                intentTitle: string;
+                /** @enum {string} */
+                intentPriority: "low" | "normal" | "high" | "urgent";
+                /** @enum {string} */
+                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                /** @enum {string} */
+                lane: "batch" | "interactive";
+                position: number;
+                /** @enum {string} */
+                reason: "waiting_slot" | "reserved_for_interactive" | "batch_paused" | "runner_offline" | "no_runner" | "intent_paused";
+                wait: {
+                    minMs: number;
+                    maxMs: number;
+                } | null;
+                /** Format: date-time */
+                queuedAt: string;
+            }[];
+        };
+        QueueRunner: {
+            /** Format: uuid */
+            runnerId: string;
+            name: string;
+            online: boolean;
+            capacity: number;
+            reserved: number;
+            /** Format: date-time */
+            batchPausedAt: string | null;
+        };
+        QueueView: {
+            workspaceKey: string;
+            /** Format: date-time */
+            generatedAt: string;
+            totals: {
+                queued: number;
+                active: number;
+            };
+            projects: {
+                projectKey: string;
+                projectName: string;
+                queued: number;
+                active: number;
+                items: {
+                    /** Format: uuid */
+                    jobId: string;
+                    /** Format: uuid */
+                    intentId: string;
+                    intentTitle: string;
+                    /** @enum {string} */
+                    intentPriority: "low" | "normal" | "high" | "urgent";
+                    /** @enum {string} */
+                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                    /** @enum {string} */
+                    lane: "batch" | "interactive";
+                    position: number;
+                    /** @enum {string} */
+                    reason: "waiting_slot" | "reserved_for_interactive" | "batch_paused" | "runner_offline" | "no_runner" | "intent_paused";
+                    wait: {
+                        minMs: number;
+                        maxMs: number;
+                    } | null;
+                    /** Format: date-time */
+                    queuedAt: string;
+                }[];
+            }[];
+            runners: {
+                /** Format: uuid */
+                runnerId: string;
+                name: string;
+                online: boolean;
+                capacity: number;
+                reserved: number;
+                /** Format: date-time */
+                batchPausedAt: string | null;
+            }[];
+        };
+        BatchPauseInput: {
+            paused: boolean;
         };
         TodayEscalation: {
             /** Format: uuid */
@@ -12616,6 +12971,8 @@ export interface components {
                 status: "online" | "offline" | "revoked";
                 /** Format: date-time */
                 lastSeenAt: string | null;
+                /** Format: date-time */
+                batchPausedAt: string | null;
                 /** Format: date-time */
                 revokedAt: string | null;
                 pinnedVersion: string | null;

@@ -145,6 +145,23 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    silent fallback. Acceptance carries the per-project check summary inside `Acceptance.projects`
    and the one accept action refuses with 409 naming every blocked project and its reason, so the
    overall acceptance waits for every project.
+   The queue is a product object. Every job carries a lane: `intake` and `discuss` are
+   `interactive`, every other stage kind is `batch`. The dispatcher orders queued jobs by lane
+   first, then priority, age and id, and offers interactive work whenever a slot is free. Batch
+   work is offered only while the free slots stay above the reservation
+   `reservedSlots(capacity, share) = min(capacity - 1, max(1, floor(capacity × share / 100)))`:
+   at least one slot, bounded by the runner, and zero at capacity 1. The share is the workspace
+   policy `workspaces.reservedInteractiveShare` (default 20); there is no runner policy. A runner
+   owner can pause batch on one runner through `PUT /api/runners/{id}/batch-pause`; running jobs
+   finish, only new batch offers stop, and interactive work keeps flowing. The heartbeat that
+   renews a job lease also feeds the queue: a runner whose last heartbeat is older than three
+   30 s beats is stale, the sweep marks it offline once without requeueing, and dispatch skips
+   it. `GET /api/workspaces/{key}/queue` is the read model: per project the queued items with
+   their position, lane, reason (`intent_paused`, `no_runner`, `runner_offline`, `batch_paused`,
+   `reserved_for_interactive`, `waiting_slot`) and a nullable wait that stays unknown in this
+   slice, plus the distinct bound runners with their capacity and reserved slots; the workspace
+   total is the sum of its projects and a shared runner is counted once. The read model is
+   recomputed on every read, so `queue.updated` SSE events are invalidation signals, not state.
    Every stage job is isolated: the runner checks out the intent branch `intentra/<intent>-task`,
    creates a job branch `intentra/<intent>-task--<task or stage>` from it in its own worktree, and
    when the job succeeds merges that branch back into the intent branch and pushes it. The merge

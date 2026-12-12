@@ -2,6 +2,7 @@ import type { Channels } from '../channels/service.js';
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, notExists, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import {
+  INTENT_PRIORITY_RANK,
   JobPayloadSchema,
   type FindingStatus,
   type JobPayload,
@@ -11,6 +12,7 @@ import {
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
+import { laneForKind, laneRank } from './queue-rules.js';
 import {
   findings,
   intentProjects,
@@ -19,6 +21,7 @@ import {
   intents,
   jobs,
   projects,
+  runners,
   stages,
   taskRuns,
   type FindingRow,
@@ -85,6 +88,13 @@ export function publishJob(deps: OrchestratorDeps, intent: IntentRow, job: JobRo
     type: 'job.updated',
     projectId: intent.projectId,
     data: { id: job.id, intentId: intent.id, stageId: job.stageId, status: job.status, attempt: job.attempt },
+  });
+  const payload = JobPayloadSchema.safeParse(job.payload);
+  deps.events.publish({
+    type: 'queue.updated',
+    projectId: (payload.success ? payload.data.projectId : undefined) ?? intent.projectId,
+    workspaceId: intent.workspaceId,
+    data: { jobId: job.id },
   });
 }
 
@@ -156,6 +166,7 @@ export async function insertJob(
       stageId: stage?.id ?? null,
       runtime: 'auto',
       status: 'queued',
+      lane: laneForKind(payload.kind),
       payload: JobPayloadSchema.parse(payload),
       nextAttemptAt: now,
     })
@@ -408,7 +419,8 @@ export async function nextQueuedJob(
   now: Date,
 ): Promise<QueuedJobOffer | null> {
   if (runner.projectIds.size === 0) return null;
-  const priorityRank = sql`case ${intents.priority} when 'urgent' then 3 when 'high' then 2 when 'normal' then 1 when 'low' then 0 else 1 end`;
+  const priorityRank = sql`case ${intents.priority} when 'urgent' then ${INTENT_PRIORITY_RANK.urgent} when 'high' then ${INTENT_PRIORITY_RANK.high} when 'normal' then ${INTENT_PRIORITY_RANK.normal} when 'low' then ${INTENT_PRIORITY_RANK.low} else ${INTENT_PRIORITY_RANK.normal} end`;
+  const laneOrder = sql`case ${jobs.lane} when 'interactive' then ${laneRank('interactive')} when 'batch' then ${laneRank('batch')} end`;
   const rows = await deps.db
     .select({ job: jobs })
     .from(jobs)
@@ -435,7 +447,7 @@ export async function nextQueuedJob(
         isNull(intents.pausedAt),
       ),
     )
-    .orderBy(desc(priorityRank), asc(jobs.createdAt), asc(jobs.id))
+    .orderBy(asc(laneOrder), desc(priorityRank), asc(jobs.createdAt), asc(jobs.id))
     .limit(50);
   const contexts = new Map<string, Promise<IntentDispatchContext>>();
   const contextOf = async (job: JobRow): Promise<IntentDispatchContext> => {
@@ -509,6 +521,15 @@ export async function claimJob(
             .select({ one: sql`1` })
             .from(intents)
             .where(and(eq(intents.id, jobs.intentId), isNotNull(intents.pausedAt))),
+        ),
+        or(
+          eq(jobs.lane, 'interactive'),
+          notExists(
+            deps.db
+              .select({ one: sql`1` })
+              .from(runners)
+              .where(and(eq(runners.id, runnerId), isNotNull(runners.batchPausedAt))),
+          ),
         ),
       ),
     )

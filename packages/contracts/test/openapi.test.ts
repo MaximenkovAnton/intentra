@@ -427,7 +427,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(90);
+    expect(sessionOperations).toHaveLength(92);
     expect(document.paths?.['/api/intents/{id}/answers']?.post).toBeDefined();
     expect(document.paths?.['/api/intents/{id}/answer']?.post?.deprecated).toBe(true);
     expect(document.components?.schemas?.AnswerBatchInput).toBeDefined();
@@ -439,6 +439,10 @@ describe('OpenAPI 3.1 document', () => {
     expect(document.paths?.['/api/workspaces/{key}']?.patch).toBeDefined();
     expect(document.paths?.['/api/workspaces/{key}/members']?.get).toBeDefined();
     expect(document.paths?.['/api/workspaces/{key}/members']?.post).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/queue']?.get).toBeDefined();
+    expect(document.paths?.['/api/runners/{id}/batch-pause']?.put).toBeDefined();
+    expect(document.components?.schemas?.QueueView).toBeDefined();
+    expect(document.components?.schemas?.BatchPauseInput).toBeDefined();
     expect(document.paths?.['/api/me/context']?.patch).toBeDefined();
     expect(document.components?.schemas?.Workspace).toBeDefined();
     expect(document.components?.schemas?.WorkspaceDetail).toBeDefined();

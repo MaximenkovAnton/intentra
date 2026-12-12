@@ -1035,6 +1035,13 @@
             ],
             "format": "date-time"
           },
+          "batchPausedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "revokedAt": {
             "type": [
               "string",
@@ -1120,6 +1127,7 @@
           "memoryTotalBytes",
           "status",
           "lastSeenAt",
+          "batchPausedAt",
           "revokedAt",
           "pinnedVersion",
           "autoUpdate",
@@ -1234,6 +1242,13 @@
                   ],
                   "format": "date-time"
                 },
+                "batchPausedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
                 "revokedAt": {
                   "type": [
                     "string",
@@ -1319,6 +1334,7 @@
                 "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
+                "batchPausedAt",
                 "revokedAt",
                 "pinnedVersion",
                 "autoUpdate",
@@ -1457,6 +1473,7 @@
               "question.batch_answered",
               "finding.created",
               "runner.updated",
+              "queue.updated",
               "memory.updated",
               "notification.created",
               "notification.read"
@@ -8455,6 +8472,13 @@
             ],
             "format": "date-time"
           },
+          "batchPausedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "revokedAt": {
             "type": [
               "string",
@@ -8625,6 +8649,7 @@
           "memoryTotalBytes",
           "status",
           "lastSeenAt",
+          "batchPausedAt",
           "revokedAt",
           "pinnedVersion",
           "autoUpdate",
@@ -8737,6 +8762,13 @@
                   ]
                 },
                 "lastSeenAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "batchPausedAt": {
                   "type": [
                     "string",
                     "null"
@@ -8913,6 +8945,7 @@
                 "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
+                "batchPausedAt",
                 "revokedAt",
                 "pinnedVersion",
                 "autoUpdate",
@@ -9042,6 +9075,13 @@
                 ],
                 "format": "date-time"
               },
+              "batchPausedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
               "revokedAt": {
                 "type": [
                   "string",
@@ -9127,6 +9167,7 @@
               "memoryTotalBytes",
               "status",
               "lastSeenAt",
+              "batchPausedAt",
               "revokedAt",
               "pinnedVersion",
               "autoUpdate",
@@ -9363,6 +9404,498 @@
           "commit",
           "prUrl",
           "diff"
+        ]
+      },
+      "QueueItem": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intentTitle": {
+            "type": "string"
+          },
+          "intentPriority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "intake",
+              "spec",
+              "spec_critic",
+              "plan",
+              "build",
+              "review",
+              "verify",
+              "accept",
+              "discuss",
+              "research",
+              "reproduce",
+              "tests",
+              "docs"
+            ]
+          },
+          "lane": {
+            "type": "string",
+            "enum": [
+              "batch",
+              "interactive"
+            ]
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "waiting_slot",
+              "reserved_for_interactive",
+              "batch_paused",
+              "runner_offline",
+              "no_runner",
+              "intent_paused"
+            ]
+          },
+          "wait": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "minMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maxMs": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "minMs",
+              "maxMs"
+            ]
+          },
+          "queuedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "jobId",
+          "intentId",
+          "intentTitle",
+          "intentPriority",
+          "kind",
+          "lane",
+          "position",
+          "reason",
+          "wait",
+          "queuedAt"
+        ]
+      },
+      "QueueProject": {
+        "type": "object",
+        "properties": {
+          "projectKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "queued": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "jobId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "intentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "intentTitle": {
+                  "type": "string"
+                },
+                "intentPriority": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "normal",
+                    "high",
+                    "urgent"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "intake",
+                    "spec",
+                    "spec_critic",
+                    "plan",
+                    "build",
+                    "review",
+                    "verify",
+                    "accept",
+                    "discuss",
+                    "research",
+                    "reproduce",
+                    "tests",
+                    "docs"
+                  ]
+                },
+                "lane": {
+                  "type": "string",
+                  "enum": [
+                    "batch",
+                    "interactive"
+                  ]
+                },
+                "position": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "waiting_slot",
+                    "reserved_for_interactive",
+                    "batch_paused",
+                    "runner_offline",
+                    "no_runner",
+                    "intent_paused"
+                  ]
+                },
+                "wait": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "minMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "maxMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "minMs",
+                    "maxMs"
+                  ]
+                },
+                "queuedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "jobId",
+                "intentId",
+                "intentTitle",
+                "intentPriority",
+                "kind",
+                "lane",
+                "position",
+                "reason",
+                "wait",
+                "queuedAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "projectKey",
+          "projectName",
+          "queued",
+          "active",
+          "items"
+        ]
+      },
+      "QueueRunner": {
+        "type": "object",
+        "properties": {
+          "runnerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reserved": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "batchPausedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "runnerId",
+          "name",
+          "online",
+          "capacity",
+          "reserved",
+          "batchPausedAt"
+        ]
+      },
+      "QueueView": {
+        "type": "object",
+        "properties": {
+          "workspaceKey": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "queued": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "active": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "queued",
+              "active"
+            ]
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "projectKey": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                },
+                "projectName": {
+                  "type": "string"
+                },
+                "queued": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "active": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "jobId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "intentId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "intentTitle": {
+                        "type": "string"
+                      },
+                      "intentPriority": {
+                        "type": "string",
+                        "enum": [
+                          "low",
+                          "normal",
+                          "high",
+                          "urgent"
+                        ]
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "intake",
+                          "spec",
+                          "spec_critic",
+                          "plan",
+                          "build",
+                          "review",
+                          "verify",
+                          "accept",
+                          "discuss",
+                          "research",
+                          "reproduce",
+                          "tests",
+                          "docs"
+                        ]
+                      },
+                      "lane": {
+                        "type": "string",
+                        "enum": [
+                          "batch",
+                          "interactive"
+                        ]
+                      },
+                      "position": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "waiting_slot",
+                          "reserved_for_interactive",
+                          "batch_paused",
+                          "runner_offline",
+                          "no_runner",
+                          "intent_paused"
+                        ]
+                      },
+                      "wait": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "minMs": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "maxMs": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "minMs",
+                          "maxMs"
+                        ]
+                      },
+                      "queuedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "jobId",
+                      "intentId",
+                      "intentTitle",
+                      "intentPriority",
+                      "kind",
+                      "lane",
+                      "position",
+                      "reason",
+                      "wait",
+                      "queuedAt"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "projectKey",
+                "projectName",
+                "queued",
+                "active",
+                "items"
+              ]
+            }
+          },
+          "runners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "runnerId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "capacity": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "reserved": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "batchPausedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "runnerId",
+                "name",
+                "online",
+                "capacity",
+                "reserved",
+                "batchPausedAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "workspaceKey",
+          "generatedAt",
+          "totals",
+          "projects",
+          "runners"
+        ]
+      },
+      "BatchPauseInput": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
         ]
       },
       "TodayEscalation": {
@@ -10424,6 +10957,13 @@
                   ],
                   "format": "date-time"
                 },
+                "batchPausedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
                 "revokedAt": {
                   "type": [
                     "string",
@@ -10594,6 +11134,7 @@
                 "memoryTotalBytes",
                 "status",
                 "lastSeenAt",
+                "batchPausedAt",
                 "revokedAt",
                 "pinnedVersion",
                 "autoUpdate",
@@ -14880,6 +15421,289 @@
         }
       }
     },
+    "/api/workspaces/{key}/queue": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Workspace queue: per project the queued items with position, reason, lane and wait, and the bound runners",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace queue read model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workspaceKey": {
+                      "type": "string"
+                    },
+                    "generatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "queued": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "active": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "queued",
+                        "active"
+                      ]
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "projectKey": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                          },
+                          "projectName": {
+                            "type": "string"
+                          },
+                          "queued": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "active": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "jobId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "intentId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "intentTitle": {
+                                  "type": "string"
+                                },
+                                "intentPriority": {
+                                  "type": "string",
+                                  "enum": [
+                                    "low",
+                                    "normal",
+                                    "high",
+                                    "urgent"
+                                  ]
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "intake",
+                                    "spec",
+                                    "spec_critic",
+                                    "plan",
+                                    "build",
+                                    "review",
+                                    "verify",
+                                    "accept",
+                                    "discuss",
+                                    "research",
+                                    "reproduce",
+                                    "tests",
+                                    "docs"
+                                  ]
+                                },
+                                "lane": {
+                                  "type": "string",
+                                  "enum": [
+                                    "batch",
+                                    "interactive"
+                                  ]
+                                },
+                                "position": {
+                                  "type": "integer",
+                                  "minimum": 1
+                                },
+                                "reason": {
+                                  "type": "string",
+                                  "enum": [
+                                    "waiting_slot",
+                                    "reserved_for_interactive",
+                                    "batch_paused",
+                                    "runner_offline",
+                                    "no_runner",
+                                    "intent_paused"
+                                  ]
+                                },
+                                "wait": {
+                                  "type": [
+                                    "object",
+                                    "null"
+                                  ],
+                                  "properties": {
+                                    "minMs": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "maxMs": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "required": [
+                                    "minMs",
+                                    "maxMs"
+                                  ]
+                                },
+                                "queuedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                }
+                              },
+                              "required": [
+                                "jobId",
+                                "intentId",
+                                "intentTitle",
+                                "intentPriority",
+                                "kind",
+                                "lane",
+                                "position",
+                                "reason",
+                                "wait",
+                                "queuedAt"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "projectKey",
+                          "projectName",
+                          "queued",
+                          "active",
+                          "items"
+                        ]
+                      }
+                    },
+                    "runners": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "runnerId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "online": {
+                            "type": "boolean"
+                          },
+                          "capacity": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "reserved": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "batchPausedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "runnerId",
+                          "name",
+                          "online",
+                          "capacity",
+                          "reserved",
+                          "batchPausedAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "workspaceKey",
+                    "generatedAt",
+                    "totals",
+                    "projects",
+                    "runners"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workspaces/{key}/members": {
       "get": {
         "tags": [
@@ -17512,6 +18336,13 @@
                             ],
                             "format": "date-time"
                           },
+                          "batchPausedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
                           "revokedAt": {
                             "type": [
                               "string",
@@ -17682,6 +18513,7 @@
                           "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
+                          "batchPausedAt",
                           "revokedAt",
                           "pinnedVersion",
                           "autoUpdate",
@@ -19407,6 +20239,13 @@
                             ],
                             "format": "date-time"
                           },
+                          "batchPausedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
                           "revokedAt": {
                             "type": [
                               "string",
@@ -19577,6 +20416,7 @@
                           "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
+                          "batchPausedAt",
                           "revokedAt",
                           "pinnedVersion",
                           "autoUpdate",
@@ -19801,6 +20641,13 @@
                             ],
                             "format": "date-time"
                           },
+                          "batchPausedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
                           "revokedAt": {
                             "type": [
                               "string",
@@ -19971,6 +20818,7 @@
                           "memoryTotalBytes",
                           "status",
                           "lastSeenAt",
+                          "batchPausedAt",
                           "revokedAt",
                           "pinnedVersion",
                           "autoUpdate",
@@ -20606,6 +21454,13 @@
                           ],
                           "format": "date-time"
                         },
+                        "batchPausedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
                         "revokedAt": {
                           "type": [
                             "string",
@@ -20691,6 +21546,7 @@
                         "memoryTotalBytes",
                         "status",
                         "lastSeenAt",
+                        "batchPausedAt",
                         "revokedAt",
                         "pinnedVersion",
                         "autoUpdate",
@@ -21155,6 +22011,13 @@
                       ],
                       "format": "date-time"
                     },
+                    "batchPausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
                     "revokedAt": {
                       "type": [
                         "string",
@@ -21240,6 +22103,7 @@
                     "memoryTotalBytes",
                     "status",
                     "lastSeenAt",
+                    "batchPausedAt",
                     "revokedAt",
                     "pinnedVersion",
                     "autoUpdate",
@@ -21387,6 +22251,369 @@
         "responses": {
           "204": {
             "description": "Runner revoked"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runners/{id}/batch-pause": {
+      "put": {
+        "tags": [
+          "runners"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Pause or resume new batch offers on a runner; the owner only and idempotent",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "paused": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "paused"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Runner with batchPausedAt set or cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "ownerUserId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "os": {
+                      "type": "string"
+                    },
+                    "arch": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "capabilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "adapters": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      },
+                      "default": []
+                    },
+                    "maxConcurrentJobs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1
+                    },
+                    "cpuCores": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1
+                    },
+                    "cpuLoadPercent": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "memoryUsedBytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "memoryTotalBytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "online",
+                        "offline",
+                        "revoked"
+                      ]
+                    },
+                    "lastSeenAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "batchPausedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "revokedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "pinnedVersion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+                    },
+                    "autoUpdate": {
+                      "type": "boolean"
+                    },
+                    "latestVersion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+                    },
+                    "updateAvailable": {
+                      "type": "boolean"
+                    },
+                    "lastUpdate": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "fromVersion": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+                        },
+                        "toVersion": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "applied",
+                            "rolled_back",
+                            "failed"
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "fromVersion",
+                        "toVersion",
+                        "status",
+                        "reason",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "ownerUserId",
+                    "os",
+                    "arch",
+                    "version",
+                    "capabilities",
+                    "maxConcurrentJobs",
+                    "cpuCores",
+                    "cpuLoadPercent",
+                    "memoryUsedBytes",
+                    "memoryTotalBytes",
+                    "status",
+                    "lastSeenAt",
+                    "batchPausedAt",
+                    "revokedAt",
+                    "pinnedVersion",
+                    "autoUpdate",
+                    "latestVersion",
+                    "updateAvailable",
+                    "lastUpdate"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
           },
           "403": {
             "description": "Forbidden",

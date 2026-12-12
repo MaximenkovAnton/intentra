@@ -7,6 +7,7 @@ export * from './project.js';
 export * from './member.js';
 export * from './workspace.js';
 export * from './runner.js';
+export * from './queue.js';
 export * from './runner-ws.js';
 export * from './adapter.js';
 export * from './intent.js';

@@ -294,6 +294,7 @@ describe('release manifest contract', () => {
       memoryTotalBytes: null,
       status: 'offline',
       lastSeenAt: null,
+      batchPausedAt: null,
       revokedAt: null,
       pinnedVersion: null,
       autoUpdate: true,

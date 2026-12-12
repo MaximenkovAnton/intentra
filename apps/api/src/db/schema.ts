@@ -28,6 +28,7 @@ import type {
   FindingStatus,
   IntentPriority,
   IntentStatus,
+  JobLane,
   JobStatus,
   MemoryCodeRef,
   MemoryProbe,
@@ -212,6 +213,8 @@ export const runners = pgTable(
     memoryTotalBytes: bigint('memory_total_bytes', { mode: 'number' }),
     status: text('status').$type<RunnerStatus>().notNull().default('offline'),
     lastSeenAt: at('last_seen_at'),
+    batchPausedAt: at('batch_paused_at'),
+    capacity: integer('capacity').notNull().default(1),
     revokedAt: at('revoked_at'),
     pinnedVersion: text('pinned_version'),
     autoUpdate: boolean('auto_update').notNull().default(true),
@@ -220,6 +223,7 @@ export const runners = pgTable(
     uniqueIndex('runners_token_hash_uq').on(table.tokenHash),
     index('runners_owner_idx').on(table.ownerUserId),
     index('runners_name_trgm_idx').using('gin', table.name.op('gin_trgm_ops')),
+    check('runners_capacity_check', sql`${table.capacity} >= 1`),
   ],
 );
 
@@ -569,6 +573,7 @@ export const jobs = pgTable(
     runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
     runtime: text('runtime').notNull(),
     status: text('status').$type<JobStatus>().notNull().default('queued'),
+    lane: text('lane').$type<JobLane>().notNull().default('batch'),
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
     result: jsonb('result').$type<Record<string, unknown>>(),
     leaseUntil: at('lease_until'),
@@ -585,6 +590,7 @@ export const jobs = pgTable(
     index('jobs_lease_until_idx').on(table.leaseUntil),
     index('jobs_stage_idx').on(table.stageId),
     index('jobs_runner_idx').on(table.runnerId),
+    check('jobs_lane_check', sql`${table.lane} in ('batch', 'interactive')`),
   ],
 );
 

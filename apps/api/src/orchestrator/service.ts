@@ -15,9 +15,13 @@ import type { AppDeps } from '../deps.js';
 import {
   decisions,
   escalations,
+  intents,
   jobs,
+  runners,
+  workspaces,
   type EscalationRow,
   type IntentRow,
+  type JobRow,
   type StageRow,
 } from '../db/schema.js';
 import {
@@ -39,6 +43,7 @@ import {
 } from './jobs.js';
 import { createRunnerHub, type RunnerConnectionView, type RunnerHub } from './hub.js';
 import { activeBindingProjectIds } from './bindings.js';
+import { reservedSlots } from './queue-rules.js';
 import { handleRunnerMessage } from './ingest.js';
 import {
   acceptBlockedSpec,
@@ -124,9 +129,30 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     return sameIntent.every((active) => active.isolation === 'task');
   };
 
+  const workspaceShareOf = async (job: JobRow): Promise<number> => {
+    const [row] = await deps.db
+      .select({ share: workspaces.reservedInteractiveShare })
+      .from(intents)
+      .innerJoin(workspaces, eq(workspaces.id, intents.workspaceId))
+      .where(eq(intents.id, job.intentId))
+      .limit(1);
+    return row?.share ?? 20;
+  };
+
+  const batchPausedOn = async (runnerId: string): Promise<boolean> => {
+    const [row] = await deps.db
+      .select({ batchPausedAt: runners.batchPausedAt })
+      .from(runners)
+      .where(eq(runners.id, runnerId))
+      .limit(1);
+    return row?.batchPausedAt != null;
+  };
+
   const offer = async (session: RunnerConnectionView): Promise<boolean> => {
+    if (session.stale) return false;
     if (session.adapters.size === 0) return false;
-    if (session.activeJobs.length >= session.capacity) return false;
+    const free = session.capacity - session.activeJobs.length;
+    if (free < 1) return false;
     const now = deps.now();
     const projectIds = new Set(await activeBindingProjectIds(deps.db, session.runnerId));
     const offerJob = await nextQueuedJob(
@@ -136,6 +162,11 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     );
     if (!offerJob) return false;
     const job = offerJob.job;
+    if (job.lane === 'batch') {
+      if (await batchPausedOn(session.runnerId)) return false;
+      const share = await workspaceShareOf(job);
+      if (free <= reservedSlots(session.capacity, share)) return false;
+    }
     const payload = jobPayloadOf(job);
     const isolation = payload.isolation ?? 'shared';
     if (!canRunTogether(session, job.intentId, isolation)) return false;
@@ -362,6 +393,7 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
   const sweep = async (): Promise<number> => {
     const now = deps.now();
     await reconcileSessions();
+    await hub.expireStale(now);
     const claims = new Set(activeSessions().map((session) => `${session.runnerId}:${session.jobId}`));
     // A job whose lease ran out while its live connection still claims it is renewed, not
     // requeued: the heartbeat may simply have been late, and requeueing would discard the work

@@ -191,6 +191,39 @@ position-0 `intent_projects` backfill, sets `NOT NULL` on `intents.workspace_id`
 `ACCESS EXCLUSIVE` lock, so 0017 inherits the window described above and ships in its own deploy,
 after the api rollout that stopped writing null workspace ids.
 
+### 0019: the queue lane
+
+0019 adds `jobs.lane`, its CHECK, `runners.batch_paused_at` and `runners.capacity` with its CHECK,
+backfills the lane, validates the lane CHECK and runs `ANALYZE "jobs"`. The first `ALTER TABLE
+"jobs"` takes `ACCESS EXCLUSIVE` on `jobs` and holds it until the file commits: the column add, the
+CHECK validation and the filtered backfill run inside it. The backfill rewrites only the rows whose
+lane changes (`payload->>'kind'` in `intake`, `discuss`), but it still scans every `jobs` row once,
+because that filter has no index; the scan is as large as the table even when only some rows
+change. Reads and writes on `jobs` queue for the whole file; reads and writes on `runners` queue
+while the two `ALTER TABLE "runners"` statements and the capacity CHECK validation run. `ANALYZE
+"jobs"` takes only `SHARE UPDATE EXCLUSIVE`. 0019 adds no index: the status prefix is already
+covered by `jobs_status_created_idx`, and a btree on (`status`, `lane`, `created_at`, `id`) cannot
+express the dispatcher's interactive-first order.
+
+Above 500,000 jobs, or when the measured window is over the agreed budget, run
+`apps/api/drizzle/pre/0019_queue_lane_precreate.sql` in `psql` before the deploy. It adds the
+column, the `NOT VALID` CHECK and the filtered backfill in autocommit statements, then
+`VALIDATE CONSTRAINT`, so the CHECK validation scan runs outside 0019's `ACCESS EXCLUSIVE` block.
+0019 repeats the guarded statements and skips what the block created, but its filtered backfill
+still scans all of `jobs` once under the lock, so include that scan in the budget for 0019; the
+pre-create removes only the validation scan. The pre-create narrows the window but does not remove
+it: the `ALTER TABLE` statements still take the lock briefly and rows the previous api writes after
+the block still fall under the file's lock until 0019 commits. After the backfill, 0019 runs
+`ALTER TABLE "jobs" VALIDATE CONSTRAINT "jobs_lane_check";`, a no-op when the constraint is already
+valid, and it takes `SHARE UPDATE EXCLUSIVE`, which does not block reads or writes. A failed
+validation in the pre-create leaves the CHECK `NOT VALID`; it still rejects a bad new row, and
+0019's `VALIDATE CONSTRAINT` or a re-run of the block validates it. A failed validation inside 0019
+aborts the file and rolls it back.
+
+Roll back the application image first, then `rollback/0019_queue_lane_down.sql`: the previous image
+ignores the new columns, so it keeps serving. The rollback loses the lane labels, the pause state
+and the persisted capacity.
+
 ## Checks after a deployment
 
 Run these with `set -eu`: the `[ ... = ... ]` comparisons exit non-zero on a wrong code or label,

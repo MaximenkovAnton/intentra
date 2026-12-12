@@ -353,6 +353,7 @@ export const runner: Runner = {
   memoryTotalBytes: null,
   status: "online",
   lastSeenAt: twoMinutesAgo(),
+  batchPausedAt: null,
   revokedAt: null,
   pinnedVersion: null,
   autoUpdate: true,
