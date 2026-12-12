@@ -31,6 +31,23 @@ export const AcceptanceDodRowSchema = z.object({
 });
 export type AcceptanceDodRow = z.infer<typeof AcceptanceDodRowSchema>;
 
+export const AcceptanceProjectTaskSchema = z.object({
+  taskId: z.string(),
+  title: z.string(),
+  verify: z.enum(['passed', 'failed', 'waiting', 'not_required']),
+});
+export type AcceptanceProjectTask = z.infer<typeof AcceptanceProjectTaskSchema>;
+
+export const AcceptanceProjectCheckSchema = z.object({
+  projectId: IdSchema,
+  projectKey: z.string(),
+  projectName: z.string(),
+  state: z.enum(['passed', 'waiting', 'failed']),
+  reason: z.enum(['no_runner', 'verify_pending', 'verify_failed']).nullable(),
+  tasks: z.array(AcceptanceProjectTaskSchema),
+});
+export type AcceptanceProjectCheck = z.infer<typeof AcceptanceProjectCheckSchema>;
+
 export const AcceptanceSchema = z.object({
   spec: z.object({
     id: IdSchema,
@@ -40,6 +57,7 @@ export const AcceptanceSchema = z.object({
   dodRows: z.array(AcceptanceDodRowSchema),
   met: z.number().int().min(0),
   total: z.number().int().min(0),
+  projects: z.array(AcceptanceProjectCheckSchema),
 });
 export type Acceptance = z.infer<typeof AcceptanceSchema>;
 

@@ -1313,6 +1313,7 @@ const applyIntentScope = async (
 
 const resetTo0014 = async (pool: MigrationPool): Promise<void> => {
   if (!(await tableExists(pool, 'workspaces'))) return;
+  await reachPre0018(pool);
   // 0016 references workspaces, so its down has to run before the 0015 down drops that table.
   if (await intentScopeApplied(pool)) {
     for (const statement of downStatements(intentScopeDownSql())) await pool.query(statement);
@@ -1947,6 +1948,7 @@ describe.skipIf(!hasDatabase)('intent scope migration', () => {
         [null, 'Rollback project-less decision', 'The down keeps this row', 'agent', owner.id],
       );
 
+      await reachPre0018(pool);
       for (const statement of down) await pool.query(statement);
 
       const intentsAfter = await pool.query<{ id: string; project_id: string | null }>(
@@ -2183,6 +2185,178 @@ describe.skipIf(!hasDatabase)('batched questions migration', () => {
         kind: 'decision',
         position: 0,
       });
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+
+const runnerGroupsTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0018_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0018_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const runnerGroupsUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${runnerGroupsTag()}.sql`), 'utf8');
+
+const runnerGroupsDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0018_intent_runner_groups_down.sql'), 'utf8');
+
+const runnerGroupsJournalEntry = (): JournalEntry => {
+  const entry = journalEntries().find((candidate) => candidate.tag === '0018_intent_runner_groups');
+  if (entry === undefined) throw new Error('the journal has no 0018_intent_runner_groups entry');
+  return entry;
+};
+
+const applyRunnerGroups = async (
+  db: Parameters<typeof runMigrations>[0],
+  pool: MigrationPool,
+): Promise<void> => {
+  await pool.query('delete from drizzle.__drizzle_migrations where created_at >= $1', [
+    runnerGroupsJournalEntry().when,
+  ]);
+  await runMigrations(db);
+};
+
+const seedScopedIntent = async (
+  pool: MigrationPool,
+  label: string,
+): Promise<{ readonly intentId: string; readonly projectIds: readonly string[] }> => {
+  const owner = await seedMigrationUser(pool, label);
+  const workspaceId = await defaultWorkspaceId(pool);
+  const projectIds: string[] = [];
+  for (const suffix of ['a', 'b']) {
+    projectIds.push(
+      await firstId(
+        pool,
+        `insert into projects (key, name, created_by, workspace_id) values ($1, $2, $3, $4) returning id`,
+        [`${label}-${suffix}-${randomUUID().slice(0, 8)}`, `Runner group ${suffix}`, owner.id, workspaceId],
+      ),
+    );
+  }
+  const intentId = await firstId(
+    pool,
+    `insert into intents (workspace_id, project_id, title, statement, created_by) values ($1, $2, $3, $4, $5) returning id`,
+    [workspaceId, projectIds[0], 'Runner groups', 'A scoped intent', owner.id],
+  );
+  for (const [position, projectId] of projectIds.entries()) {
+    await pool.query(
+      `insert into intent_projects (intent_id, project_id, position) values ($1, $2, $3)`,
+      [intentId, projectId, position],
+    );
+  }
+  return { intentId, projectIds };
+};
+
+const reachPre0018 = async (pool: MigrationPool): Promise<void> => {
+  if (!(await tableExists(pool, 'intent_runner_groups'))) return;
+  for (const statement of downStatements(runnerGroupsDownSql())) await pool.query(statement);
+};
+
+describe.skipIf(!hasDatabase)('intent runner groups migration', () => {
+  it('applies 0018 runner groups with a default group per scoped intent', async () => {
+    const upSql = runnerGroupsUpSql();
+    const up = upStatements(upSql);
+    const entry = runnerGroupsJournalEntry();
+
+    expect(runnerGroupsTag()).toBe('0018_intent_runner_groups');
+    expect(up[0]).toBe("SET lock_timeout = '10s';");
+    expect(upSql).toContain('CREATE TABLE IF NOT EXISTS "intent_runner_groups"');
+    expect(upSql).toContain('CREATE TABLE IF NOT EXISTS "intent_runner_group_projects"');
+    expect(upSql).toContain(
+      'INSERT INTO "intent_runner_groups" ("intent_id", "position") SELECT DISTINCT "intent_id", 0 FROM "intent_projects"',
+    );
+    expect(upSql).toContain(
+      'FOREIGN KEY ("intent_id","project_id") REFERENCES "public"."intent_projects"("intent_id","project_id")',
+    );
+    expect(upSql).not.toContain('CREATE INDEX CONCURRENTLY');
+    expect(entry.idx).toBe(18);
+    const entries = journalEntries();
+    const previous = entries[entries.findIndex((candidate) => candidate.idx === entry.idx) - 1];
+    expect(previous).toBeDefined();
+    expect(entry.when).toBeGreaterThan(previous?.when ?? 0);
+    expect(entry.when).toBeLessThanOrEqual(Date.now());
+    expect(existsSync(join(drizzleDir, 'meta', '0018_snapshot.json'))).toBe(true);
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await reachPre0018(pool);
+      expect(await tableExists(pool, 'intent_runner_groups')).toBe(false);
+      const { intentId, projectIds } = await seedScopedIntent(pool, 'groups-owner');
+
+      await applyRunnerGroups(db, pool);
+      const groups = await pool.query<{ id: string; position: number; runner_id: string | null }>(
+        `select id, position::int as position, runner_id from intent_runner_groups where intent_id = $1`,
+        [intentId],
+      );
+      expect(groups.rows).toHaveLength(1);
+      expect(groups.rows[0]).toMatchObject({ position: 0, runner_id: null });
+      const relations = await pool.query<{ project_id: string }>(
+        `select project_id from intent_runner_group_projects where intent_id = $1 order by project_id`,
+        [intentId],
+      );
+      expect(relations.rows.map((row) => row.project_id).sort()).toEqual([...projectIds].sort());
+
+      const secondGroupId = await firstId(
+        pool,
+        `insert into intent_runner_groups (intent_id, position) values ($1, 1) returning id`,
+        [intentId],
+      );
+      await expect(
+        pool.query(
+          `insert into intent_runner_group_projects (intent_id, group_id, project_id) values ($1, $2, $3)`,
+          [intentId, secondGroupId, projectIds[0]],
+        ),
+      ).rejects.toMatchObject({ code: '23505' });
+      await pool.query('delete from intent_runner_groups where id = $1', [secondGroupId]);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('rehearses the 0018 rollback and rebuilds one auto group', async () => {
+    const downSql = runnerGroupsDownSql();
+    const down = downStatements(downSql);
+    expect(down[0]).toBe("SET lock_timeout = '10s';");
+    expect(downSql).toContain('DROP TABLE IF EXISTS intent_runner_group_projects');
+    expect(downSql).toContain('DROP TABLE IF EXISTS intent_runner_groups');
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await reachPre0018(pool);
+      const { intentId } = await seedScopedIntent(pool, 'groups-rollback-owner');
+      await applyRunnerGroups(db, pool);
+      const runnerId = await firstId(
+        pool,
+        `insert into runners (name, token_hash, owner_user_id, os, arch, version) values ('rollback-runner', $1, (select created_by from intents where id = $2), 'linux', 'x86_64', '0.1.0') returning id`,
+        [createHash('sha256').update(randomUUID()).digest('hex'), intentId],
+      );
+      await pool.query(`update intent_runner_groups set runner_id = $1 where intent_id = $2`, [
+        runnerId,
+        intentId,
+      ]);
+
+      for (const statement of down) await pool.query(statement);
+
+      expect(await tableExists(pool, 'intent_runner_groups')).toBe(false);
+      expect(await tableExists(pool, 'intent_runner_group_projects')).toBe(false);
+
+      await applyRunnerGroups(db, pool);
+      const groups = await pool.query<{ position: number; runner_id: string | null }>(
+        `select position::int as position, runner_id from intent_runner_groups where intent_id = $1`,
+        [intentId],
+      );
+      expect(groups.rows).toEqual([{ position: 0, runner_id: null }]);
+      const relations = await pool.query<{ project_id: string }>(
+        `select project_id from intent_runner_group_projects where intent_id = $1`,
+        [intentId],
+      );
+      expect(relations.rows).toHaveLength(2);
     } finally {
       await pool.end();
     }

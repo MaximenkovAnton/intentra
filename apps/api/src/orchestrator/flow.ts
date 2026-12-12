@@ -14,7 +14,7 @@ import {
   type WorkflowId,
 } from '@intentra/contracts';
 import { HttpError } from '../errors.js';
-import { anchorProjectId, intentPromptAnchor } from '../intents/scope.js';
+import { anchorProjectId, intentPromptAnchor, intentScopeProjects } from '../intents/scope.js';
 import { notifyVerifyOutcome } from '../notifications/service.js';
 import {
   artifacts,
@@ -782,17 +782,19 @@ const planPayload = async (
 ): Promise<JobPayload> => {
   const specMd = await latestSpecMd(deps, intent.id);
   if (specMd === null) throw new HttpError('CONFLICT', 'A spec is required before the plan');
-  const [choices, agent, previousPlan, previousFindings] = await Promise.all([
+  const [choices, agent, previousPlan, previousFindings, scope] = await Promise.all([
     planChoices(deps),
     resolveJobAgent(deps, { stage: 'plan' }),
     readPlan(deps.db, intent.id),
     openFindings(deps, intent.id, PLAN_CRITIC_ROLE),
+    intentScopeProjects(deps.db, intent.id),
   ]);
   return payloadOf(
     'plan',
     planPrompt(specMd, await acIdsOf(deps, intent.id), {
       stacks: choices.stacks,
       lenses: choices.lenses,
+      scope,
       agentSection: agent.agentSection,
       previousPlan,
       findings: previousFindings,
@@ -1177,7 +1179,13 @@ const taskStagePayload = async (
     mergeOnSuccess: position.last,
     worktreeMode: position.index === 0 ? ('fresh' as const) : ('resume' as const),
   };
-  const base = { taskId: task.id, taskLabel: task.id, dependsOn: [...dependsOn], ...placement };
+  const base = {
+    taskId: task.id,
+    taskLabel: task.id,
+    dependsOn: [...dependsOn],
+    ...(task.projectId === undefined ? {} : { projectId: task.projectId }),
+    ...placement,
+  };
   if (kind === 'verify') {
     // The verify stage of a task reports only the DoD rows its acceptance covers, so a failed row
     // names the task that reworks instead of the whole plan.
@@ -1927,15 +1935,17 @@ async function onPlanResult(
   if (submitted.findings.length > 0) {
     // The planner must see its own findings against the plan it just submitted; a blind retry
     // returns the same uncovered ACs and burns the stage budget.
-    const [specMd, choices, agent] = await Promise.all([
+    const [specMd, choices, agent, scope] = await Promise.all([
       latestSpecMd(deps, intent.id),
       planChoices(deps),
       resolveJobAgent(deps, { stage: 'plan' }),
+      intentScopeProjects(deps.db, intent.id),
     ]);
     if (specMd !== null) {
       const prompt = planPrompt(specMd, await acIdsOf(deps, intent.id), {
         stacks: choices.stacks,
         lenses: choices.lenses,
+        scope,
         agentSection: agent.agentSection,
         previousPlan: plan.data,
         findings: submitted.findings.map(findingView),

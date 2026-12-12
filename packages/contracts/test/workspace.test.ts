@@ -102,7 +102,7 @@ describe('workspace contracts', () => {
       user: me,
       workspaces: [workspaceRef],
       activeWorkspace: workspaceRef,
-      activeProject: { key: 'alpha', name: 'Alpha', role: 'owner' },
+      activeProject: { id: PROJECT_ID, key: 'alpha', name: 'Alpha', role: 'owner' },
       projects: [],
     };
     const parsed = MeContextSchema.parse(context);

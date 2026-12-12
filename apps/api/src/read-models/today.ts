@@ -166,7 +166,7 @@ export async function buildToday(
     }).length;
   });
   return {
-    project: { key: scope.key, name: scope.name, role: scope.role },
+    project: { id: scope.id, key: scope.key, name: scope.name, role: scope.role },
     requiresYou: {
       escalations: escalationRows.map((row) => ({
         ...toEscalationDto(row.escalation),

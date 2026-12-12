@@ -3,6 +3,7 @@ import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 import { WorkspaceKeySchema } from './workspace.js';
 
 export const ProjectRefSchema = z.object({
+  id: IdSchema,
   key: ProjectKeySchema,
   name: z.string(),
 });

@@ -169,7 +169,7 @@ const summaryOf = (
   scope: {
     readonly workspaceId: string;
     readonly workspaceKey: string;
-    readonly projects: readonly { readonly key: string; readonly name: string }[];
+    readonly projects: readonly { readonly id: string; readonly key: string; readonly name: string }[];
   },
   now: Date,
   latestStage: StageRow | null,
@@ -203,9 +203,9 @@ const summaryOf = (
     workspaceId: scope.workspaceId,
     workspaceKey: scope.workspaceKey,
     project:
-      row.projectKey === null || row.projectName === null
+      row.projectKey === null || row.projectName === null || row.intent.projectId === null
         ? null
-        : { key: row.projectKey, name: row.projectName },
+        : { id: row.intent.projectId, key: row.projectKey, name: row.projectName },
     projects: [...scope.projects],
     title: row.intent.title,
     status: row.intent.status,

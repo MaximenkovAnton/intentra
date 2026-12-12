@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -341,6 +342,50 @@ export const intentProjects = pgTable(
     primaryKey({ columns: [table.intentId, table.projectId] }),
     uniqueIndex('intent_projects_intent_position_uq').on(table.intentId, table.position),
     index('intent_projects_project_idx').on(table.projectId),
+  ],
+);
+
+export const intentRunnerGroups = pgTable(
+  'intent_runner_groups',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    intentId: uuid('intent_id')
+      .notNull()
+      .references(() => intents.id, { onDelete: 'cascade' }),
+    runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
+    position: integer('position').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('intent_runner_groups_intent_position_uq').on(table.intentId, table.position),
+    uniqueIndex('intent_runner_groups_intent_id_uq').on(table.intentId, table.id),
+    index('intent_runner_groups_intent_idx').on(table.intentId),
+    index('intent_runner_groups_runner_idx').on(table.runnerId),
+  ],
+);
+
+export const intentRunnerGroupProjects = pgTable(
+  'intent_runner_group_projects',
+  {
+    intentId: uuid('intent_id').notNull(),
+    groupId: uuid('group_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.groupId, table.projectId] }),
+    uniqueIndex('intent_runner_group_projects_intent_project_uq').on(
+      table.intentId,
+      table.projectId,
+    ),
+    index('intent_runner_group_projects_group_idx').on(table.groupId),
+    foreignKey({
+      columns: [table.intentId, table.groupId],
+      foreignColumns: [intentRunnerGroups.intentId, intentRunnerGroups.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.intentId, table.projectId],
+      foreignColumns: [intentProjects.intentId, intentProjects.projectId],
+    }).onDelete('cascade'),
   ],
 );
 

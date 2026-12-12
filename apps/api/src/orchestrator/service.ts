@@ -15,9 +15,7 @@ import type { AppDeps } from '../deps.js';
 import {
   decisions,
   escalations,
-  intents,
   jobs,
-  projects,
   type EscalationRow,
   type IntentRow,
   type StageRow,
@@ -131,15 +129,20 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     if (session.activeJobs.length >= session.capacity) return false;
     const now = deps.now();
     const projectIds = new Set(await activeBindingProjectIds(deps.db, session.runnerId));
-    const job = await nextQueuedJob(orchestratorDeps, projectIds, now);
-    if (!job) return false;
+    const offerJob = await nextQueuedJob(
+      orchestratorDeps,
+      { runnerId: session.runnerId, projectIds },
+      now,
+    );
+    if (!offerJob) return false;
+    const job = offerJob.job;
     const payload = jobPayloadOf(job);
     const isolation = payload.isolation ?? 'shared';
     if (!canRunTogether(session, job.intentId, isolation)) return false;
     const runtime = runtimeOf(session.adapters);
     const claimed = await claimJob(orchestratorDeps, job, session.runnerId, runtime, now);
     if (!claimed) return false;
-    const projectKey = await projectKeyOf(claimed.intentId);
+    const projectKey = offerJob.projectKey;
     const sent = hub.sendOffer(session.runnerId, {
       type: 'job.offer',
       jobId: claimed.id,
@@ -154,16 +157,6 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
       return false;
     }
     return true;
-  };
-
-  const projectKeyOf = async (intentId: string): Promise<string | null> => {
-    const [row] = await deps.db
-      .select({ key: projects.key })
-      .from(intents)
-      .innerJoin(projects, eq(intents.projectId, projects.id))
-      .where(eq(intents.id, intentId))
-      .limit(1);
-    return row?.key ?? null;
   };
 
   // Offer passes are chained: a pass that ran while another was claiming a job could count the

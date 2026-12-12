@@ -54,7 +54,7 @@ import {
   type VerdictRow,
 } from '../db/schema.js';
 import { HttpError, isPgUniqueViolation } from '../errors.js';
-import { intentProjectKeys } from './scope.js';
+import { intentProjectKeys, intentScopeProjects } from './scope.js';
 import { workflowForIntentKind } from '../workflows/catalog.js';
 import { hasStage, intentWorkflowFor } from '../workflows/navigation.js';
 import {
@@ -63,6 +63,7 @@ import {
   sameQuestion,
 } from '../escalation/policy.js';
 import { recordAudit } from '../services/audit.js';
+import { captureScopeGroups, reconcileScopeGroups } from './runner-groups.js';
 import { critiqueSpec } from '../spec/critic.js';
 import { validatePlan } from '../spec/plan.js';
 import { formatOnlyTestRefChecker, type TestRefChecker } from '../spec/test-refs.js';
@@ -459,12 +460,14 @@ export async function submitSpec(
       ),
     );
   const plan = await readPlan(deps.db, intent.id);
+  const scope = await intentScopeProjects(deps.db, intent.id);
   const critic = critiqueSpec({
     bodyMd: input.bodyMd,
     testRefs: deps.testRefs ?? formatOnlyTestRefChecker,
     acceptedDecisions,
     supersededDecisions,
     plan,
+    scope,
   });
   const openFindings = await deps.db
     .select({ acId: findings.acId })
@@ -615,7 +618,8 @@ export async function submitPlan(
   if (!spec) throw new HttpError('CONFLICT', 'A spec is required before a plan');
   const requirementRows = await deps.db.select().from(requirements).where(eq(requirements.specId, spec.id));
   const acIds = new Set(requirementRows.map((row) => row.acId));
-  const draft = validatePlan(plan, acIds);
+  const scope = await intentScopeProjects(deps.db, intent.id);
+  const draft = validatePlan(plan, acIds, scope);
 
   await writeArtifact(deps.db, { intentId: intent.id, kind: PLAN_ARTIFACT, meta: { ...plan } });
   const round = await nextRound(deps.db, intent.id, PLAN_CRITIC_ROLE);
@@ -785,15 +789,18 @@ const replaceIntentScope = async (
   intentId: string,
   projectIds: readonly string[],
 ): Promise<void> => {
+  const partition = await captureScopeGroups(tx, intentId);
   await tx.delete(intentProjects).where(eq(intentProjects.intentId, intentId));
-  if (projectIds.length === 0) return;
-  await tx.insert(intentProjects).values(
-    projectIds.map((projectId, position) => ({
-      intentId,
-      projectId,
-      position,
-    })),
-  );
+  if (projectIds.length > 0) {
+    await tx.insert(intentProjects).values(
+      projectIds.map((projectId, position) => ({
+        intentId,
+        projectId,
+        position,
+      })),
+    );
+  }
+  await reconcileScopeGroups(tx, intentId, projectIds, partition);
 };
 
 interface AnswerPlan {

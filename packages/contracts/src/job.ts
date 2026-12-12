@@ -103,6 +103,7 @@ export const JobPayloadSchema = z.object({
   agent: AgentRefSchema.optional(),
   skills: SkillCatalogueSchema.optional(),
   replyToMessageId: IdSchema.optional(),
+  projectId: IdSchema.optional(),
 });
 export type JobPayload = z.infer<typeof JobPayloadSchema>;
 

@@ -134,7 +134,17 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    workflow; a task passes only when every lens approves, and a changes pass carries its findings,
    reopens the task workflow of every task whose acceptance covers them and re-reviews only those
    tasks. Acceptance reads the latest verify report of every task whose workflow has a verify
-   stage.
+   stage. Every plan task and every task job carries the id of the project it serves
+   (`PlanTask.projectId`, `JobPayload.projectId`); the planner prompt lists the intent scope
+   projects and plan validation rejects a task project outside the scope and a scope project that
+   no task serves, while a task without a project falls back to the intent anchor. The dispatcher
+   resolves the job's project to its runner group and then to the pinned runner or to the
+   automatic set actively bound to that project; a project without an online runner keeps its
+   jobs queued and the intent `building`, and a pinned runner that is offline, unbound or revoked
+   leaves its group waiting with the reason and the explicit continue-on-auto action, never a
+   silent fallback. Acceptance carries the per-project check summary inside `Acceptance.projects`
+   and the one accept action refuses with 409 naming every blocked project and its reason, so the
+   overall acceptance waits for every project.
    Every stage job is isolated: the runner checks out the intent branch `intentra/<intent>-task`,
    creates a job branch `intentra/<intent>-task--<task or stage>` from it in its own worktree, and
    when the job succeeds merges that branch back into the intent branch and pushes it. The merge

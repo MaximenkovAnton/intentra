@@ -95,6 +95,11 @@ import { SpecBundleSchema, SpecVersionListSchema, SpecVersionSchema } from './sp
 import { FindingListSchema, FindingSchema } from './finding.js';
 import { PlanSchema, PlanTaskSchema } from './plan.js';
 import {
+  ReplaceRunnerGroupsInputSchema,
+  RunnerGroupListSchema,
+  RunnerGroupParamsSchema,
+} from './runner-group.js';
+import {
   WorkflowListSchema,
   WorkflowSchema,
   WorkflowStageSchema,
@@ -1118,6 +1123,58 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       404: errorResponse('Not found'),
       409: errorResponse('A question of the batch is already resolved'),
       410: errorResponse('The batch expired and applied its defaults'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/intents/{id}/runner-groups',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Read the intent runner-group partition',
+    request: { params: IntentParams },
+    responses: {
+      200: {
+        description: 'Runner groups with their projects, pin and computed state',
+        content: { 'application/json': { schema: RunnerGroupListSchema } },
+      },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'put',
+    path: '/api/intents/{id}/runner-groups',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Replace the runner-group partition',
+    request: {
+      params: IntentParams,
+      body: { content: { 'application/json': { schema: ReplaceRunnerGroupsInputSchema } } },
+    },
+    responses: {
+      200: {
+        description: 'Stored partition',
+        content: { 'application/json': { schema: RunnerGroupListSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/runner-groups/{groupId}/continue-on-auto',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Clear the pin of one runner group and dispatch',
+    request: { params: RunnerGroupParamsSchema },
+    responses: {
+      200: {
+        description: 'Partition with the group on auto',
+        content: { 'application/json': { schema: RunnerGroupListSchema } },
+      },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
     },
   });
   registry.registerPath({

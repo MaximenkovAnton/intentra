@@ -741,7 +741,12 @@ describe.skipIf(!hasDatabase)('read models', () => {
     expect(context.projects.map((project) => project.role)).toEqual(['owner', 'editor']);
     expect(context.projects[0]?.counts).toEqual({ intents: 5, members: 2, runners: 3, openEscalations: 1 });
     expect(context.projects[1]?.counts).toEqual({ intents: 2, members: 2, runners: 2, openEscalations: 0 });
-    expect(context.activeProject).toEqual({ key: 'alpha', name: 'Alpha', role: 'owner' });
+    expect(context.activeProject).toEqual({
+      id: context.projects[0]?.id,
+      key: 'alpha',
+      name: 'Alpha',
+      role: 'owner',
+    });
     expect(context.user.locale).toBe('ru');
     expect(context.user.theme).toBe('dark');
 
@@ -791,7 +796,12 @@ describe.skipIf(!hasDatabase)('read models', () => {
     expect(memberContext.projects.map((project) => ({ key: project.key, role: project.role }))).toEqual([
       { key: 'alpha', role: 'viewer' },
     ]);
-    expect(memberContext.activeProject).toEqual({ key: 'alpha', name: 'Alpha', role: 'viewer' });
+    expect(memberContext.activeProject).toEqual({
+      id: memberContext.projects[0]?.id,
+      key: 'alpha',
+      name: 'Alpha',
+      role: 'viewer',
+    });
     expect(memberContext.user.activeProject).toBe('alpha');
   });
 

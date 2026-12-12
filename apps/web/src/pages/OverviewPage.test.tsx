@@ -99,7 +99,7 @@ describe("OverviewPage", () => {
     const awaiting = {
       ...awaitingIntentSummary,
       title: "Принять UI",
-      project: { key: "alpha", name: "Alpha" },
+      project: { id: "00000000-0000-4000-8000-000000000011", key: "alpha", name: "Alpha" },
     }
     install({
       "GET /api/today": () =>

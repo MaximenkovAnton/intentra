@@ -17,6 +17,7 @@ export * from './finding.js';
 export * from './plan.js';
 export * from './workflow.js';
 export * from './evidence.js';
+export * from './runner-group.js';
 export * from './job.js';
 export * from './agent.js';
 export * from './verify.js';

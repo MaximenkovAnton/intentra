@@ -1537,6 +1537,10 @@
               "null"
             ],
             "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
               "key": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -1546,6 +1550,7 @@
               }
             },
             "required": [
+              "id",
               "key",
               "name"
             ]
@@ -1650,6 +1655,10 @@
                     "null"
                   ],
                   "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -1659,6 +1668,7 @@
                     }
                   },
                   "required": [
+                    "id",
                     "key",
                     "name"
                   ]
@@ -2965,6 +2975,10 @@
             "items": {
               "type": "object",
               "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "key": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -2974,6 +2988,7 @@
                 }
               },
               "required": [
+                "id",
                 "key",
                 "name"
               ]
@@ -3090,6 +3105,10 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
                       "key": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -3099,6 +3118,7 @@
                       }
                     },
                     "required": [
+                      "id",
                       "key",
                       "name"
                     ]
@@ -3226,6 +3246,10 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -3235,6 +3259,7 @@
                     }
                   },
                   "required": [
+                    "id",
                     "key",
                     "name"
                   ]
@@ -5056,6 +5081,10 @@
                 "workflow": {
                   "type": "string",
                   "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
                 }
               },
               "required": [
@@ -5133,6 +5162,10 @@
           "workflow": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -6326,6 +6359,80 @@
               "total": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectKey": {
+                      "type": "string"
+                    },
+                    "projectName": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "passed",
+                        "waiting",
+                        "failed"
+                      ]
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "no_runner",
+                        "verify_pending",
+                        "verify_failed",
+                        null
+                      ]
+                    },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "taskId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "verify": {
+                            "type": "string",
+                            "enum": [
+                              "passed",
+                              "failed",
+                              "waiting",
+                              "not_required"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "taskId",
+                          "title",
+                          "verify"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "projectId",
+                    "projectKey",
+                    "projectName",
+                    "state",
+                    "reason",
+                    "tasks"
+                  ]
+                }
               }
             },
             "required": [
@@ -6333,7 +6440,8 @@
               "requirements",
               "dodRows",
               "met",
-              "total"
+              "total",
+              "projects"
             ]
           },
           "research": {
@@ -7054,6 +7162,80 @@
           "total": {
             "type": "integer",
             "minimum": 0
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "projectKey": {
+                  "type": "string"
+                },
+                "projectName": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "passed",
+                    "waiting",
+                    "failed"
+                  ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "no_runner",
+                    "verify_pending",
+                    "verify_failed",
+                    null
+                  ]
+                },
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "taskId": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "verify": {
+                        "type": "string",
+                        "enum": [
+                          "passed",
+                          "failed",
+                          "waiting",
+                          "not_required"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "taskId",
+                      "title",
+                      "verify"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "projectId",
+                "projectKey",
+                "projectName",
+                "state",
+                "reason",
+                "tasks"
+              ]
+            }
           }
         },
         "required": [
@@ -7061,7 +7243,8 @@
           "requirements",
           "dodRows",
           "met",
-          "total"
+          "total",
+          "projects"
         ]
       },
       "SpecVersion": {
@@ -7196,6 +7379,10 @@
       "ProjectRef": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "key": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -7205,6 +7392,7 @@
           }
         },
         "required": [
+          "id",
           "key",
           "name"
         ]
@@ -7412,6 +7600,10 @@
               "null"
             ],
             "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
               "key": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -7429,6 +7621,7 @@
               }
             },
             "required": [
+              "id",
               "key",
               "name",
               "role"
@@ -7612,6 +7805,10 @@
               "null"
             ],
             "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
               "key": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -7621,6 +7818,7 @@
               }
             },
             "required": [
+              "id",
               "key",
               "name"
             ]
@@ -7630,6 +7828,10 @@
             "items": {
               "type": "object",
               "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "key": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -7639,6 +7841,7 @@
                 }
               },
               "required": [
+                "id",
                 "key",
                 "name"
               ]
@@ -7883,6 +8086,10 @@
                     "null"
                   ],
                   "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -7892,6 +8099,7 @@
                     }
                   },
                   "required": [
+                    "id",
                     "key",
                     "name"
                   ]
@@ -7901,6 +8109,10 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
                       "key": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -7910,6 +8122,7 @@
                       }
                     },
                     "required": [
+                      "id",
                       "key",
                       "name"
                     ]
@@ -9343,6 +9556,10 @@
               "null"
             ],
             "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
               "key": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -9360,6 +9577,7 @@
               }
             },
             "required": [
+              "id",
               "key",
               "name",
               "role"
@@ -9560,6 +9778,10 @@
                         "null"
                       ],
                       "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
                         "key": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -9569,6 +9791,7 @@
                         }
                       },
                       "required": [
+                        "id",
                         "key",
                         "name"
                       ]
@@ -9578,6 +9801,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -9587,6 +9814,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -9836,6 +10064,10 @@
                     "null"
                   ],
                   "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -9845,6 +10077,7 @@
                     }
                   },
                   "required": [
+                    "id",
                     "key",
                     "name"
                   ]
@@ -9854,6 +10087,10 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
                       "key": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -9863,6 +10100,7 @@
                       }
                     },
                     "required": [
+                      "id",
                       "key",
                       "name"
                     ]
@@ -10499,6 +10737,10 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -10508,6 +10750,7 @@
                     }
                   },
                   "required": [
+                    "id",
                     "key",
                     "name"
                   ]
@@ -10606,6 +10849,10 @@
               "null"
             ],
             "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
               "key": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -10615,6 +10862,7 @@
               }
             },
             "required": [
+              "id",
               "key",
               "name"
             ]
@@ -10624,6 +10872,10 @@
             "items": {
               "type": "object",
               "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "key": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -10633,6 +10885,7 @@
                 }
               },
               "required": [
+                "id",
                 "key",
                 "name"
               ]
@@ -13437,6 +13690,10 @@
                         "null"
                       ],
                       "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
                         "key": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -13454,6 +13711,7 @@
                         }
                       },
                       "required": [
+                        "id",
                         "key",
                         "name",
                         "role"
@@ -13743,6 +14001,10 @@
                         "null"
                       ],
                       "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
                         "key": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -13760,6 +14022,7 @@
                         }
                       },
                       "required": [
+                        "id",
                         "key",
                         "name",
                         "role"
@@ -15138,6 +15401,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -15147,6 +15414,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -16376,6 +16644,10 @@
                         "null"
                       ],
                       "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
                         "key": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -16393,6 +16665,7 @@
                         }
                       },
                       "required": [
+                        "id",
                         "key",
                         "name",
                         "role"
@@ -16593,6 +16866,10 @@
                                   "null"
                                 ],
                                 "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
                                   "key": {
                                     "type": "string",
                                     "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -16602,6 +16879,7 @@
                                   }
                                 },
                                 "required": [
+                                  "id",
                                   "key",
                                   "name"
                                 ]
@@ -16611,6 +16889,10 @@
                                 "items": {
                                   "type": "object",
                                   "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
                                     "key": {
                                       "type": "string",
                                       "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -16620,6 +16902,7 @@
                                     }
                                   },
                                   "required": [
+                                    "id",
                                     "key",
                                     "name"
                                   ]
@@ -16869,6 +17152,10 @@
                               "null"
                             ],
                             "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
                               "key": {
                                 "type": "string",
                                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -16878,6 +17165,7 @@
                               }
                             },
                             "required": [
+                              "id",
                               "key",
                               "name"
                             ]
@@ -16887,6 +17175,10 @@
                             "items": {
                               "type": "object",
                               "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
                                 "key": {
                                   "type": "string",
                                   "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -16896,6 +17188,7 @@
                                 }
                               },
                               "required": [
+                                "id",
                                 "key",
                                 "name"
                               ]
@@ -22342,6 +22635,10 @@
                             "items": {
                               "type": "object",
                               "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
                                 "key": {
                                   "type": "string",
                                   "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -22351,6 +22648,7 @@
                                 }
                               },
                               "required": [
+                                "id",
                                 "key",
                                 "name"
                               ]
@@ -22623,6 +22921,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -22632,6 +22934,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -22952,6 +23255,10 @@
                               "null"
                             ],
                             "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
                               "key": {
                                 "type": "string",
                                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -22961,6 +23268,7 @@
                               }
                             },
                             "required": [
+                              "id",
                               "key",
                               "name"
                             ]
@@ -22970,6 +23278,10 @@
                             "items": {
                               "type": "object",
                               "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
                                 "key": {
                                   "type": "string",
                                   "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -22979,6 +23291,7 @@
                                 }
                               },
                               "required": [
+                                "id",
                                 "key",
                                 "name"
                               ]
@@ -23384,6 +23697,10 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
                               "key": {
                                 "type": "string",
                                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -23393,6 +23710,7 @@
                               }
                             },
                             "required": [
+                              "id",
                               "key",
                               "name"
                             ]
@@ -23975,6 +24293,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -23984,6 +24306,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -24242,6 +24565,10 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
                               "key": {
                                 "type": "string",
                                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -24251,6 +24578,7 @@
                               }
                             },
                             "required": [
+                              "id",
                               "key",
                               "name"
                             ]
@@ -24349,6 +24677,10 @@
                         "null"
                       ],
                       "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
                         "key": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -24358,6 +24690,7 @@
                         }
                       },
                       "required": [
+                        "id",
                         "key",
                         "name"
                       ]
@@ -24367,6 +24700,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -24376,6 +24713,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -26267,6 +26605,728 @@
         }
       }
     },
+    "/api/intents/{id}/runner-groups": {
+      "get": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Read the intent runner-group partition",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runner groups with their projects, pin and computed state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "position": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "auto",
+                              "pinned",
+                              "waiting"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "runner_offline",
+                              "runner_unbound",
+                              "runner_revoked",
+                              null
+                            ]
+                          },
+                          "runner": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          "projects": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "key",
+                                "name"
+                              ]
+                            }
+                          },
+                          "eligibleRunnerIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "position",
+                          "state",
+                          "reason",
+                          "runner",
+                          "projects",
+                          "eligibleRunnerIds"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "groups"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Replace the runner-group partition",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "runnerId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid",
+                          "default": null
+                        },
+                        "projectIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "minItems": 1
+                        }
+                      },
+                      "required": [
+                        "projectIds"
+                      ]
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "groups"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored partition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "position": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "auto",
+                              "pinned",
+                              "waiting"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "runner_offline",
+                              "runner_unbound",
+                              "runner_revoked",
+                              null
+                            ]
+                          },
+                          "runner": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          "projects": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "key",
+                                "name"
+                              ]
+                            }
+                          },
+                          "eligibleRunnerIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "position",
+                          "state",
+                          "reason",
+                          "runner",
+                          "projects",
+                          "eligibleRunnerIds"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "groups"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intents/{id}/runner-groups/{groupId}/continue-on-auto": {
+      "post": {
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Clear the pin of one runner group and dispatch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "groupId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Partition with the group on auto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "position": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "auto",
+                              "pinned",
+                              "waiting"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "runner_offline",
+                              "runner_unbound",
+                              "runner_revoked",
+                              null
+                            ]
+                          },
+                          "runner": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          "projects": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "key",
+                                "name"
+                              ]
+                            }
+                          },
+                          "eligibleRunnerIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "position",
+                          "state",
+                          "reason",
+                          "runner",
+                          "projects",
+                          "eligibleRunnerIds"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "groups"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/intents/{id}/accept": {
       "post": {
         "tags": [
@@ -26324,6 +27384,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -26333,6 +27397,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -26615,6 +27680,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -26624,6 +27693,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -26915,6 +27985,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -26924,6 +27998,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -27180,6 +28255,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -27189,6 +28268,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -27444,6 +28524,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -27453,6 +28537,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -27708,6 +28793,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -27717,6 +28806,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -27972,6 +29062,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -27981,6 +29075,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -28255,6 +29350,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -28264,6 +29363,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -28556,6 +29656,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -28565,6 +29669,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -28821,6 +29926,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "key": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -28830,6 +29939,7 @@
                           }
                         },
                         "required": [
+                          "id",
                           "key",
                           "name"
                         ]
@@ -29782,6 +30892,10 @@
                           "workflow": {
                             "type": "string",
                             "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                          },
+                          "projectId": {
+                            "type": "string",
+                            "format": "uuid"
                           }
                         },
                         "required": [
@@ -30822,6 +31936,80 @@
                         "total": {
                           "type": "integer",
                           "minimum": 0
+                        },
+                        "projects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "projectId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "projectKey": {
+                                "type": "string"
+                              },
+                              "projectName": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "passed",
+                                  "waiting",
+                                  "failed"
+                                ]
+                              },
+                              "reason": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "enum": [
+                                  "no_runner",
+                                  "verify_pending",
+                                  "verify_failed",
+                                  null
+                                ]
+                              },
+                              "tasks": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "taskId": {
+                                      "type": "string"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "verify": {
+                                      "type": "string",
+                                      "enum": [
+                                        "passed",
+                                        "failed",
+                                        "waiting",
+                                        "not_required"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "taskId",
+                                    "title",
+                                    "verify"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "projectId",
+                              "projectKey",
+                              "projectName",
+                              "state",
+                              "reason",
+                              "tasks"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -30829,7 +32017,8 @@
                         "requirements",
                         "dodRows",
                         "met",
-                        "total"
+                        "total",
+                        "projects"
                       ]
                     },
                     "research": {
@@ -31272,6 +32461,10 @@
                               "null"
                             ],
                             "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
                               "key": {
                                 "type": "string",
                                 "pattern": "^[a-z][a-z0-9-]{1,31}$"
@@ -31281,6 +32474,7 @@
                               }
                             },
                             "required": [
+                              "id",
                               "key",
                               "name"
                             ]

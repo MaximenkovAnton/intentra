@@ -72,7 +72,7 @@ const itemOf = (
     project:
       notification.projectId === null || row.projectKey === null || row.projectName === null
         ? null
-        : { key: row.projectKey, name: row.projectName },
+        : { id: notification.projectId, key: row.projectKey, name: row.projectName },
     projectKeys: intentId === null ? [] : [...(scopeKeys.get(intentId) ?? [])],
     intentId,
     runnerId: notification.runnerId,

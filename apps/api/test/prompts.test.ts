@@ -412,6 +412,17 @@ describe('prompt templates', () => {
   });
 
   it('asks the planner for a task workflow from the catalog', () => {
+    const scopePrompt = planPrompt('# Spec', ['AC-1'], {
+      scope: [
+        { id: '00000000-0000-4000-8000-0000000000a1', key: 'alpha', name: 'Alpha' },
+        { id: '00000000-0000-4000-8000-0000000000a2', key: 'beta', name: 'Beta' },
+      ],
+    });
+    expect(scopePrompt).toContain('## Intent scope projects');
+    expect(scopePrompt).toContain('- 00000000-0000-4000-8000-0000000000a1 — alpha (Alpha)');
+    expect(scopePrompt).toContain('Every project in this list must be served by at least one task.');
+    expect(scopePrompt).toContain('"projectId":"<uuid>"');
+
     const prompt = planPrompt('# Spec', ['AC-1']);
     expect(prompt).toContain(
       'Choose workflow only from this list: feature-delivery, quick-fix, bugfix, test-authoring, research, docs.',

@@ -11,6 +11,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerIntentRoutes } from './routes/intents.js';
+import { registerIntentRunnerGroupRoutes } from './routes/intent-runner-groups.js';
 import { registerMemberRoutes } from './routes/members.js';
 import { registerMemoryRoutes } from './routes/memory.js';
 import { registerOpenApiRoute } from './routes/openapi.js';
@@ -111,6 +112,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   registerAgentRoutes(app, deps, guards);
   registerRunnerUpdateRoutes(app, deps, guards);
   registerIntentRoutes(app, deps, guards);
+  registerIntentRunnerGroupRoutes(app, deps, guards);
   registerEventRoutes(app, deps, guards);
 
   return app;

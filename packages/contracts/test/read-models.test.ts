@@ -47,13 +47,13 @@ const me = {
   activeWorkspace: 'default',
 };
 
-const projectRef = { key: 'alpha', name: 'Alpha' };
+const projectRef = { id: PROJECT_ID, key: 'alpha', name: 'Alpha' };
 
 const meContext = {
   user: me,
   workspaces: [{ key: 'default', name: 'Пространство', role: 'owner' }],
   activeWorkspace: { key: 'default', name: 'Пространство', role: 'owner' },
-  activeProject: { key: 'alpha', name: 'Alpha', role: 'owner' },
+  activeProject: { id: PROJECT_ID, key: 'alpha', name: 'Alpha', role: 'owner' },
   projects: [
     {
       id: PROJECT_ID,
@@ -164,7 +164,7 @@ const weekDays = [
 ];
 
 const today = {
-  project: { key: 'alpha', name: 'Alpha', role: 'owner' },
+  project: { id: PROJECT_ID, key: 'alpha', name: 'Alpha', role: 'owner' },
   requiresYou: { escalations: [escalation], awaitingAcceptance: [intentSummary] },
   inMotion: [intentSummary],
   runners: [runnerSummary],
