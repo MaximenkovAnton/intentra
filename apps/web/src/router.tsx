@@ -19,6 +19,8 @@ import { NotFoundPage } from "./pages/NotFoundPage"
 import { RegistrationPage } from "./pages/RegistrationPage"
 import { isWorkSegment } from "./pages/workHome"
 import type { WorkSearch } from "./pages/workHome"
+import type { IntentPanel } from "./pages/intentScreen"
+import { parseIntentSearch } from "./pages/intentScreen"
 import { PublicLayout } from "./components/PublicLayout"
 import { RouteMetadata } from "./components/RouteMetadata"
 import { SignedInRedirect } from "./components/SignedInRedirect"
@@ -235,6 +237,7 @@ const intentsRedirectRoute = legacyWorkRedirect("/intents")
 const notificationsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/notifications",
+  validateSearch: workSearch,
   staticData: { titleKey: "titles.notifications" },
   component: lazyRouteComponent(
     () => import("./pages/NotificationsPage"),
@@ -242,116 +245,46 @@ const notificationsRoute = createRoute({
   ),
 })
 
-const INTENT_PANELS = ["spec", "plan", "execution", "checks", "files", "acceptance"] as const
-
-type IntentPanel = (typeof INTENT_PANELS)[number]
-
 type IntentSearch = { q?: string; panel?: IntentPanel; task?: string }
 
-const isIntentPanel = (value: unknown): value is IntentPanel =>
-  typeof value === "string" && (INTENT_PANELS as readonly string[]).includes(value)
+const intentSearch = (search: Record<string, unknown>): IntentSearch => parseIntentSearch(search)
 
-const intentSearch = (search: Record<string, unknown>): IntentSearch => ({
-  q: typeof search.q === "string" && search.q.trim() !== "" ? search.q.trim() : undefined,
-  panel: isIntentPanel(search.panel) ? search.panel : undefined,
-  task: typeof search.task === "string" && search.task.trim() !== "" ? search.task.trim() : undefined,
-})
+const IntentPanelRoute = lazyRouteComponent(
+  () => import("./pages/IntentShellPage"),
+  "IntentShellRoute",
+)
 
 const intentRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/intents/$id",
   validateSearch: intentSearch,
   staticData: { titleKey: "titles.intent" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentLayoutRoute"),
+  component: IntentPanelRoute,
 })
 
-const intentIndexRoute = createRoute({
+const intentRedirect = (
+  path: "office" | "spec" | "critic" | "plan" | "build" | "execution" | "acceptance" | "memory" | "context" | "evidence",
+  to: IntentSearch,
+) =>
+  createRoute({
+    getParentRoute: () => intentRoute,
+    path,
+    beforeLoad: ({ params }) => {
+      throw redirect({ to: "/intents/$id", params: { id: params.id }, search: to, replace: true })
+    },
+  })
+
+const intentTaskRedirect = createRoute({
   getParentRoute: () => intentRoute,
-  path: "/",
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentIndexRoute"),
-})
-
-const intentContextRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "context",
-  staticData: { titleKey: "titles.intentContext" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentContextRoute"),
-})
-
-const intentExecutionRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "execution",
-  staticData: { titleKey: "titles.intentExecution" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentExecutionRoute"),
-})
-
-const intentAcceptanceRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "acceptance",
-  staticData: { titleKey: "titles.intentAcceptance" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentAcceptanceRoute"),
-})
-
-const intentOfficeRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/intents/$id/office",
-  staticData: { titleKey: "titles.intentOffice" },
-  component: lazyRouteComponent(() => import("./pages/IntentOfficePage"), "IntentOfficeRoute"),
-})
-
-const intentSpecRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "spec",
+  path: "tasks/$taskId",
   beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
+    throw redirect({
+      to: "/intents/$id",
+      params: { id: params.id },
+      search: { panel: "execution", task: params.taskId },
+      replace: true,
+    })
   },
-})
-
-const intentCriticRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "critic",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentPlanRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "plan",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentBuildRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "build",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentMemoryRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "memory",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/context", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentEvidenceRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "evidence",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/acceptance", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentTaskRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/intents/$id/tasks/$taskId",
-  staticData: { titleKey: "titles.intentTask" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentTaskRoute"),
 })
 
 const projectsRoute = createRoute({
@@ -475,19 +408,18 @@ export const routeTree = rootRoute.addChildren([
     workRoute,
     notificationsRoute,
     intentRoute.addChildren([
-      intentIndexRoute,
-      intentSpecRoute,
-      intentCriticRoute,
-      intentPlanRoute,
-      intentBuildRoute,
-      intentMemoryRoute,
-      intentEvidenceRoute,
-      intentContextRoute,
-      intentExecutionRoute,
-      intentAcceptanceRoute,
+      intentRedirect("office", {}),
+      intentRedirect("spec", { panel: "spec" }),
+      intentRedirect("critic", { panel: "spec" }),
+      intentRedirect("plan", { panel: "plan" }),
+      intentRedirect("build", { panel: "execution" }),
+      intentRedirect("execution", { panel: "execution" }),
+      intentRedirect("acceptance", { panel: "acceptance" }),
+      intentRedirect("memory", { panel: "spec" }),
+      intentRedirect("context", { panel: "spec" }),
+      intentRedirect("evidence", { panel: "acceptance" }),
+      intentTaskRedirect,
     ]),
-    intentOfficeRoute,
-    intentTaskRoute,
     projectsRoute,
     projectRoute.addChildren([
       projectIndexRoute,

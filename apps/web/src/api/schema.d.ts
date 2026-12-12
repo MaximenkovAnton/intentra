@@ -8184,6 +8184,7 @@ export interface paths {
                     cursor?: string;
                     limit?: number;
                     unread?: "true" | "false";
+                    status?: "unread" | "read" | "resolved" | "history";
                     sort?: "newest" | "unread_first";
                     workspace?: string;
                 };
@@ -8219,6 +8220,9 @@ export interface paths {
                                 projectKeys: string[];
                                 /** Format: uuid */
                                 intentId: string | null;
+                                /** Format: uuid */
+                                questionId: string | null;
+                                taskId: string | null;
                                 /** Format: uuid */
                                 runnerId: string | null;
                                 /** Format: date-time */
@@ -11213,6 +11217,9 @@ export interface components {
             /** Format: uuid */
             intentId: string | null;
             /** Format: uuid */
+            questionId: string | null;
+            taskId: string | null;
+            /** Format: uuid */
             runnerId: string | null;
             /** Format: date-time */
             createdAt: string;
@@ -11241,6 +11248,9 @@ export interface components {
                 projectKeys: string[];
                 /** Format: uuid */
                 intentId: string | null;
+                /** Format: uuid */
+                questionId: string | null;
+                taskId: string | null;
                 /** Format: uuid */
                 runnerId: string | null;
                 /** Format: date-time */
@@ -11275,6 +11285,8 @@ export interface components {
             limit: number;
             /** @enum {string} */
             unread?: "true" | "false";
+            /** @enum {string} */
+            status?: "unread" | "read" | "resolved" | "history";
             /**
              * @default newest
              * @enum {string}

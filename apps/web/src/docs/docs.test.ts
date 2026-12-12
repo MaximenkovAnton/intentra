@@ -122,14 +122,13 @@ describe("repository documentation", () => {
     expect(adr).toContain("740d8668")
   })
 
-  it("documents the ux-refresh routes and the shell contract", () => {
+  it("documents the one intent screen, the Journal and the shell contract", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     for (const literal of [
       "| `/work` (`?workspace=`, `?project=`, `?segment=`) |",
-      "| `/intents/:id/context` |",
-      "| `/intents/:id/execution` |",
-      "| `/intents/:id/acceptance` |",
-      "| `/intents/:id/office` |",
+      "| `/intents/:id` (`?panel=`, `?task=`, `?q=`) |",
+      "| `/runners` (`?runner=`) |",
+      "| `/notifications` |",
       "«Новое намерение»",
       "`/`",
       "pulse-shell.spec.ts",
@@ -138,29 +137,32 @@ describe("repository documentation", () => {
     }
   })
 
-  it("documents the workspace tabs, the task route and the legacy redirects", () => {
+  it("documents the one intent screen, its panels and the intent redirects", () => {
     const webUi = readDoc("docs/development/web-ui.md")
+    const compactWebUi = webUi.replace(/\s+/g, " ")
 
-    for (const route of [
-      "`/intents/:id`",
-      "`/intents/:id/context`",
-      "`/intents/:id/execution`",
-      "`/intents/:id/acceptance`",
-      "`/intents/:id/tasks/:taskId`",
-      "`/intents/:id/spec`",
-      "`/intents/:id/evidence`",
-    ]) {
-      expect(webUi, `web-ui.md must document ${route}`).toContain(route)
+    for (const panel of ["spec", "plan", "execution", "checks", "files", "acceptance"]) {
+      expect(compactWebUi, `the panel table must document ${panel}`).toContain(`| \`${panel}\` |`)
     }
 
-    const compactWebUi = webUi.replace(/\s+/g, " ")
     for (const redirect of [
-      "`/intents/:id/spec`, `/intents/:id/critic`, `/intents/:id/plan` and `/intents/:id/build` redirect to `/intents/:id/execution`",
-      "`/intents/:id/memory` redirects to `/intents/:id/context`",
-      "`/intents/:id/evidence` redirects to `/intents/:id/acceptance`",
+      "| `/intents/:id/office` | `/intents/:id` |",
+      "| `/intents/:id/spec` | `?panel=spec` |",
+      '| `/intents/:id/critic` | `?panel=spec`, `hash: "spec-check"` |',
+      "| `/intents/:id/plan` | `?panel=plan` |",
+      "| `/intents/:id/build` | `?panel=execution` |",
+      "| `/intents/:id/execution` | `?panel=execution` |",
+      "| `/intents/:id/acceptance` | `?panel=acceptance` |",
+      "| `/intents/:id/memory` | `?panel=spec` |",
+      "| `/intents/:id/context` | `?panel=spec` |",
+      "| `/intents/:id/evidence` | `?panel=acceptance` |",
+      "| `/intents/:id/tasks/:taskId` | `?panel=execution&task=:taskId` |",
     ]) {
       expect(compactWebUi, `web-ui.md must document the redirect ${redirect}`).toContain(redirect)
     }
+
+    expect(webUi).not.toContain("| `/intents/:id/tasks/:taskId` | standalone lazy task page")
+    expect(webUi).not.toContain("| `/intents/:id/office` | standalone Front Office page")
 
     const executionAt = webUi.indexOf("### Execution hierarchy and the task page")
     expect(executionAt).toBeGreaterThan(-1)
@@ -168,8 +170,9 @@ describe("repository documentation", () => {
     const execution = webUi.slice(executionAt, executionEnd === -1 ? undefined : executionEnd)
     expect(execution).toContain("IntentRow")
     expect(execution).toContain("workflow")
-    expect(execution).toContain("`/intents/:id/tasks/:taskId`")
-    expect(execution).toContain("`/intents/:id/execution`")
+    expect(execution).toContain("`/intents/:id?panel=execution&task=:taskId`")
+    expect(execution).toContain("TaskView")
+    expect(execution).not.toContain("/intents/:id/tasks/:taskId")
   })
 
   it("documents the read-model contracts", () => {
@@ -222,34 +225,31 @@ describe("repository documentation", () => {
     }
   })
 
-  it("documents the front office page, the authors and the custom answer", () => {
+  it("documents the conversation, the batch card and the retired office page", () => {
     const webUi = readDoc("docs/development/web-ui.md")
+    const compactWebUi = webUi.replace(/\s+/g, " ")
 
-    const officeRow = webUi
-      .split(/\r?\n/)
-      .find((line) => line.includes("| `/intents/:id/office` |"))
-    expect(officeRow, "web-ui.md must document the /intents/:id/office row").toBeDefined()
+    expect(compactWebUi).toContain("| `/intents/:id/office` | `/intents/:id` |")
     for (const literal of [
-      "standalone Front Office page",
-      "Front Office",
-      "Свой вариант",
-      "Показать более ранние",
-      "Автор не указан",
+      "FrontOfficePanel",
+      "«Свой вариант»",
+      "«Не знаю, решите сами»",
+      "«Показать более ранние»",
+      "«Автор не указан»",
     ]) {
-      expect(officeRow ?? "", `the office row must carry ${literal}`).toContain(literal)
+      expect(webUi, `web-ui.md must document ${literal}`).toContain(literal)
     }
 
     const intentRow = webUi
       .split(/\r?\n/)
-      .find(
-        (line) => line.startsWith("| `/intents/:id`") && line.includes("`?office=1`"),
-      )
+      .find((line) => line.startsWith("| `/intents/:id`") && line.includes("`?panel=`"))
     expect(intentRow, "web-ui.md must document the /intents/:id row").toBeDefined()
-    expect(intentRow ?? "").toContain(
-      "`?office=1` is accepted and ignored: it opens the default «Обзор» tab and no dialog",
-    )
+    for (const literal of ["batch question card", "conversation", "«Сейчас»", "«Детали»"]) {
+      expect(intentRow ?? "", `the intent row must carry ${literal}`).toContain(literal)
+    }
 
     for (const retired of [
+      "standalone Front Office page",
       "opens the front-office drawer",
       "drawer stays live",
       "stays reserved",
@@ -267,6 +267,66 @@ describe("repository documentation", () => {
     const shell = webUi.slice(shellAt, shellEnd === -1 ? undefined : shellEnd)
     expect(shell).not.toContain("reserved")
     expect(shell).not.toContain("stub.message")
+  })
+
+  it("records the single intent screen and the Journal decision", () => {
+    const adrPath = "docs/adr/2026-12-12-single-intent-screen-and-journal.md"
+    const adr = readDoc(adrPath)
+    const changelog = readDoc("CHANGELOG.md")
+    const workspace = readDoc("docs/capabilities/web-intent-workspace.md")
+    const notifications = readDoc("docs/capabilities/web-notifications.md")
+    const runners = readDoc("docs/capabilities/web-runners.md")
+
+    expect(existsSync(join(repoRoot, adrPath)), `${adrPath} must exist`).toBe(true)
+    expect(adr).toContain("# 2026-12-12: Single intent screen and the Journal")
+    expect(adr).toContain("Status: Accepted")
+    expect(adr).toContain("Supersedes")
+    for (const literal of [
+      "docs/adr/2026-11-30-ux-refresh-workspace.md",
+      "decision 1",
+      "decision 2",
+      "decision 3",
+      "docs/adr/2026-11-30-front-office-page.md",
+      "the one intent screen",
+      "`?panel=spec",
+      "`?task=",
+      "`?q=",
+      "| `/intents/:id/tasks/:taskId` | `?panel=execution&task=:taskId` |",
+      "`POST /api/intents/:id/answers`",
+      "RunnerGroupsBlock",
+      "read or resolved rows",
+      "status=history|resolved|read",
+      "notificationTargetPath",
+      "/runners?runner=<id>",
+      "p-runner-row--highlight",
+      "No migration and no new route",
+      "## Rollback",
+    ]) {
+      expect(adr, `the single intent screen ADR must record ${literal}`).toContain(literal)
+    }
+
+    for (const path of [
+      "apps/web/src/pages/IntentShellPage.tsx",
+      "apps/web/src/pages/intentScreen.ts",
+      "apps/web/src/components/intent/BatchQuestionCard.tsx",
+      "apps/web/src/components/intent/RunnerGroupsBlock.tsx",
+      "apps/web/src/components/intent/panels/",
+      "apps/web/src/pages/intentScreen.boundary.test.ts",
+    ]) {
+      expect(workspace, `web-intent-workspace.md must name ${path}`).toContain(path)
+    }
+    for (const path of [
+      "apps/web/src/pages/NotificationsPage.tsx",
+      "apps/api/src/channels/messages.ts",
+      "notificationTargetPath",
+    ]) {
+      expect(notifications, `web-notifications.md must name ${path}`).toContain(path)
+    }
+    expect(runners).toContain("p-runner-row--highlight")
+
+    expect(changelog).toContain("[Unreleased]")
+    expect(changelog).toContain("One intent screen and the Journal")
+    expect(changelog).toContain(adrPath)
   })
 
   it("documents the Pulse screen data flow and the screen data flow ADR", () => {
@@ -743,6 +803,7 @@ describe("repository documentation", () => {
     const docs = [
       "docs/adr/2026-11-29-intentra-administrator-and-agent-team.md",
       "docs/adr/2026-12-05-orchestrator-work-type-pipelines.md",
+      "docs/adr/2026-12-12-single-intent-screen-and-journal.md",
       "docs/architecture/overview.md",
       "docs/capabilities/index.md",
       "docs/capabilities/web-app-shell.md",

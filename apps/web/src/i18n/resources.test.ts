@@ -1,6 +1,6 @@
 import { StageKindSchema } from "@intentra/contracts"
 import { describe, expect, it } from "vitest"
-import { stageLabelKey } from "../pages/IntentOverviewTab"
+import { stageLabelKey } from "../pages/intentWorkflow"
 import { en } from "./en"
 import { ru } from "./ru"
 
@@ -167,6 +167,23 @@ describe("i18n resources", () => {
       "intent.office.start",
       "intent.workflows.research",
       "intent.sticky.details",
+      "intentScreen.viewer",
+      "intentScreen.panels.spec",
+      "intentScreen.panels.plan",
+      "intentScreen.panels.execution",
+      "intentScreen.panels.checks",
+      "intentScreen.panels.files",
+      "intentScreen.panels.acceptance",
+      "intentScreen.batch.title",
+      "intentScreen.batch.submitAll",
+      "intentScreen.batch.sent",
+      "intentScreen.groups.reasons.runner_unbound",
+      "intentScreen.now.title",
+      "intentScreen.details.title",
+      "notifications.journal.filters.resolved",
+      "notifications.journal.filters.read",
+      "notifications.states.resolved",
+      "notifications.states.read",
     ]
 
     for (const path of required) {

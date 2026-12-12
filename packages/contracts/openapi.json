@@ -1586,6 +1586,21 @@
             ],
             "format": "uuid"
           },
+          "questionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64
+          },
           "runnerId": {
             "type": [
               "string",
@@ -1621,6 +1636,8 @@
           "project",
           "projectKeys",
           "intentId",
+          "questionId",
+          "taskId",
           "runnerId",
           "createdAt",
           "readAt",
@@ -1704,6 +1721,21 @@
                   ],
                   "format": "uuid"
                 },
+                "questionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "taskId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 64
+                },
                 "runnerId": {
                   "type": [
                     "string",
@@ -1739,6 +1771,8 @@
                 "project",
                 "projectKeys",
                 "intentId",
+                "questionId",
+                "taskId",
                 "runnerId",
                 "createdAt",
                 "readAt",
@@ -1842,6 +1876,15 @@
             "enum": [
               "true",
               "false"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "read",
+              "resolved",
+              "history"
             ]
           },
           "sort": {
@@ -36577,6 +36620,20 @@
             "schema": {
               "type": "string",
               "enum": [
+                "unread",
+                "read",
+                "resolved",
+                "history"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
                 "newest",
                 "unread_first"
               ],
@@ -36678,6 +36735,21 @@
                             ],
                             "format": "uuid"
                           },
+                          "questionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "taskId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
                           "runnerId": {
                             "type": [
                               "string",
@@ -36713,6 +36785,8 @@
                           "project",
                           "projectKeys",
                           "intentId",
+                          "questionId",
+                          "taskId",
                           "runnerId",
                           "createdAt",
                           "readAt",

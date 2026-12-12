@@ -1,22 +1,7 @@
-import { useNavigate } from "@tanstack/react-router"
-import type { MouseEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { useMarkNotificationRead } from "../../api/readModels"
+import { notificationTargetPath } from "@intentra/contracts"
 import type { NotificationItem } from "../../api/types"
 import { formatDateTime } from "../../i18n/format"
-
-export type NotificationTarget = {
-  kind: NotificationItem["kind"]
-  intentId: string | null
-  runnerId: string | null
-}
-
-export const notificationHref = (target: NotificationTarget): string => {
-  if (target.kind === "runner_offline") {
-    return target.runnerId === null ? "/notifications" : `/runners?runner=${target.runnerId}`
-  }
-  return target.intentId === null ? "/notifications" : `/intents/${target.intentId}`
-}
 
 const kindLabelKey = (kind: NotificationItem["kind"]): string => {
   switch (kind) {
@@ -29,6 +14,12 @@ const kindLabelKey = (kind: NotificationItem["kind"]): string => {
     case "escalation":
       return "notifications.kinds.escalation"
   }
+}
+
+const stateLabelKey = (status: NotificationItem["status"]): string | null => {
+  if (status === "resolved") return "notifications.states.resolved"
+  if (status === "read") return "notifications.states.read"
+  return null
 }
 
 const relativeTime = (value: string, locale: string): string => {
@@ -45,58 +36,41 @@ const relativeTime = (value: string, locale: string): string => {
 
 export type NotificationRowProps = {
   notification: NotificationItem
-  onOpen?: (notification: NotificationItem) => void
-  onMarkReadError?: () => void
+  workspaceLabel?: string
+  onActivate?: () => void
   className?: string
 }
 
 export const NotificationRow = ({
   notification,
-  onOpen,
-  onMarkReadError,
+  workspaceLabel,
+  onActivate,
   className,
 }: NotificationRowProps) => {
   const { t, i18n } = useTranslation()
-  const navigate = useNavigate()
-  const markRead = useMarkNotificationRead()
-  const unread = notification.status === "unread"
   const locale = i18n.resolvedLanguage ?? "ru"
-  const href = notificationHref(notification)
-
-  const open = (event: MouseEvent<HTMLAnchorElement>): void => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return
-    }
-    event.preventDefault()
-    const land = () => {
-      onOpen?.(notification)
-      void navigate({ href })
-    }
-    if (!unread) {
-      land()
-      return
-    }
-    markRead.mutate(notification.id, {
-      onSuccess: land,
-      onError: () => {
-        onMarkReadError?.()
-      },
-    })
-  }
+  const stateKey = stateLabelKey(notification.status)
+  const scope =
+    workspaceLabel === undefined || workspaceLabel === ""
+      ? notification.projectKeys.join(", ")
+      : [workspaceLabel, notification.projectKeys.join(", ")].filter(Boolean).join(" · ")
 
   return (
     <a
       className={["p-notification-row", className].filter(Boolean).join(" ")}
-      href={href}
+      href={notificationTargetPath(notification)}
       data-status={notification.status}
       data-kind={notification.kind}
-      onClick={open}
+      onClick={onActivate}
     >
-      {unread ? <span className="p-notification-row__dot" aria-hidden="true" /> : null}
       <span className="p-notification-row__body">
         <span className="p-notification-row__title">{notification.title}</span>
         <span className="p-notification-row__meta">
           <span className="p-notification-row__kind">{t(kindLabelKey(notification.kind))}</span>
+          {scope === "" ? null : <span className="p-notification-row__scope">{scope}</span>}
+          {stateKey === null ? null : (
+            <span className="p-notification-row__state">{t(stateKey)}</span>
+          )}
           <time
             className="p-notification-row__time"
             dateTime={notification.createdAt}

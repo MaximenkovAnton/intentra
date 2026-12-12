@@ -25,6 +25,7 @@ import { captureQueries } from './query-count.js';
 import {
   escalations,
   intents,
+  jobs,
   notificationPreferences,
   notifications,
   projects,
@@ -562,6 +563,111 @@ describe.skipIf(!hasDatabase)('notifications', () => {
       await harness.pool.query('select 1');
     });
     expect(control.count).toBe(2);
+  });
+
+  it('resolves the question, task and workspace pointers of each kind', async () => {
+    const fixture = await seedAlpha(harness.db);
+    const questionId = '00000000-0000-4000-8000-000000000201';
+    const job = first(
+      await harness.db
+        .insert(jobs)
+        .values({
+          intentId: fixture.intent.id,
+          runtime: 'test',
+          status: 'succeeded',
+          attempt: 1,
+          payload: {
+            kind: 'verify',
+            prompt: 'verify alpha-task',
+            context: '',
+            limits: { timeoutSeconds: 3600 },
+            taskId: 'task-1',
+            dependsOn: [],
+            gateCriteria: ['tests'],
+          },
+        })
+        .returning(),
+      'gate job',
+    );
+    const escalationRow = await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      intentId: fixture.intent.id,
+      kind: 'escalation',
+      sourceId: questionId,
+      resolvedAt: CLOCK,
+    });
+    const jobRow = await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      intentId: fixture.intent.id,
+      kind: 'gate_failed',
+      sourceId: job.id,
+    });
+    const fallbackRow = await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      intentId: fixture.intent.id,
+      kind: 'gate_failed',
+      sourceId: fixture.intent.id,
+    });
+    const runnerRow = await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      kind: 'runner_offline',
+      intentId: null,
+      episodeKey: CLOCK.toISOString(),
+    });
+
+    const items = (await get(fixture.owner, '/api/notifications')).json<NotificationList>().items;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    expect(byId.get(escalationRow.id)?.questionId).toBe(questionId);
+    expect(byId.get(escalationRow.id)?.taskId).toBeNull();
+    expect(byId.get(jobRow.id)?.taskId).toBe('task-1');
+    expect(byId.get(jobRow.id)?.questionId).toBeNull();
+    expect(byId.get(fallbackRow.id)?.taskId).toBeNull();
+    expect(byId.get(runnerRow.id)?.intentId).toBeNull();
+    expect(byId.get(runnerRow.id)?.workspaceId).toBe(fixture.project.workspaceId);
+  });
+
+  it('filters the journal by unread, read, resolved and history', async () => {
+    const fixture = await seedAlpha(harness.db);
+    await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      title: 'unread',
+    });
+    await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      title: 'read',
+      readAt: daysBefore(1),
+      createdAt: daysBefore(1),
+    });
+    await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      title: 'resolved',
+      readAt: daysBefore(1),
+      resolvedAt: daysBefore(1),
+      createdAt: daysBefore(1),
+    });
+
+    const titlesOf = async (status: string): Promise<string[]> =>
+      (await get(fixture.owner, `/api/notifications?status=${status}`))
+        .json<NotificationList>()
+        .items.map((item) => item.title);
+
+    expect(await titlesOf('unread')).toEqual(['unread']);
+    expect(await titlesOf('read')).toEqual(['read']);
+    expect(await titlesOf('resolved')).toEqual(['resolved']);
+    expect((await titlesOf('history')).sort()).toEqual(['read', 'resolved']);
+
+    const history = (await get(fixture.owner, '/api/notifications?status=history')).json<NotificationList>();
+    expect(history.unreadCount).toBe(1);
+
+    const rejected = await get(fixture.owner, '/api/notifications?status=all');
+    expect(rejected.statusCode).toBe(400);
   });
 
   it('cleanup drops only rows older than ninety days', async () => {

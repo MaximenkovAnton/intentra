@@ -58,6 +58,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- One intent screen and the Journal: `/intents/:id` is the only intent route and carries the panels
+  `spec`, `plan`, `execution`, `checks`, `files` and `acceptance` behind `?panel=`, one task behind
+  `?panel=execution&task=<id>` and one question behind `?q=<id>`. Every legacy tab, the office page
+  and the task page redirect with `replace`. One batch card answers every open question of a batch
+  with one `POST /api/intents/:id/answers`, and the advanced runner groups live in «Детали». The
+  no-longer-active notification rows become the read-only Journal at `/notifications`, grouped by
+  date with exact targets, and `notificationTargetPath` is the one target rule for the bell, the
+  Journal and every channel; `/runners?runner=<id>` scrolls to and highlights the row without
+  opening the sheet. No migration and no new route. Decisions:
+  [2026-12-12-single-intent-screen-and-journal.md](docs/adr/2026-12-12-single-intent-screen-and-journal.md).
 - Migrations 0015 and 0016 take a read-only window. 0015 replaces `project_members` with a derived
   view and holds `ACCESS EXCLUSIVE` on `projects` for the whole file. 0016 runs as one transaction
   that starts with `SET lock_timeout = '10s';` and holds `ACCESS EXCLUSIVE` on `intents` and

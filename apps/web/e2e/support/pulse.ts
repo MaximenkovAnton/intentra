@@ -88,6 +88,82 @@ export const escalation = {
   decisionId: null,
 }
 
+export const journalRows = [
+  {
+    id: "00000000-0000-4000-8000-000000000601",
+    kind: "escalation",
+    status: "resolved",
+    title: "Вопрос: Какую базу использовать?",
+    workspaceId,
+    project: { id: projectId, key: "alpha", name: "Alpha" },
+    projectKeys: ["alpha"],
+    intentId: questionIntentId,
+    runnerId: null,
+    questionId: firstQuestionId,
+    taskId: null,
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+    resolvedAt: new Date().toISOString(),
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000602",
+    kind: "acceptance",
+    status: "read",
+    title: "Приёмка: хранить интенты",
+    workspaceId,
+    project: { id: projectId, key: "alpha", name: "Alpha" },
+    projectKeys: ["alpha"],
+    intentId: acceptanceIntentId,
+    runnerId: null,
+    questionId: null,
+    taskId: null,
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+    resolvedAt: null,
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000603",
+    kind: "gate_failed",
+    status: "read",
+    title: "Гейт упал: tests",
+    workspaceId,
+    project: { id: projectId, key: "alpha", name: "Alpha" },
+    projectKeys: ["alpha"],
+    intentId: failedIntentId,
+    runnerId: null,
+    questionId: null,
+    taskId: "task-1",
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+    resolvedAt: null,
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000604",
+    kind: "runner_offline",
+    status: "read",
+    title: "Раннер офлайн: build-box",
+    workspaceId,
+    project: { id: projectId, key: "alpha", name: "Alpha" },
+    projectKeys: [],
+    intentId: null,
+    runnerId: offlineRunnerId,
+    questionId: null,
+    taskId: null,
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+    resolvedAt: null,
+  },
+]
+
+export const unreadQuestionRow = {
+  ...journalRows[0],
+  id: "00000000-0000-4000-8000-000000000605",
+  status: "unread",
+  title: "Требуется ответ: Какую базу использовать?",
+  readAt: null,
+  resolvedAt: null,
+}
+
 export const specBundle = {
   spec: {
     id: "00000000-0000-4000-8000-000000000009",
@@ -224,7 +300,9 @@ export const evidence = (gateStatus: "pass" | "fail") => ({
     ],
     met: gateStatus === "pass" ? 1 : 0,
     total: 1,
+    projects: [],
   },
+  research: null,
 })
 
 export const plan = {
@@ -811,13 +889,14 @@ export const installPulseApi = async (
       return json(route, emptyWorkView())
     }
     const url = new URL(route.request().url())
-    return json(
-      route,
-      platformWorkView(role, {
-        project: url.searchParams.get("project"),
-        segment: url.searchParams.get("segment"),
-      }),
-    )
+    const view = platformWorkView(role, {
+      project: url.searchParams.get("project"),
+      segment: url.searchParams.get("segment"),
+    })
+    if (state.answerBody !== null) {
+      view.attention = view.attention.filter((card) => card.kind !== "question")
+    }
+    return json(route, view)
   })
   await page.route("**/api/workspaces/platform/intents", (route) => {
     if (route.request().method() !== "POST") return route.fallback()
@@ -870,9 +949,47 @@ export const installPulseApi = async (
       json(route, { items: [agentSkill], nextCursor: null }),
     )
   }
-  await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
-  await page.route("**/api/notifications*", (route) =>
-    json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  await page.route("**/api/notifications/unread-count*", (route) =>
+    json(route, { count: state.answerBody === null ? 1 : 0 }),
+  )
+  await page.route("**/api/notifications/*/read", (route) =>
+    json(route, {
+      id: unreadQuestionRow.id,
+      status: "read",
+      readAt: new Date().toISOString(),
+      unreadCount: 0,
+    }),
+  )
+  await page.route("**/api/notifications*", (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get("unread") === "true") {
+      const answered = state.answerBody !== null
+      return json(route, {
+        items: answered ? [] : [unreadQuestionRow],
+        nextCursor: null,
+        unreadCount: answered ? 0 : 1,
+      })
+    }
+    const status = url.searchParams.get("status")
+    const items =
+      status === "resolved"
+        ? journalRows.filter((row) => row.status === "resolved")
+        : status === "read"
+          ? journalRows.filter((row) => row.status === "read")
+          : journalRows
+    return json(route, { items, nextCursor: null, unreadCount: 1 })
+  })
+  await page.route("**/api/workspaces/*/queue", (route) =>
+    json(route, {
+      workspaceKey: "platform",
+      generatedAt: "2026-01-01T00:00:00.000Z",
+      totals: { queued: 0, active: 0, capacity: 2, free: 2, reserved: 0 },
+      projects: [],
+      runners: [],
+    }),
+  )
+  await page.route("**/api/intents/*/runner-groups", (route) =>
+    json(route, { groups: [] }),
   )
   await page.route("**/api/search*", (route) => {
     const url = new URL(route.request().url())

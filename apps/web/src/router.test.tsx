@@ -22,10 +22,13 @@ import {
   member,
   meContext,
   project,
+  queueView,
+  runnerGroupList,
   specBundle,
   specVersionList,
   today,
   user,
+  workflowList,
   workView,
 } from "./test/fixtures"
 import { createTestQueryClient, renderApp } from "./test/render"
@@ -78,6 +81,8 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/me/context": () => jsonResponse(contextFor(role)),
   "GET /api/today": () => jsonResponse(today),
   "GET /api/workspaces/platform/work": () => jsonResponse(workView),
+  "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
+  "GET /api/workflows": () => jsonResponse(workflowList),
   "GET /api/notifications": () =>
     jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
   "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
@@ -99,6 +104,7 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   [`GET /api/intents/${intentId}/overview`]: () => jsonResponse(intentOverview),
   [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
   [`GET /api/intents/${intentId}/spec/versions`]: () => jsonResponse(specVersionList),
+  [`GET /api/intents/${intentId}/runner-groups`]: () => jsonResponse(runnerGroupList),
   "GET /api/channels": () => jsonResponse(channelSettings),
   [`GET /api/intents/${intentId}/memory`]: () =>
     jsonResponse({
@@ -375,11 +381,6 @@ describe("auth guard", () => {
 const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?: string }> = [
   { path: "/work", heading: "Работа" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/context`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/execution`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/acceptance`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/tasks/web-ui`, heading: "Web UI" },
-  { path: `/intents/${intentId}/office`, heading: "Front Office" },
   { path: "/projects", heading: "Проекты" },
   { path: "/projects/alpha", heading: "Alpha" },
   { path: "/projects/alpha/members", heading: "Участники" },
@@ -388,7 +389,7 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?
   { path: "/runners", heading: "Runner’ы" },
   { path: "/memory", heading: "Память" },
   { path: "/settings", heading: "Настройки" },
-  { path: "/notifications", heading: "Уведомления" },
+  { path: "/notifications", heading: "Журнал" },
   {
     path: "/settings/notifications",
     heading: "Настройки уведомлений",
@@ -496,60 +497,36 @@ describe("authenticated routes", () => {
     expect(screen.queryByRole("heading", { name: "Память" })).toBeNull()
   })
 
-  it("keeps every intent deep link on its own tab and selects exactly one tab", async () => {
+  it("redirects every legacy intent URL to the one screen", async () => {
     await i18n.changeLanguage("ru")
 
-    const tabs: ReadonlyArray<string> = [
-      `/intents/${intentId}`,
-      `/intents/${intentId}/context`,
-      `/intents/${intentId}/execution`,
-      `/intents/${intentId}/acceptance`,
+    const redirects: ReadonlyArray<{ path: string; search: Record<string, unknown> }> = [
+      { path: "office", search: {} },
+      { path: "spec", search: { panel: "spec" } },
+      { path: "critic", search: { panel: "spec" } },
+      { path: "plan", search: { panel: "plan" } },
+      { path: "build", search: { panel: "execution" } },
+      { path: "execution", search: { panel: "execution" } },
+      { path: "acceptance", search: { panel: "acceptance" } },
+      { path: "memory", search: { panel: "spec" } },
+      { path: "context", search: { panel: "spec" } },
+      { path: "evidence", search: { panel: "acceptance" } },
+      { path: "tasks/task-1", search: { panel: "execution", task: "task-1" } },
     ]
 
-    for (const path of tabs) {
+    for (const redirect of redirects) {
       installApiMock(appRoutes())
-      const view = renderApp(path)
-      expect(
-        await screen.findByRole("heading", { name: "Хранить интенты", level: 1 }),
-        path,
-      ).toBeInTheDocument()
+      const view = renderApp(`/intents/${intentId}/${redirect.path}`)
       await waitFor(() => {
-        expect(document.querySelector('[role="tabpanel"]'), path).not.toBeNull()
-      })
-      expect(view.router.state.location.pathname).toBe(path)
-      const selected = document.querySelectorAll('[role="tab"][aria-selected="true"]')
-      expect(selected, path).toHaveLength(1)
-      const panel = document.querySelector('[role="tabpanel"]')
-      expect(panel?.getAttribute("aria-labelledby"), path).toBe(selected[0]?.id)
-      expect(screen.queryByRole("heading", { name: "Вход в Intentra" })).toBeNull()
-      view.unmount()
-    }
-  })
-
-  it("redirects the legacy intent tabs to the four workspace tabs", async () => {
-    await i18n.changeLanguage("ru")
-
-    const mappings = [
-      ["spec", "execution"],
-      ["critic", "execution"],
-      ["plan", "execution"],
-      ["build", "execution"],
-      ["memory", "context"],
-      ["evidence", "acceptance"],
-    ] as const
-
-    for (const [legacy, canonical] of mappings) {
-      installApiMock(appRoutes())
-      const view = renderApp(`/intents/${intentId}/${legacy}`)
-      await waitFor(() => {
-        expect(view.router.state.location.pathname, legacy).toBe(
-          `/intents/${intentId}/${canonical}`,
+        expect(view.router.state.location.pathname, redirect.path).toBe(
+          `/intents/${intentId}`,
         )
+        expect(view.router.state.location.search, redirect.path).toEqual(redirect.search)
       })
-      expect(view.router.history.length, legacy).toBe(1)
+      expect(view.router.history.length, redirect.path).toBe(1)
       view.unmount()
     }
-  })
+  }, 30000)
 
   it("sets the route title and focuses the surface h1", async () => {
     await i18n.changeLanguage("ru")
@@ -583,14 +560,14 @@ describe("authenticated routes", () => {
           resolveIntent = resolve
         }),
     })
-    renderApp(`/intents/${intentId}/execution`)
+    renderApp(`/intents/${intentId}`)
 
     await waitFor(() => {
-      expect(document.title).toBe("Исполнение — Intentra")
+      expect(document.title).toBe("Интент — Intentra")
     })
     resolveIntent(jsonResponse(intentDetail))
     await waitFor(() => {
-      expect(document.title).toBe("Хранить интенты — Исполнение — Intentra")
+      expect(document.title).toBe("Хранить интенты — Интент — Intentra")
     })
   })
 
@@ -728,15 +705,8 @@ describe("removed office search parameter", () => {
     await waitFor(() => {
       expect(view.router.state.location.pathname).toBe(`/intents/${intentId}`)
     })
-    expect(screen.getByRole("tab", { name: "Обзор" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    )
+    expect((view.router.state.location.search as { panel?: string }).panel).toBeUndefined()
     expect(screen.queryByRole("dialog")).toBeNull()
-    expect(document.getElementById("front-office-trigger")).toHaveAttribute(
-      "href",
-      `/intents/${intentId}/office`,
-    )
     expect(screen.queryByText("Фронт-офис")).toBeNull()
   })
 })

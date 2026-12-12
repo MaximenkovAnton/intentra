@@ -1,4 +1,4 @@
-import type { Locale, NotificationKind } from '@intentra/contracts';
+import { notificationTargetPath, type Locale, type NotificationKind } from '@intentra/contracts';
 
 const LABELS: Record<NotificationKind, Record<Locale, string>> = {
   escalation: { ru: 'Требуется ответ', en: 'Response needed' },
@@ -26,6 +26,8 @@ export interface MessageSource {
   readonly kind: NotificationKind;
   readonly title: string;
   readonly intentId: string | null;
+  readonly questionId: string | null;
+  readonly taskId: string | null;
   readonly runnerId: string | null;
   readonly projectName: string | null;
 }
@@ -58,12 +60,6 @@ const absolute = (publicUrl: string, path: string): string => {
   return new URL(path.replace(/^\//, ''), base).toString();
 };
 
-export const deepLinkPath = (intentId: string | null, runnerId: string | null): string => {
-  if (intentId !== null) return `/intents/${intentId}`;
-  if (runnerId !== null) return `/runners?runner=${runnerId}`;
-  return '/notifications';
-};
-
 export const notificationBody = (projectName: string | null, title: string): string =>
   projectName === null ? title : `${projectName} · ${title}`;
 
@@ -85,7 +81,7 @@ export function renderNotification(
   publicUrl: string,
 ): RenderedNotification {
   const label = LABELS[source.kind][locale];
-  const path = deepLinkPath(source.intentId, source.runnerId);
+  const path = notificationTargetPath(source);
   const body = notificationBody(source.projectName, source.title);
   return {
     label,

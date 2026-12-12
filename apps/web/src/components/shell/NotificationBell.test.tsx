@@ -19,6 +19,8 @@ const notification = (
   project: { id: "00000000-0000-4000-8000-000000000011", key: "alpha", name: "Alpha" },
   projectKeys: ["alpha"],
   intentId,
+  questionId: null,
+  taskId: null,
   runnerId: null,
   createdAt: new Date(Date.now() - 60_000).toISOString(),
   readAt: null,
@@ -139,7 +141,7 @@ describe("NotificationBell", () => {
     const listRequest = listRequests[0]
     if (listRequest === undefined) throw new Error("expected a notification list request")
     const requestUrl = new URL(listRequest[0].url, "http://localhost")
-    expect(requestUrl.searchParams.get("sort")).toBe("unread_first")
+    expect(requestUrl.searchParams.get("unread")).toBe("true")
     expect(requestUrl.searchParams.get("limit")).toBe("5")
     expect(requestUrl.searchParams.get("workspace")).toBe("platform")
 

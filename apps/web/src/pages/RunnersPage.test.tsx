@@ -1,7 +1,7 @@
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
 
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { RunnerSummary } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
@@ -427,26 +427,56 @@ describe("RunnersPage", () => {
     })
   })
 
-  it("opens the runner detail from the runner query parameter", async () => {
+  it("scrolls the deep-linked runner row into view once and highlights it without opening the sheet", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    const fetchMock = installApiMock(runnerRoutes())
-    const view = renderApp(`/runners?runner=${runnerId}`)
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      const fetchMock = installApiMock(runnerRoutes())
+      const view = renderApp(`/runners?runner=${runnerId}`)
 
-    const sheet = await screen.findByRole("dialog")
-    expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
-    expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
-    view.unmount()
+      expect(await screen.findByText("build-box")).toBeInTheDocument()
+      const row = document.getElementById(`runner-${runnerId}`)
+      if (row === null) throw new Error("the highlighted runner row is absent")
+      expect(row).toHaveClass("p-runner-row--highlight")
+      expect(row.className.match(/p-runner-row--highlight/g)).toHaveLength(1)
 
-    const unknownRunnerId = "00000000-0000-4000-8000-0000000000ff"
-    installShellApi()
-    const unknownMock = installApiMock(runnerRoutes())
-    renderApp(`/runners?runner=${unknownRunnerId}`)
-
-    expect(await screen.findByText("build-box")).toBeInTheDocument()
-    await waitFor(() => {
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+      expect(scrollIntoView.mock.instances[0]).toBe(row)
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" })
       expect(screen.queryByRole("dialog")).toBeNull()
-    })
-    expect(countPath(unknownMock, `/api/runners/${unknownRunnerId}`)).toBe(0)
+      expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(0)
+      expect(view.router.state.location.search).toEqual({ runner: runnerId })
+      view.unmount()
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it("keeps the runner URL when the detail sheet closes", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = vi.fn()
+    try {
+      const userEventApi = userEvent.setup()
+      installApiMock(runnerRoutes())
+      const view = renderApp(`/runners?runner=${runnerId}`)
+
+      expect(await screen.findByText("build-box")).toBeInTheDocument()
+      await userEventApi.click(screen.getByRole("button", { name: "Детали" }))
+      const sheet = await screen.findByRole("dialog")
+      expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
+
+      await userEventApi.keyboard("{Escape}")
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(view.router.state.location.pathname).toBe("/runners")
+      expect(view.router.state.location.search).toEqual({ runner: runnerId })
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
   })
 })
