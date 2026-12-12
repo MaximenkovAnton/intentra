@@ -49,6 +49,13 @@ import {
   RunnerSchema,
 } from './runner.js';
 import { CursorSchema, CatalogSlugSchema, IdSchema, LimitSchema, ProjectKeySchema } from './common.js';
+import {
+  BatchPauseInputSchema,
+  QueueItemSchema,
+  QueueProjectSchema,
+  QueueRunnerSchema,
+  QueueViewSchema,
+} from './queue.js';
 import { SseEventSchema, SseQuerySchema } from './events.js';
 import {
   NotificationItemSchema,
@@ -305,6 +312,11 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('RunnerSummary', RunnerSummarySchema);
   registry.register('RunnerSummaryList', RunnerSummaryListSchema);
   registry.register('RunnerDetail', RunnerDetailSchema);
+  registry.register('QueueItem', QueueItemSchema);
+  registry.register('QueueProject', QueueProjectSchema);
+  registry.register('QueueRunner', QueueRunnerSchema);
+  registry.register('QueueView', QueueViewSchema);
+  registry.register('BatchPauseInput', BatchPauseInputSchema);
   registry.register('TodayEscalation', TodayEscalationSchema);
   registry.register('WeekPoint', WeekPointSchema);
   registry.register('Today', TodaySchema);
@@ -493,6 +505,18 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     request: { params: WorkspaceParams },
     responses: {
       200: { description: 'Workspace summary', content: { 'application/json': { schema: WorkspaceDetailSchema } } },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/queue',
+    tags: ['workspaces'],
+    security: sessionAuth,
+    summary: 'Workspace queue: per project the queued items with position, reason, lane and wait, and the bound runners',
+    request: { params: WorkspaceParams },
+    responses: {
+      200: { description: 'Workspace queue read model', content: { 'application/json': { schema: QueueViewSchema } } },
       403: errorResponse('Forbidden'),
     },
   });
@@ -851,6 +875,23 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
     responses: {
       200: { description: 'Renamed runner', content: { 'application/json': { schema: RunnerSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'put',
+    path: '/api/runners/{id}/batch-pause',
+    tags: ['runners'],
+    security: sessionAuth,
+    summary: 'Pause or resume new batch offers on a runner; the owner only and idempotent',
+    request: {
+      params: RunnerParams,
+      body: { content: { 'application/json': { schema: BatchPauseInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Runner with batchPausedAt set or cleared', content: { 'application/json': { schema: RunnerSchema } } },
       400: errorResponse('Validation failed'),
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),

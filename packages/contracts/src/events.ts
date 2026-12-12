@@ -10,6 +10,7 @@ export const EventTypeSchema = z.enum([
   'question.batch_answered',
   'finding.created',
   'runner.updated',
+  'queue.updated',
   'memory.updated',
   'notification.created',
   'notification.read',

@@ -27,6 +27,7 @@ export const RunnerSchema = z.object({
   memoryTotalBytes: z.number().int().min(0).nullable(),
   status: RunnerStatusSchema,
   lastSeenAt: IsoDateSchema.nullable(),
+  batchPausedAt: IsoDateSchema.nullable(),
   revokedAt: IsoDateSchema.nullable(),
   pinnedVersion: SemVerSchema.nullable(),
   autoUpdate: z.boolean(),

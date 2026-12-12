@@ -183,6 +183,7 @@ type RunnerSummaryRow = {
   readonly owner_name: string;
   readonly status: RunnerStatus;
   readonly last_seen_at: string | Date | null;
+  readonly batch_paused_at: string | Date | null;
   readonly revoked_at: string | Date | null;
   readonly pinned_version: string | null;
   readonly auto_update: boolean;
@@ -218,6 +219,7 @@ const runnerSummaryOf = (row: RunnerSummaryRow, update: RunnerUpdate): RunnerSum
   ownerName: row.owner_name,
   status: row.status,
   lastSeenAt: isoOrNull(row.last_seen_at),
+  batchPausedAt: isoOrNull(row.batch_paused_at),
   revokedAt: isoOrNull(row.revoked_at),
   pinnedVersion: row.pinned_version,
   autoUpdate: row.auto_update,
@@ -269,7 +271,7 @@ const runnerSummaryRows = async (
       r.max_concurrent_jobs, r.cpu_cores, r.cpu_load_percent,
       r.memory_used_bytes::double precision as memory_used_bytes,
       r.memory_total_bytes::double precision as memory_total_bytes,
-      r.status, r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
+      r.status, r.last_seen_at, r.batch_paused_at, r.revoked_at, r.pinned_version, r.auto_update,
       coalesce(array_agg(distinct p.key order by p.key) filter (where pr.stale_at is null), '{}'::text[]) as project_keys,
       coalesce(array_agg(distinct p.key order by p.key) filter (where pr.stale_at is not null), '{}'::text[]) as stale_project_keys,
       j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,
@@ -306,7 +308,7 @@ const runnerSummaryRows = async (
       r.id, r.name, r.owner_user_id, r.os, r.arch, r.version, r.capabilities, r.adapters,
       r.max_concurrent_jobs, r.cpu_cores, r.cpu_load_percent,
       r.memory_used_bytes, r.memory_total_bytes,
-      r.status, r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
+      r.status, r.last_seen_at, r.batch_paused_at, r.revoked_at, r.pinned_version, r.auto_update,
       j.id, j.intent_id, j.status, j.started_at, j.intent_title, j.stage_kind,
       u.from_version, u.to_version, u.status, u.reason, u.created_at, owner_user.name
     order by ${
@@ -362,7 +364,7 @@ const globalRunnerRows = async (
       r.max_concurrent_jobs, r.cpu_cores, r.cpu_load_percent,
       r.memory_used_bytes::double precision as memory_used_bytes,
       r.memory_total_bytes::double precision as memory_total_bytes,
-      r.status, r.last_seen_at, r.revoked_at, r.pinned_version, r.auto_update,
+      r.status, r.last_seen_at, r.batch_paused_at, r.revoked_at, r.pinned_version, r.auto_update,
       coalesce(vk.project_keys, '{}'::text[]) as project_keys,
       coalesce(vk.stale_project_keys, '{}'::text[]) as stale_project_keys,
       j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,

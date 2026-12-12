@@ -2362,3 +2362,169 @@ describe.skipIf(!hasDatabase)('intent runner groups migration', () => {
     }
   });
 });
+
+const queueLaneTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0019_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0019_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const queueLaneUpSql = (): string => readFileSync(join(drizzleDir, `${queueLaneTag()}.sql`), 'utf8');
+
+const queueLaneDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0019_queue_lane_down.sql'), 'utf8');
+
+const queueLaneJournalEntry = (): JournalEntry => {
+  const entry = journalEntries().find((candidate) => candidate.tag === '0019_queue_lane');
+  if (entry === undefined) throw new Error('the journal has no 0019_queue_lane entry');
+  return entry;
+};
+
+const applyQueueLane = async (
+  db: Parameters<typeof runMigrations>[0],
+  pool: MigrationPool,
+): Promise<void> => {
+  await pool.query('delete from drizzle.__drizzle_migrations where created_at >= $1', [
+    queueLaneJournalEntry().when,
+  ]);
+  await runMigrations(db);
+};
+
+const reachPre0019 = async (pool: MigrationPool): Promise<void> => {
+  if (!(await columnExists(pool, 'jobs', 'lane'))) return;
+  for (const statement of downStatements(queueLaneDownSql())) await pool.query(statement);
+};
+
+const seedLaneJob = async (
+  pool: MigrationPool,
+  intentId: string,
+  kind: string,
+): Promise<string> =>
+  firstId(
+    pool,
+    `insert into jobs (intent_id, runtime, payload) values ($1, 'test', $2::jsonb) returning id`,
+    [intentId, JSON.stringify({ kind, prompt: 'test' })],
+  );
+
+describe.skipIf(!hasDatabase)('queue lane migration', () => {
+  it('applies the queue lane migration 0019', async () => {
+    const upSql = queueLaneUpSql();
+    const up = upStatements(upSql);
+    const entry = queueLaneJournalEntry();
+
+    expect(queueLaneTag()).toBe('0019_queue_lane');
+    expect(up[0]).toBe("SET lock_timeout = '10s';");
+    expect(upSql).toContain('ALTER TABLE "jobs" ADD COLUMN IF NOT EXISTS "lane" text NOT NULL DEFAULT \'batch\'');
+    expect(upSql).toContain('CONSTRAINT "jobs_lane_check" CHECK ("lane" IN (\'batch\',\'interactive\'))');
+    expect(upSql).toContain(
+      'UPDATE "jobs" SET "lane" = \'interactive\' WHERE "lane" = \'batch\' AND "payload"->>\'kind\' IN (\'intake\',\'discuss\')',
+    );
+    expect(upSql).toContain('ALTER TABLE "jobs" VALIDATE CONSTRAINT "jobs_lane_check"');
+    expect(upSql).toContain('ALTER TABLE "runners" ADD COLUMN IF NOT EXISTS "batch_paused_at" timestamp with time zone');
+    expect(upSql).toContain('ALTER TABLE "runners" ADD COLUMN IF NOT EXISTS "capacity" integer NOT NULL DEFAULT 1');
+    expect(upSql).not.toContain('jobs_status_lane_created_idx');
+    expect(upSql).not.toContain('CREATE INDEX CONCURRENTLY');
+    expect(entry.idx).toBe(19);
+    const entries = journalEntries();
+    const previous = entries[entries.findIndex((candidate) => candidate.idx === entry.idx) - 1];
+    expect(previous).toBeDefined();
+    expect(entry.when).toBeGreaterThan(previous?.when ?? 0);
+    expect(entry.when).toBeLessThanOrEqual(Date.now());
+    expect(existsSync(join(drizzleDir, 'meta', '0019_snapshot.json'))).toBe(true);
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await reachPre0019(pool);
+      expect(await columnExists(pool, 'jobs', 'lane')).toBe(false);
+      const owner = await seedMigrationUser(pool, 'lane-owner');
+      const workspaceId = await defaultWorkspaceId(pool);
+      const projectId = await firstId(
+        pool,
+        `insert into projects (key, name, created_by, workspace_id) values ($1, 'Lane project', $2, $3) returning id`,
+        [`lane-${randomUUID().slice(0, 8)}`, owner.id, workspaceId],
+      );
+      const intentId = await firstId(
+        pool,
+        `insert into intents (workspace_id, project_id, title, statement, created_by) values ($1, $2, 'Queue lane', 'A queued intent', $3) returning id`,
+        [workspaceId, projectId, owner.id],
+      );
+      const intakeJobId = await seedLaneJob(pool, intentId, 'intake');
+      const buildJobId = await seedLaneJob(pool, intentId, 'build');
+      const discussJobId = await seedLaneJob(pool, intentId, 'discuss');
+
+      await applyQueueLane(db, pool);
+
+      const lanes = await pool.query<{ id: string; lane: string }>(
+        `select id, lane from jobs where intent_id = $1`,
+        [intentId],
+      );
+      expect(Object.fromEntries(lanes.rows.map((row) => [row.id, row.lane]))).toEqual({
+        [intakeJobId]: 'interactive',
+        [buildJobId]: 'batch',
+        [discussJobId]: 'interactive',
+      });
+      expect(await columnExists(pool, 'runners', 'batch_paused_at')).toBe(true);
+      expect(await columnExists(pool, 'runners', 'capacity')).toBe(true);
+      const runnerId = await firstId(
+        pool,
+        `insert into runners (name, token_hash, owner_user_id, os, arch, version) values ('lane-runner', $1, $2, 'linux', 'x86_64', '0.1.0') returning id`,
+        [createHash('sha256').update(randomUUID()).digest('hex'), owner.id],
+      );
+      const capacityResult = await pool.query<{ capacity: number }>(
+        'select capacity::int as capacity from runners where id = $1',
+        [runnerId],
+      );
+      expect(capacityResult.rows[0]?.capacity).toBe(1);
+      await expect(pool.query('update runners set capacity = 0 where id = $1', [runnerId])).rejects.toMatchObject({
+        code: '23514',
+      });
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('rehearses the 0019 rollback', async () => {
+    const downSql = queueLaneDownSql();
+    const down = downStatements(downSql);
+    expect(down[0]).toBe("SET lock_timeout = '10s';");
+    expect(downSql).not.toContain('jobs_status_lane_created_idx');
+    expect(downSql).toContain('ALTER TABLE "runners" DROP COLUMN IF EXISTS "capacity"');
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await reachPre0019(pool);
+      const owner = await seedMigrationUser(pool, 'lane-rollback-owner');
+      const workspaceId = await defaultWorkspaceId(pool);
+      const projectId = await firstId(
+        pool,
+        `insert into projects (key, name, created_by, workspace_id) values ($1, 'Rollback lane project', $2, $3) returning id`,
+        [`lane-rb-${randomUUID().slice(0, 8)}`, owner.id, workspaceId],
+      );
+      const intentId = await firstId(
+        pool,
+        `insert into intents (workspace_id, project_id, title, statement, created_by) values ($1, $2, 'Queue lane rollback', 'A queued intent', $3) returning id`,
+        [workspaceId, projectId, owner.id],
+      );
+      await seedLaneJob(pool, intentId, 'discuss');
+      await applyQueueLane(db, pool);
+
+      for (const statement of down) await pool.query(statement);
+
+      expect(await columnExists(pool, 'jobs', 'lane')).toBe(false);
+      expect(await columnExists(pool, 'runners', 'capacity')).toBe(false);
+      expect(await columnExists(pool, 'runners', 'batch_paused_at')).toBe(false);
+
+      await applyQueueLane(db, pool);
+      const laneResult = await pool.query<{ lane: string }>(
+        'select lane from jobs where intent_id = $1',
+        [intentId],
+      );
+      expect(laneResult.rows[0]?.lane).toBe('interactive');
+    } finally {
+      await pool.end();
+    }
+  });
+});

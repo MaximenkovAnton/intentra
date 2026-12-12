@@ -15,6 +15,7 @@ import { projectRunners, runners } from '../db/schema.js';
 import { syncRunnerBindings } from './bindings.js';
 import { notifyRunnerOffline } from '../notifications/service.js';
 import { requeueRunnerJobs } from './jobs.js';
+import { isQueueStale } from './queue-rules.js';
 
 export const RUNNER_WS_PATH = '/api/runners/ws';
 
@@ -31,6 +32,12 @@ export interface RunnerConnectionView {
   readonly capacity: number;
   readonly projectIds: ReadonlySet<string>;
   readonly adapters: ReadonlySet<string>;
+  readonly stale: boolean;
+}
+
+export interface StaleRunnerBinding {
+  readonly runnerId: string;
+  readonly projectIds: readonly string[];
 }
 
 export interface RunnerControl {
@@ -59,6 +66,11 @@ export interface RunnerHub {
   cancelJob(runnerId: string, jobId: string, reason: string): boolean;
   sendAnswer(runnerId: string, answer: JobAnswer): boolean;
   online(runnerId: string): boolean;
+  /**
+   * Mark a connection whose heartbeat passed the staleness threshold offline once, without
+   * requeueing its jobs, and report the bound projects for the queue event.
+   */
+  expireStale(now: Date): Promise<readonly StaleRunnerBinding[]>;
   close(): void;
 }
 
@@ -70,6 +82,7 @@ interface Connection {
   readonly activeJobs: Map<string, ActiveJobView>;
   capacity: number;
   hello: boolean;
+  lastSeenAt: Date | null;
   queue: Promise<void>;
 }
 
@@ -95,6 +108,12 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     }
   };
 
+  const publishQueue = (projectIds: Iterable<string>, data: Record<string, unknown>): void => {
+    for (const projectId of projectIds) {
+      deps.events.publish({ type: 'queue.updated', projectId, data });
+    }
+  };
+
   const loadBindings = async (runnerId: string): Promise<Set<string>> => {
     const rows = await deps.db
       .select({ projectId: projectRunners.projectId })
@@ -105,6 +124,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
 
   const markOnline = async (connection: Connection, hello: boolean): Promise<void> => {
     const now = deps.now();
+    connection.lastSeenAt = now;
     const [runner] = await deps.db
       .update(runners)
       .set({ status: 'online', lastSeenAt: now })
@@ -112,6 +132,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
       .returning();
     if (runner) {
       publishRunner(connection.projectIds, { runnerId: runner.id, status: 'online', version: runner.version });
+      publishQueue(connection.projectIds, { runnerId: runner.id });
     }
     if (hello) {
       deps.logger.info({ runnerId: connection.runnerId }, 'runner connected');
@@ -122,6 +143,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     if (message.type !== 'hello') return;
     for (const adapter of message.adapters) connection.adapters.add(adapter.id);
     connection.hello = true;
+    connection.lastSeenAt = deps.now();
     // Without the isolation capability two jobs would share one branch and race on commits, so an
     // older runner keeps one job in flight however many it advertises.
     connection.capacity = message.parallelJobs === true ? Math.max(1, message.maxConcurrentJobs ?? 1) : 1;
@@ -134,6 +156,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
         capabilities: message.adapters.map((adapter) => adapter.id),
         adapters: message.adapters,
         maxConcurrentJobs: message.maxConcurrentJobs ?? null,
+        capacity: connection.capacity,
         cpuCores: message.cpuCores ?? null,
         status: 'online',
         lastSeenAt: deps.now(),
@@ -146,6 +169,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
         status: 'online',
         version: runner.version,
       });
+      publishQueue(connection.projectIds, { runnerId: runner.id });
     }
     const previous = new Set(connection.projectIds);
     const sync = await syncRunnerBindings(deps.db, {
@@ -162,6 +186,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     );
     publishRunner(previous, { runnerId: connection.runnerId, status: 'online' });
     publishRunner(connection.projectIds, { runnerId: connection.runnerId, status: 'online' });
+    publishQueue(new Set([...previous, ...connection.projectIds]), { runnerId: connection.runnerId });
     if (handler) await handler.onReady(connection.runnerId);
   };
 
@@ -170,11 +195,13 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
     message: RunnerToCenterMessage,
   ): Promise<void> => {
     if (message.type !== 'heartbeat') return;
+    const now = deps.now();
+    connection.lastSeenAt = now;
     await deps.db
       .update(runners)
       .set({
         status: 'online',
-        lastSeenAt: deps.now(),
+        lastSeenAt: now,
         cpuLoadPercent: message.cpuLoadPercent ?? null,
         memoryUsedBytes: message.memoryUsedBytes ?? null,
         memoryTotalBytes: message.memoryTotalBytes ?? null,
@@ -192,6 +219,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
       .where(eq(runners.id, connection.runnerId))
       .returning();
     publishRunner(connection.projectIds, { runnerId: connection.runnerId, status: 'offline' });
+    publishQueue(connection.projectIds, { runnerId: connection.runnerId });
     const requeued = await requeueRunnerJobs(deps, connection.runnerId, now);
     if (runner !== undefined && requeued.length >= 1) {
       await notifyRunnerOffline(deps, {
@@ -255,6 +283,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
       activeJobs: new Map(),
       capacity: 1,
       hello: false,
+      lastSeenAt: deps.now(),
       queue: Promise.resolve(),
     };
     connections.set(runnerId, connection);
@@ -313,6 +342,7 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
         capacity: connection.capacity,
         projectIds: new Set(connection.projectIds),
         adapters: new Set(connection.adapters),
+        stale: isQueueStale(connection.lastSeenAt, deps.now()),
       })),
     sendOffer: (runnerId, offer, isolation) => {
       const connection = connections.get(runnerId);
@@ -341,6 +371,26 @@ export function createRunnerHub(deps: AppDeps): RunnerHub {
       return connection !== undefined && send(connection.ws, answer);
     },
     online: (runnerId) => connections.has(runnerId),
+    expireStale: async (now) => {
+      const expired: StaleRunnerBinding[] = [];
+      for (const connection of connections.values()) {
+        if (!isQueueStale(connection.lastSeenAt, now)) continue;
+        const [runner] = await deps.db
+          .update(runners)
+          .set({ status: 'offline' })
+          .where(and(eq(runners.id, connection.runnerId), eq(runners.status, 'online')))
+          .returning({ id: runners.id });
+        if (!runner) continue;
+        publishRunner(connection.projectIds, { runnerId: runner.id, status: 'offline' });
+        publishQueue(connection.projectIds, { runnerId: runner.id });
+        deps.logger.info(
+          { runnerId: runner.id, lastSeenAt: connection.lastSeenAt },
+          'runner heartbeat expired',
+        );
+        expired.push({ runnerId: runner.id, projectIds: [...connection.projectIds] });
+      }
+      return expired;
+    },
     close: () => {
       handler = null;
       for (const connection of connections.values()) connection.ws.terminate();

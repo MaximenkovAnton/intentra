@@ -1683,7 +1683,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       const mock = await connectRunner(cookie, 'dsh-parallel', {
         ...HELLO,
         parallelJobs: true,
-        maxConcurrentJobs: 2,
+        maxConcurrentJobs: 3,
       });
       await harness.app.orchestrator.startBuild(intent);
 
@@ -1697,7 +1697,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       const payloads = [first.payload, second.payload].map((payload) => JobPayloadSchema.parse(payload));
       expect(payloads.map((payload) => payload.isolation)).toEqual(['task', 'task']);
       const sessions = harness.app.orchestrator.hub.sessions();
-      expect(sessions[0]?.capacity).toBe(2);
+      expect(sessions[0]?.capacity).toBe(3);
       expect(sessions[0]?.activeJobs).toHaveLength(2);
       // Both tasks are in flight, so the queue has nothing else to hand out.
       await expect(mock.next(300)).rejects.toThrow(/timeout/);

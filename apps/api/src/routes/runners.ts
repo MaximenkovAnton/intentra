@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import {
   ApiErrorSchema,
+  BatchPauseInputSchema,
   RegisterRunnerInputSchema,
   RegisterRunnerResponseSchema,
   RegistrationTokenSchema,
@@ -12,6 +13,7 @@ import {
   RunnerDetailSchema,
   RunnerSchema,
   RunnerSummaryListSchema,
+  type Runner,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
@@ -28,6 +30,7 @@ import {
   runnerRegistrationTokens,
   runnerUpdateEvents,
   runners,
+  type RunnerRow,
 } from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
 
@@ -35,6 +38,25 @@ const REGISTRATION_TTL_MS = 15 * 60 * 1000;
 
 export function registerRunnerRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
+
+  const runnerWithUpdates = async (runner: RunnerRow): Promise<Runner> => {
+    const update = await deps.releases.resolveUpdate({
+      runner,
+      channel: 'stable',
+      current: null,
+    });
+    const [lastUpdate] = await deps.db
+      .select()
+      .from(runnerUpdateEvents)
+      .where(eq(runnerUpdateEvents.runnerId, runner.id))
+      .orderBy(desc(runnerUpdateEvents.createdAt))
+      .limit(1);
+    return toRunnerDto(runner, {
+      latestVersion: update.latestVersion,
+      updateAvailable: update.available,
+      lastUpdate: lastUpdate ?? null,
+    });
+  };
 
   typed.post(
     '/api/projects/:key/runners/registration-token',
@@ -261,22 +283,75 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: AppDeps, guards
           data: { runnerId: runner.id, status: updated.status },
         });
       }
-      const update = await deps.releases.resolveUpdate({
-        runner: updated,
-        channel: 'stable',
-        current: null,
+      return runnerWithUpdates(updated);
+    },
+  );
+
+  typed.put(
+    '/api/runners/:id/batch-pause',
+    {
+      preHandler: [guards.requireUser],
+      schema: {
+        params: z.object({ id: z.string().uuid() }),
+        body: BatchPauseInputSchema,
+        response: {
+          200: RunnerSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const [runner] = await deps.db.select().from(runners).where(eq(runners.id, request.params.id)).limit(1);
+      if (!runner) throw new HttpError('NOT_FOUND', 'Runner not found');
+      if (!canManageRunner(runner, user)) throw new HttpError('FORBIDDEN', 'Forbidden');
+      const paused = request.body.paused;
+      const [updated] = await deps.db
+        .update(runners)
+        .set({ batchPausedAt: paused ? deps.now() : null })
+        .where(
+          and(
+            eq(runners.id, runner.id),
+            paused ? isNull(runners.batchPausedAt) : isNotNull(runners.batchPausedAt),
+          ),
+        )
+        .returning();
+      if (!updated) {
+        const [current] = await deps.db
+          .select()
+          .from(runners)
+          .where(eq(runners.id, runner.id))
+          .limit(1);
+        if (!current) throw new HttpError('NOT_FOUND', 'Runner not found');
+        return runnerWithUpdates(current);
+      }
+      await recordAudit(deps.db, {
+        actorKind: 'user',
+        actorId: user.id,
+        action: paused ? 'runner.batch_pause' : 'runner.batch_resume',
+        target: runner.id,
       });
-      const [lastUpdate] = await deps.db
-        .select()
-        .from(runnerUpdateEvents)
-        .where(eq(runnerUpdateEvents.runnerId, updated.id))
-        .orderBy(desc(runnerUpdateEvents.createdAt))
-        .limit(1);
-      return toRunnerDto(updated, {
-        latestVersion: update.latestVersion,
-        updateAvailable: update.available,
-        lastUpdate: lastUpdate ?? null,
-      });
+      deps.logger.info({ runnerId: runner.id, paused }, 'runner batch pause changed');
+      const bindings = await deps.db
+        .select({ projectId: projectRunners.projectId })
+        .from(projectRunners)
+        .where(eq(projectRunners.runnerId, runner.id));
+      for (const binding of bindings) {
+        deps.events.publish({
+          type: 'runner.updated',
+          projectId: binding.projectId,
+          data: { runnerId: runner.id, status: updated.status },
+        });
+        deps.events.publish({
+          type: 'queue.updated',
+          projectId: binding.projectId,
+          data: { runnerId: runner.id },
+        });
+      }
+      return runnerWithUpdates(updated);
     },
   );
 
