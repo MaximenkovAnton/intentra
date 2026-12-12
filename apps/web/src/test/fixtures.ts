@@ -135,14 +135,87 @@ export const escalation = {
   decisionId: null,
 }
 
+export const scopeEscalation = {
+  id: "00000000-0000-4000-8000-000000000201",
+  intentId,
+  batchId: "batch-1",
+  kind: "scope" as const,
+  stage: "intake",
+  question: "Какие проекты входят в интент?",
+  context: "Область можно уточнить позже.",
+  options: [
+    {
+      id: "alpha-beta",
+      label: "alpha и beta",
+      projectKeys: ["alpha", "beta"],
+      meaning: "Оба проекта пространства.",
+    },
+    {
+      id: "alpha",
+      label: "Только alpha",
+      projectKeys: ["alpha"],
+      meaning: "Минимальная область.",
+    },
+  ],
+  recommendation: "alpha-beta",
+  defaultOption: "alpha-beta",
+  expiresAt: null,
+  status: "open",
+  answerOption: null,
+  answerNote: null,
+  answeredBy: null,
+  answeredAt: null,
+  decisionId: null,
+}
+
+export const decisionEscalation = {
+  id: "00000000-0000-4000-8000-000000000202",
+  intentId,
+  batchId: "batch-1",
+  kind: "decision" as const,
+  stage: "intake",
+  question: "Где хранить историю?",
+  context: "Выбор влияет на схему.",
+  options: [
+    {
+      id: "decision-a",
+      label: "В основной базе",
+      meaning: "Одна база, простые запросы.",
+      reversible: true,
+    },
+    {
+      id: "decision-b",
+      label: "Отдельный журнал",
+      meaning: "Разгрузка основной базы.",
+      cost: "Вторая база",
+      reversible: false,
+    },
+  ],
+  recommendation: "decision-a",
+  defaultOption: "decision-a",
+  expiresAt: null,
+  status: "open",
+  answerOption: null,
+  answerNote: null,
+  answeredBy: null,
+  answeredAt: null,
+  decisionId: null,
+}
+
 export const intentDetail = {
   intent: {
     id: intentId,
+    workspaceId: "00000000-0000-4000-8000-0000000000aa",
+    workspaceKey: "platform",
     projectId,
+    projects: [
+      { id: projectId, key: "alpha", name: "Alpha" },
+      { id: "00000000-0000-4000-8000-000000000012", key: "beta", name: "Beta" },
+    ],
     title: "Хранить интенты",
     statement: "Нужно хранить интенты и их историю.",
     status: "clarifying",
-    priority: "normal",
+    priority: "high",
     workflowId: "delivery",
     createdBy: userId,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -175,7 +248,7 @@ export const intentDetail = {
       role: "participant" as const,
     },
   ],
-  openEscalations: [escalation],
+  openEscalations: [scopeEscalation, decisionEscalation],
 }
 
 const emptyMetrics = {
@@ -570,6 +643,24 @@ export const acceptanceEvidence = {
     ],
     met: 1,
     total: 2,
+    projects: [
+      {
+        projectId,
+        projectKey: "alpha",
+        projectName: "Alpha",
+        state: "passed",
+        reason: null,
+        tasks: [{ taskId: "web-ui", title: "Web UI", verify: "passed" }],
+      },
+      {
+        projectId: "00000000-0000-4000-8000-000000000012",
+        projectKey: "beta",
+        projectName: "Beta",
+        state: "waiting",
+        reason: "verify_pending",
+        tasks: [{ taskId: "beta-task", title: "Beta task", verify: "waiting" }],
+      },
+    ],
   },
 }
 
@@ -629,6 +720,7 @@ export const planWithTasks = {
     {
       id: "web-ui",
       title: "Web UI",
+      projectId,
       spec: "Все экраны §10.",
       dependsOn: [],
       paths: ["apps/web/src"],
@@ -636,6 +728,18 @@ export const planWithTasks = {
       reviewLens: "test-reviewer",
       stack: "typescript",
       workflow: "feature-delivery",
+    },
+    {
+      id: "beta-task",
+      title: "Beta task",
+      projectId: "00000000-0000-4000-8000-000000000012",
+      spec: "Бета-проект.",
+      dependsOn: ["web-ui"],
+      paths: ["apps/api/src"],
+      acceptance: ["AC-2"],
+      reviewLens: "test-reviewer",
+      stack: "node",
+      workflow: "quick-fix",
     },
   ],
 }
@@ -1217,4 +1321,54 @@ export const workView: WorkView = {
     ],
   },
   generatedAt: "2026-01-01T07:00:00.000Z",
+}
+
+export const queueView = {
+  workspaceKey: "platform",
+  generatedAt: isoNow,
+  totals: { queued: 1, active: 0, capacity: 2, free: 2, reserved: 0 },
+  projects: [
+    {
+      projectKey: "alpha",
+      projectName: "Alpha",
+      queued: 1,
+      active: 0,
+      items: [
+        {
+          jobId,
+          intentId,
+          intentTitle: "Хранить интенты",
+          intentPriority: "high" as const,
+          kind: "build" as const,
+          lane: "batch" as const,
+          position: 1,
+          reason: "waiting_slot" as const,
+          wait: null,
+          queuedAt: isoNow,
+        },
+      ],
+    },
+  ],
+  runners: [],
+}
+
+export const ciRunnerId = "00000000-0000-4000-8000-000000000301"
+export const ciBetaRunnerId = "00000000-0000-4000-8000-000000000302"
+export const ciAlphaOnlyRunnerId = "00000000-0000-4000-8000-000000000303"
+
+export const runnerGroupList = {
+  groups: [
+    {
+      id: "group-1",
+      position: 0,
+      state: "auto" as const,
+      reason: null,
+      runner: null,
+      projects: [
+        { id: projectId, key: "alpha", name: "Alpha" },
+        { id: "00000000-0000-4000-8000-000000000012", key: "beta", name: "Beta" },
+      ],
+      eligibleRunnerIds: [ciRunnerId, ciBetaRunnerId],
+    },
+  ],
 }

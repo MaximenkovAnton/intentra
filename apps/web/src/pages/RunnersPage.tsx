@@ -1,5 +1,5 @@
-import { useNavigate, useSearch } from "@tanstack/react-router"
-import { useState } from "react"
+import { useSearch } from "@tanstack/react-router"
+import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useRevokeRunner, useRotateRunnerToken } from "../api/queries"
@@ -19,7 +19,6 @@ export const RunnersPage = () => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
   const search = useSearch({ strict: false }) as { runner?: string }
-  const navigate = useNavigate()
   const runners = useRunnerList()
   const context = useMeContext()
   const stream = useShellStream()
@@ -36,17 +35,18 @@ export const RunnersPage = () => {
   const projects = context.data?.projects ?? []
   const connectProjects = projects.filter((project) => project.role === "owner")
   const items = runners.data?.items ?? []
-  const queryDetailId =
+  const highlightId =
     search.runner !== undefined && items.some((item) => item.id === search.runner)
       ? search.runner
       : null
-  const openDetailId = detailId ?? queryDetailId
+
+  useEffect(() => {
+    if (highlightId === null) return
+    document.getElementById(`runner-${highlightId}`)?.scrollIntoView({ block: "center" })
+  }, [highlightId])
 
   const closeDetail = () => {
     setDetailId(null)
-    if (search.runner !== undefined) {
-      void navigate({ to: "/runners", search: {}, replace: true })
-    }
   }
 
   return (
@@ -148,28 +148,37 @@ export const RunnersPage = () => {
                 items={items}
                 currentUserId={user?.id}
                 renderRunner={(runner) => (
-                  <RunnerCard
+                  <div
+                    id={`runner-${runner.id}`}
                     key={runner.id}
-                    runner={runner}
-                    activeJob={runner.activeJob}
-                    now={now}
-                    locale={locale}
-                    canManage={
-                      manageRunner(runner.ownerUserId, user?.id) && runner.revokedAt === null
+                    className={
+                      runner.id === highlightId
+                        ? "p-runner-row p-runner-row--highlight"
+                        : "p-runner-row"
                     }
-                    onDetails={() => {
-                      setDetailId(runner.id)
-                    }}
-                    onRename={(name) => {
-                      renameRunner.mutate({ runnerId: runner.id, input: { name } })
-                    }}
-                    onRotate={() => {
-                      rotateToken.mutate(runner.id)
-                    }}
-                    onRevoke={() => {
-                      revokeRunner.mutate(runner.id)
-                    }}
-                  />
+                  >
+                    <RunnerCard
+                      runner={runner}
+                      activeJob={runner.activeJob}
+                      now={now}
+                      locale={locale}
+                      canManage={
+                        manageRunner(runner.ownerUserId, user?.id) && runner.revokedAt === null
+                      }
+                      onDetails={() => {
+                        setDetailId(runner.id)
+                      }}
+                      onRename={(name) => {
+                        renameRunner.mutate({ runnerId: runner.id, input: { name } })
+                      }}
+                      onRotate={() => {
+                        rotateToken.mutate(runner.id)
+                      }}
+                      onRevoke={() => {
+                        revokeRunner.mutate(runner.id)
+                      }}
+                    />
+                  </div>
                 )}
               />
               {runners.data?.nextCursor === null || runners.data?.nextCursor === undefined ? null : (
@@ -180,8 +189,8 @@ export const RunnersPage = () => {
         ) : null}
       </div>
 
-      {openDetailId === null ? null : (
-        <RunnerDetailSheet runnerId={openDetailId} onClose={closeDetail} />
+      {detailId === null ? null : (
+        <RunnerDetailSheet runnerId={detailId} onClose={closeDetail} />
       )}
       {connectOpen ? (
         <ConnectRunnerDialog

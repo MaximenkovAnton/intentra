@@ -1,13 +1,14 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import type { ReplaceRunnerGroupsInput, RunnerGroupList } from "@intentra/contracts"
 import { api, expectNoContent, unwrapResponse } from "./client"
 import type {
+  AnswerBatchInput,
   CreateIntentInput,
   CreateProjectInput,
   IntentAnswerResult,
   IntentDetail,
   IntentPriority,
   JobList,
-  AnswerIntentInput,
   Me,
   PostIntentMessageInput,
   ReworkIntentInput,
@@ -251,24 +252,53 @@ export const useSendIntentMessage = (intentId: string) => {
   })
 }
 
-export type AnswerEscalationInput = AnswerIntentInput & { batchId: string }
-
-export const useAnswerEscalation = (intentId: string) => {
+export const useAnswerBatch = (intentId: string) => {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ batchId, ...answer }: AnswerEscalationInput) =>
+    mutationFn: (input: AnswerBatchInput) =>
       unwrapResponse(
         api.POST("/api/intents/{id}/answers", {
           params: { path: { id: intentId } },
-          body: { batchId, answers: [answer] },
+          body: input,
         }),
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
-      void queryClient.invalidateQueries({ queryKey: ["today"] })
+      void queryClient.invalidateQueries({ queryKey: ["work"] })
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] })
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.intent(intentId) })
+  })
+}
+
+export const useReplaceRunnerGroups = (intentId: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: ReplaceRunnerGroupsInput) =>
+      unwrapResponse(
+        api.PUT("/api/intents/{id}/runner-groups", {
+          params: { path: { id: intentId } },
+          body: input,
+        }),
+      ),
+    onSuccess: (data) => {
+      queryClient.setQueryData<RunnerGroupList>(["intents", "runner-groups", intentId], data)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+    },
+  })
+}
+
+export const useContinueOnAuto = (intentId: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (groupId: string) =>
+      unwrapResponse(
+        api.POST("/api/intents/{id}/runner-groups/{groupId}/continue-on-auto", {
+          params: { path: { id: intentId, groupId } },
+        }),
+      ),
+    onSuccess: (data) => {
+      queryClient.setQueryData<RunnerGroupList>(["intents", "runner-groups", intentId], data)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
     },
   })
 }

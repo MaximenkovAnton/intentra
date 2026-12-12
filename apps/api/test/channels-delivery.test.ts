@@ -602,7 +602,7 @@ describe.skipIf(!hasDatabase)('channel deliveries', () => {
           kind: 'escalation',
           projectName: 'Alpha',
           title: 'Alpha rollout',
-          deepLink: `/intents/${intent.id}`,
+          deepLink: `/intents/${intent.id}?q=${escalation.id}`,
         });
         expect(notificationBody(payload.projectName, payload.title)).toBe('Alpha · Alpha rollout');
         expect(Buffer.byteLength(call.payload, 'utf8')).toBeLessThanOrEqual(2048);

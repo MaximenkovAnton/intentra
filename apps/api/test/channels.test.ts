@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import type { ChannelSettings, PushSubscriptionView } from '@intentra/contracts';
+import type { ChannelSettings, NotificationKind, PushSubscriptionView } from '@intentra/contracts';
 import {
   createHarness,
   hasDatabase,
@@ -11,6 +11,7 @@ import {
 } from './harness.js';
 import { notificationPreferences, notificationSettings, pushSubscriptions, users, vapidKeys } from '../src/db/schema.js';
 import { SESSION_COOKIE } from '../src/auth/session.js';
+import { renderNotification, type MessageSource } from '../src/channels/messages.js';
 
 const CLOCK = new Date('2026-11-28T12:00:00.000Z');
 const SECRET_ENV = {
@@ -283,6 +284,70 @@ describe.skipIf(!hasDatabase)('channel settings', () => {
       expect(settings.channels.email).toEqual({ available: true, reason: null });
     } finally {
       await secrets.close();
+    }
+  });
+});
+
+const targetSource = (
+  kind: NotificationKind,
+  overrides: Partial<MessageSource> = {},
+): MessageSource => ({
+  kind,
+  title: 'Alpha rollout',
+  intentId: '00000000-0000-4000-8000-000000000101',
+  questionId: null,
+  taskId: null,
+  runnerId: null,
+  projectName: 'Alpha',
+  ...overrides,
+});
+
+describe('notification rendering', () => {
+  it('renders the exact deep link for every notification kind', () => {
+    const intentId = '00000000-0000-4000-8000-000000000101';
+    const questionId = '00000000-0000-4000-8000-000000000201';
+    const runnerId = '00000000-0000-4000-8000-000000000301';
+    const cases: readonly {
+      readonly name: string;
+      readonly source: MessageSource;
+      readonly target: string;
+    }[] = [
+      {
+        name: 'escalation',
+        source: targetSource('escalation', { questionId }),
+        target: `/intents/${intentId}?q=${questionId}`,
+      },
+      {
+        name: 'acceptance',
+        source: targetSource('acceptance'),
+        target: `/intents/${intentId}?panel=acceptance`,
+      },
+      {
+        name: 'gate failed with a task',
+        source: targetSource('gate_failed', { taskId: 'task-1' }),
+        target: `/intents/${intentId}?panel=execution&task=task-1`,
+      },
+      {
+        name: 'gate failed without a task',
+        source: targetSource('gate_failed'),
+        target: `/intents/${intentId}?panel=execution`,
+      },
+      {
+        name: 'runner offline',
+        source: targetSource('runner_offline', { intentId: null, runnerId }),
+        target: `/runners?runner=${runnerId}`,
+      },
+      {
+        name: 'missing pointer',
+        source: targetSource('runner_offline', { intentId: null }),
+        target: '/notifications',
+      },
+    ];
+    for (const { name, source, target } of cases) {
+      const rendered = renderNotification(source, 'ru', 'https://intentra.example.com');
+      expect(rendered.deepLink, name).toBe(target);
+      expect(rendered.push.deepLink, name).toBe(target);
+      expect(rendered.emailText, name).toContain(`https://intentra.example.com${target}`);
     }
   });
 });

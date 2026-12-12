@@ -19,7 +19,9 @@ import {
   member,
   planWithTasks,
   project,
+  queueView,
   reactSkill,
+  runnerGroupList,
   runnerList,
   runnerSummaryList,
   skill,
@@ -43,6 +45,7 @@ const appRoutes = {
     }),
   "GET /api/today": () => jsonResponse(today),
   "GET /api/workspaces/platform/work": () => jsonResponse(workView),
+  "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
   "GET /api/notifications": () =>
     jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
   "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
@@ -61,6 +64,7 @@ const appRoutes = {
   [`GET /api/intents/${intentId}/memory`]: () => jsonResponse(intentMemory),
   [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
+  [`GET /api/intents/${intentId}/runner-groups`]: () => jsonResponse(runnerGroupList),
   "GET /api/workflows": () => jsonResponse(workflowList),
   "GET /api/search": () =>
     jsonResponse({
@@ -105,7 +109,7 @@ const accessibleName = (element: Element): string => {
   return (element.getAttribute("title") ?? "").trim()
 }
 
-const routes = [
+const routes: ReadonlyArray<{ path: string; heading: string; dialog?: string }> = [
   { path: "/work", heading: "Работа" },
   { path: "/projects", heading: "Проекты" },
   { path: "/projects/alpha", heading: "Alpha" },
@@ -113,14 +117,21 @@ const routes = [
   { path: "/projects/alpha/settings", heading: "Alpha" },
   { path: "/projects/alpha/runners", heading: "Alpha" },
   { path: "/runners", heading: "Runner’ы" },
+  { path: "/notifications", heading: "Журнал" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/context`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/execution`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/acceptance`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/tasks/web-ui`, heading: "Web UI" },
-  { path: `/intents/${intentId}/office`, heading: "Front Office" },
+  { path: `/intents/${intentId}?panel=plan`, heading: "Хранить интенты", dialog: "План" },
+  {
+    path: `/intents/${intentId}?panel=execution&task=web-ui`,
+    heading: "Хранить интенты",
+    dialog: "Исполнение",
+  },
+  {
+    path: `/intents/${intentId}?panel=acceptance`,
+    heading: "Хранить интенты",
+    dialog: "Приёмка",
+  },
   { path: "/agents", heading: "Команда агентов" },
-] as const
+]
 
 describe("owned surfaces", () => {
   it("renders one h1 and named controls on every owned surface", async () => {
@@ -129,18 +140,16 @@ describe("owned surfaces", () => {
     for (const route of routes) {
       installApiMock(appRoutes)
       const view = renderApp(route.path)
-      await screen.findByRole("heading", { name: route.heading, level: 1 })
+      if (route.dialog === undefined) {
+        await screen.findByRole("heading", { name: route.heading, level: 1 })
+      } else {
+        await screen.findByRole("dialog", { name: route.dialog })
+        expect(document.querySelector("h1")?.textContent).toBe(route.heading)
+      }
       await waitFor(() => {
         expect(document.querySelectorAll("h1")).toHaveLength(1)
         expect(document.getElementById("main-content")?.tagName).toBe("MAIN")
       })
-      const tabbed = ["", "/context", "/execution", "/acceptance"].some((suffix) =>
-        route.path.endsWith(`/intents/${intentId}${suffix}`),
-      )
-      expect(
-        document.querySelectorAll('[role="tab"][aria-selected="true"]').length,
-        `${route.path} selected tabs`,
-      ).toBe(tabbed ? 1 : 0)
 
       if (route.path === `/intents/${intentId}`) {
         const rail = await screen.findByRole("progressbar", { name: "Прогресс по стадиям" })

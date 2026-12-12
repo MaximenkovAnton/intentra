@@ -264,9 +264,14 @@ describe("capability map", () => {
 
     const workspaceSurface = read("docs/capabilities/web-intent-workspace.md")
     for (const path of [
-      "apps/web/src/pages/IntentTaskPage.tsx",
-      "apps/web/src/pages/IntentExecutionTab.tsx",
-      "apps/web/src/pages/IntentAcceptanceTab.test.tsx",
+      "apps/web/src/pages/IntentShellPage.tsx",
+      "apps/web/src/pages/intentScreen.ts",
+      "apps/web/src/components/intent/BatchQuestionCard.tsx",
+      "apps/web/src/components/intent/RunnerGroupsBlock.tsx",
+      "apps/web/src/components/intent/NowAside.tsx",
+      "apps/web/src/components/intent/panels/",
+      "apps/web/src/components/intent/TaskView.tsx",
+      "apps/web/src/pages/intentScreen.boundary.test.ts",
       "apps/web/e2e/intent-workspace.spec.ts",
     ]) {
       expect(workspaceSurface, `web-intent-workspace.md must name ${path}`).toContain(path)
@@ -299,25 +304,39 @@ describe("capability map", () => {
     expect(shell).toContain("AC-1")
   })
 
-  it("names the front office page in the intent workspace capability", () => {
+  it("names the one intent screen in the intent workspace capability", () => {
     const workspace = read("docs/capabilities/web-intent-workspace.md")
 
     for (const path of [
-      "apps/web/src/pages/IntentOfficePage.tsx",
-      "apps/web/src/components/intent/IntentParticipants.tsx",
-      "apps/web/src/components/intent/EscalationAnswerForm.tsx",
-      "apps/web/src/pages/IntentOfficePage.test.tsx",
+      "apps/web/src/pages/IntentShellPage.tsx",
+      "apps/web/src/pages/intentScreen.ts",
+      "apps/web/src/components/intent/BatchQuestionCard.tsx",
+      "apps/web/src/components/intent/RunnerGroupsBlock.tsx",
+      "apps/web/src/components/intent/DetailsSheet.tsx",
+      "apps/web/src/components/intent/FrontOfficePanel.tsx",
+      "apps/web/src/components/intent/TaskView.tsx",
+      "apps/web/src/pages/intentScreen.boundary.test.ts",
+      "apps/web/src/components/intent/BatchQuestionCard.test.tsx",
+      "apps/web/src/components/intent/RunnerGroupsBlock.test.tsx",
     ]) {
       expect(workspace, `web-intent-workspace.md must name ${path}`).toContain(path)
     }
-    for (const claim of [
+    for (const retired of [
+      "IntentOfficePage",
+      "IntentTaskPage",
+      "IntentExecutionTab",
+      "IntentAcceptanceTab",
+      "IntentOverviewTab",
+      "IntentContextTab",
+      "IntentRoutePages",
+      "EscalationAnswerForm",
       "drawer stays reachable",
       "still reserved",
       "stub.message",
       "RouteStubs",
     ]) {
-      expect(workspace, `web-intent-workspace.md must not claim ${claim}`).not.toContain(
-        claim,
+      expect(workspace, `web-intent-workspace.md must not claim ${retired}`).not.toContain(
+        retired,
       )
     }
   })
@@ -341,12 +360,15 @@ describe("capability map", () => {
       "apps/api/src/routes/notifications.ts",
       "apps/api/src/read-models/notifications.ts",
       "apps/api/src/notifications/service.ts",
+      "apps/api/src/channels/messages.ts",
       "packages/contracts/src/notifications.ts",
       "apps/api/test/notifications.test.ts",
       "apps/api/test/notifications-sse.test.ts",
       "packages/contracts/test/notifications.test.ts",
       "apps/web/src/components/shell/NotificationBell.test.tsx",
+      "apps/web/src/components/shell/NotificationRow.test.tsx",
       "apps/web/src/pages/NotificationsPage.test.tsx",
+      "apps/web/e2e/pulse-notifications.spec.ts",
     ]) {
       expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
     }

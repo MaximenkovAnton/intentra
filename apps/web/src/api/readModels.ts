@@ -7,7 +7,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
-import type { SetActiveWorkspaceInput, WorkSegment, WorkView } from "@intentra/contracts"
+import type {
+  QueueView,
+  RunnerGroupList,
+  SetActiveWorkspaceInput,
+  WorkSegment,
+  WorkView,
+} from "@intentra/contracts"
 import { api, expectNoContent, unwrapResponse } from "./client"
 import { queryKeys } from "./queries"
 import type {
@@ -55,6 +61,8 @@ export const readModelKeys = {
   intentOverview: (id: string) => ["intents", "overview", id] as const,
   intentMessages: (id: string) => ["intents", "messages", id] as const,
   specVersions: (id: string) => ["intents", "versions", id] as const,
+  runnerGroups: (id: string) => ["intents", "runner-groups", id] as const,
+  queue: (workspaceKey: string) => ["workspaces", "queue", workspaceKey] as const,
   adminAgents: ["admin", "agents"] as const,
   adminSkills: ["admin", "skills"] as const,
 }
@@ -202,6 +210,27 @@ export const useSpecVersions = (intentId: string) =>
         api.GET("/api/intents/{id}/spec/versions", { params: { path: { id: intentId } } }),
       ),
     enabled: intentId.length > 0,
+  })
+
+export const useRunnerGroups = (intentId: string, enabled = true) =>
+  useQuery<RunnerGroupList>({
+    queryKey: readModelKeys.runnerGroups(intentId),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/intents/{id}/runner-groups", { params: { path: { id: intentId } } }),
+      ),
+    enabled: enabled && intentId.length > 0,
+  })
+
+export const useQueue = (workspaceKey: string | null, enabled = true) =>
+  useQuery<QueueView>({
+    queryKey: readModelKeys.queue(workspaceKey ?? ""),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/workspaces/{key}/queue", { params: { path: { key: workspaceKey ?? "" } } }),
+      ),
+    enabled: enabled && workspaceKey !== null,
+    refetchInterval: 30_000,
   })
 
 export const useSearch = (query: string, workspaceKey?: string | null) => {
@@ -402,6 +431,7 @@ export const useRenameRunner = () => {
 
 export type NotificationFilters = {
   unread?: boolean
+  status?: "unread" | "read" | "resolved" | "history"
   cursor?: string
   limit?: number
   sort?: "newest" | "unread_first"
@@ -419,6 +449,7 @@ type NotificationQuery = {
   cursor?: string
   limit?: number
   unread?: "true" | "false"
+  status?: "unread" | "read" | "resolved" | "history"
   sort?: "newest" | "unread_first"
 }
 
@@ -429,6 +460,7 @@ const notificationQuery = (
   ...(filters.cursor === undefined ? {} : { cursor: filters.cursor }),
   ...(filters.limit === undefined ? {} : { limit: filters.limit }),
   ...(filters.unread === undefined ? {} : { unread: filters.unread ? "true" : "false" }),
+  ...(filters.status === undefined ? {} : { status: filters.status }),
   ...(filters.sort === undefined ? {} : { sort: filters.sort }),
   ...(workspaceKey === null ? {} : { workspace: workspaceKey }),
 })

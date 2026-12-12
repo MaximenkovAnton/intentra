@@ -23,7 +23,8 @@ import {
   type PushSubscriptionRow,
 } from '../db/schema.js';
 import { isQuietHours, nextLocalInstant } from './quiet-hours.js';
-import { renderDigest, renderNotification, type DigestEntry } from './messages.js';
+import { taskIdsOfJobs } from '../notifications/task-ids.js';
+import { renderDigest, renderNotification, type DigestEntry, type MessageSource } from './messages.js';
 import { unsubscribeToken } from './unsubscribe.js';
 import type { ChannelLogger } from './types.js';
 import {
@@ -299,7 +300,19 @@ interface RenderedContext {
   readonly notification: NotificationRow;
   readonly locale: Locale;
   readonly projectName: string | null;
+  readonly questionId: string | null;
+  readonly taskId: string | null;
 }
+
+const messageSource = (context: RenderedContext): MessageSource => ({
+  kind: context.notification.kind,
+  title: context.notification.title,
+  intentId: context.notification.intentId,
+  questionId: context.questionId,
+  taskId: context.taskId,
+  runnerId: context.notification.runnerId,
+  projectName: context.projectName,
+});
 
 async function loadRendered(
   db: Database,
@@ -323,6 +336,12 @@ async function loadRendered(
       ? []
       : await db.select({ id: projects.id, name: projects.name }).from(projects).where(inArray(projects.id, projectIds));
   const projectName = new Map(projectRows.map((row) => [row.id, row.name]));
+  const taskByJob = await taskIdsOfJobs(
+    db,
+    notificationRows
+      .filter((row) => row.kind === 'gate_failed')
+      .map((row) => row.sourceId),
+  );
   const userRows = await db
     .select({ id: users.id, locale: users.locale })
     .from(users)
@@ -337,6 +356,8 @@ async function loadRendered(
       notification,
       locale: locale.get(row.userId) ?? 'ru',
       projectName: notification.projectId === null ? null : (projectName.get(notification.projectId) ?? null),
+      questionId: notification.kind === 'escalation' ? notification.sourceId : null,
+      taskId: notification.kind === 'gate_failed' ? (taskByJob.get(notification.sourceId) ?? null) : null,
     });
   }
   return result;
@@ -416,7 +437,7 @@ async function processPending(deps: DeliveryDeps, row: NotificationDeliveryRow, 
       return;
     }
     const message = renderNotification(
-      { kind: notification.kind, title: notification.title, intentId: notification.intentId, runnerId: notification.runnerId, projectName: context.projectName },
+      messageSource(context),
       context.locale,
       deps.config.publicUrl,
     );
@@ -441,7 +462,7 @@ async function processPending(deps: DeliveryDeps, row: NotificationDeliveryRow, 
       return;
     }
     const message = renderNotification(
-      { kind: notification.kind, title: notification.title, intentId: notification.intentId, runnerId: notification.runnerId, projectName: context.projectName },
+      messageSource(context),
       context.locale,
       deps.config.publicUrl,
     );
@@ -476,7 +497,7 @@ async function processPending(deps: DeliveryDeps, row: NotificationDeliveryRow, 
     return;
   }
   const message = renderNotification(
-    { kind: notification.kind, title: notification.title, intentId: notification.intentId, runnerId: notification.runnerId, projectName: context.projectName },
+    messageSource(context),
     context.locale,
     deps.config.publicUrl,
   );

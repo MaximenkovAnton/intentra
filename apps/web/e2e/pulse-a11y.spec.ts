@@ -5,13 +5,20 @@ import { intent, intentId, installPulseApi } from "./support/pulse"
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
-type Surface = { name: string; path: string; heading: string }
+type Surface = { name: string; path: string; heading?: string; panelHeading?: string }
 
 const AUTHENTICATED_SURFACES: Surface[] = [
   { name: "intent", path: `/intents/${intentId}`, heading: intent.title },
-  { name: "intent-execution", path: `/intents/${intentId}/execution`, heading: intent.title },
-  { name: "intent-acceptance", path: `/intents/${intentId}/acceptance`, heading: intent.title },
-  { name: "intent-office", path: `/intents/${intentId}/office`, heading: "Front Office" },
+  {
+    name: "intent-execution",
+    path: `/intents/${intentId}?panel=execution`,
+    panelHeading: "Исполнение",
+  },
+  {
+    name: "intent-acceptance",
+    path: `/intents/${intentId}?panel=acceptance`,
+    panelHeading: "Приёмка",
+  },
   { name: "notifications", path: "/settings/notifications", heading: "Настройки уведомлений" },
 ]
 
@@ -62,7 +69,15 @@ for (const width of [390, 768, 1200]) {
 
       for (const surface of AUTHENTICATED_SURFACES) {
         await page.goto(surface.path)
-        await expect(page.getByRole("heading", { name: surface.heading, level: 1 })).toBeVisible()
+        if (surface.panelHeading === undefined) {
+          await expect(
+            page.getByRole("heading", { name: surface.heading ?? intent.title, level: 1 }),
+          ).toBeVisible()
+        } else {
+          await expect(
+            page.getByRole("dialog").getByRole("heading", { name: surface.panelHeading }),
+          ).toBeVisible()
+        }
         await scan(page, `${surface.name} at ${String(width)} px in the ${theme} theme`)
         await testInfo.attach(`${surface.name}-${String(width)}-${theme}.png`, {
           body: await page.screenshot({ fullPage: true }),

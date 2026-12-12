@@ -1,16 +1,17 @@
-import { and, desc, eq, gte, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type {
-  NotificationItem,
-  NotificationKind,
-  NotificationList,
-  NotificationReadAck,
-  NotificationStatus,
-  NotificationsQuery,
+import {
+  type NotificationItem,
+  type NotificationKind,
+  type NotificationList,
+  type NotificationReadAck,
+  type NotificationStatus,
+  type NotificationsQuery,
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
 import { intentProjectKeys } from '../intents/scope.js';
+import { taskIdsOfJobs } from '../notifications/task-ids.js';
 import {
   intents,
   notificationPreferences,
@@ -32,12 +33,25 @@ const statusOf = (row: { readonly readAt: Date | null; readonly resolvedAt: Date
   return 'unread';
 };
 
+const unreadOnly = (): SQL => and(isNull(notifications.readAt), isNull(notifications.resolvedAt)) as SQL;
+
+const statusPredicate = (status: NotificationsQuery['status']): SQL | undefined => {
+  if (status === 'unread') return unreadOnly();
+  if (status === 'read') return and(isNotNull(notifications.readAt), isNull(notifications.resolvedAt)) as SQL;
+  if (status === 'resolved') return isNotNull(notifications.resolvedAt);
+  if (status === 'history') {
+    return or(isNotNull(notifications.readAt), isNotNull(notifications.resolvedAt)) as SQL;
+  }
+  return undefined;
+};
+
 const visibility = (
   userId: string,
   accessibleProjectIds: readonly string[],
   now: Date,
-): SQL =>
-  and(
+  status?: NotificationsQuery['status'],
+): SQL => {
+  const visible = and(
     eq(notifications.userId, userId),
     gte(notifications.createdAt, notificationWindowStart(now)),
     or(
@@ -45,8 +59,9 @@ const visibility = (
       inArray(notifications.projectId, [...accessibleProjectIds]),
     ) as SQL,
   ) as SQL;
-
-const unreadOnly = (): SQL => and(isNull(notifications.readAt), isNull(notifications.resolvedAt)) as SQL;
+  const filtered = statusPredicate(status);
+  return filtered === undefined ? visible : (and(visible, filtered) as SQL);
+};
 
 const inWorkspace = (workspaceId: string): SQL =>
   or(
@@ -58,6 +73,7 @@ interface NotificationItemRow {
   readonly notification: NotificationRow;
   readonly projectKey: string | null;
   readonly projectName: string | null;
+  readonly projectWorkspaceId: string | null;
   readonly intentWorkspaceId: string | null;
   readonly anchorWorkspaceId: string | null;
 }
@@ -65,6 +81,7 @@ interface NotificationItemRow {
 const itemOf = (
   row: NotificationItemRow,
   scopeKeys: ReadonlyMap<string, readonly string[]>,
+  taskByJob: ReadonlyMap<string, string | null>,
 ): NotificationItem => {
   const { notification } = row;
   const intentId = notification.intentId;
@@ -74,19 +91,32 @@ const itemOf = (
     status: statusOf(notification),
     title: notification.title,
     workspaceId:
-      intentId === null ? null : (row.intentWorkspaceId ?? row.anchorWorkspaceId),
+      intentId === null ? row.projectWorkspaceId : (row.intentWorkspaceId ?? row.anchorWorkspaceId),
     project:
       notification.projectId === null || row.projectKey === null || row.projectName === null
         ? null
         : { id: notification.projectId, key: row.projectKey, name: row.projectName },
     projectKeys: intentId === null ? [] : [...(scopeKeys.get(intentId) ?? [])],
     intentId,
+    questionId: notification.kind === 'escalation' ? notification.sourceId : null,
+    taskId: notification.kind === 'gate_failed' ? (taskByJob.get(notification.sourceId) ?? null) : null,
     runnerId: notification.runnerId,
     createdAt: notification.createdAt.toISOString(),
     readAt: notification.readAt === null ? null : notification.readAt.toISOString(),
     resolvedAt: notification.resolvedAt === null ? null : notification.resolvedAt.toISOString(),
   };
 };
+
+const taskByJobOf = async (
+  db: Database,
+  rows: readonly { readonly notification: NotificationRow }[],
+): Promise<Map<string, string | null>> =>
+  taskIdsOfJobs(
+    db,
+    rows
+      .filter((row) => row.notification.kind === 'gate_failed')
+      .map((row) => row.notification.sourceId),
+  );
 
 async function countUnreadRows(db: Database, predicate: SQL): Promise<number> {
   const rows = await db
@@ -145,7 +175,9 @@ export async function listNotifications(
   db: Database,
   filter: NotificationListFilter,
 ): Promise<NotificationList> {
-  const conditions: SQL[] = [visibility(filter.userId, filter.accessibleProjectIds, filter.now)];
+  const conditions: SQL[] = [
+    visibility(filter.userId, filter.accessibleProjectIds, filter.now, filter.query.status),
+  ];
   if (filter.workspaceId !== undefined) conditions.push(inWorkspace(filter.workspaceId));
   if (filter.query.unread === 'true') conditions.push(unreadOnly());
   const cursor = filter.query.cursor === undefined ? null : decodeCursor(filter.query.cursor);
@@ -166,6 +198,7 @@ export async function listNotifications(
       notification: notifications,
       projectKey: projects.key,
       projectName: projects.name,
+      projectWorkspaceId: projects.workspaceId,
       intentWorkspaceId: intents.workspaceId,
       anchorWorkspaceId: anchorProjects.workspaceId,
       cursorAt: createdAtText(notifications.createdAt),
@@ -184,6 +217,7 @@ export async function listNotifications(
     db,
     page.flatMap((row) => (row.notification.intentId === null ? [] : [row.notification.intentId])),
   );
+  const taskByJob = await taskByJobOf(db, page);
   const unreadCount = await countUnread(
     db,
     filter.userId,
@@ -192,7 +226,7 @@ export async function listNotifications(
     filter.workspaceId,
   );
   return {
-    items: page.map((row) => itemOf(row, scopeKeys)),
+    items: page.map((row) => itemOf(row, scopeKeys, taskByJob)),
     nextCursor: filter.query.sort === 'unread_first' ? null : nextCursor,
     unreadCount,
   };

@@ -3,6 +3,7 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import {
   useMarkAllNotificationsRead,
+  useMarkNotificationRead,
   useNotifications,
   useUnreadCount,
 } from "../../api/readModels"
@@ -22,8 +23,9 @@ const PopoverContent = ({
   onNavigate: () => void
 }) => {
   const { t } = useTranslation()
-  const notifications = useNotifications({ sort: "unread_first", limit: 5 }, workspaceKey)
+  const notifications = useNotifications({ unread: true, limit: 5 }, workspaceKey)
   const markAllRead = useMarkAllNotificationsRead()
+  const markRead = useMarkNotificationRead()
   const items = notifications.data?.items ?? []
 
   return (
@@ -36,7 +38,13 @@ const PopoverContent = ({
         <ul className="p-notification-list">
           {items.map((item) => (
             <li key={item.id}>
-              <NotificationRow notification={item} onOpen={onNavigate} />
+              <NotificationRow
+                notification={item}
+                onActivate={() => {
+                  if (item.status === "unread") markRead.mutate(item.id)
+                  onNavigate()
+                }}
+              />
             </li>
           ))}
         </ul>

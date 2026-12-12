@@ -239,7 +239,7 @@ export const FrontOfficePanel = ({ intentId, canWrite }: FrontOfficePanelProps) 
           </Button>
         </form>
       ) : (
-        <p className="hint">{t("intent.office.readOnly")}</p>
+        <p className="hint">{t("intentScreen.viewer")}</p>
       )}
     </div>
   )
