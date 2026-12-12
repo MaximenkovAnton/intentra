@@ -331,7 +331,7 @@ export const meContext = {
   user,
   workspaces: [platformWorkspace, designWorkspace],
   activeWorkspace: platformWorkspace,
-  activeProject: { key: "alpha", name: "Alpha", role: "owner" },
+  activeProject: { id: projectId, key: "alpha", name: "Alpha", role: "owner" },
   projects: [alphaContextProject, betaContextProject],
 }
 
@@ -392,8 +392,8 @@ export const intentSummary = {
   id: intentId,
   workspaceId: "00000000-0000-4000-8000-0000000000aa",
   workspaceKey: "alpha",
-  project: { key: "alpha", name: "Alpha" },
-  projects: [{ key: "alpha", name: "Alpha" }],
+  project: { id: projectId, key: "alpha", name: "Alpha" },
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
   title: "Хранить интенты",
   status: "building",
   priority: "normal",
@@ -424,7 +424,7 @@ const weekValues = [1, 0, 0, 1, 0, 1, 0]
 export const todayEscalation = { ...escalation, intentTitle: "Хранить интенты" }
 
 export const today = {
-  project: { key: "alpha", name: "Alpha", role: "owner" },
+  project: { id: projectId, key: "alpha", name: "Alpha", role: "owner" },
   requiresYou: { escalations: [todayEscalation], awaitingAcceptance: [] },
   inMotion: [intentSummary],
   runners: [runnerSummary],
@@ -494,7 +494,7 @@ export const searchResponse = {
 
 export const intentOverview = {
   intent: intentDetail.intent,
-  project: { key: "alpha", name: "Alpha" },
+  project: { id: projectId, key: "alpha", name: "Alpha" },
   stages: [
     {
       id: "00000000-0000-4000-8000-000000000008",

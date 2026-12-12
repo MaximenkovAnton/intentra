@@ -44,9 +44,19 @@ export function findPlanCycle(tasks: readonly PlanTask[]): readonly string[] | n
   return null;
 }
 
-export function validatePlan(plan: Plan, acIds: ReadonlySet<string>): readonly FindingInput[] {
+export interface PlanScopeProject {
+  readonly id: string;
+  readonly key: string;
+}
+
+export function validatePlan(
+  plan: Plan,
+  acIds: ReadonlySet<string>,
+  scope: readonly PlanScopeProject[] = [],
+): readonly FindingInput[] {
   const findings: FindingInput[] = [];
   const byId = new Map<string, PlanTask>();
+  const scopeIds = new Set(scope.map((project) => project.id));
 
   if (plan.tasks.length > PLAN_MAX_TASKS) {
     findings.push(
@@ -78,6 +88,13 @@ export function validatePlan(plan: Plan, acIds: ReadonlySet<string>): readonly F
       findings.push(
         finding('ambiguous', `Plan task "${task.id}" names no paths`, {
           requiredChange: 'List the files or directories the task may touch',
+        }),
+      );
+    }
+    if (task.projectId !== undefined && !scopeIds.has(task.projectId)) {
+      findings.push(
+        finding('contradiction', `Plan task "${task.id}" names project "${task.projectId}" outside the intent scope`, {
+          requiredChange: 'Name a project from the intent scope',
         }),
       );
     }
@@ -164,6 +181,23 @@ export function validatePlan(plan: Plan, acIds: ReadonlySet<string>): readonly F
           requiredChange: 'Add the criterion to a plan task acceptance list',
         }),
       );
+    }
+  }
+
+  // A plan whose tasks name no project is the pre-0018 plan shape: it stays acceptable and
+  // dispatches by the anchor fallback, so coverage applies once any task names a project.
+  const coveredProjects = new Set(
+    plan.tasks.flatMap((task) => (task.projectId === undefined ? [] : [task.projectId])),
+  );
+  if (coveredProjects.size > 0) {
+    for (const project of scope) {
+      if (!coveredProjects.has(project.id)) {
+        findings.push(
+          finding('missing-evidence', `Project "${project.key}" is not covered by any plan task`, {
+            requiredChange: 'Add a plan task that serves this project',
+          }),
+        );
+      }
     }
   }
 

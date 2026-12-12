@@ -163,6 +163,18 @@ describe('module boundaries', () => {
     expect(offenders).toEqual(['apps/api/src/orchestrator/bindings.ts']);
   });
 
+  it('writes intent runner groups only through the group service', async () => {
+    const sources = await readSources(API_SRC);
+    const write = /\.(insert|update|delete)\(\s*intentRunnerGroup(?:s|Projects)\b/;
+    const normalized = sources.map((source) => ({
+      path: source.path,
+      text: source.text.replace(/\s+/g, ' '),
+    }));
+    const offenders = normalized.filter((source) => write.test(source.text)).map((source) => source.path);
+
+    expect(offenders).toEqual(['apps/api/src/intents/runner-groups.ts']);
+  });
+
   it('writes escalations only through the intent service', async () => {
     const sources = await readSources(API_SRC);
     expect(sources.length).toBeGreaterThan(20);

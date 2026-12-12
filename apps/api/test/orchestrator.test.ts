@@ -5191,12 +5191,16 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       if (job === undefined) throw new Error('job insert returned no row');
       const projectIds = new Set([project.id]);
 
-      expect(await nextQueuedJob(queueDeps(), projectIds, at(10))).toBeNull();
+      expect(
+        await nextQueuedJob(queueDeps(), { runnerId: runner.runnerId, projectIds }, at(10)),
+      ).toBeNull();
       expect(await claimJob(queueDeps(), job, runner.runnerId, 'dsh', at(10))).toBeNull();
       expect((await currentJob(job.id)).status).toBe('queued');
 
       await harness.db.update(intents).set({ pausedAt: null }).where(eq(intents.id, intent.id));
-      expect((await nextQueuedJob(queueDeps(), projectIds, at(10)))?.id).toBe(job.id);
+      expect(
+        (await nextQueuedJob(queueDeps(), { runnerId: runner.runnerId, projectIds }, at(10)))?.job.id,
+      ).toBe(job.id);
       const claimed = await claimJob(queueDeps(), job, runner.runnerId, 'dsh', at(10));
       expect(claimed?.id).toBe(job.id);
       expect(claimed?.status).toBe('offered');

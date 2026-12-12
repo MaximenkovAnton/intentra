@@ -122,7 +122,8 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
     },
     workspaces: workspaceRefs,
     activeWorkspace,
-    activeProject: active === null ? null : { key: active.key, name: active.name, role: active.role },
+    activeProject:
+      active === null ? null : { id: active.id, key: active.key, name: active.name, role: active.role },
     projects,
   };
 }

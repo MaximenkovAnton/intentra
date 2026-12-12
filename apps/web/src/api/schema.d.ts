@@ -598,6 +598,8 @@ export interface paths {
                                 role: "owner" | "editor" | "viewer";
                             } | null;
                             activeProject: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                                 /** @enum {string} */
@@ -693,6 +695,8 @@ export interface paths {
                                 role: "owner" | "editor" | "viewer";
                             } | null;
                             activeProject: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                                 /** @enum {string} */
@@ -1281,6 +1285,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -1819,6 +1825,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             project: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                                 /** @enum {string} */
@@ -1869,10 +1877,14 @@ export interface paths {
                                     workspaceId: string;
                                     workspaceKey: string;
                                     project: {
+                                        /** Format: uuid */
+                                        id: string;
                                         key: string;
                                         name: string;
                                     } | null;
                                     projects: {
+                                        /** Format: uuid */
+                                        id: string;
                                         key: string;
                                         name: string;
                                     }[];
@@ -1926,10 +1938,14 @@ export interface paths {
                                 workspaceId: string;
                                 workspaceKey: string;
                                 project: {
+                                    /** Format: uuid */
+                                    id: string;
                                     key: string;
                                     name: string;
                                 } | null;
                                 projects: {
+                                    /** Format: uuid */
+                                    id: string;
                                     key: string;
                                     name: string;
                                 }[];
@@ -4037,6 +4053,8 @@ export interface paths {
                                 /** Format: uuid */
                                 projectId: string | null;
                                 projects: {
+                                    /** Format: uuid */
+                                    id: string;
                                     key: string;
                                     name: string;
                                 }[];
@@ -4131,6 +4149,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -4239,10 +4259,14 @@ export interface paths {
                                 workspaceId: string;
                                 workspaceKey: string;
                                 project: {
+                                    /** Format: uuid */
+                                    id: string;
                                     key: string;
                                     name: string;
                                 } | null;
                                 projects: {
+                                    /** Format: uuid */
+                                    id: string;
                                     key: string;
                                     name: string;
                                 }[];
@@ -4379,6 +4403,8 @@ export interface paths {
                                 /** Format: uuid */
                                 projectId: string | null;
                                 projects: {
+                                    /** Format: uuid */
+                                    id: string;
                                     key: string;
                                     name: string;
                                 }[];
@@ -4534,6 +4560,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -4636,6 +4664,8 @@ export interface paths {
                                 /** Format: uuid */
                                 projectId: string | null;
                                 projects: {
+                                    /** Format: uuid */
+                                    id: string;
                                     key: string;
                                     name: string;
                                 }[];
@@ -4659,10 +4689,14 @@ export interface paths {
                             workspaceId: string;
                             workspaceKey: string;
                             project: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             } | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -5309,6 +5343,284 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/intents/{id}/runner-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the intent runner-group partition */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Runner groups with their projects, pin and computed state */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            groups: {
+                                /** Format: uuid */
+                                id: string;
+                                position: number;
+                                /** @enum {string} */
+                                state: "auto" | "pinned" | "waiting";
+                                /** @enum {string|null} */
+                                reason: "runner_offline" | "runner_unbound" | "runner_revoked" | null;
+                                runner: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    name: string;
+                                } | null;
+                                projects: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    key: string;
+                                    name: string;
+                                }[];
+                                eligibleRunnerIds: string[];
+                            }[];
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        /** Replace the runner-group partition */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        groups: {
+                            /** Format: uuid */
+                            id?: string;
+                            /**
+                             * Format: uuid
+                             * @default null
+                             */
+                            runnerId?: string | null;
+                            projectIds: string[];
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored partition */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            groups: {
+                                /** Format: uuid */
+                                id: string;
+                                position: number;
+                                /** @enum {string} */
+                                state: "auto" | "pinned" | "waiting";
+                                /** @enum {string|null} */
+                                reason: "runner_offline" | "runner_unbound" | "runner_revoked" | null;
+                                runner: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    name: string;
+                                } | null;
+                                projects: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    key: string;
+                                    name: string;
+                                }[];
+                                eligibleRunnerIds: string[];
+                            }[];
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/intents/{id}/runner-groups/{groupId}/continue-on-auto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear the pin of one runner group and dispatch */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    groupId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Partition with the group on auto */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            groups: {
+                                /** Format: uuid */
+                                id: string;
+                                position: number;
+                                /** @enum {string} */
+                                state: "auto" | "pinned" | "waiting";
+                                /** @enum {string|null} */
+                                reason: "runner_offline" | "runner_unbound" | "runner_revoked" | null;
+                                runner: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    name: string;
+                                } | null;
+                                projects: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    key: string;
+                                    name: string;
+                                }[];
+                                eligibleRunnerIds: string[];
+                            }[];
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/intents/{id}/accept": {
         parameters: {
             query?: never;
@@ -5345,6 +5657,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -5463,6 +5777,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -5584,6 +5900,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -5694,6 +6012,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -5801,6 +6121,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -5908,6 +6230,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -6015,6 +6339,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -6128,6 +6454,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -6252,6 +6580,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -6362,6 +6692,8 @@ export interface paths {
                             /** Format: uuid */
                             projectId: string | null;
                             projects: {
+                                /** Format: uuid */
+                                id: string;
                                 key: string;
                                 name: string;
                             }[];
@@ -6744,6 +7076,8 @@ export interface paths {
                                 reviewers?: string[];
                                 stack?: string;
                                 workflow?: string;
+                                /** Format: uuid */
+                                projectId?: string;
                             }[];
                         };
                     };
@@ -7068,6 +7402,22 @@ export interface paths {
                                 }[];
                                 met: number;
                                 total: number;
+                                projects: {
+                                    /** Format: uuid */
+                                    projectId: string;
+                                    projectKey: string;
+                                    projectName: string;
+                                    /** @enum {string} */
+                                    state: "passed" | "waiting" | "failed";
+                                    /** @enum {string|null} */
+                                    reason: "no_runner" | "verify_pending" | "verify_failed" | null;
+                                    tasks: {
+                                        taskId: string;
+                                        title: string;
+                                        /** @enum {string} */
+                                        verify: "passed" | "failed" | "waiting" | "not_required";
+                                    }[];
+                                }[];
                             } | null;
                             research: {
                                 summary: string;
@@ -7312,6 +7662,8 @@ export interface paths {
                                 /** Format: uuid */
                                 workspaceId: string | null;
                                 project: {
+                                    /** Format: uuid */
+                                    id: string;
                                     key: string;
                                     name: string;
                                 } | null;
@@ -10268,6 +10620,8 @@ export interface components {
             /** Format: uuid */
             workspaceId: string | null;
             project: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
             } | null;
@@ -10295,6 +10649,8 @@ export interface components {
                 /** Format: uuid */
                 workspaceId: string | null;
                 project: {
+                    /** Format: uuid */
+                    id: string;
                     key: string;
                     name: string;
                 } | null;
@@ -10618,6 +10974,8 @@ export interface components {
             /** Format: uuid */
             projectId: string | null;
             projects: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
             }[];
@@ -10647,6 +11005,8 @@ export interface components {
                 /** Format: uuid */
                 projectId: string | null;
                 projects: {
+                    /** Format: uuid */
+                    id: string;
                     key: string;
                     name: string;
                 }[];
@@ -10678,6 +11038,8 @@ export interface components {
                 /** Format: uuid */
                 projectId: string | null;
                 projects: {
+                    /** Format: uuid */
+                    id: string;
                     key: string;
                     name: string;
                 }[];
@@ -11080,6 +11442,8 @@ export interface components {
                 reviewers?: string[];
                 stack?: string;
                 workflow?: string;
+                /** Format: uuid */
+                projectId?: string;
             }[];
         };
         PlanTask: {
@@ -11095,6 +11459,8 @@ export interface components {
             reviewers?: string[];
             stack?: string;
             workflow?: string;
+            /** Format: uuid */
+            projectId?: string;
         };
         Workflow: {
             id: string;
@@ -11373,6 +11739,22 @@ export interface components {
                 }[];
                 met: number;
                 total: number;
+                projects: {
+                    /** Format: uuid */
+                    projectId: string;
+                    projectKey: string;
+                    projectName: string;
+                    /** @enum {string} */
+                    state: "passed" | "waiting" | "failed";
+                    /** @enum {string|null} */
+                    reason: "no_runner" | "verify_pending" | "verify_failed" | null;
+                    tasks: {
+                        taskId: string;
+                        title: string;
+                        /** @enum {string} */
+                        verify: "passed" | "failed" | "waiting" | "not_required";
+                    }[];
+                }[];
             } | null;
             research: {
                 summary: string;
@@ -11537,6 +11919,22 @@ export interface components {
             }[];
             met: number;
             total: number;
+            projects: {
+                /** Format: uuid */
+                projectId: string;
+                projectKey: string;
+                projectName: string;
+                /** @enum {string} */
+                state: "passed" | "waiting" | "failed";
+                /** @enum {string|null} */
+                reason: "no_runner" | "verify_pending" | "verify_failed" | null;
+                tasks: {
+                    taskId: string;
+                    title: string;
+                    /** @enum {string} */
+                    verify: "passed" | "failed" | "waiting" | "not_required";
+                }[];
+            }[];
         };
         SpecVersion: {
             /** Format: uuid */
@@ -11572,6 +11970,8 @@ export interface components {
             name: string;
         };
         ProjectRef: {
+            /** Format: uuid */
+            id: string;
             key: string;
             name: string;
         };
@@ -11621,6 +12021,8 @@ export interface components {
                 role: "owner" | "editor" | "viewer";
             } | null;
             activeProject: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
                 /** @enum {string} */
@@ -11666,10 +12068,14 @@ export interface components {
             workspaceId: string;
             workspaceKey: string;
             project: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
             } | null;
             projects: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
             }[];
@@ -11723,10 +12129,14 @@ export interface components {
                 workspaceId: string;
                 workspaceKey: string;
                 project: {
+                    /** Format: uuid */
+                    id: string;
                     key: string;
                     name: string;
                 } | null;
                 projects: {
+                    /** Format: uuid */
+                    id: string;
                     key: string;
                     name: string;
                 }[];
@@ -12016,6 +12426,8 @@ export interface components {
         };
         Today: {
             project: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
                 /** @enum {string} */
@@ -12066,10 +12478,14 @@ export interface components {
                     workspaceId: string;
                     workspaceKey: string;
                     project: {
+                        /** Format: uuid */
+                        id: string;
                         key: string;
                         name: string;
                     } | null;
                     projects: {
+                        /** Format: uuid */
+                        id: string;
                         key: string;
                         name: string;
                     }[];
@@ -12123,10 +12539,14 @@ export interface components {
                 workspaceId: string;
                 workspaceKey: string;
                 project: {
+                    /** Format: uuid */
+                    id: string;
                     key: string;
                     name: string;
                 } | null;
                 projects: {
+                    /** Format: uuid */
+                    id: string;
                     key: string;
                     name: string;
                 }[];
@@ -12257,6 +12677,8 @@ export interface components {
                 /** Format: uuid */
                 projectId: string | null;
                 projects: {
+                    /** Format: uuid */
+                    id: string;
                     key: string;
                     name: string;
                 }[];
@@ -12280,10 +12702,14 @@ export interface components {
             workspaceId: string;
             workspaceKey: string;
             project: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
             } | null;
             projects: {
+                /** Format: uuid */
+                id: string;
                 key: string;
                 name: string;
             }[];

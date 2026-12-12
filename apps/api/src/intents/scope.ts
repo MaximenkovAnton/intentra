@@ -16,6 +16,7 @@ export async function intentScopes(
     db
       .select({
         intentId: intentProjects.intentId,
+        id: projects.id,
         key: projects.key,
         name: projects.name,
         workspaceId: projects.workspaceId,
@@ -35,14 +36,14 @@ export async function intentScopes(
   const projectsByIntent = new Map<string, ProjectRef[]>();
   for (const row of scopeRows) {
     const list = projectsByIntent.get(row.intentId) ?? [];
-    list.push({ key: row.key, name: row.name });
+    list.push({ id: row.id, key: row.key, name: row.name });
     projectsByIntent.set(row.intentId, list);
   }
   const workspaceIds = new Set<string>();
   const resolved = new Map<string, { workspaceId: string | null; projects: readonly ProjectRef[] }>();
   for (const row of rows) {
     const anchor = row.projectId === null ? undefined : anchorById.get(row.projectId);
-    const scope = projectsByIntent.get(row.id) ?? (anchor === undefined ? [] : [{ key: anchor.key, name: anchor.name }]);
+    const scope = projectsByIntent.get(row.id) ?? (anchor === undefined ? [] : [{ id: anchor.id, key: anchor.key, name: anchor.name }]);
     const workspaceId = row.workspaceId ?? anchor?.workspaceId ?? null;
     if (workspaceId !== null) workspaceIds.add(workspaceId);
     resolved.set(row.id, { workspaceId, projects: scope });
@@ -72,6 +73,24 @@ export async function intentScope(db: Database, intent: IntentRow): Promise<Inte
   const scope = scopes.get(intent.id);
   if (scope === undefined) throw new Error(`intent ${intent.id} has no workspace`);
   return scope;
+}
+
+export interface IntentScopeProject {
+  readonly id: string;
+  readonly key: string;
+  readonly name: string;
+}
+
+export async function intentScopeProjects(
+  db: Database,
+  intentId: string,
+): Promise<readonly IntentScopeProject[]> {
+  return db
+    .select({ id: intentProjects.projectId, key: projects.key, name: projects.name })
+    .from(intentProjects)
+    .innerJoin(projects, eq(projects.id, intentProjects.projectId))
+    .where(eq(intentProjects.intentId, intentId))
+    .orderBy(asc(intentProjects.position));
 }
 
 export async function intentProjectKeys(

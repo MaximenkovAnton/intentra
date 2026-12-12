@@ -16,7 +16,7 @@ const notification = (
 ): NotificationItem => ({
   id,
   workspaceId: null,
-  project: { key: "alpha", name: "Alpha" },
+  project: { id: "00000000-0000-4000-8000-000000000011", key: "alpha", name: "Alpha" },
   projectKeys: ["alpha"],
   intentId,
   runnerId: null,

@@ -29,6 +29,8 @@ export type AuditAction =
   | 'intent.card.submit'
   | 'intent.spec.submit'
   | 'intent.plan.submit'
+  | 'intent.runner_groups.update'
+  | 'intent.runner_groups.continue_on_auto'
   | 'intent.escalate'
   | 'intent.questions.answer'
   | 'intent.escalation.expire'

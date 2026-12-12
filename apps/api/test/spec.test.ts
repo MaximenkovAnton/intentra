@@ -292,6 +292,29 @@ describe('plan validation', () => {
     ]);
   });
 
+  it('rejects a task outside the intent scope and a project with no task', () => {
+    const scope = [
+      { id: '00000000-0000-4000-8000-0000000000a1', key: 'alpha' },
+      { id: '00000000-0000-4000-8000-0000000000a2', key: 'beta' },
+    ];
+    const plan = planOf(task({ id: 'api', acceptance: ['AC-1'], projectId: '00000000-0000-4000-8000-0000000000ff' }));
+    const findings = validatePlan(plan, new Set(['AC-1']), scope);
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'contradiction',
+          severity: 'blocking',
+          requirement: expect.stringContaining('outside the intent scope'),
+        }),
+        expect.objectContaining({
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: expect.stringContaining('is not covered by any plan task'),
+        }),
+      ]),
+    );
+  });
+
   it('adds plan coverage findings to the critic result', () => {
     const plan = planOf(task({ id: 'api', acceptance: ['AC-1'] }));
     const result = critiqueSpec({ bodyMd: VALID_SPEC, testRefs: formatOnlyTestRefChecker, plan });
@@ -299,5 +322,19 @@ describe('plan validation', () => {
     expect(result.findings).toEqual([
       expect.objectContaining({ class: 'missing-evidence', acId: 'AC-2' }),
     ]);
+  });
+});
+
+describe('project-bound plan validation', () => {
+  it('accepts a plan that serves every scope project once', () => {
+    const scope = [
+      { id: '00000000-0000-4000-8000-0000000000a1', key: 'alpha' },
+      { id: '00000000-0000-4000-8000-0000000000a2', key: 'beta' },
+    ];
+    const plan = planOf(
+      task({ id: 'api', acceptance: ['AC-1'], projectId: scope[0]?.id }),
+      task({ id: 'web', acceptance: ['AC-1'], projectId: scope[1]?.id }),
+    );
+    expect(validatePlan(plan, new Set(['AC-1']), scope)).toEqual([]);
   });
 });
