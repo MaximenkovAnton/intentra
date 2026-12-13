@@ -26,9 +26,9 @@ pub async fn dispatch(
         Command::Doctor => doctor::run(&options, &renderer).await,
         Command::Use { project } => context::use_project(&options, &renderer, &project).await,
         Command::Context => context::context(&options, &renderer).await,
-        Command::Projects { command } => projects::run(&options, &renderer, command).await,
-        Command::Intents { command } => intents::run(&options, &renderer, command).await,
-        Command::Runners { command } => platform::run_runners(&options, &renderer, command).await,
+        Command::Project { command } => projects::run(&options, &renderer, command).await,
+        Command::Intent { command } => intents::run(&options, &renderer, command).await,
+        Command::Runner { command } => platform::run_runners(&options, &renderer, command).await,
         Command::Today => platform::run_today(&options, &renderer).await,
         Command::Search { query, limit } => {
             platform::run_search(&options, &renderer, query, limit).await
