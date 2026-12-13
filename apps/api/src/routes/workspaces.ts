@@ -119,18 +119,20 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
     },
     async (request) => {
       const user = currentUser(request);
-      const workspace = await acceptInvitation(deps.db, {
+      const { workspace, created } = await acceptInvitation(deps.db, {
         token: request.body.token,
         userId: user.id,
         email: user.email,
         now: deps.now(),
       });
-      await recordAudit(deps.db, {
-        actorKind: 'user',
-        actorId: user.id,
-        action: 'workspace.invite.accept',
-        target: workspace.key,
-      });
+      if (created) {
+        await recordAudit(deps.db, {
+          actorKind: 'user',
+          actorId: user.id,
+          action: 'workspace.invite.accept',
+          target: workspace.key,
+        });
+      }
       return workspace;
     },
   );

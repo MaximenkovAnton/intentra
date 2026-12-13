@@ -43,10 +43,11 @@ export const InvitePage = () => {
   const navigate = useNavigate()
   const [token] = useState<InviteToken>(readToken)
   const me = useQuery({ ...meQueryOptions, enabled: token.kind === "valid" })
-  const acceptInvitation = useAcceptInvitation()
-  const setActiveWorkspace = useSetActiveWorkspace()
+  const { mutateAsync: acceptInvitation } = useAcceptInvitation()
+  const { mutateAsync: setActiveWorkspace } = useSetActiveWorkspace()
   const [failure, setFailure] = useState<string | null>(null)
-  const started = useRef(false)
+  const [attempt, setAttempt] = useState(0)
+  const startedAttempt = useRef(-1)
   const authRequired = me.isError && isAuthRequiredError(me.error)
 
   useEffect(() => {
@@ -55,19 +56,25 @@ export const InvitePage = () => {
   }, [authRequired, navigate])
 
   useEffect(() => {
-    if (token.kind !== "valid" || me.status !== "success" || started.current) return
-    started.current = true
+    if (token.kind !== "valid" || me.status !== "success") return
+    if (startedAttempt.current === attempt) return
+    startedAttempt.current = attempt
     void (async () => {
       try {
-        const result = await acceptInvitation.mutateAsync(token.token)
+        const result = await acceptInvitation(token.token)
+        await setActiveWorkspace({ workspaceKey: result.key })
         window.sessionStorage.removeItem(TOKEN_STORAGE_KEY)
-        await setActiveWorkspace.mutateAsync({ workspaceKey: result.key })
         await navigate({ to: "/work", replace: true })
       } catch (error) {
         setFailure(failureKey(error))
       }
     })()
-  }, [acceptInvitation, me.status, navigate, setActiveWorkspace, token])
+  }, [acceptInvitation, attempt, me.status, navigate, setActiveWorkspace, token])
+
+  const retry = () => {
+    setFailure(null)
+    setAttempt((value) => value + 1)
+  }
 
   return (
     <div className="p-public__panel">
@@ -77,7 +84,14 @@ export const InvitePage = () => {
       ) : (
         <>
           {authRequired ? <p role="status">{t("auth.redirecting")}</p> : null}
-          {failure !== null ? <p role="alert">{t(failure)}</p> : null}
+          {failure !== null ? (
+            <>
+              <p role="alert">{t(failure)}</p>
+              <button type="button" onClick={retry}>
+                {t("invite.retry")}
+              </button>
+            </>
+          ) : null}
           {failure === null && !authRequired ? (
             <p role="status">
               {me.status === "success" ? t("invite.accepting") : t("invite.checking")}

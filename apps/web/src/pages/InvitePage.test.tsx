@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
@@ -152,5 +152,73 @@ describe("InvitePage", () => {
     ).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(window.sessionStorage.getItem("intentra.invite.token")).toBeNull()
+  })
+
+  it("keeps the invite token and retries after a failed context patch", async () => {
+    await i18n.changeLanguage("ru")
+    let patchCalls = 0
+    const fetchMock = installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "POST /api/invitations/accept": () =>
+        jsonResponse({ key: "platform", name: "Платформа", role: "viewer" }),
+      "PATCH /api/me/context": () => {
+        patchCalls += 1
+        return patchCalls === 1
+          ? jsonResponse({ code: "INTERNAL", message: "boom" }, 500)
+          : jsonResponse(meContext)
+      },
+    })
+    setLocation(`/invite#${TOKEN}`)
+    const { router } = renderApp("/invite")
+
+    expect(
+      await screen.findByText("Не удалось принять приглашение. Попробуйте ещё раз."),
+    ).toBeInTheDocument()
+    expect(window.sessionStorage.getItem("intentra.invite.token")).toBe(TOKEN)
+
+    fireEvent.click(screen.getByRole("button", { name: "Повторить приглашение" }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/work")
+    })
+    expect(window.sessionStorage.getItem("intentra.invite.token")).toBeNull()
+    expect(callsTo(fetchMock, "PATCH", "/api/me/context")).toHaveLength(2)
+  })
+
+  it("does not show the broken link after the accept succeeded", async () => {
+    await i18n.changeLanguage("ru")
+    let patchCalls = 0
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "POST /api/invitations/accept": () =>
+        jsonResponse({ key: "platform", name: "Платформа", role: "viewer" }),
+      "PATCH /api/me/context": () => {
+        patchCalls += 1
+        return patchCalls === 1
+          ? jsonResponse({ code: "INTERNAL", message: "boom" }, 500)
+          : jsonResponse(meContext)
+      },
+    })
+    setLocation(`/invite#${TOKEN}`)
+    const first = renderApp("/invite")
+
+    expect(
+      await screen.findByText("Не удалось принять приглашение. Попробуйте ещё раз."),
+    ).toBeInTheDocument()
+    expect(window.sessionStorage.getItem("intentra.invite.token")).toBe(TOKEN)
+    first.unmount()
+
+    const second = renderApp("/invite")
+
+    await waitFor(() => {
+      expect(second.router.state.location.pathname).toBe("/work")
+    })
+    expect(window.sessionStorage.getItem("intentra.invite.token")).toBeNull()
+    expect(
+      screen.queryByText("Ссылка-приглашение повреждена. Попросите новое у пространства."),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Приглашение недействительно. Попросите новое у пространства."),
+    ).not.toBeInTheDocument()
   })
 })

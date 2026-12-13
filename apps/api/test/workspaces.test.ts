@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { UpdateWorkspaceInputSchema } from '@intentra/contracts';
 import {
   addWorkspaceMember,
@@ -12,6 +13,7 @@ import {
   seedWorkspace,
   type Harness,
 } from './harness.js';
+import { users } from '../src/db/schema.js';
 
 interface WorkspaceDetailBody {
   readonly id: string;
@@ -322,5 +324,43 @@ describe.skipIf(!hasDatabase)('workspaces API', () => {
     });
     expect(denied.statusCode).toBe(403);
     expect(denied.json()).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('sets the active workspace idempotently', async () => {
+    const user = await seedUser(harness.db, { name: 'Member' });
+    const workspace = await seedWorkspace(harness.db, 'default', 'Пространство');
+    await addWorkspaceMember(harness.db, workspace.id, user.id, 'owner');
+    const headers = authCookie(await seedSession(harness.db, user.id));
+
+    const first = await harness.app.inject({
+      method: 'PATCH',
+      url: '/api/me/context',
+      headers,
+      payload: { workspaceKey: 'default' },
+    });
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json<MeContextBody>();
+    expect(firstBody.activeWorkspace?.key).toBe('default');
+
+    const [stored] = await harness.db
+      .select({ activeWorkspaceId: users.activeWorkspaceId })
+      .from(users)
+      .where(eq(users.id, user.id));
+
+    const second = await harness.app.inject({
+      method: 'PATCH',
+      url: '/api/me/context',
+      headers,
+      payload: { workspaceKey: 'default' },
+    });
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toEqual(firstBody);
+
+    const [after] = await harness.db
+      .select({ activeWorkspaceId: users.activeWorkspaceId })
+      .from(users)
+      .where(eq(users.id, user.id));
+    expect(stored?.activeWorkspaceId).toBe(workspace.id);
+    expect(after?.activeWorkspaceId).toBe(workspace.id);
   });
 });

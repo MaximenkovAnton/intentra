@@ -102,6 +102,7 @@ export const en: typeof ru = {
     notFound: "The invitation is not valid. Ask the workspace for a new one.",
     forbidden: "The invitation was issued for a different address.",
     conflict: "You are already in this workspace.",
+    retry: "Retry invitation",
   },
   cli: {
     eyebrow: "Terminal · the same product",
