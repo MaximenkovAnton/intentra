@@ -53,6 +53,21 @@ pub enum RunnersCommand {
         #[arg(value_name = "RUNNER_ID")]
         id: String,
     },
+    /// Rename a runner.
+    Update {
+        #[arg(value_name = "RUNNER_ID")]
+        id: String,
+        #[arg(long)]
+        name: String,
+    },
+    /// Pause or resume new batch offers on a runner.
+    BatchPause {
+        #[arg(value_name = "RUNNER_ID")]
+        id: String,
+        /// true stops new batch offers, false offers them again.
+        #[arg(long, action = clap::ArgAction::Set, value_name = "true|false")]
+        paused: bool,
+    },
     /// Set the version pin and the auto-update flag.
     UpdatePolicy {
         #[arg(value_name = "RUNNER_ID")]
@@ -119,6 +134,8 @@ pub enum MemoryCommand {
     },
     /// Print the memory graph of the active project.
     Graph,
+    /// Print the memory bundle of the active project.
+    Bundle,
     /// Print the memory service health.
     Health,
 }
@@ -172,6 +189,16 @@ pub async fn run_runners(options: &Options, renderer: &Renderer, command: Runner
                 "runner rotate-token",
             )
         }
+        RunnersCommand::Update { id, name } => finish(
+            update_runner(options, &id, name).await,
+            renderer,
+            "runner update",
+        ),
+        RunnersCommand::BatchPause { id, paused } => finish(
+            batch_pause(options, &id, paused).await,
+            renderer,
+            "runner batch-pause",
+        ),
         RunnersCommand::UpdatePolicy {
             id,
             pinned_version,
@@ -254,6 +281,11 @@ pub async fn run_memory(options: &Options, renderer: &Renderer, command: MemoryC
             renderer,
             "memory graph",
         ),
+        MemoryCommand::Bundle => finish(
+            memory_get(options, "/memory/bundle").await,
+            renderer,
+            "memory bundle",
+        ),
         MemoryCommand::Health => finish(
             call(options, reqwest::Method::GET, "/api/memory/health", None).await,
             renderer,
@@ -319,6 +351,31 @@ async fn rotate_token(options: &Options, id: &str) -> Result<Value, CliError> {
         reqwest::Method::POST,
         &format!("/api/runners/{id}/rotate-token"),
         None,
+    )
+    .await
+}
+
+async fn update_runner(options: &Options, id: &str, name: String) -> Result<Value, CliError> {
+    if name.trim().is_empty() {
+        return Err(CliError::Usage("--name must not be empty".to_string()));
+    }
+    let id = segment(id, "runner id")?;
+    call(
+        options,
+        reqwest::Method::PATCH,
+        &format!("/api/runners/{id}"),
+        Some(json!({"name": name})),
+    )
+    .await
+}
+
+async fn batch_pause(options: &Options, id: &str, paused: bool) -> Result<Value, CliError> {
+    let id = segment(id, "runner id")?;
+    call(
+        options,
+        reqwest::Method::PUT,
+        &format!("/api/runners/{id}/batch-pause"),
+        Some(json!({"paused": paused})),
     )
     .await
 }
@@ -629,6 +686,22 @@ needs --yes without one."#,
         related_topics: &["runner", "exit-codes"],
     },
     CommandDoc {
+        path: "runner update",
+        summary: "Rename a runner.",
+        description: r#"Calls PATCH /api/runners/<id> with the new name and prints the runner.
+Only the owner of the runner can rename it; a missing or invisible runner exits 6 and a name
+outside 1 to 120 characters exits 8. Renaming changes no project binding and no token."#,
+        options: &["--name <NAME>", "--json"],
+        examples: &[
+            "intentra runner update <runner-id> --name build-02",
+            "intentra runner update <runner-id> --name build-02 --json",
+        ],
+        output: "stdout: the renamed runner object",
+        plain: "id",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 8],
+        related_topics: &["runner", "exit-codes"],
+    },
+    CommandDoc {
         path: "runner update-policy",
         summary: "Set the version pin and the auto-update flag.",
         description: r#"Calls PUT /api/runners/<id>/update-policy with the version pin and the
@@ -649,6 +722,23 @@ runner and the runner must not be revoked."#,
         plain: "id",
         exit_codes: &[0, 1, 2, 3, 4, 6, 7, 8],
         related_topics: &["runner", "daemon"],
+    },
+    CommandDoc {
+        path: "runner batch-pause",
+        summary: "Pause or resume new batch offers on a runner.",
+        description: r#"Calls PUT /api/runners/<id>/batch-pause with {paused}. With --paused
+true the runner takes no new batch jobs and keeps the interactive ones; with --paused false it
+takes them again. The command is idempotent and only the owner can change it. Prints the runner
+with batchPausedAt set or cleared."#,
+        options: &["--paused <true|false>", "--json"],
+        examples: &[
+            "intentra runner batch-pause <runner-id> --paused true",
+            "intentra runner batch-pause <runner-id> --paused false --json",
+        ],
+        output: "stdout: the runner object with batchPausedAt",
+        plain: "id",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 8],
+        related_topics: &["runner", "queue"],
     },
     CommandDoc {
         path: "runner delete",
@@ -814,6 +904,23 @@ edges, updatedAt and whether the graph is degraded to postgres."#,
         plain: "updatedAt",
         exit_codes: &[0, 1, 2, 3, 4, 6],
         related_topics: &["read-models"],
+    },
+    CommandDoc {
+        path: "memory bundle",
+        summary: "Print the memory bundle of the active project.",
+        description: r#"Calls GET /api/projects/<key>/memory/bundle for the project selected by
+--project or by the active project and prints the freshness claims and the recent decisions. The
+bundle is read-only; it creates no claim and changes no graph state. JSON prints the MemoryBundle
+unchanged."#,
+        options: &["--project <KEY>", "--json", "--verbose", "--no-color"],
+        examples: &[
+            "intentra memory bundle",
+            "intentra memory bundle --project demo --json",
+        ],
+        output: "stdout: the freshness claims and the recent decisions",
+        plain: "claims",
+        exit_codes: &[0, 1, 2, 3, 4, 6],
+        related_topics: &["read-models", "project"],
     },
     CommandDoc {
         path: "memory health",

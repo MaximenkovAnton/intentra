@@ -425,7 +425,14 @@ statement from stdin. `intentra intent overview <id>` prints the screen the web 
 
 Open questions arrive as escalations: `intentra intent show <id>` lists them with option ids,
 `intentra intent answer <id>` takes `--escalation <id>` with `--option <id>` or `--text
-<answer>`, and `intentra intent messages <id>` prints the conversation.
+<answer>`, `intentra intent answers <id> --file <body>` answers a whole batch, and `intentra
+intent messages <id>` prints the conversation.
+
+`intentra intent start|pause|continue|drop <id>` moves the work through its lifecycle,
+`intentra intent update <id> --priority <priority>` changes the priority, and `intentra intent
+resume-stage <id>` runs a blocked stage again. `intentra intent runner-groups show|set` reads and
+replaces the runner-group partition, and `intentra intent memory <id>` prints the memory bundle
+of the intent.
 
 `intentra intent watch <id>` streams `GET /api/events` as NDJSON, and `intentra intent wait
 <id>` polls until a status, stage or terminal state appears or `--timeout` expires. `accept`,
@@ -453,9 +460,10 @@ path. The runner token lives in `~/.intentra/token` with mode 0600. Releases are
 every runner the user can see. `intentra runner show <id>` prints one runner with its current
 job and heartbeat. `intentra runner registration-token` issues a one-time token for a new
 machine, `intentra runner rotate-token <id>` replaces the token of a registered runner,
-`intentra runner update-policy <id>` sets the version pin and auto-update, and `intentra
-runner delete <id>` revokes a stale one. Token and destructive commands confirm on a TTY and
-need `--yes` without one."#,
+`intentra runner update <id> --name <name>` renames it, `intentra runner update-policy <id>` sets
+the version pin and auto-update, `intentra runner batch-pause <id> --paused <true|false>` stops or
+resumes its new batch offers, and `intentra runner delete <id>` revokes a stale one. Token and
+destructive commands confirm on a TTY and need `--yes` without one."#,
     },
     Topic {
         id: "read-models",
@@ -476,8 +484,9 @@ server, the active workspace, the active project and the workspace memberships.
 
 `GET /api/notifications` and its `unread-count`, `read` and `read-all` routes back `intentra
 notifications list|unread-count|read|read-all`. The memory reads `GET
-/api/projects/<key>/memory/search`, `/graph` and `GET /api/memory/health` back `intentra memory
-search|graph|health`.
+/api/projects/<key>/memory/search`, `/graph`, `/bundle` and `GET /api/memory/health` back
+`intentra memory search|graph|bundle|health`; `GET /api/intents/<id>/memory` backs `intentra
+intent memory`.
 
 The CLI renders a read model as one JSON object, a table on a TTY, or one value per line with
 `--output plain`. A read model never writes state."#,
@@ -685,8 +694,8 @@ as JSON.
 
 `intentra intent accept` exits `7` while a blocking finding is open, so read
 `intentra intent findings <id>` first. `intentra intent cancel <id>` stops the work,
-`intentra intent retry <id>` resumes a failed stage, and `intentra intent resume <id>`
-continues a paused intent."#;
+`intentra intent retry <id>` retries a failed stage, `intentra intent resume-stage <id>` runs a
+blocked stage again, and `intentra intent continue <id>` continues a paused intent."#;
 
 pub fn commands() -> impl Iterator<Item = &'static CommandDoc> {
     COMMANDS
