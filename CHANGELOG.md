@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
 ### Added
 
 - Intent scope: an intent belongs to one workspace and spans zero or more of its projects through
@@ -88,6 +90,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pages, the 18 AA items run against the delivered tree, the PWA proof runs on the built image and
   the 120 ms skeleton gate closes the state-matrix gap. Decisions:
   [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- CLI client v3: `workspace` covers list, create, show, update, use and accept, `queue`, `work` and
+  `workflow` are active, `notifications` covers list, unread-count, read, read-all and active,
+  `intent` gains `pause`, `continue`, `answers`, `runner-groups`, `wait` and `watch`, `runner` gains
+  `batch-pause` and `update-policy`, and `memory bundle` prints the project freshness claims and
+  recent decisions. A coverage test maps every session-authenticated OpenAPI operation to a shipped
+  command path or the named exclusion list and fails when either list drifts; `intentra agent-guide`
+  prints the walkthrough for an agent; the public `/cli` page renders the committed
+  `apps/web/src/generated/cli-catalogue.json`, which `scripts/cli-catalogue.sh` writes from the real
+  binary. Both binaries run the CLI on a thread with an 8 MB stack, so `help`, the completions, the
+  man pages and the REPL no longer overflow the one-megabyte main thread on Windows. Decisions:
+  [2026-12-03-cli-client.md](docs/adr/2026-12-03-cli-client.md).
+- Invitation revocation: the owner revokes a pending invitation through
+  `DELETE /api/workspaces/{key}/invitations/{id}`. The row gains `revoked_at` and `revoked_by`, the
+  invitation list reports `status: "revoked"` with `revokedAt`, a repeat revoke answers `204` and
+  writes no second audit entry, an accepted invitation answers `409` and keeps the membership, and a
+  revoked token answers `404` on accept like an unknown one. The web settings page offers Revoke on
+  pending rows and the CLI adds `workspace invitations revoke`. Decisions:
+  [2026-12-13-invitation-revocation.md](docs/adr/2026-12-13-invitation-revocation.md).
+- Intent pause, continue and retry: `pausedAt` on the intent stops `nextQueuedJob` from offering
+  its queued jobs and `claimJob` re-checks it, while the running job finishes; Continue clears the
+  pause and offers the waiting job again; Retry restarts the latest failed stage of the same kind
+  under the intent row lock with a fresh round budget and never restarts a `blocked` stage, which a
+  resume reopens instead. The intent header shows the «На паузе» badge with Pause, Continue and
+  «Повторить стадию» next to Cancel. Migration `0014` adds the nullable column, the API records
+  `intent.pause` and `intent.resume` audits, and the contract and OpenAPI carry `pausedAt`.
 
 ### Changed
 
@@ -115,6 +142,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   previous image first, then `rollback/0019_queue_lane_down.sql`. Above 500,000 jobs run
   `apps/api/drizzle/pre/0019_queue_lane_precreate.sql` first; it removes the CHECK validation
   scan, not the backfill scan. `docs/operations/deploy.md` states the window and the trigger.
+- The CLI command groups are singular (`intent`, `project`, `runner`), and the plural aliases are
+  removed, so a script that calls `intentra intents` must call `intentra intent`.
+- The workspace version is now `0.8.0`; `intentra --version`, `intentra-runner --version` and the
+  `hello` message report it.
+
+### Fixed
+
+- The verify job status is now the verdict of the verify: a report with a failing gate, a
+  contradicted claim or a failed DoD row closes the job `failed`, keeps the report in
+  `jobs.result` and sends the task back to build on the same branch, so a failed verify no longer
+  shows as a green job. Decisions:
+  [2026-12-08-verify-job-status.md](docs/adr/2026-12-08-verify-job-status.md).
+- A retried build pass numbers its attempt above every attempt already journaled for the intent, so
+  the unique index on `(intent, task, stage kind, attempt)` accepts the retry instead of answering
+  `500`.
+- The verify rework budget counts the verify rounds of the task inside the current build stage, not
+  the journal attempt, so a human retry starts a fresh stage and a verify from an earlier pass does
+  not count.
 
 ## [0.7.0] - 2026-12-07
 
@@ -306,7 +351,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace version is now `0.2.0`; `intentra-runner --version` and the `hello` message report it.
 
-[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.5.0...v0.6.0
