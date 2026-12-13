@@ -1,4 +1,4 @@
-import type { FindingClass, IntentCard, Plan, PlanTask } from '@intentra/contracts';
+import type { FindingClass, IntentCard, Plan, PlanTask, ProjectSources } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
 import {
   DELIVERY_DOCUMENTS_POLICY,
@@ -131,6 +131,19 @@ export interface ResearchPromptOptions {
 export interface ReproducePromptOptions {
   readonly findings?: readonly FindingView[];
   readonly reworkReason?: string;
+  readonly agentSection?: string;
+}
+
+export interface StudyClaimRef {
+  readonly key: string;
+  readonly path: string;
+}
+
+export interface StudyPromptOptions {
+  readonly project: { readonly key: string; readonly name: string };
+  readonly repository: string;
+  readonly sources: ProjectSources;
+  readonly existingClaims: readonly StudyClaimRef[];
   readonly agentSection?: string;
 }
 
@@ -514,6 +527,41 @@ export function verifyPrompt(
     'Return one entry per DoD row keyed by dodRowId; status is pass, fail or skipped.',
     'A skipped row leaves the stored status unchanged; do not echo testRef, output or file contents.',
   );
+  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
+}
+
+const studySourceLines = (sources: ProjectSources): string => {
+  switch (sources.mode) {
+    case 'whole':
+      return 'the whole repository';
+    case 'paths':
+      return sources.paths.map((path) => `- ${path}`).join('\n');
+    case 'empty':
+      return '(empty: no file is in the source set)';
+  }
+};
+
+export function studyPrompt(options: StudyPromptOptions): string {
+  const claims =
+    options.existingClaims.length === 0
+      ? '(none)'
+      : options.existingClaims.map((claim) => `- ${claim.key}: ${claim.path}`).join('\n');
+  const lines = [
+    `You are the study agent for Intentra. Read the repository of ${options.project.name} (${options.project.key}) and record what it is and how it works as source-linked claims in project memory.`,
+    '',
+    `## Project\n${options.project.name} (${options.project.key})`,
+    `## Repository\n${options.repository}`,
+    `## Source set\n${studySourceLines(options.sources)}`,
+    `## Existing claims\n${claims}`,
+    '',
+    '## What to read',
+    'Read the repository structure, the README, AGENTS.md, the documentation directory and the key source files.',
+    '',
+    '## What to write',
+    'Write claims with a stable key, a statement, a probe, an expected value and a codeRef path inside the source set. Verify each claim with `claim_verify` before you return it. Change no file.',
+    '',
+    'Return {summary, claims, missingPaths, reason?} through `submit_study` or a `study` field in the final result file.',
+  ];
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
 

@@ -1,7 +1,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { IntentCardSchema, JobPayloadSchema } from '@intentra/contracts';
 import { authCookie, createHarness, hasDatabase, resetDatabase, seedSession, seedUser, type Harness } from './harness.js';
-import { auditLog, projectMembers, projects } from '../src/db/schema.js';
+import {
+  artifacts,
+  auditLog,
+  escalations,
+  intents,
+  jobs,
+  projectMembers,
+  projects,
+  stages,
+} from '../src/db/schema.js';
+import { INTENT_CARD } from './fixtures.js';
+import { submitIntentCard, type IntentDeps } from '../src/intents/service.js';
 import { encodeCursor } from '../src/pagination.js';
 
 describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
@@ -21,6 +33,148 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     const user = await seedUser(harness.db, { isAdmin });
     return { user, cookie: authCookie(await seedSession(harness.db, user.id)) };
   };
+
+  const intentDeps = (): IntentDeps => ({
+    db: harness.db,
+    events: harness.events,
+    memory: harness.memory,
+    now: harness.now,
+  });
+
+  const createProject = async (
+    cookie: Record<string, string>,
+    payload: Record<string, unknown>,
+  ): Promise<{ id: string }> => {
+    const response = await harness.app.inject({ method: 'POST', url: '/api/projects', headers: cookie, payload });
+    expect(response.statusCode).toBe(201);
+    return response.json<{ id: string }>();
+  };
+
+  const studyOf = async (projectId: string) => {
+    const rows = await harness.db
+      .select()
+      .from(intents)
+      .where(and(eq(intents.projectId, projectId), eq(intents.workflowId, 'study')));
+    expect(rows).toHaveLength(1);
+    const study = rows[0];
+    if (!study) throw new Error('study intent missing');
+    return study;
+  };
+
+  it('creates one study intent without intake and keeps intake on a hand-made research intent', async () => {
+    const { user, cookie } = await sessionFor();
+    const seen: string[] = [];
+    const unsubscribe = harness.events.subscribe((event) => seen.push(event.type));
+    const project = await createProject(cookie, {
+      key: 'intentra',
+      name: 'Intentra',
+      repoUrl: 'https://example.com/intentra.git',
+    });
+    unsubscribe();
+
+    const study = await studyOf(project.id);
+    expect(study.status).toBe('clarifying');
+    expect(study.createdBy).toBe(user.id);
+    expect(study.title).toContain('Intentra');
+    expect(study.statement).toContain('Intentra');
+
+    const studyStages = await harness.db.select().from(stages).where(eq(stages.intentId, study.id));
+    expect(studyStages.map((row) => row.kind)).toEqual(['research']);
+    expect(studyStages[0]?.status).toBe('pending');
+
+    const studyJobs = await harness.db.select().from(jobs).where(eq(jobs.intentId, study.id));
+    expect(studyJobs).toHaveLength(1);
+    const job = studyJobs[0];
+    if (!job) throw new Error('study job missing');
+    const payload = JobPayloadSchema.parse(job.payload);
+    expect(payload.kind).toBe('research');
+    expect(payload.isolation).toBe('shared');
+    expect(payload.dependsOn).toEqual([]);
+    expect(payload.gateCriteria).toEqual([]);
+    expect(payload.limits.timeoutSeconds).toBe(3600);
+    expect(payload.prompt).toContain('Intentra');
+    expect(payload.prompt).toContain('https://example.com/intentra.git');
+    expect(payload.prompt).toContain('submit_study');
+    expect(seen).toEqual(expect.arrayContaining(['intent.updated', 'stage.updated', 'job.updated']));
+
+    const studyEscalations = await harness.db
+      .select()
+      .from(escalations)
+      .where(eq(escalations.intentId, study.id));
+    expect(studyEscalations).toEqual([]);
+    const [audit] = await harness.db.select().from(auditLog).where(eq(auditLog.action, 'study.create'));
+    expect(audit).toMatchObject({ actorId: user.id, target: 'intentra' });
+    expect(audit?.meta).toMatchObject({ intentId: study.id });
+
+    const handMade = await harness.app.inject({
+      method: 'POST',
+      url: '/api/projects/intentra/intents',
+      headers: cookie,
+      payload: { title: 'Hand-made research', statement: 'A research intent a person creates' },
+    });
+    expect(handMade.statusCode).toBe(201);
+    const handMadeId = handMade.json<{ id: string }>().id;
+    const [handMadeRow] = await harness.db.select().from(intents).where(eq(intents.id, handMadeId));
+    if (!handMadeRow) throw new Error('hand-made intent missing');
+    await submitIntentCard(intentDeps(), { kind: 'user', id: user.id }, handMadeRow, {
+      ...INTENT_CARD,
+      kind: 'research',
+    });
+    const started = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${handMadeId}/start`,
+      headers: cookie,
+    });
+    expect(started.statusCode).toBe(200);
+    const handMadeStages = await harness.db.select().from(stages).where(eq(stages.intentId, handMadeId));
+    expect(handMadeStages.map((row) => row.kind)).toEqual(['intake']);
+  });
+
+  it('prefills the study card with kind research and no open questions', async () => {
+    const { cookie } = await sessionFor();
+    const project = await createProject(cookie, {
+      key: 'intentra',
+      name: 'Intentra',
+      repoUrl: 'https://example.com/intentra.git',
+    });
+    const study = await studyOf(project.id);
+    const [artifact] = await harness.db
+      .select()
+      .from(artifacts)
+      .where(and(eq(artifacts.intentId, study.id), eq(artifacts.kind, 'intent_card')));
+    expect(artifact).toBeDefined();
+    const card = IntentCardSchema.parse(artifact?.meta);
+    expect(card.kind).toBe('research');
+    expect(card.openQuestions).toEqual([]);
+    expect(card.purpose.length).toBeGreaterThan(0);
+    expect(card.expectedOutcome.length).toBeGreaterThan(0);
+    expect(card.alternatives.length).toBeGreaterThan(0);
+    expect(card.objective).toContain('Intentra');
+    expect(card.objective).toContain('https://example.com/intentra.git');
+    const studyStages = await harness.db.select().from(stages).where(eq(stages.intentId, study.id));
+    expect(studyStages.map((row) => row.kind)).toEqual(['research']);
+  });
+
+  it('fails the study stage without a job when the project has no repository', async () => {
+    const { cookie } = await sessionFor();
+    const project = await createProject(cookie, { key: 'plain', name: 'Plain' });
+    const study = await studyOf(project.id);
+    const [stage] = await harness.db.select().from(stages).where(eq(stages.intentId, study.id));
+    expect(stage).toMatchObject({
+      kind: 'research',
+      status: 'failed',
+      error: 'the project has no repository',
+    });
+    const studyJobs = await harness.db.select().from(jobs).where(eq(jobs.intentId, study.id));
+    expect(studyJobs).toEqual([]);
+    const [artifact] = await harness.db
+      .select()
+      .from(artifacts)
+      .where(and(eq(artifacts.intentId, study.id), eq(artifacts.kind, 'intent_card')));
+    const card = IntentCardSchema.parse(artifact?.meta);
+    expect(card.objective).toContain('Plain');
+    expect(card.objective).not.toContain('http');
+  });
 
   it('creates a project, makes the creator owner and audits it', async () => {
     const { user, cookie } = await sessionFor();
