@@ -45,6 +45,44 @@ export interface AcceptInvitationResult {
   readonly created: boolean;
 }
 
+export interface RevokeInvitationResult {
+  readonly invitation: typeof workspaceInvitations.$inferSelect;
+  readonly revoked: boolean;
+}
+
+export async function revokeInvitation(
+  db: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly invitationId: string;
+    readonly actorId: string;
+    readonly now: Date;
+  },
+): Promise<RevokeInvitationResult> {
+  return db.transaction(async (tx) => {
+    const [invitation] = await tx
+      .select()
+      .from(workspaceInvitations)
+      .where(
+        and(
+          eq(workspaceInvitations.id, input.invitationId),
+          eq(workspaceInvitations.workspaceId, input.workspaceId),
+        ),
+      )
+      .for('update');
+    if (!invitation) throw new HttpError('NOT_FOUND', 'Invitation not found');
+    if (invitation.acceptedAt !== null) throw new HttpError('CONFLICT', 'Invitation already accepted');
+    if (invitation.revokedAt !== null) return { invitation, revoked: false };
+    const [revoked] = await tx
+      .update(workspaceInvitations)
+      .set({ revokedAt: input.now, revokedBy: input.actorId })
+      .where(eq(workspaceInvitations.id, invitation.id))
+      .returning();
+    if (!revoked) throw new HttpError('INTERNAL', 'Invitation revoke returned no row');
+    return { invitation: revoked, revoked: true };
+  });
+}
+
 const readWorkspaceRef = async (
   executor: QueryExecutor,
   workspaceId: string,
@@ -108,6 +146,7 @@ export async function acceptInvitation(
       };
     }
 
+    if (invitation.revokedAt !== null) throw new HttpError('NOT_FOUND', 'Invitation not found');
     if (invitation.email !== null && invitation.email !== input.email) {
       throw new HttpError('FORBIDDEN', 'Forbidden');
     }

@@ -186,6 +186,7 @@ const ProjectParams = z.object({ key: ProjectKeySchema });
 const WorkspaceParams = z.object({ key: WorkspaceKeySchema });
 const RunnerParams = z.object({ id: IdSchema });
 const WorkspaceMemberParams = z.object({ key: WorkspaceKeySchema, userId: IdSchema });
+const WorkspaceInvitationParams = z.object({ key: WorkspaceKeySchema, id: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
 const NotificationParams = z.object({ id: IdSchema });
 const AgentParams = z.object({ id: IdSchema });
@@ -663,6 +664,20 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
   registry.registerPath({
+    method: 'delete',
+    path: '/api/workspaces/{key}/invitations/{id}',
+    tags: ['workspaces'],
+    summary: 'Revoke a pending invitation; the owner only',
+    security: sessionAuth,
+    request: { params: WorkspaceInvitationParams },
+    responses: {
+      204: { description: 'Invitation revoked' },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Invitation not found'),
+      409: errorResponse('Invitation already accepted'),
+    },
+  });
+  registry.registerPath({
     method: 'post',
     path: '/api/invitations/accept',
     tags: ['workspaces'],
@@ -674,7 +689,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       400: errorResponse('Validation failed'),
       401: errorResponse('Authentication required'),
       403: errorResponse('The invitation is bound to another email'),
-      404: errorResponse('Invitation not found, expired or already accepted'),
+      404: errorResponse('Invitation not found, expired, revoked or already accepted'),
       409: errorResponse('Already a workspace member'),
     },
   });

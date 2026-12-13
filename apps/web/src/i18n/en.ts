@@ -1393,10 +1393,12 @@ export const en: typeof ru = {
         expiresAt: "Valid until",
         empty: "There are no invitations yet.",
         linkOnly: "Link",
+        revoke: "Revoke",
         statuses: {
           pending: "Pending",
           accepted: "Accepted",
           expired: "Expired",
+          revoked: "Revoked",
         },
       },
       projects: {

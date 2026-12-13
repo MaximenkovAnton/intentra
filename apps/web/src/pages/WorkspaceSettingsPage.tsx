@@ -5,6 +5,7 @@ import { useApiErrorMessage } from "../api/errorMessages"
 import {
   useProjects,
   useRemoveWorkspaceMember,
+  useRevokeInvitation,
   useUpdateWorkspace,
   useUpdateWorkspaceMember,
   useWorkspace,
@@ -33,7 +34,7 @@ const WORKSPACE_KEY_PATTERN = /^[a-z][a-z0-9-]{1,31}$/
 
 const roleTone = (role: ProjectRole): Tone => (role === "owner" ? "info" : "neutral")
 
-const invitationTone = (status: "pending" | "accepted" | "expired"): Tone => {
+const invitationTone = (status: "pending" | "accepted" | "expired" | "revoked"): Tone => {
   if (status === "accepted") return "success"
   if (status === "pending") return "info"
   return "neutral"
@@ -56,6 +57,7 @@ export const WorkspaceSettingsPage = () => {
   const updateWorkspace = useUpdateWorkspace()
   const updateMember = useUpdateWorkspaceMember()
   const removeMember = useRemoveWorkspaceMember()
+  const revokeInvitation = useRevokeInvitation()
   const apiErrorMessage = useApiErrorMessage()
   const [inviteOpen, setInviteOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | undefined>(undefined)
@@ -335,6 +337,7 @@ export const WorkspaceSettingsPage = () => {
                       { key: "role", label: t("workspace.settings.invitations.role") },
                       { key: "status", label: t("workspace.settings.invitations.status") },
                       { key: "expiresAt", label: t("workspace.settings.invitations.expiresAt") },
+                      { key: "actions", label: t("workspace.settings.invitations.revoke") },
                     ]}
                     rows={invitations.data.items.map((invitation) => ({
                       id: invitation.id,
@@ -351,10 +354,28 @@ export const WorkspaceSettingsPage = () => {
                         </Badge>
                       ),
                       expiresAt: formatDateTime(invitation.expiresAt, locale),
+                      actions:
+                        invitation.status === "pending" ? (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => {
+                              revokeInvitation.mutate({
+                                key: workspaceKey,
+                                invitationId: invitation.id,
+                              })
+                            }}
+                          >
+                            {t("workspace.settings.invitations.revoke")}
+                          </Button>
+                        ) : null,
                     }))}
                     getRowKey={(row) => String(row.id)}
                   />
                 )
+              ) : null}
+              {revokeInvitation.isError ? (
+                <Banner severity="actionError">{apiErrorMessage(revokeInvitation.error)}</Banner>
               ) : null}
               {inviteOpen ? (
                 <InviteMemberSheet

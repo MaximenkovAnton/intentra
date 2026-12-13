@@ -59,7 +59,7 @@ export const UpdateWorkspaceInputSchema = z
   .refine((value) => Object.keys(value).length > 0, 'at least one field is required');
 export type UpdateWorkspaceInput = z.infer<typeof UpdateWorkspaceInputSchema>;
 
-export const InvitationStatusSchema = z.enum(['pending', 'accepted', 'expired']);
+export const InvitationStatusSchema = z.enum(['pending', 'accepted', 'expired', 'revoked']);
 export type InvitationStatus = z.infer<typeof InvitationStatusSchema>;
 
 export const InvitationSchema = z.object({
@@ -70,6 +70,7 @@ export const InvitationSchema = z.object({
   createdAt: IsoDateSchema,
   expiresAt: IsoDateSchema,
   acceptedAt: IsoDateSchema.nullable(),
+  revokedAt: IsoDateSchema.nullable(),
 });
 export type Invitation = z.infer<typeof InvitationSchema>;
 

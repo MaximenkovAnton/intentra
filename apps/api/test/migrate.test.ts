@@ -2528,3 +2528,130 @@ describe.skipIf(!hasDatabase)('queue lane migration', () => {
     }
   });
 });
+
+const invitationRevocationTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0020_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0020_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const invitationRevocationUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${invitationRevocationTag()}.sql`), 'utf8');
+
+const invitationRevocationDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0020_invitation_revocation_down.sql'), 'utf8');
+
+const invitationRevocationJournalEntry = (): JournalEntry => {
+  const entry = journalEntries().find((candidate) => candidate.tag === '0020_invitation_revocation');
+  if (entry === undefined) throw new Error('the journal has no 0020_invitation_revocation entry');
+  return entry;
+};
+
+const applyInvitationRevocation = async (
+  db: Parameters<typeof runMigrations>[0],
+  pool: MigrationPool,
+): Promise<void> => {
+  await pool.query('delete from drizzle.__drizzle_migrations where created_at >= $1', [
+    invitationRevocationJournalEntry().when,
+  ]);
+  await runMigrations(db);
+};
+
+const reachPre0020 = async (pool: MigrationPool): Promise<void> => {
+  if (!(await columnExists(pool, 'workspace_invitations', 'revoked_at'))) return;
+  for (const statement of downStatements(invitationRevocationDownSql())) await pool.query(statement);
+};
+
+const seedPendingInvitation = async (
+  pool: MigrationPool,
+  label: string,
+): Promise<{ readonly invitationId: string; readonly ownerId: string }> => {
+  const owner = await seedMigrationUser(pool, label);
+  const workspaceId = await defaultWorkspaceId(pool);
+  const invitationId = await firstId(
+    pool,
+    `insert into workspace_invitations (workspace_id, role, token_hash, invited_by, expires_at)
+     values ($1, 'editor', $2, $3, now() + interval '7 days') returning id`,
+    [workspaceId, createHash('sha256').update(randomUUID()).digest('hex'), owner.id],
+  );
+  return { invitationId, ownerId: owner.id };
+};
+
+describe.skipIf(!hasDatabase)('invitation revocation migration', () => {
+  it('applies 0020 invitation revocation', async () => {
+    const upSql = invitationRevocationUpSql();
+    const up = upStatements(upSql);
+    const entry = invitationRevocationJournalEntry();
+
+    expect(invitationRevocationTag()).toBe('0020_invitation_revocation');
+    expect(up[0]).toBe("SET lock_timeout = '10s';");
+    expect(upSql).toContain(
+      'ALTER TABLE "workspace_invitations" ADD COLUMN IF NOT EXISTS "revoked_at" timestamp with time zone',
+    );
+    expect(upSql).toContain(
+      'ALTER TABLE "workspace_invitations" ADD COLUMN IF NOT EXISTS "revoked_by" uuid',
+    );
+    expect(upSql).toContain('CONSTRAINT "workspace_invitations_revoked_by_users_id_fk"');
+    expect(upSql).toContain('ON DELETE set null');
+    expect(entry.idx).toBe(20);
+    const entries = journalEntries();
+    const previous = entries[entries.findIndex((candidate) => candidate.idx === entry.idx) - 1];
+    expect(previous).toBeDefined();
+    expect(entry.when).toBeGreaterThan(previous?.when ?? 0);
+    expect(entry.when).toBeLessThanOrEqual(Date.now());
+    expect(existsSync(join(drizzleDir, 'meta', '0020_snapshot.json'))).toBe(true);
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await reachPre0020(pool);
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_at')).toBe(false);
+      const { invitationId, ownerId } = await seedPendingInvitation(pool, 'revoke-owner');
+
+      await applyInvitationRevocation(db, pool);
+
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_at')).toBe(true);
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_by')).toBe(true);
+      const revoked = await pool.query<{ revoked_at: Date | null; revoked_by: string | null }>(
+        `update workspace_invitations set revoked_at = now(), revoked_by = $2
+          where id = $1 returning revoked_at, revoked_by`,
+        [invitationId, ownerId],
+      );
+      expect(revoked.rows[0]?.revoked_at).toBeInstanceOf(Date);
+      expect(revoked.rows[0]?.revoked_by).toBe(ownerId);
+
+      for (const statement of up) await pool.query(statement);
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_at')).toBe(true);
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_by')).toBe(true);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('rehearses the 0020 rollback', async () => {
+    const downSql = invitationRevocationDownSql();
+    const down = downStatements(downSql);
+    expect(down[0]).toBe("SET lock_timeout = '10s';");
+    expect(downSql).toContain('DROP COLUMN IF EXISTS "revoked_by"');
+    expect(downSql).toContain('DROP COLUMN IF EXISTS "revoked_at"');
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await reachPre0020(pool);
+      await seedPendingInvitation(pool, 'revoke-rollback-owner');
+      await applyInvitationRevocation(db, pool);
+
+      for (const statement of down) await pool.query(statement);
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_at')).toBe(false);
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_by')).toBe(false);
+
+      await applyInvitationRevocation(db, pool);
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_at')).toBe(true);
+      expect(await columnExists(pool, 'workspace_invitations', 'revoked_by')).toBe(true);
+    } finally {
+      await pool.end();
+    }
+  });
+});

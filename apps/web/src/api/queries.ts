@@ -252,6 +252,23 @@ export const useInviteMember = () => {
   })
 }
 
+export const useRevokeInvitation = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ key, invitationId }: { key: string; invitationId: string }) =>
+      expectNoContent(
+        api.DELETE("/api/workspaces/{key}/invitations/{id}", {
+          params: { path: { key, id: invitationId } },
+        }),
+      ),
+    onSuccess: (_revoked, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.workspaceInvitations(variables.key),
+      })
+    },
+  })
+}
+
 export const useUpdateWorkspaceMember = () => {
   const queryClient = useQueryClient()
   return useMutation({

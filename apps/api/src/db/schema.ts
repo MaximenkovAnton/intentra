@@ -500,6 +500,8 @@ export const workspaceInvitations = pgTable(
     expiresAt: at('expires_at').notNull(),
     acceptedAt: at('accepted_at'),
     acceptedBy: uuid('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+    revokedAt: at('revoked_at'),
+    revokedBy: uuid('revoked_by').references(() => users.id, { onDelete: 'set null' }),
   },
   (table) => [
     uniqueIndex('workspace_invitations_token_hash_uq').on(table.tokenHash),

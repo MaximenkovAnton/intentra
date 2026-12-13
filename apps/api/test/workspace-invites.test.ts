@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { pino, type Logger } from 'pino';
 import type { ProjectRole } from '@intentra/contracts';
@@ -39,10 +40,11 @@ interface InvitationBody {
   readonly id: string;
   readonly email: string | null;
   readonly role: ProjectRole;
-  readonly status: 'pending' | 'accepted' | 'expired';
+  readonly status: 'pending' | 'accepted' | 'expired' | 'revoked';
   readonly createdAt: string;
   readonly expiresAt: string;
   readonly acceptedAt: string | null;
+  readonly revokedAt: string | null;
 }
 
 interface InvitationResultBody {
@@ -106,6 +108,17 @@ const createInvitation = (
     url: '/api/workspaces/demo-ws/invitations',
     headers,
     payload,
+  });
+
+const revoke = (
+  harness: Harness,
+  headers: { cookie: string; origin: string },
+  id: string,
+) =>
+  harness.app.inject({
+    method: 'DELETE',
+    url: `/api/workspaces/demo-ws/invitations/${id}`,
+    headers,
   });
 
 describe.skipIf(!hasDatabase)('workspace invitations', () => {
@@ -405,6 +418,135 @@ describe.skipIf(!hasDatabase)('workspace invitations', () => {
         .from(workspaceInvitations)
         .where(eq(workspaceInvitations.id, invited.invitation.id));
       expect(afterRemoval?.acceptedBy).toBe(ada.id);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('revokes a pending invitation and refuses an accepted one', async () => {
+    const harness = await createHarness({}, { now: () => CLOCK });
+    try {
+      await resetDatabase(harness.db);
+      const owner = await seedUser(harness.db, { email: 'owner@example.com', name: 'Owner' });
+      const viewer = await seedUser(harness.db, { email: 'viewer@example.com', name: 'Viewer' });
+      const ada = await seedUser(harness.db, { email: 'ada@example.com', name: 'Ada' });
+      const workspace = await seedWorkspace(harness.db, 'demo-ws', 'Demo');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
+      await addWorkspaceMember(harness.db, workspace.id, viewer.id, 'viewer');
+      const ownerHeaders = authCookie(await seedSession(harness.db, owner.id));
+      const viewerHeaders = authCookie(await seedSession(harness.db, viewer.id));
+      const adaHeaders = authCookie(await seedSession(harness.db, ada.id));
+
+      const pending = await createInvitation(harness, ownerHeaders, { email: null, role: 'editor' });
+      expect(pending.statusCode).toBe(201);
+      const invitation = pending.json<InvitationResultBody>().invitation;
+
+      const denied = await revoke(harness, viewerHeaders, invitation.id);
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json()).toMatchObject({ code: 'FORBIDDEN' });
+
+      const first = await revoke(harness, ownerHeaders, invitation.id);
+      expect(first.statusCode).toBe(204);
+      const [row] = await harness.db
+        .select()
+        .from(workspaceInvitations)
+        .where(eq(workspaceInvitations.id, invitation.id));
+      expect(row?.revokedAt?.toISOString()).toBe(CLOCK.toISOString());
+      expect(row?.revokedBy).toBe(owner.id);
+
+      const listed = await harness.app.inject({
+        method: 'GET',
+        url: '/api/workspaces/demo-ws/invitations',
+        headers: ownerHeaders,
+      });
+      expect(listed.statusCode).toBe(200);
+      const revokedBody = listed
+        .json<InvitationListBody>()
+        .items.find((item) => item.id === invitation.id);
+      expect(revokedBody?.status).toBe('revoked');
+      expect(revokedBody?.revokedAt).toBe(CLOCK.toISOString());
+
+      const repeated = await revoke(harness, ownerHeaders, invitation.id);
+      expect(repeated.statusCode).toBe(204);
+
+      const revokedAccept = await accept(harness, adaHeaders, pending.json<InvitationResultBody>().token);
+      expect(revokedAccept.statusCode).toBe(404);
+      const unknownAccept = await accept(harness, adaHeaders, 'not-a-real-invitation-token');
+      expect(unknownAccept.statusCode).toBe(404);
+      expect(revokedAccept.json()).toEqual(unknownAccept.json());
+      expect(await membershipsOf(harness, workspace.id, ada.id)).toHaveLength(0);
+
+      const consumed = await createInvitation(harness, ownerHeaders, { email: null, role: 'viewer' });
+      expect(consumed.statusCode).toBe(201);
+      const consumedBody = consumed.json<InvitationResultBody>();
+      expect((await accept(harness, adaHeaders, consumedBody.token)).statusCode).toBe(200);
+      const acceptedRevoke = await revoke(harness, ownerHeaders, consumedBody.invitation.id);
+      expect(acceptedRevoke.statusCode).toBe(409);
+      expect(acceptedRevoke.json()).toMatchObject({ code: 'CONFLICT' });
+
+      const unknownDelete = await revoke(harness, ownerHeaders, randomUUID());
+      expect(unknownDelete.statusCode).toBe(404);
+      expect(unknownDelete.json()).toMatchObject({ code: 'NOT_FOUND' });
+
+      const other = await seedWorkspace(harness.db, 'other-ws', 'Other');
+      await addWorkspaceMember(harness.db, other.id, owner.id, 'owner');
+      const [foreign] = await harness.db
+        .insert(workspaceInvitations)
+        .values({
+          workspaceId: other.id,
+          email: null,
+          role: 'viewer',
+          tokenHash: sha256('foreign-invitation-token'),
+          invitedBy: owner.id,
+          expiresAt: new Date(CLOCK.getTime() + SEVEN_DAYS_MS),
+        })
+        .returning();
+      if (!foreign) throw new Error('foreign invitation insert returned no row');
+      const foreignDelete = await revoke(harness, ownerHeaders, foreign.id);
+      expect(foreignDelete.statusCode).toBe(404);
+      expect(foreignDelete.json()).toMatchObject({ code: 'NOT_FOUND' });
+      const [foreignAfter] = await harness.db
+        .select()
+        .from(workspaceInvitations)
+        .where(eq(workspaceInvitations.id, foreign.id));
+      expect(foreignAfter?.revokedAt).toBeNull();
+
+      const audits = await harness.db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, 'workspace.invite.revoke'));
+      expect(audits).toHaveLength(1);
+      expect(audits[0]?.meta).toEqual({ invitationId: invitation.id });
+      expect(JSON.stringify(audits)).not.toContain(pending.json<InvitationResultBody>().token);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('refuses a revoked email-bound invitation for a different email', async () => {
+    const harness = await createHarness({}, { now: () => CLOCK });
+    try {
+      await resetDatabase(harness.db);
+      const owner = await seedUser(harness.db, { email: 'owner@example.com', name: 'Owner' });
+      const grace = await seedUser(harness.db, { email: 'grace@example.com', name: 'Grace' });
+      const workspace = await seedWorkspace(harness.db, 'demo-ws', 'Demo');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
+      const ownerHeaders = authCookie(await seedSession(harness.db, owner.id));
+      const graceHeaders = authCookie(await seedSession(harness.db, grace.id));
+
+      const pending = await createInvitation(harness, ownerHeaders, {
+        email: 'ada@example.com',
+        role: 'editor',
+      });
+      expect(pending.statusCode).toBe(201);
+      const body = pending.json<InvitationResultBody>();
+      expect((await revoke(harness, ownerHeaders, body.invitation.id)).statusCode).toBe(204);
+
+      const revoked = await accept(harness, graceHeaders, body.token);
+      const unknown = await accept(harness, graceHeaders, 'not-a-real-invitation-token');
+      expect(revoked.statusCode).toBe(404);
+      expect(revoked.json()).toEqual(unknown.json());
+      expect(await membershipsOf(harness, workspace.id, grace.id)).toHaveLength(0);
     } finally {
       await harness.close();
     }
