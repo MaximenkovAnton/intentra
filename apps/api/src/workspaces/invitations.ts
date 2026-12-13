@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { ProjectRole, WorkspaceRef } from '@intentra/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database, QueryExecutor } from '../db/client.js';
@@ -40,60 +40,99 @@ export async function createInvitation(
   return { invitation, token };
 }
 
+export interface AcceptInvitationResult {
+  readonly workspace: WorkspaceRef;
+  readonly created: boolean;
+}
+
+const readWorkspaceRef = async (
+  executor: QueryExecutor,
+  workspaceId: string,
+  role: ProjectRole,
+): Promise<WorkspaceRef> => {
+  const [workspace] = await executor
+    .select()
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  if (!workspace) throw new HttpError('NOT_FOUND', 'Workspace not found');
+  const [counted] = await executor
+    .select({ value: sql<number>`count(*)::int` })
+    .from(projects)
+    .where(and(eq(projects.workspaceId, workspace.id), isNull(projects.archivedAt)));
+  return {
+    key: workspace.key,
+    name: workspace.name,
+    role,
+    projectCount: Number(counted?.value ?? 0),
+  };
+};
+
+const findMemberRole = async (
+  executor: QueryExecutor,
+  workspaceId: string,
+  userId: string,
+): Promise<ProjectRole | null> => {
+  const [member] = await executor
+    .select({ role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .where(
+      and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)),
+    )
+    .limit(1);
+  return member?.role ?? null;
+};
+
 export async function acceptInvitation(
   db: Database,
   input: { readonly token: string; readonly userId: string; readonly email: string; readonly now: Date },
-): Promise<WorkspaceRef> {
+): Promise<AcceptInvitationResult> {
   const tokenHash = sha256(input.token);
   return db.transaction(async (tx) => {
-    const [claimed] = await tx
-      .update(workspaceInvitations)
-      .set({ acceptedAt: input.now, acceptedBy: input.userId })
-      .where(
-        and(
-          eq(workspaceInvitations.tokenHash, tokenHash),
-          isNull(workspaceInvitations.acceptedAt),
-          gt(workspaceInvitations.expiresAt, input.now),
-        ),
-      )
-      .returning();
-    if (!claimed) throw new HttpError('NOT_FOUND', 'Invitation not found');
-    if (claimed.email !== null && claimed.email !== input.email) {
+    const [invitation] = await tx
+      .select()
+      .from(workspaceInvitations)
+      .where(eq(workspaceInvitations.tokenHash, tokenHash))
+      .for('update');
+    if (!invitation) throw new HttpError('NOT_FOUND', 'Invitation not found');
+
+    if (invitation.acceptedAt !== null) {
+      if (invitation.acceptedBy !== input.userId) {
+        throw new HttpError('NOT_FOUND', 'Invitation not found');
+      }
+      const role = await findMemberRole(tx, invitation.workspaceId, input.userId);
+      if (role === null) throw new HttpError('NOT_FOUND', 'Invitation not found');
+      return {
+        workspace: await readWorkspaceRef(tx, invitation.workspaceId, role),
+        created: false,
+      };
+    }
+
+    if (invitation.email !== null && invitation.email !== input.email) {
       throw new HttpError('FORBIDDEN', 'Forbidden');
     }
-    const [existing] = await tx
-      .select({ userId: workspaceMembers.userId })
-      .from(workspaceMembers)
-      .where(
-        and(
-          eq(workspaceMembers.workspaceId, claimed.workspaceId),
-          eq(workspaceMembers.userId, input.userId),
-        ),
-      )
-      .limit(1);
-    if (existing) throw new HttpError('CONFLICT', 'Already a workspace member');
+    if (invitation.expiresAt.getTime() <= input.now.getTime()) {
+      throw new HttpError('NOT_FOUND', 'Invitation not found');
+    }
+    if ((await findMemberRole(tx, invitation.workspaceId, input.userId)) !== null) {
+      throw new HttpError('CONFLICT', 'Already a workspace member');
+    }
+
     const member = await insertWorkspaceMember(tx, {
-      workspaceId: claimed.workspaceId,
+      workspaceId: invitation.workspaceId,
       userId: input.userId,
-      role: claimed.role,
+      role: invitation.role,
       direct: true,
     });
     if (member === null) throw new HttpError('CONFLICT', 'Already a workspace member');
-    const [workspace] = await tx
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.id, claimed.workspaceId))
-      .limit(1);
-    if (!workspace) throw new HttpError('NOT_FOUND', 'Workspace not found');
-    const [counted] = await tx
-      .select({ value: sql<number>`count(*)::int` })
-      .from(projects)
-      .where(and(eq(projects.workspaceId, workspace.id), isNull(projects.archivedAt)));
+    await tx
+      .update(workspaceInvitations)
+      .set({ acceptedAt: input.now, acceptedBy: input.userId })
+      .where(eq(workspaceInvitations.id, invitation.id));
+
     return {
-      key: workspace.key,
-      name: workspace.name,
-      role: claimed.role,
-      projectCount: Number(counted?.value ?? 0),
+      workspace: await readWorkspaceRef(tx, invitation.workspaceId, invitation.role),
+      created: true,
     };
   });
 }

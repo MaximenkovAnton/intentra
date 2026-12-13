@@ -9,6 +9,7 @@ import {
   hasDatabase,
   resetDatabase,
   seedSession,
+  seedProjectInWorkspace,
   seedUser,
   seedWorkspace,
   sha256,
@@ -59,6 +60,7 @@ interface WorkspaceRefBody {
   readonly key: string;
   readonly name: string;
   readonly role: ProjectRole;
+  readonly projectCount: number;
 }
 
 class RecordingEmail implements EmailTransport {
@@ -199,11 +201,9 @@ describe.skipIf(!hasDatabase)('workspace invitations', () => {
     try {
       await resetDatabase(unconfigured.db);
       const owner = await seedUser(unconfigured.db, { email: 'owner@example.com', name: 'Owner' });
-      const viewer = await seedUser(unconfigured.db, { email: 'viewer@example.com', name: 'Viewer' });
       const ada = await seedUser(unconfigured.db, { email: 'ada@example.com', name: 'Ada' });
       const workspace = await seedWorkspace(unconfigured.db, 'demo-ws', 'Demo');
       await addWorkspaceMember(unconfigured.db, workspace.id, owner.id, 'owner');
-      await addWorkspaceMember(unconfigured.db, workspace.id, viewer.id, 'viewer');
       const ownerHeaders = authCookie(await seedSession(unconfigured.db, owner.id));
 
       const link = await createInvitation(unconfigured, ownerHeaders, { email: null, role: 'editor' });
@@ -234,23 +234,6 @@ describe.skipIf(!hasDatabase)('workspace invitations', () => {
       const adaRows = await membershipsOf(unconfigured, workspace.id, ada.id);
       expect(adaRows).toHaveLength(1);
       expect(adaRows[0]?.role).toBe('editor');
-
-      const secondLink = await createInvitation(unconfigured, ownerHeaders, { email: null, role: 'editor' });
-      expect(secondLink.statusCode).toBe(201);
-      const secondLinkBody = secondLink.json<InvitationResultBody>();
-
-      const viewerHeaders = authCookie(await seedSession(unconfigured.db, viewer.id));
-      const conflict = await accept(unconfigured, viewerHeaders, secondLinkBody.token);
-      expect(conflict.statusCode).toBe(409);
-      expect(conflict.json()).toMatchObject({ code: 'CONFLICT' });
-      const viewerRows = await membershipsOf(unconfigured, workspace.id, viewer.id);
-      expect(viewerRows).toHaveLength(1);
-      expect(viewerRows[0]?.role).toBe('viewer');
-      const pending = await unconfigured.db
-        .select()
-        .from(workspaceInvitations)
-        .where(eq(workspaceInvitations.id, secondLinkBody.invitation.id));
-      expect(pending[0]?.acceptedAt).toBeNull();
     } finally {
       await unconfigured.close();
     }
@@ -277,7 +260,98 @@ describe.skipIf(!hasDatabase)('workspace invitations', () => {
     }
   });
 
-  it('accepts a token once and refuses wrong-email, expired and unknown tokens', async () => {
+  it('refuses a fresh link for an existing member and never promotes', async () => {
+    const harness = await createHarness({}, { now: () => CLOCK });
+    try {
+      await resetDatabase(harness.db);
+      const owner = await seedUser(harness.db, { email: 'owner@example.com', name: 'Owner' });
+      const viewer = await seedUser(harness.db, { email: 'viewer@example.com', name: 'Viewer' });
+      const workspace = await seedWorkspace(harness.db, 'demo-ws', 'Demo');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
+      await addWorkspaceMember(harness.db, workspace.id, viewer.id, 'viewer');
+      const ownerHeaders = authCookie(await seedSession(harness.db, owner.id));
+      const viewerHeaders = authCookie(await seedSession(harness.db, viewer.id));
+
+      const link = await createInvitation(harness, ownerHeaders, { email: null, role: 'editor' });
+      expect(link.statusCode).toBe(201);
+      const linkBody = link.json<InvitationResultBody>();
+
+      const conflict = await accept(harness, viewerHeaders, linkBody.token);
+      expect(conflict.statusCode).toBe(409);
+      expect(conflict.json()).toMatchObject({ code: 'CONFLICT' });
+      const viewerRows = await membershipsOf(harness, workspace.id, viewer.id);
+      expect(viewerRows).toHaveLength(1);
+      expect(viewerRows[0]?.role).toBe('viewer');
+      const [pending] = await harness.db
+        .select()
+        .from(workspaceInvitations)
+        .where(eq(workspaceInvitations.id, linkBody.invitation.id));
+      expect(pending?.acceptedAt).toBeNull();
+      expect(pending?.acceptedBy).toBeNull();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it("treats the same member's repeat accept as an idempotent no-op", async () => {
+    const harness = await createHarness({}, { now: () => CLOCK });
+    try {
+      await resetDatabase(harness.db);
+      const owner = await seedUser(harness.db, { email: 'owner@example.com', name: 'Owner' });
+      const ada = await seedUser(harness.db, { email: 'ada@example.com', name: 'Ada' });
+      const workspace = await seedWorkspace(harness.db, 'demo-ws', 'Demo');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
+      const ownerHeaders = authCookie(await seedSession(harness.db, owner.id));
+      const adaHeaders = authCookie(await seedSession(harness.db, ada.id));
+
+      const invitation = await createInvitation(harness, ownerHeaders, {
+        email: 'ada@example.com',
+        role: 'editor',
+      });
+      expect(invitation.statusCode).toBe(201);
+      const invited = invitation.json<InvitationResultBody>();
+
+      const first = await accept(harness, adaHeaders, invited.token);
+      expect(first.statusCode).toBe(200);
+      expect(first.json<WorkspaceRefBody>()).toEqual({
+        key: 'demo-ws',
+        name: 'Demo',
+        role: 'editor',
+        projectCount: 0,
+      });
+
+      const demoted = await harness.app.inject({
+        method: 'PATCH',
+        url: `/api/workspaces/demo-ws/members/${ada.id}`,
+        headers: ownerHeaders,
+        payload: { role: 'viewer' },
+      });
+      expect(demoted.statusCode).toBe(200);
+      await seedProjectInWorkspace(harness.db, workspace.id, owner.id);
+
+      const repeated = await accept(harness, adaHeaders, invited.token);
+      expect(repeated.statusCode).toBe(200);
+      expect(repeated.json<WorkspaceRefBody>()).toEqual({
+        key: 'demo-ws',
+        name: 'Demo',
+        role: 'viewer',
+        projectCount: 1,
+      });
+
+      const adaRows = await membershipsOf(harness, workspace.id, ada.id);
+      expect(adaRows).toHaveLength(1);
+      expect(adaRows[0]?.role).toBe('viewer');
+      const audits = await harness.db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, 'workspace.invite.accept'));
+      expect(audits).toHaveLength(1);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('serialises concurrent accepts and refuses a consumed token for another user or a removed member', async () => {
     const harness = await createHarness({}, { now: () => CLOCK });
     try {
       await resetDatabase(harness.db);
@@ -301,14 +375,53 @@ describe.skipIf(!hasDatabase)('workspace invitations', () => {
         accept(harness, adaHeaders, invited.token),
         accept(harness, adaHeaders, invited.token),
       ]);
-      expect([first.statusCode, second.statusCode].sort((a, b) => a - b)).toEqual([200, 404]);
+      expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
       const adaRows = await membershipsOf(harness, workspace.id, ada.id);
       expect(adaRows).toHaveLength(1);
       expect(adaRows[0]?.role).toBe('editor');
 
-      const repeated = await accept(harness, adaHeaders, invited.token);
-      expect(repeated.statusCode).toBe(404);
-      expect(repeated.json()).toMatchObject({ code: 'NOT_FOUND' });
+      const consumed = await accept(harness, graceHeaders, invited.token);
+      expect(consumed.statusCode).toBe(404);
+      expect(consumed.json()).toMatchObject({ code: 'NOT_FOUND' });
+      expect(await membershipsOf(harness, workspace.id, grace.id)).toHaveLength(0);
+      const [afterStranger] = await harness.db
+        .select()
+        .from(workspaceInvitations)
+        .where(eq(workspaceInvitations.id, invited.invitation.id));
+      expect(afterStranger?.acceptedBy).toBe(ada.id);
+
+      const removed = await harness.app.inject({
+        method: 'DELETE',
+        url: `/api/workspaces/demo-ws/members/${ada.id}`,
+        headers: ownerHeaders,
+      });
+      expect(removed.statusCode).toBe(204);
+      const removedRepeat = await accept(harness, adaHeaders, invited.token);
+      expect(removedRepeat.statusCode).toBe(404);
+      expect(removedRepeat.json()).toMatchObject({ code: 'NOT_FOUND' });
+      expect(await membershipsOf(harness, workspace.id, ada.id)).toHaveLength(0);
+      const [afterRemoval] = await harness.db
+        .select()
+        .from(workspaceInvitations)
+        .where(eq(workspaceInvitations.id, invited.invitation.id));
+      expect(afterRemoval?.acceptedBy).toBe(ada.id);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('refuses wrong-email, expired and unknown tokens', async () => {
+    const harness = await createHarness({}, { now: () => CLOCK });
+    try {
+      await resetDatabase(harness.db);
+      const owner = await seedUser(harness.db, { email: 'owner@example.com', name: 'Owner' });
+      const ada = await seedUser(harness.db, { email: 'ada@example.com', name: 'Ada' });
+      const grace = await seedUser(harness.db, { email: 'grace@example.com', name: 'Grace' });
+      const workspace = await seedWorkspace(harness.db, 'demo-ws', 'Demo');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
+      const ownerHeaders = authCookie(await seedSession(harness.db, owner.id));
+      const adaHeaders = authCookie(await seedSession(harness.db, ada.id));
+      const graceHeaders = authCookie(await seedSession(harness.db, grace.id));
 
       const expiredLink = await createInvitation(harness, ownerHeaders, { email: null, role: 'editor' });
       expect(expiredLink.statusCode).toBe(201);
@@ -319,11 +432,10 @@ describe.skipIf(!hasDatabase)('workspace invitations', () => {
         .where(eq(workspaceInvitations.id, expiredBody.invitation.id));
       const expired = await accept(harness, graceHeaders, expiredBody.token);
       expect(expired.statusCode).toBe(404);
-      expect(expired.json()).toEqual(repeated.json());
+      expect(expired.json()).toMatchObject({ code: 'NOT_FOUND' });
 
       const unknown = await accept(harness, graceHeaders, 'not-a-real-invitation-token');
       expect(unknown.statusCode).toBe(404);
-      expect(unknown.json()).toEqual(repeated.json());
       expect(unknown.json()).toEqual(expired.json());
 
       const wrongEmailInvite = await createInvitation(harness, ownerHeaders, {
@@ -335,14 +447,13 @@ describe.skipIf(!hasDatabase)('workspace invitations', () => {
       const wrongEmail = await accept(harness, adaHeaders, wrongEmailBody.token);
       expect(wrongEmail.statusCode).toBe(403);
       expect(wrongEmail.json()).toMatchObject({ code: 'FORBIDDEN' });
-      const graceRows = await membershipsOf(harness, workspace.id, grace.id);
-      expect(graceRows).toHaveLength(0);
-      const refused = await harness.db
+      expect(await membershipsOf(harness, workspace.id, grace.id)).toHaveLength(0);
+      const [refused] = await harness.db
         .select()
         .from(workspaceInvitations)
         .where(eq(workspaceInvitations.id, wrongEmailBody.invitation.id));
-      expect(refused[0]?.acceptedAt).toBeNull();
-      expect(refused[0]?.acceptedBy).toBeNull();
+      expect(refused?.acceptedAt).toBeNull();
+      expect(refused?.acceptedBy).toBeNull();
     } finally {
       await harness.close();
     }
