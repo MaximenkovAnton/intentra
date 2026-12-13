@@ -9,6 +9,8 @@ use support::*;
 const INTENT: &str = "3d0f1d10-0000-4000-8000-000000000001";
 const ESCALATION: &str = "3d0f1d10-0000-4000-8000-000000000002";
 const USER: &str = "3d0f1d10-0000-4000-8000-000000000003";
+const RUNNER: &str = "3d0f1d10-0000-4000-8000-000000000010";
+const GROUP: &str = "3d0f1d10-0000-4000-8000-000000000020";
 const AT: &str = "2026-12-03T00:00:00.000Z";
 
 type ExpectedRequest = (&'static str, String, Option<Value>);
@@ -113,6 +115,40 @@ fn answer_result() -> String {
     .to_string()
 }
 
+fn batch_answer_result() -> String {
+    json!({
+        "batchId": "batch-1",
+        "answers": [{
+            "escalation": serde_json::from_str::<Value>(&detail()).expect("detail JSON")["openEscalations"][0],
+            "decision": {"id": "d1"},
+        }],
+    })
+    .to_string()
+}
+
+fn runner_groups_body() -> String {
+    json!({
+        "groups": [{
+            "id": GROUP,
+            "position": 0,
+            "state": "pinned",
+            "reason": null,
+            "runner": {"id": RUNNER, "name": "build-01"},
+            "projects": [{"id": "p1", "key": "demo", "name": "Demo"}],
+            "eligibleRunnerIds": [RUNNER],
+        }],
+    })
+    .to_string()
+}
+
+fn memory_bundle_body() -> String {
+    json!({
+        "claims": [{"id": "c1", "key": "deploy-probe", "statement": "The deploy probe passes"}],
+        "decisions": [{"id": "d1"}],
+    })
+    .to_string()
+}
+
 fn list(values: Value) -> String {
     json!({"items": values, "nextCursor": null}).to_string()
 }
@@ -206,8 +242,16 @@ fn api(request: &RecordedRequest) -> Response {
         ("GET", p) if p.ends_with("/overview") => {
             Response::json(200, overview("clarifying", json!([])))
         }
+        ("GET", p) if p.ends_with("/runner-groups") => Response::json(200, runner_groups_body()),
+        ("GET", p) if p.ends_with("/memory") => Response::json(200, memory_bundle_body()),
+        ("PUT", p) if p.ends_with("/runner-groups") => Response::json(200, runner_groups_body()),
+        ("POST", p) if p.ends_with("/continue-on-auto") => {
+            Response::json(200, runner_groups_body())
+        }
         ("GET", p) if p.starts_with("/api/intents/") => Response::json(200, detail()),
+        ("PATCH", _) => Response::json(200, intent("building")),
         ("POST", p) if p.ends_with("/messages") => Response::json(201, message()),
+        ("POST", p) if p.ends_with("/answers") => Response::json(200, batch_answer_result()),
         ("POST", p) if p.ends_with("/answer") => Response::json(200, answer_result()),
         ("POST", _) => Response::json(200, intent("accepted")),
         ("DELETE", _) => Response::new(204, "application/json", Vec::new()),
@@ -447,6 +491,66 @@ fn intents_commands_send_the_documented_requests() {
             Some(json!({"escalationId": ESCALATION, "customAnswer": "Use Postgres"})),
         ),
         (
+            vec!["intent", "update", INTENT, "--priority", "high"],
+            "PATCH",
+            format!("/api/intents/{INTENT}"),
+            Some(json!({"priority": "high"})),
+        ),
+        (
+            vec!["intent", "start", INTENT],
+            "POST",
+            format!("/api/intents/{INTENT}/start"),
+            None,
+        ),
+        (
+            vec!["intent", "pause", INTENT],
+            "POST",
+            format!("/api/intents/{INTENT}/pause"),
+            None,
+        ),
+        (
+            vec!["intent", "continue", INTENT],
+            "POST",
+            format!("/api/intents/{INTENT}/resume"),
+            None,
+        ),
+        (
+            vec![
+                "intent",
+                "drop",
+                INTENT,
+                "--reason",
+                "Superseded by the new plan",
+            ],
+            "POST",
+            format!("/api/intents/{INTENT}/drop"),
+            Some(json!({"reason": "Superseded by the new plan"})),
+        ),
+        (
+            vec!["intent", "resume-stage", INTENT],
+            "POST",
+            format!("/api/intents/{INTENT}/stages/resume"),
+            None,
+        ),
+        (
+            vec!["intent", "runner-groups", "show", INTENT],
+            "GET",
+            format!("/api/intents/{INTENT}/runner-groups"),
+            None,
+        ),
+        (
+            vec!["intent", "runner-groups", "continue-on-auto", INTENT, GROUP],
+            "POST",
+            format!("/api/intents/{INTENT}/runner-groups/{GROUP}/continue-on-auto"),
+            None,
+        ),
+        (
+            vec!["intent", "memory", INTENT],
+            "GET",
+            format!("/api/intents/{INTENT}/memory"),
+            None,
+        ),
+        (
             vec!["intent", "spec", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/spec"),
@@ -527,7 +631,7 @@ fn intents_commands_send_the_documented_requests() {
             None,
         ),
         (
-            vec!["intent", "resume", INTENT],
+            vec!["intent", "resume-stage", INTENT],
             "POST",
             format!("/api/intents/{INTENT}/stages/resume"),
             None,
@@ -727,6 +831,67 @@ fn create_reads_the_statement_from_stdin() {
 }
 
 #[test]
+fn answers_and_runner_groups_read_the_json_body_from_a_file_or_stdin() {
+    let batch = json!({
+        "batchId": "batch-1",
+        "answers": [{"escalationId": ESCALATION, "optionId": "a"}],
+    });
+    let (home, stub) = setup();
+    let mut child = intentra(&home)
+        .args(["intent", "answers", INTENT, "--file", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn intentra");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(batch.to_string().as_bytes())
+        .expect("write the batch body");
+    let output = child.wait_with_output().expect("wait for intentra");
+    assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
+    let request = find(&stub, "POST", &format!("/api/intents/{INTENT}/answers"));
+    assert_eq!(request_body(&request), batch);
+    let _ = stub.finish();
+
+    let (home, stub) = setup();
+    let groups = json!({"groups": [{"runnerId": RUNNER, "projectIds": ["p1"]}]});
+    let path = home.path().join("groups.json");
+    std::fs::write(&path, groups.to_string()).expect("write the runner-group body");
+    let path = path.to_str().expect("the runner-group path is UTF-8");
+    let output = run(
+        &home,
+        &["intent", "runner-groups", "set", INTENT, "--file", path],
+    );
+    assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
+    let request = find(
+        &stub,
+        "PUT",
+        &format!("/api/intents/{INTENT}/runner-groups"),
+    );
+    assert_eq!(request_body(&request), groups);
+    let _ = stub.finish();
+
+    let (home, stub) = setup();
+    let path = home.path().join("bad.json");
+    std::fs::write(&path, "{not json").expect("write the invalid body");
+    let path = path.to_str().expect("the invalid path is UTF-8");
+    let output = run(
+        &home,
+        &["intent", "runner-groups", "set", INTENT, "--file", path],
+    );
+    assert_eq!(exit_code(&output), Some(2), "{}", stderr_text(&output));
+    assert!(
+        stderr_text(&output).contains("is not valid JSON"),
+        "{}",
+        stderr_text(&output)
+    );
+    assert_eq!(stub.count(), 0, "an invalid body sends no request");
+}
+
+#[test]
 fn json_output_is_stable() {
     let home = TempHome::new();
     let stub = StubApi::handler(|request: &RecordedRequest| match request.path() {
@@ -817,13 +982,63 @@ fn json_output_is_stable() {
             "{expected}: {table_show_text}"
         );
     }
+
+    let memory = run(&home, &["intent", "memory", INTENT, "--output", "json"]);
+    assert_eq!(exit_code(&memory), Some(0), "{}", stderr_text(&memory));
+    let bundle = json_out(&stdout_text(&memory));
+    assert_eq!(bundle["claims"][0]["id"], json!("c1"), "{bundle}");
+    let memory_plain = run(&home, &["intent", "memory", INTENT, "--output", "plain"]);
+    assert_eq!(
+        exit_code(&memory_plain),
+        Some(0),
+        "{}",
+        stderr_text(&memory_plain)
+    );
+    assert!(
+        stdout_text(&memory_plain).contains("c1"),
+        "{}",
+        stdout_text(&memory_plain)
+    );
+
+    let groups = run(
+        &home,
+        &[
+            "intent",
+            "runner-groups",
+            "show",
+            INTENT,
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(exit_code(&groups), Some(0), "{}", stderr_text(&groups));
+    let groups_value = json_out(&stdout_text(&groups));
+    assert_eq!(
+        groups_value["groups"][0]["state"],
+        json!("pinned"),
+        "{groups_value}"
+    );
     let _ = stub.finish();
 }
 
 #[test]
 fn api_errors_map_to_exit_codes() {
-    let cases = [(404, 6), (409, 7), (400, 8), (401, 4), (500, 1)];
-    for (status, expected) in cases {
+    let cases: [(u16, i32, Vec<&str>); 5] = [
+        (
+            404,
+            6,
+            vec!["intent", "runner-groups", "show", INTENT, "--json"],
+        ),
+        (409, 7, vec!["intent", "continue", INTENT, "--json"]),
+        (
+            400,
+            8,
+            vec!["intent", "update", INTENT, "--priority", "high", "--json"],
+        ),
+        (401, 4, vec!["intent", "findings", INTENT, "--json"]),
+        (500, 1, vec!["intent", "memory", INTENT, "--json"]),
+    ];
+    for (status, expected, args) in cases {
         let home = TempHome::new();
         let stub = StubApi::scripted(vec![Response::json(
             status,
@@ -831,7 +1046,7 @@ fn api_errors_map_to_exit_codes() {
         )]);
         let base = stub.base_url();
         home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
-        let output = run(&home, &["intent", "findings", INTENT, "--json"]);
+        let output = run(&home, &args);
         assert_eq!(
             exit_code(&output),
             Some(expected),
@@ -897,6 +1112,8 @@ fn usage_errors_send_no_request() {
             "text",
         ],
         vec!["intent", "wait", INTENT],
+        vec!["intent", "drop", INTENT],
+        vec!["intent", "update", INTENT, "--priority", "highest"],
         vec!["intent", "show", "not a segment"],
     ] {
         let (home, stub) = setup();

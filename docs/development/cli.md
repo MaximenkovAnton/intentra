@@ -200,6 +200,13 @@ the runner daemon config, token permissions, git and workspaces.
 | `intent messages INTENT_ID` | Print the conversation with role, body and createdAt. |
 | `intent message INTENT_ID --body TEXT` | Post one message to the intent. |
 | `intent answer INTENT_ID --escalation ID (--option OPTION_ID \| --text ANSWER)` | Answer one open escalation. Pass exactly one of `--option` and `--text`. |
+| `intent answers INTENT_ID --file PATH` | Answer a batch of open questions with a JSON body carrying `batchId` and `answers`; `--file -` reads stdin. |
+| `intent update INTENT_ID --priority low\|normal\|high\|urgent` | Change the priority of the intent. |
+| `intent start INTENT_ID` | Start the work: create the intake stage and cancel the queued discussion jobs. |
+| `intent pause INTENT_ID` | Pause the intent and stop offering its queued jobs; the running job finishes. |
+| `intent continue INTENT_ID` | Continue a paused intent and offer its queued jobs again. |
+| `intent drop INTENT_ID --reason TEXT` | Drop the intent before acceptance and record the reason. |
+| `intent resume-stage INTENT_ID` | Run a blocked spec_critic or review stage again with a fresh round budget. |
 | `intent spec INTENT_ID` | Print the agreed specification with its requirements and DoD rows. |
 | `intent spec-accept INTENT_ID` | Accept the specification. The caller must be an owner. |
 | `intent spec-versions INTENT_ID` | Print the specification history with status, sha256, requirement count and DoD row count. |
@@ -212,9 +219,12 @@ the runner daemon config, token permissions, git and workspaces.
 | `intent rework INTENT_ID --reason TEXT [--target build\|plan]` | Send the intent back. The target defaults to build. |
 | `intent cancel INTENT_ID [--yes]` | Cancel the intent. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. |
 | `intent retry INTENT_ID` | Retry the failed stage. |
-| `intent resume INTENT_ID` | Resume the paused stage. |
 | `intent wait INTENT_ID [--status STATUS] [--stage STAGE] [--terminal] [--timeout SECONDS]` | Poll every 500 ms until one requested condition appears. On timeout it exits 7. |
 | `intent watch [--project KEY]` | Stream `GET /api/events` for the project as one JSON event per line until interrupted. |
+| `intent runner-groups show INTENT_ID` | Print the runner-group partition with each group's projects, pin and computed state (`auto`, `pinned` or `waiting`). |
+| `intent runner-groups set INTENT_ID --file PATH` | Replace the partition with a JSON body of `groups`; `--file -` reads stdin. A null `runnerId` leaves a group on auto. |
+| `intent runner-groups continue-on-auto INTENT_ID GROUP_ID` | Clear one group's pin and dispatch its queued work on any matching runner. |
+| `intent memory INTENT_ID` | Print the freshness claims and recent decisions scoped to the intent. |
 
 `wait` accepts the intent statuses `draft`, `clarifying`, `specified`, `critiqued`, `planned`,
 `building`, `verifying`, `awaiting_acceptance`, `accepted`, `rejected` and `cancelled`, and the
@@ -230,6 +240,8 @@ intent changed between the read and the write; read it again before answering.
 | `runner show RUNNER_ID` | Print the runner, its owner, projects, jobs, heartbeat, branch, commit, pull request URL and diff summary. |
 | `runner registration-token [--project KEY] [--yes]` | Issue a one-time token for a new machine. It expires after 15 minutes. |
 | `runner rotate-token RUNNER_ID [--yes]` | Replace the runner token and print the new one. The old token stops working immediately. |
+| `runner update RUNNER_ID --name NAME` | Rename a runner. Only the owner of the runner can rename it. |
+| `runner batch-pause RUNNER_ID --paused true\|false` | Stop or resume new batch offers on the runner; the interactive jobs keep running. |
 | `runner update-policy RUNNER_ID [--pinned-version VERSION] [--auto-update]` | Set the version pin and the auto-update flag. Without `--pinned-version` the pin is cleared. |
 | `runner delete RUNNER_ID [--yes]` | Revoke the runner. Its project bindings stay and it remains listed with status `revoked`. |
 
@@ -254,6 +266,7 @@ intent changed between the read and the write; read it again before answering.
 | `notifications active [--workspace KEY]` | List the grouped active notifications of the workspace with their kind, title and notification ids. |
 | `memory search QUERY [--project KEY] [--kind KIND] [--limit N]` | Search the project memory. The limit is 1 to 50. |
 | `memory graph [--project KEY]` | Print the memory graph nodes, edges, updatedAt and degraded state. |
+| `memory bundle [--project KEY]` | Print the freshness claims and recent decisions of the project. |
 | `memory health` | Print whether the memory layer is degraded and the state of FalkorDB, Qdrant and Ollama. |
 
 The memory commands are read-only. They do not create claims or change the graph.

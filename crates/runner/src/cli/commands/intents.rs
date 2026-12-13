@@ -46,6 +46,31 @@ const STAGE_KINDS: &[&str] = &[
     "tests",
     "docs",
 ];
+const PRIORITIES: &[&str] = &["low", "normal", "high", "urgent"];
+
+#[derive(Subcommand, Debug)]
+pub enum RunnerGroupsCommand {
+    /// Print the runner-group partition of an intent.
+    Show {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+    },
+    /// Replace the runner-group partition from a JSON file.
+    Set {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+        /// Read the JSON body from a file, or from stdin with -.
+        #[arg(long, value_name = "PATH")]
+        file: String,
+    },
+    /// Clear the pin of one runner group and dispatch.
+    ContinueOnAuto {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+        #[arg(value_name = "GROUP_ID")]
+        group_id: String,
+    },
+}
 
 #[derive(Subcommand, Debug)]
 pub enum IntentsCommand {
@@ -91,6 +116,58 @@ pub enum IntentsCommand {
         /// Answer in free text.
         #[arg(long)]
         text: Option<String>,
+    },
+    /// Answer every open question of a batch from a JSON file.
+    Answers {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+        /// Read the JSON batch body from a file, or from stdin with -.
+        #[arg(long, value_name = "PATH")]
+        file: String,
+    },
+    /// Change the priority of an intent.
+    Update {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(PRIORITIES))]
+        priority: String,
+    },
+    /// Start the work: create the intake stage and cancel queued discussion jobs.
+    Start {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+    },
+    /// Pause the intent and stop offering its queued jobs.
+    Pause {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+    },
+    /// Continue a paused intent and offer its queued jobs again.
+    Continue {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+    },
+    /// Drop an intent before acceptance and record the reason.
+    Drop {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+        #[arg(long)]
+        reason: String,
+    },
+    /// Resume a blocked stage with a fresh round budget.
+    ResumeStage {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
+    },
+    /// Read and replace the runner-group partition of an intent.
+    RunnerGroups {
+        #[command(subcommand)]
+        command: RunnerGroupsCommand,
+    },
+    /// Print the memory bundle of an intent.
+    Memory {
+        #[arg(value_name = "INTENT_ID")]
+        id: String,
     },
     /// Print the agreed specification.
     Spec {
@@ -157,11 +234,6 @@ pub enum IntentsCommand {
         #[arg(value_name = "INTENT_ID")]
         id: String,
     },
-    /// Resume the paused stage of an intent.
-    Resume {
-        #[arg(value_name = "INTENT_ID")]
-        id: String,
-    },
     /// Poll until a status, stage or terminal state appears.
     Wait {
         #[arg(value_name = "INTENT_ID")]
@@ -219,6 +291,47 @@ pub async fn run(options: &Options, renderer: &Renderer, command: IntentsCommand
             answer(options, &id, &escalation, option, text).await,
             renderer,
             "intent answer",
+        ),
+        IntentsCommand::Answers { id, file } => finish(
+            answers(options, &id, &file).await,
+            renderer,
+            "intent answers",
+        ),
+        IntentsCommand::Update { id, priority } => finish(
+            patch(options, &id, "", Some(json!({"priority": priority}))).await,
+            renderer,
+            "intent update",
+        ),
+        IntentsCommand::Start { id } => finish(
+            post(options, &id, "/start", None).await,
+            renderer,
+            "intent start",
+        ),
+        IntentsCommand::Pause { id } => finish(
+            post(options, &id, "/pause", None).await,
+            renderer,
+            "intent pause",
+        ),
+        IntentsCommand::Continue { id } => finish(
+            post(options, &id, "/resume", None).await,
+            renderer,
+            "intent continue",
+        ),
+        IntentsCommand::Drop { id, reason } => finish(
+            drop_intent(options, &id, reason).await,
+            renderer,
+            "intent drop",
+        ),
+        IntentsCommand::ResumeStage { id } => finish(
+            post(options, &id, "/stages/resume", None).await,
+            renderer,
+            "intent resume-stage",
+        ),
+        IntentsCommand::RunnerGroups { command } => runner_groups(options, renderer, command).await,
+        IntentsCommand::Memory { id } => finish(
+            get(options, &id, "/memory").await,
+            renderer,
+            "intent memory",
         ),
         IntentsCommand::Spec { id } => {
             finish(get(options, &id, "/spec").await, renderer, "intent spec")
@@ -290,11 +403,6 @@ pub async fn run(options: &Options, renderer: &Renderer, command: IntentsCommand
             post(options, &id, "/retry", None).await,
             renderer,
             "intent retry",
-        ),
-        IntentsCommand::Resume { id } => finish(
-            post(options, &id, "/stages/resume", None).await,
-            renderer,
-            "intent resume",
         ),
         IntentsCommand::Wait {
             id,
@@ -391,6 +499,22 @@ async fn post(
     .await
 }
 
+async fn patch(
+    options: &Options,
+    id: &str,
+    suffix: &str,
+    body: Option<Value>,
+) -> Result<Value, CliError> {
+    let id = segment(id, "intent id")?;
+    call(
+        options,
+        reqwest::Method::PATCH,
+        &format!("/api/intents/{id}{suffix}"),
+        body,
+    )
+    .await
+}
+
 async fn create(
     options: &Options,
     title: String,
@@ -442,6 +566,22 @@ fn read_statement(path: &str) -> Result<String, CliError> {
         .map_err(|error| CliError::Usage(format!("cannot read the statement file {path}: {error}")))
 }
 
+fn read_json_body(path: &str, label: &str) -> Result<Value, CliError> {
+    let text = if path == "-" {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map_err(|error| {
+            CliError::Failure(format!("cannot read the {label} from stdin: {error}"))
+        })?;
+        text
+    } else {
+        std::fs::read_to_string(path).map_err(|error| {
+            CliError::Usage(format!("cannot read the {label} file {path}: {error}"))
+        })?
+    };
+    serde_json::from_str(&text)
+        .map_err(|error| CliError::Usage(format!("the {label} is not valid JSON: {error}")))
+}
+
 async fn answer(
     options: &Options,
     id: &str,
@@ -473,6 +613,65 @@ async fn answer(
         }
     }
     post(options, id, "/answer", Some(body)).await
+}
+
+async fn answers(options: &Options, id: &str, file: &str) -> Result<Value, CliError> {
+    let body = read_json_body(file, "batch body")?;
+    post(options, id, "/answers", Some(body)).await
+}
+
+async fn drop_intent(options: &Options, id: &str, reason: String) -> Result<Value, CliError> {
+    if reason.trim().is_empty() {
+        return Err(CliError::Usage("--reason must not be empty".to_string()));
+    }
+    post(options, id, "/drop", Some(json!({"reason": reason}))).await
+}
+
+async fn runner_groups(
+    options: &Options,
+    renderer: &Renderer,
+    command: RunnerGroupsCommand,
+) -> i32 {
+    match command {
+        RunnerGroupsCommand::Show { id } => finish(
+            get(options, &id, "/runner-groups").await,
+            renderer,
+            "intent runner-groups show",
+        ),
+        RunnerGroupsCommand::Set { id, file } => finish(
+            set_runner_groups(options, &id, &file).await,
+            renderer,
+            "intent runner-groups set",
+        ),
+        RunnerGroupsCommand::ContinueOnAuto { id, group_id } => finish(
+            continue_on_auto(options, &id, &group_id).await,
+            renderer,
+            "intent runner-groups continue-on-auto",
+        ),
+    }
+}
+
+async fn set_runner_groups(options: &Options, id: &str, file: &str) -> Result<Value, CliError> {
+    let body = read_json_body(file, "runner-group body")?;
+    let id = segment(id, "intent id")?;
+    call(
+        options,
+        reqwest::Method::PUT,
+        &format!("/api/intents/{id}/runner-groups"),
+        Some(body),
+    )
+    .await
+}
+
+async fn continue_on_auto(options: &Options, id: &str, group_id: &str) -> Result<Value, CliError> {
+    let group_id = segment(group_id, "group id")?;
+    post(
+        options,
+        id,
+        &format!("/runner-groups/{group_id}/continue-on-auto"),
+        None,
+    )
+    .await
 }
 
 async fn rework(
@@ -712,6 +911,167 @@ An expired escalation exits 7; an unknown one exits 6."#,
         related_topics: &["intent", "agent"],
     },
     CommandDoc {
+        path: "intent answers",
+        summary: "Answer every open question of a batch from a JSON file.",
+        description: r#"Calls POST /api/intents/<id>/answers with the JSON batch body read from
+--file, or from stdin with --file -. The body carries batchId and the answers array; the server
+validates it. This is the batch form; `intent answer` keeps the deprecated single-escalation
+route. A question that is already resolved or an expired batch exits 7; a missing or hidden
+intent exits 6."#,
+        options: &["--file <PATH>", "--json"],
+        examples: &[
+            "intentra intent answers <intent-id> --file batch.json",
+            "intentra intent answers <intent-id> --file - < batch.json",
+        ],
+        output: "stdout: the batchId and the answered escalations with their decisions",
+        plain: "batchId",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 7, 8],
+        related_topics: &["intent", "agent"],
+    },
+    CommandDoc {
+        path: "intent update",
+        summary: "Change the priority of an intent.",
+        description: r#"Calls PATCH /api/intents/<id> with the priority: low, normal, high or
+urgent. The caller needs editor access. Prints the updated Intent."#,
+        options: &["--priority <low|normal|high|urgent>", "--json"],
+        examples: &[
+            "intentra intent update <intent-id> --priority high",
+            "intentra intent update <intent-id> --priority urgent --json",
+        ],
+        output: "stdout: the updated Intent object",
+        plain: "status",
+        exit_codes: &[0, 1, 2, 3, 4, 8],
+        related_topics: &["intent"],
+    },
+    CommandDoc {
+        path: "intent start",
+        summary: "Start the work: create the intake stage and cancel queued discussion jobs.",
+        description: r#"Calls POST /api/intents/<id>/start, which creates the intake stage and
+cancels the queued discussion jobs. The caller needs editor access. An intent that is terminal,
+accepted or already started exits 7. Prints the started Intent."#,
+        options: &["--json"],
+        examples: &["intentra intent start <intent-id>"],
+        output: "stdout: the started Intent object",
+        plain: "status",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 7],
+        related_topics: &["intent", "exit-codes"],
+    },
+    CommandDoc {
+        path: "intent pause",
+        summary: "Pause the intent and stop offering its queued jobs.",
+        description: r#"Calls POST /api/intents/<id>/pause. The queued jobs stop being offered
+and the running job finishes. An intent that is already paused or terminal exits 7. Prints the
+paused Intent with pausedAt set."#,
+        options: &["--json"],
+        examples: &["intentra intent pause <intent-id>"],
+        output: "stdout: the paused Intent object",
+        plain: "status",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 7],
+        related_topics: &["intent", "exit-codes"],
+    },
+    CommandDoc {
+        path: "intent continue",
+        summary: "Continue a paused intent and offer its queued jobs again.",
+        description: r#"Calls POST /api/intents/<id>/resume, which clears the pause and offers
+the queued jobs again. An intent that is not paused or is terminal exits 7. Prints the resumed
+Intent with pausedAt null."#,
+        options: &["--json"],
+        examples: &["intentra intent continue <intent-id>"],
+        output: "stdout: the resumed Intent object",
+        plain: "status",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 7],
+        related_topics: &["intent", "exit-codes"],
+    },
+    CommandDoc {
+        path: "intent drop",
+        summary: "Drop an intent before acceptance and record the reason.",
+        description: r#"Calls POST /api/intents/<id>/drop with the reason and prints the dropped
+Intent. A terminal or accepted intent exits 7; an empty reason exits 2 before a request."#,
+        options: &["--reason <TEXT>", "--json"],
+        examples: &["intentra intent drop <intent-id> --reason \"Superseded by the new plan\""],
+        output: "stdout: the dropped Intent object",
+        plain: "status",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 7, 8],
+        related_topics: &["intent", "exit-codes"],
+    },
+    CommandDoc {
+        path: "intent resume-stage",
+        summary: "Resume a blocked stage with a fresh round budget.",
+        description: r#"Calls POST /api/intents/<id>/stages/resume. A blocked spec_critic or
+review stage has no automated exit, so a human decides to run it again. A stage that is not
+blocked or a job that is active exits 7. Prints the updated Intent."#,
+        options: &["--json"],
+        examples: &["intentra intent resume-stage <intent-id>"],
+        output: "stdout: the updated Intent object",
+        plain: "status",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 7],
+        related_topics: &["intent"],
+    },
+    CommandDoc {
+        path: "intent runner-groups show",
+        summary: "Print the runner-group partition of an intent.",
+        description: r#"Calls GET /api/intents/<id>/runner-groups and prints the groups with
+their id, runner, projects, state and reason. state is auto, pinned or waiting; a group pinned to
+a runner that is offline, unbound or revoked shows waiting with the reason. JSON prints the
+RunnerGroupList unchanged."#,
+        options: &["--json", "--verbose", "--no-color"],
+        examples: &[
+            "intentra intent runner-groups show <intent-id>",
+            "intentra intent runner-groups show <intent-id> --json",
+        ],
+        output: "stdout: the groups with their projects, pin and computed state",
+        plain: "groups",
+        exit_codes: &[0, 1, 2, 3, 4, 6],
+        related_topics: &["intent", "runner"],
+    },
+    CommandDoc {
+        path: "intent runner-groups set",
+        summary: "Replace the runner-group partition from a JSON file.",
+        description: r#"Calls PUT /api/intents/<id>/runner-groups with the JSON body read from
+--file, or from stdin with --file -. The body carries groups, each with projectIds and the
+optional id and runnerId; a null runnerId leaves the group on auto. The server validates that
+every project and runner belongs to the intent scope. Prints the stored partition."#,
+        options: &["--file <PATH>", "--json"],
+        examples: &[
+            "intentra intent runner-groups set <intent-id> --file groups.json",
+            "intentra intent runner-groups set <intent-id> --file - < groups.json",
+        ],
+        output: "stdout: the stored groups with their pin and computed state",
+        plain: "groups",
+        exit_codes: &[0, 1, 2, 3, 4, 6, 8],
+        related_topics: &["intent", "runner"],
+    },
+    CommandDoc {
+        path: "intent runner-groups continue-on-auto",
+        summary: "Clear the pin of one runner group and dispatch.",
+        description: r#"Calls POST
+/api/intents/<id>/runner-groups/<groupId>/continue-on-auto, which clears the group pin and
+dispatches its queued work on any matching runner. An unknown intent or group exits 6; a
+malformed id exits 2 before a request. Prints the partition with the group on auto."#,
+        options: &["GROUP_ID", "--json"],
+        examples: &["intentra intent runner-groups continue-on-auto <intent-id> <group-id>"],
+        output: "stdout: the groups with the group back on auto",
+        plain: "groups",
+        exit_codes: &[0, 1, 2, 3, 4, 6],
+        related_topics: &["intent", "runner"],
+    },
+    CommandDoc {
+        path: "intent memory",
+        summary: "Print the memory bundle of an intent.",
+        description: r#"Calls GET /api/intents/<id>/memory and prints the freshness claims and
+the recent decisions scoped to the intent. The bundle is read-only; it creates no claim and
+changes no graph state. JSON prints the MemoryBundle unchanged."#,
+        options: &["--json", "--verbose", "--no-color"],
+        examples: &[
+            "intentra intent memory <intent-id>",
+            "intentra intent memory <intent-id> --json",
+        ],
+        output: "stdout: the claims and recent decisions of the intent",
+        plain: "claims",
+        exit_codes: &[0, 1, 2, 3, 4, 6],
+        related_topics: &["intent", "read-models"],
+    },
+    CommandDoc {
         path: "intent spec",
         summary: "Print the agreed specification.",
         description: r#"Calls GET /api/intents/<id>/spec and prints the spec body with its
@@ -879,18 +1239,6 @@ needs --yes without one. A finished intent exits 7. Prints the cancelled Intent.
 stage that is not failed exits 7; a hidden intent exits 6."#,
         options: &["--json"],
         examples: &["intentra intent retry <intent-id>"],
-        output: "stdout: the updated Intent object",
-        plain: "status",
-        exit_codes: &[0, 1, 2, 3, 4, 6, 7],
-        related_topics: &["intent"],
-    },
-    CommandDoc {
-        path: "intent resume",
-        summary: "Resume the paused stage of an intent.",
-        description: r#"Calls POST /api/intents/<id>/stages/resume and prints the updated
-Intent. A stage that is not paused exits 7."#,
-        options: &["--json"],
-        examples: &["intentra intent resume <intent-id>"],
         output: "stdout: the updated Intent object",
         plain: "status",
         exit_codes: &[0, 1, 2, 3, 4, 6, 7],

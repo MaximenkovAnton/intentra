@@ -39,6 +39,7 @@ fn runner_value() -> Value {
         "memoryTotalBytes": 4096,
         "status": "online",
         "lastSeenAt": AT,
+        "batchPausedAt": null,
         "revokedAt": null,
         "pinnedVersion": null,
         "autoUpdate": true,
@@ -182,6 +183,20 @@ fn memory_health_body() -> String {
     .to_string()
 }
 
+fn memory_bundle_body() -> String {
+    json!({
+        "claims": [{
+            "id": "c1",
+            "key": "deploy-probe",
+            "statement": "The deploy probe passes",
+            "status": "fresh",
+            "verifiedAt": AT,
+        }],
+        "decisions": [{"id": "d1"}],
+    })
+    .to_string()
+}
+
 fn api(request: &RecordedRequest) -> Response {
     match (request.method.as_str(), request.path()) {
         ("GET", "/api/auth/me") => Response::json(200, me_body(Some("demo"))),
@@ -205,6 +220,16 @@ fn api(request: &RecordedRequest) -> Response {
         ),
         ("POST", path) if path.ends_with("/rotate-token") => {
             Response::json(200, json!({"token": "runner-secret-2"}).to_string())
+        }
+        ("PATCH", path) if path.starts_with("/api/runners/") => {
+            let mut runner = runner_value();
+            runner["name"] = json!("build-02");
+            Response::json(200, runner.to_string())
+        }
+        ("PUT", path) if path.ends_with("/batch-pause") => {
+            let mut runner = runner_value();
+            runner["batchPausedAt"] = json!(AT);
+            Response::json(200, runner.to_string())
         }
         ("PUT", path) if path.ends_with("/update-policy") => {
             Response::new(204, "application/json", Vec::new())
@@ -231,6 +256,7 @@ fn api(request: &RecordedRequest) -> Response {
             Response::json(200, json!({"items": [], "degraded": false}).to_string())
         }
         ("GET", "/api/projects/demo/memory/graph") => Response::json(200, memory_graph_body()),
+        ("GET", "/api/projects/demo/memory/bundle") => Response::json(200, memory_bundle_body()),
         ("GET", "/api/memory/health") => Response::json(200, memory_health_body()),
         _ => Response::json(200, "{}"),
     }
@@ -326,6 +352,27 @@ fn platform_commands_send_the_documented_requests() {
             format!("/api/runners/{RUNNER}/rotate-token"),
             None,
             None,
+        ),
+        (
+            vec!["runner", "update", RUNNER, "--name", "build-02"],
+            "PATCH",
+            format!("/api/runners/{RUNNER}"),
+            None,
+            Some(json!({"name": "build-02"})),
+        ),
+        (
+            vec!["runner", "batch-pause", RUNNER, "--paused", "true"],
+            "PUT",
+            format!("/api/runners/{RUNNER}/batch-pause"),
+            None,
+            Some(json!({"paused": true})),
+        ),
+        (
+            vec!["runner", "batch-pause", RUNNER, "--paused", "false"],
+            "PUT",
+            format!("/api/runners/{RUNNER}/batch-pause"),
+            None,
+            Some(json!({"paused": false})),
         ),
         (
             vec![
@@ -464,6 +511,13 @@ fn platform_commands_send_the_documented_requests() {
             None,
         ),
         (
+            vec!["memory", "bundle", "--project", "demo", "--output", "json"],
+            "GET",
+            "/api/projects/demo/memory/bundle".to_string(),
+            None,
+            None,
+        ),
+        (
             vec!["memory", "health", "--output", "json"],
             "GET",
             "/api/memory/health".to_string(),
@@ -504,6 +558,10 @@ fn active_project_is_the_default_target() {
         (
             vec!["memory", "search", "deploy", "--output", "json"],
             "/api/projects/demo/memory/search",
+        ),
+        (
+            vec!["memory", "bundle", "--output", "json"],
+            "/api/projects/demo/memory/bundle",
         ),
         (vec!["today", "--output", "json"], "/api/today"),
     ] {
@@ -705,6 +763,55 @@ fn json_and_table_output_are_stable() {
     for expected in ["id", RUNNER, "pinnedVersion", "autoUpdate", "false"] {
         assert!(table.contains(expected), "{expected}: {table}");
     }
+
+    let renamed = run(
+        &home,
+        &[
+            "runner", "update", RUNNER, "--name", "build-02", "--output", "json",
+        ],
+    );
+    assert_eq!(exit_code(&renamed), Some(0), "{}", stderr_text(&renamed));
+    let renamed_json = json_out(&stdout_text(&renamed));
+    assert_eq!(renamed_json["name"], json!("build-02"), "{renamed_json}");
+
+    let paused = run(
+        &home,
+        &[
+            "runner",
+            "batch-pause",
+            RUNNER,
+            "--paused",
+            "true",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(exit_code(&paused), Some(0), "{}", stderr_text(&paused));
+    let paused_json = json_out(&stdout_text(&paused));
+    assert_eq!(paused_json["batchPausedAt"], json!(AT), "{paused_json}");
+
+    let bundle = run(
+        &home,
+        &["memory", "bundle", "--project", "demo", "--output", "json"],
+    );
+    assert_eq!(exit_code(&bundle), Some(0), "{}", stderr_text(&bundle));
+    let bundle_json = json_out(&stdout_text(&bundle));
+    assert_eq!(bundle_json["claims"][0]["id"], json!("c1"), "{bundle_json}");
+    let bundle_plain = run(
+        &home,
+        &["memory", "bundle", "--project", "demo", "--output", "plain"],
+    );
+    assert_eq!(
+        exit_code(&bundle_plain),
+        Some(0),
+        "{}",
+        stderr_text(&bundle_plain)
+    );
+    assert!(
+        stdout_text(&bundle_plain).contains("c1"),
+        "{}",
+        stdout_text(&bundle_plain)
+    );
 
     let deleted = run(
         &home,
@@ -914,6 +1021,9 @@ fn search_encodes_the_query_text() {
 fn usage_errors_send_no_request() {
     for args in [
         vec!["runner", "show", "not a segment"],
+        vec!["runner", "update", RUNNER],
+        vec!["runner", "batch-pause", RUNNER],
+        vec!["runner", "batch-pause", RUNNER, "--paused", "maybe"],
         vec!["runner", "list", "--project", "demo", "--limit", "0"],
         vec!["runner", "list", "--project", "demo", "--limit", "51"],
         vec!["memory", "search", "x", "--kind", "nope"],
