@@ -239,3 +239,54 @@ test("keeps a solid 2 px focus ring in forced colors", async ({ page }) => {
   })
   expect(outline).toEqual({ width: "2px", style: "solid" })
 })
+
+test("does not re-ask for a notification permission the browser denied", async ({ page }) => {
+  await installPulseApi(page, { role: "owner", signedIn: true })
+  await page.addInitScript(() => {
+    if (typeof Notification === "undefined") return
+    const probe = window as unknown as { pushPermissionRequests: number }
+    probe.pushPermissionRequests = 0
+    Object.defineProperty(Notification, "permission", {
+      configurable: true,
+      get: () => "denied",
+    })
+    Object.defineProperty(Notification, "requestPermission", {
+      configurable: true,
+      writable: true,
+      value: () => {
+        probe.pushPermissionRequests += 1
+        return Promise.resolve("default")
+      },
+    })
+  })
+  const subscriptionPosts: string[] = []
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/channels/push/subscriptions"
+    ) {
+      subscriptionPosts.push(request.url())
+    }
+  })
+
+  await page.goto("/settings/notifications")
+  await expect(
+    page.getByRole("heading", { name: "Настройки уведомлений", level: 1 }),
+  ).toBeVisible()
+  expect(await page.evaluate(() => Notification.permission)).toBe("denied")
+
+  const push = page
+    .getByRole("group", { name: "Требуется ответ" })
+    .getByRole("checkbox", { name: "Push" })
+  await push.click()
+
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { pushPermissionRequests: number }).pushPermissionRequests,
+    ),
+  ).toBe(0)
+  await expect(
+    page.getByText("Push выключен в браузере. Разрешите уведомления в настройках сайта."),
+  ).toBeVisible()
+  expect(subscriptionPosts).toEqual([])
+})
