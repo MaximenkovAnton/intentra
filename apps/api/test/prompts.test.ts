@@ -9,6 +9,7 @@ import {
   reproducePrompt,
   researchPrompt,
   reviewPrompt,
+  studyPrompt,
   verifyPrompt,
 } from '../src/orchestrator/prompts.js';
 import {
@@ -212,6 +213,39 @@ describe('prompt templates', () => {
     expect(review).toContain('Path: docs/research/2026-12-04-intent-pipelines.md');
     expect(review).toContain('The catalog routes intents by card kind.');
     expect(review).toContain('The verdict is bound to the research report artifact.');
+  });
+
+  it('names the project, repository, source set and submit path in the study prompt', () => {
+    const prompt = studyPrompt({
+      project: { key: 'acme', name: 'Acme' },
+      repository: 'https://example.com/acme.git',
+      sources: { mode: 'paths', paths: ['docs', 'src'] },
+      existingClaims: [{ key: 'study-catalog', path: 'src/workflows/catalog.ts' }],
+    });
+    for (const token of [
+      'Acme',
+      'acme',
+      'https://example.com/acme.git',
+      '## Source set\n- docs\n- src',
+      '- study-catalog: src/workflows/catalog.ts',
+      'README',
+      'AGENTS.md',
+      'documentation directory',
+      'claim_verify',
+      'submit_study',
+      '`study` field',
+      'Change no file',
+    ]) {
+      expect(prompt).toContain(token);
+    }
+    expect(
+      studyPrompt({
+        project: { key: 'acme', name: 'Acme' },
+        repository: 'https://example.com/acme.git',
+        sources: { mode: 'whole', paths: [] },
+        existingClaims: [],
+      }),
+    ).toContain('## Source set\nthe whole repository');
   });
 
   it('tells the documentation agent the date-based ADR naming rule', () => {

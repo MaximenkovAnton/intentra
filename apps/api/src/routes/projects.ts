@@ -16,7 +16,10 @@ import { HttpError, isPgUniqueViolation } from '../errors.js';
 import { toProjectDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
 import { projectMembers, projects } from '../db/schema.js';
+import { publishJob, publishStage } from '../orchestrator/jobs.js';
 import { recordAudit } from '../services/audit.js';
+import { createStudyIntent } from '../study/seed.js';
+import { resolveProjectSources } from '../study/sources.js';
 
 export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
@@ -71,8 +74,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       const user = currentUser(request);
       const body = request.body;
       try {
-        const project = await deps.db.transaction(async (tx) => {
-          const [created] = await tx
+        const created = await deps.db.transaction(async (tx) => {
+          const [project] = await tx
             .insert(projects)
             .values({
               key: body.key,
@@ -83,18 +86,32 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
               createdBy: user.id,
             })
             .returning();
-          if (!created) throw new HttpError('INTERNAL', 'Project insert returned no row');
-          await tx.insert(projectMembers).values({ projectId: created.id, userId: user.id, role: 'owner' });
-          return created;
+          if (!project) throw new HttpError('INTERNAL', 'Project insert returned no row');
+          await tx.insert(projectMembers).values({ projectId: project.id, userId: user.id, role: 'owner' });
+          const study = await createStudyIntent(tx, {
+            project,
+            actor: { kind: 'user', id: user.id },
+            sources: resolveProjectSources(project),
+            existingClaims: [],
+            now: deps.now(),
+          });
+          return { project, study };
         });
         await recordAudit(deps.db, {
           actorKind: 'user',
           actorId: user.id,
           action: 'project.create',
-          target: project.key,
+          target: created.project.key,
         });
+        deps.events.publish({
+          type: 'intent.updated',
+          projectId: created.project.id,
+          data: { id: created.study.intent.id, status: created.study.intent.status },
+        });
+        publishStage(deps, created.study.intent, created.study.stage);
+        if (created.study.job !== null) publishJob(deps, created.study.intent, created.study.job);
         reply.status(201);
-        return toProjectDto(project);
+        return toProjectDto(created.project);
       } catch (error: unknown) {
         if (isPgUniqueViolation(error)) throw new HttpError('CONFLICT', 'Project key already exists');
         throw error;

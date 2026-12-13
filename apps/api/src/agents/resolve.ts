@@ -44,7 +44,9 @@ const chooseCandidate = (candidates: ReadonlyArray<AgentRow>, input: ResolveAgen
   return pool[0] ?? null;
 };
 
-export async function resolveAgent(db: Database, input: ResolveAgentInput): Promise<ResolvedAgent> {
+export type AgentLookup = Pick<Database, 'select'>;
+
+export async function resolveAgent(db: AgentLookup, input: ResolveAgentInput): Promise<ResolvedAgent> {
   const candidates = await db
     .select()
     .from(agents)

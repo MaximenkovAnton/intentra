@@ -102,7 +102,19 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    link as `Evidence.research`, and its review stage runs one document-review job on the report.
    The `study` workflow runs research, review and acceptance with no intake. Project creation
    selects it directly rather than through a card kind, so `workflowForIntentKind('research')`
-   keeps the `research` workflow with intake.
+   keeps the `research` workflow with intake. Project creation inserts exactly one study intent
+   in `clarifying` status with a prefilled `research` card (`openQuestions: []`) and no
+   escalation. When the project has a repository, the seed inserts one `pending` research stage
+   and one queued `research` job whose prompt names the resolved source set and the existing
+   claims by key and codeRef path; the job works on the shared worktree and tells the agent to
+   read the repository structure, README, AGENTS.md, the documentation directory and the key
+   source files, to write and verify source-linked claims, to change no file, and to return the
+   study result through `submit_study` or a `study` result field. A project without a repository
+   still returns 201 and inserts a `failed` research stage with the error `the project has no
+   repository` and no job. The route publishes `intent.updated`, `stage.updated` and, when the
+   job exists, `job.updated` after the transaction commits, and the seed writes a `study.create`
+   audit row with the project key and intent id. `apps/api/src/study/seed.ts` exposes
+   `createStudyIntent` for the refresh run to reuse.
    A project source set is stored in `projects.source_paths` and edited on the project memory
    page through `GET` and `PUT /api/projects/{key}/memory/sources`. A project without a
    repository resolves to an empty set, a project with a repository and no stored set resolves

@@ -10,6 +10,7 @@ export type AuditAction =
   | 'project.update'
   | 'project.sources.update'
   | 'project.archive'
+  | 'study.create'
   | 'member.add'
   | 'member.remove'
   | 'runner.registration_token.create'
