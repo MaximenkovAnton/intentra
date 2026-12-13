@@ -39,7 +39,10 @@ pub fn command_footer(doc: &CommandDoc) -> String {
     footer(doc)
 }
 
-pub fn schema() -> i32 {
+pub fn schema(tree: bool) -> i32 {
+    if tree {
+        return print_tree();
+    }
     print_catalogue();
     EXIT_OK
 }
@@ -93,6 +96,19 @@ fn print_catalogue() {
     match serde_json::to_string(&catalog::catalogue()) {
         Ok(text) => print!("{text}"),
         Err(error) => eprintln!("error: cannot serialize the command catalogue: {error}"),
+    }
+}
+
+fn print_tree() -> i32 {
+    match serde_json::to_string(&catalog::tree()) {
+        Ok(text) => {
+            println!("{text}");
+            EXIT_OK
+        }
+        Err(error) => {
+            eprintln!("error: cannot serialize the command tree: {error}");
+            EXIT_FAILURE
+        }
     }
 }
 

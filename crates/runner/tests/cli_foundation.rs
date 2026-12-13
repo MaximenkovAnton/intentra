@@ -1234,6 +1234,78 @@ fn help_catalogue_is_complete() {
 }
 
 #[test]
+fn schema_tree_groups_the_shipped_commands() {
+    let home = TempHome::new();
+    let catalogue = run(&home, &["help", "--json"]);
+    let tree = run(&home, &["schema", "--tree"]);
+    assert_eq!(
+        exit_code(&catalogue),
+        Some(0),
+        "{}",
+        stderr_text(&catalogue)
+    );
+    assert_eq!(exit_code(&tree), Some(0), "{}", stderr_text(&tree));
+    let catalogue = json_out(&stdout_text(&catalogue));
+    let tree = json_out(&stdout_text(&tree));
+    assert_eq!(tree["schemaVersion"], json!(1), "{tree}");
+
+    let expected: Vec<&str> = catalogue["commands"]
+        .as_array()
+        .expect("commands array")
+        .iter()
+        .map(|command| command["path"].as_str().expect("command path"))
+        .collect();
+    let groups = tree["groups"].as_array().expect("groups array");
+    let names: Vec<&str> = groups
+        .iter()
+        .map(|group| group["name"].as_str().expect("group name"))
+        .collect();
+    assert_eq!(names.first().copied(), Some("general"), "{names:?}");
+    let mut paths = Vec::new();
+    for group in groups {
+        let name = group["name"].as_str().expect("group name");
+        let commands = group["commands"].as_array().expect("group commands");
+        assert!(!commands.is_empty(), "{name}: empty group");
+        for command in commands {
+            let path = command["path"].as_str().expect("command path");
+            let expected_group = path.split_once(' ').map_or("general", |(first, _)| first);
+            assert_eq!(name, expected_group, "{path} is in group {name}");
+            assert!(
+                command["summary"]
+                    .as_str()
+                    .is_some_and(|summary| !summary.is_empty()),
+                "{path}: summary is empty"
+            );
+            paths.push(path);
+        }
+    }
+    let mut listed = paths;
+    listed.sort_unstable();
+    let mut expected = expected;
+    expected.sort_unstable();
+    assert_eq!(listed, expected, "the tree lists a different command set");
+    for name in [
+        "project",
+        "runner",
+        "intent",
+        "workspace",
+        "workflow",
+        "notifications",
+        "memory",
+        "auth",
+        "daemon",
+    ] {
+        assert!(names.contains(&name), "{name} group is missing: {names:?}");
+    }
+    for old in ["projects", "runners", "intents"] {
+        assert!(
+            !names.contains(&old),
+            "the tree lists the old group {old}: {names:?}"
+        );
+    }
+}
+
+#[test]
 fn help_topics_and_command_help() {
     let home = TempHome::new();
     for topic in [

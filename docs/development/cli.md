@@ -301,7 +301,7 @@ replaces the binary that was invoked.
 | `help COMMAND` | Print one command's summary, description, examples, exit codes and related topics. Quote every path with more than one word: `help "intent answer"`. |
 | `help TOPIC` | Print one topic: `auth`, `project`, `intent`, `runner`, `read-models`, `daemon`, `output`, `exit-codes`, `scripting`, `agent` or `repl`. |
 | `help --json` | Print the whole catalogue as JSON. |
-| `schema` | Print the machine catalogue as one JSON object. The bytes equal `help --json`. |
+| `schema [--tree]` | Print the machine catalogue as one JSON object. The bytes equal `help --json`. `--tree` prints the grouped command tree: one group per first path token, the top-level commands under `general`, and each command reduced to `path` and `summary`. |
 | `agent-guide` | Print the markdown walkthrough from a fresh machine to an accepted intent. |
 | `completions SHELL` | Write a completion script for `bash`, `zsh`, `fish`, `powershell` or `elvish`. |
 | `man [--output DIR]` | Write one roff man page per command plus `intentra.1`. The default directory is `./man`. |
@@ -412,21 +412,57 @@ scripts for PowerShell and elvish.
 command `--output` is a directory, not the render mode. A directory that cannot be created exits
 1, and an unknown option exits 2.
 
+## Command coverage
+
+Every session-authenticated operation in `packages/contracts/openapi.json` must have one of two
+things: a shipped command path, or an entry in the exclusion list with a reason.
+`cargo test -p intentra-runner --test cli_coverage` builds the audited set from the committed
+OpenAPI document and fails with the uncovered operations when a route has neither. The same test
+fails when a mapped operation disappeared, when a mapped command path is not in the catalogue, and
+when a command description cites an operation the document does not have. The two lists are
+`COVERAGE` and `EXCLUDED` in `crates/runner/src/cli/coverage.rs`.
+
+`intentra schema --tree` prints the command set grouped for a page: one group per first path
+token, the top-level commands under `general`, and each command reduced to `path` and `summary`.
+The `/cli` page reads `apps/web/src/generated/cli-catalogue.json`, which
+`scripts/cli-catalogue.sh` writes from the real binary:
+
+```bash
+scripts/cli-catalogue.sh
+cargo test -p intentra-runner --test cli_catalogue
+```
+
+The committed file is not generated at build time. `cli_catalogue` compares it with
+`catalog::tree()` as a JSON value, so a command rename or a new command fails until the script
+runs again and the file is committed.
+
 ## Not in the CLI
 
-These surfaces stay in the web UI or behind the administrator token. The CLI does not promise
-them:
+These session-authenticated operations stay in the web UI or behind the administrator token. The
+coverage test reads the same list from `crates/runner/src/cli/coverage.rs`, so the reasons and the
+mapping cannot drift apart.
 
-- The agent and skill catalogue administered at `/api/admin/agents*` and `/api/admin/skills*`.
-- Release publishing and yank. The release token is an administrator action.
-- Notification channel settings and web push subscriptions (`/api/channels*`). The CLI reads
-  notifications but does not configure delivery.
-- Memory claim writes. `memory search`, `graph` and `health` are read-only.
-- A full-screen or TUI client, and a browser loopback login. If the Pocket ID client does not
-  allow the device grant, `auth login` fails with an auth error and the loopback flow remains a
-  follow-up.
-- Paging through every project page: `project list` prints the page the server returns.
-- A per-intent event filter: `intent watch` streams the project's events.
+| Operation | Reason |
+| --- | --- |
+| `GET /api/admin/agents` | administrator-only catalogue, kept in the web |
+| `POST /api/admin/agents` | administrator-only catalogue, kept in the web |
+| `PATCH /api/admin/agents/{id}` | administrator-only catalogue, kept in the web |
+| `DELETE /api/admin/agents/{id}` | administrator-only catalogue, kept in the web |
+| `DELETE /api/admin/agents/{id}/skills/{slug}` | administrator-only catalogue, kept in the web |
+| `GET /api/admin/skills` | administrator-only catalogue, kept in the web |
+| `POST /api/admin/skills` | administrator-only catalogue, kept in the web |
+| `PATCH /api/admin/skills/{id}` | administrator-only catalogue, kept in the web |
+| `DELETE /api/admin/skills/{id}` | administrator-only catalogue, kept in the web |
+| `GET /api/channels` | browser and account delivery settings, kept in the web |
+| `PATCH /api/channels` | browser and account delivery settings, kept in the web |
+| `POST /api/channels/push/subscriptions` | browser and account delivery settings, kept in the web |
+| `DELETE /api/channels/push/subscriptions/{id}` | browser and account delivery settings, kept in the web |
+| `POST /api/channels/telegram/link` | browser and account delivery settings, kept in the web |
+| `DELETE /api/channels/telegram/link` | browser and account delivery settings, kept in the web |
+
+Release publishing and yank are administrator token actions, not session operations. The CLI has
+no full-screen TUI, no browser loopback login, no paging beyond the server page, and no per-intent
+event filter: `intent watch` streams the project's events. The memory commands are read-only.
 
 ## Related documentation
 

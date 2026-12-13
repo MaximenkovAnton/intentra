@@ -292,10 +292,12 @@ also prints. An unknown command or topic exits 2 with usage on stderr."#,
         description: r#"Prints the machine catalogue as one JSON object: schemaVersion 1, every
 command path with its summary, description, arguments, defaults, options, examples, output
 note, plain field, exit codes and related topics, and every topic with its markdown body. The
-bytes equal `intentra help --json`, so a generator can read either command."#,
-        options: &[],
-        examples: &["intentra schema", "intentra schema > catalogue.json"],
-        output: "stdout: the catalogue JSON as one object",
+bytes equal `intentra help --json`, so a generator can read either command. `--tree` prints
+the same version with {"schemaVersion":1,"groups":[{"name","commands":[{"path","summary"}]}]}:
+one group per first path token, the top-level commands under `general`."#,
+        options: &["--tree"],
+        examples: &["intentra schema", "intentra schema --tree"],
+        output: "stdout: the catalogue JSON as one object; --tree prints the grouped command tree",
         plain: "schemaVersion",
         exit_codes: &[0, 2],
         related_topics: &["agent", "scripting"],
@@ -721,6 +723,34 @@ pub fn catalogue() -> Value {
         "schemaVersion": SCHEMA_VERSION,
         "commands": commands,
         "topics": topics,
+    })
+}
+
+pub fn tree() -> Value {
+    let mut groups: Vec<(&'static str, Vec<Value>)> = vec![("general", Vec::new())];
+    for doc in commands() {
+        let name = doc
+            .path
+            .split_once(' ')
+            .map_or("general", |(group, _)| group);
+        let index = match groups.iter().position(|(existing, _)| *existing == name) {
+            Some(index) => index,
+            None => {
+                groups.push((name, Vec::new()));
+                groups.len() - 1
+            }
+        };
+        groups[index]
+            .1
+            .push(json!({"path": doc.path, "summary": doc.summary}));
+    }
+    let groups: Vec<Value> = groups
+        .into_iter()
+        .map(|(name, commands)| json!({"name": name, "commands": commands}))
+        .collect();
+    json!({
+        "schemaVersion": SCHEMA_VERSION,
+        "groups": groups,
     })
 }
 
