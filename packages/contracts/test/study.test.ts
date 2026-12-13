@@ -95,8 +95,19 @@ describe('project sources contract', () => {
 });
 
 describe('study run contract', () => {
-  it('parses every run state', () => {
-    for (const state of StudyRunStateSchema.options) {
+  it('parses every documented run state', () => {
+    const documented = [
+      'none',
+      'waiting_runner',
+      'researching',
+      'reviewing',
+      'awaiting_acceptance',
+      'accepted',
+      'rejected',
+      'failed',
+    ];
+    expect(StudyRunStateSchema.options).toEqual(documented);
+    for (const state of documented) {
       expect(StudyRunStateSchema.parse(state)).toBe(state);
     }
     expect(StudyRunStateSchema.safeParse('running').success).toBe(false);
