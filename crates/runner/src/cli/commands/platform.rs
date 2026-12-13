@@ -10,7 +10,7 @@ use crate::cli::commands::projects::{
 use crate::cli::error::{CliError, EXIT_OK};
 use crate::cli::output::{OutputMode, Renderer};
 
-pub const HELP_TOPICS: &[&str] = &["runners", "read-models"];
+pub const HELP_TOPICS: &[&str] = &["runner", "read-models"];
 
 const MEMORY_KINDS: &[&str] = &[
     "intent",
@@ -124,13 +124,13 @@ pub async fn run_runners(options: &Options, renderer: &Renderer, command: Runner
                 Err(error) => return renderer.emit_error(&error),
             };
             match runners_list(options, &mut session, all, cursor, limit).await {
-                Ok(value) => finish_list(Ok(value), renderer, "runners list", RUNNER_COLUMNS),
+                Ok(value) => finish_list(Ok(value), renderer, "runner list", RUNNER_COLUMNS),
                 Err(error) => renderer.emit_error(&error),
             }
         }
         RunnersCommand::Show { id } => match runner(options, &id).await {
             Ok(value) => {
-                renderer.emit_object("runners show", &runner_view(&value, renderer));
+                renderer.emit_object("runner show", &runner_view(&value, renderer));
                 EXIT_OK
             }
             Err(error) => renderer.emit_error(&error),
@@ -147,7 +147,7 @@ pub async fn run_runners(options: &Options, renderer: &Renderer, command: Runner
             finish(
                 registration_token(options).await,
                 renderer,
-                "runners registration-token",
+                "runner registration-token",
             )
         }
         RunnersCommand::RotateToken { id } => {
@@ -162,7 +162,7 @@ pub async fn run_runners(options: &Options, renderer: &Renderer, command: Runner
             finish(
                 rotate_token(options, &id).await,
                 renderer,
-                "runners rotate-token",
+                "runner rotate-token",
             )
         }
         RunnersCommand::UpdatePolicy {
@@ -172,18 +172,14 @@ pub async fn run_runners(options: &Options, renderer: &Renderer, command: Runner
         } => finish(
             update_policy(options, &id, pinned_version, auto_update).await,
             renderer,
-            "runners update-policy",
+            "runner update-policy",
         ),
         RunnersCommand::Delete { id } => {
             if let Some(code) = confirm_or_abort("to delete a runner", "delete", options, renderer)
             {
                 return code;
             }
-            finish(
-                delete_runner(options, &id).await,
-                renderer,
-                "runners delete",
-            )
+            finish(delete_runner(options, &id).await, renderer, "runner delete")
         }
     }
 }
@@ -566,7 +562,7 @@ fn percent_encode(value: &str) -> String {
 
 pub const COMMANDS: &[CommandDoc] = &[
     CommandDoc {
-        path: "runners list",
+        path: "runner list",
         summary: "List the runners of the active project or every runner.",
         description: r#"Calls GET /api/projects/<key>/runners for the project selected by --project,
 or by the active project from intentra use. With --all it calls GET /api/runners instead and
@@ -582,33 +578,33 @@ table shows id, name, status, os, arch, version and lastSeenAt."#,
             "--no-color",
         ],
         examples: &[
-            "intentra runners list",
-            "intentra runners list --all --limit 10",
-            "intentra runners list --project demo --json",
+            "intentra runner list",
+            "intentra runner list --all --limit 10",
+            "intentra runner list --project demo --json",
         ],
         output: "stdout: an array of RunnerSummary objects",
         plain: "id",
         exit_codes: &[0, 1, 2, 3, 4, 6, 8],
-        related_topics: &["runners", "output"],
+        related_topics: &["runner", "output"],
     },
     CommandDoc {
-        path: "runners show",
+        path: "runner show",
         summary: "Show one runner.",
         description: r#"Calls GET /api/runners/<id> and prints the RunnerDetail: the runner, its
 owner, project keys, active and last job, heartbeat, branch, commit, pull request URL and diff
 summary. JSON prints the response unchanged; the table flattens the runner fields."#,
         options: &["--json", "--verbose", "--no-color"],
         examples: &[
-            "intentra runners show <runner-id>",
-            "intentra runners show <runner-id> --json",
+            "intentra runner show <runner-id>",
+            "intentra runner show <runner-id> --json",
         ],
         output: "stdout: the RunnerDetail object",
         plain: "id",
         exit_codes: &[0, 1, 2, 3, 4, 6],
-        related_topics: &["runners", "output"],
+        related_topics: &["runner", "output"],
     },
     CommandDoc {
-        path: "runners registration-token",
+        path: "runner registration-token",
         summary: "Issue a one-time registration token for the active project.",
         description: r#"Calls POST /api/projects/<key>/runners/registration-token for the
 project selected by --project or by the active project. The caller must be an owner. The token
@@ -616,30 +612,30 @@ expires after 15 minutes and can register one runner. The command confirms on a 
 --yes without one; it prints the token and its expiry."#,
         options: &["--project <KEY>", "--yes", "--json", "--verbose"],
         examples: &[
-            "intentra runners registration-token --yes",
-            "intentra runners registration-token --project demo --yes --json",
+            "intentra runner registration-token --yes",
+            "intentra runner registration-token --project demo --yes --json",
         ],
         output: "stdout: the token and expiresAt",
         plain: "token",
         exit_codes: &[0, 1, 2, 3, 4, 6],
-        related_topics: &["runners", "exit-codes"],
+        related_topics: &["runner", "exit-codes"],
     },
     CommandDoc {
-        path: "runners rotate-token",
+        path: "runner rotate-token",
         summary: "Rotate the runner token and print the new one.",
         description: r#"Calls POST /api/runners/<id>/rotate-token, which replaces the stored
 token and returns the new one. The old token stops working immediately, so the runner daemon
 must be registered again. The caller must own the runner. The command confirms on a TTY and
 needs --yes without one."#,
         options: &["RUNNER_ID", "--yes", "--json", "--verbose"],
-        examples: &["intentra runners rotate-token <runner-id> --yes"],
+        examples: &["intentra runner rotate-token <runner-id> --yes"],
         output: "stdout: the new token",
         plain: "token",
         exit_codes: &[0, 1, 2, 3, 4, 6, 7],
-        related_topics: &["runners", "exit-codes"],
+        related_topics: &["runner", "exit-codes"],
     },
     CommandDoc {
-        path: "runners update-policy",
+        path: "runner update-policy",
         summary: "Set the version pin and the auto-update flag.",
         description: r#"Calls PUT /api/runners/<id>/update-policy with the version pin and the
 auto-update flag. --pinned-version pins a release, and omitting it clears the pin. --auto-update
@@ -652,16 +648,16 @@ runner and the runner must not be revoked."#,
             "--json",
         ],
         examples: &[
-            "intentra runners update-policy <runner-id> --auto-update",
-            "intentra runners update-policy <runner-id> --pinned-version 0.4.0",
+            "intentra runner update-policy <runner-id> --auto-update",
+            "intentra runner update-policy <runner-id> --pinned-version 0.4.0",
         ],
         output: "stdout: the applied id, pinnedVersion and autoUpdate",
         plain: "id",
         exit_codes: &[0, 1, 2, 3, 4, 6, 7, 8],
-        related_topics: &["runners", "daemon"],
+        related_topics: &["runner", "daemon"],
     },
     CommandDoc {
-        path: "runners delete",
+        path: "runner delete",
         summary: "Revoke a runner.",
         description: r#"Calls DELETE /api/runners/<id>, which revokes the runner and sets its
 status to revoked. The token stops working, so the runner can no longer take jobs. The project
@@ -669,11 +665,11 @@ bindings stay, so the runner remains in the project runner list with status revo
 an already revoked runner succeeds and changes nothing. The caller must own the runner. The
 command confirms on a TTY and needs --yes without one."#,
         options: &["RUNNER_ID", "--yes", "--json", "--verbose"],
-        examples: &["intentra runners delete <runner-id> --yes"],
+        examples: &["intentra runner delete <runner-id> --yes"],
         output: "stdout: the revoked runner id",
         plain: "id",
         exit_codes: &[0, 1, 2, 3, 4, 6],
-        related_topics: &["runners", "exit-codes"],
+        related_topics: &["runner", "exit-codes"],
     },
     CommandDoc {
         path: "today",
@@ -703,7 +699,7 @@ title, projectKey and score."#,
         output: "stdout: the SearchResponse object, or the combined hits",
         plain: "title",
         exit_codes: &[0, 1, 2, 3, 4, 8],
-        related_topics: &["read-models", "intents"],
+        related_topics: &["read-models", "intent"],
     },
     CommandDoc {
         path: "notifications list",

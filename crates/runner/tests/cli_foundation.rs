@@ -1052,41 +1052,41 @@ fn help_catalogue_is_complete() {
             "completions",
             "man",
             "shell",
-            "projects list",
-            "projects show",
-            "projects create",
-            "projects update",
-            "projects archive",
-            "projects members list",
-            "projects members add",
-            "projects members remove",
-            "intents list",
-            "intents show",
-            "intents create",
-            "intents messages",
-            "intents message",
-            "intents answer",
-            "intents spec",
-            "intents spec-accept",
-            "intents spec-versions",
-            "intents findings",
-            "intents plan",
-            "intents jobs",
-            "intents evidence",
-            "intents overview",
-            "intents accept",
-            "intents rework",
-            "intents cancel",
-            "intents retry",
-            "intents resume",
-            "intents wait",
-            "intents watch",
-            "runners list",
-            "runners show",
-            "runners registration-token",
-            "runners rotate-token",
-            "runners update-policy",
-            "runners delete",
+            "project list",
+            "project show",
+            "project create",
+            "project update",
+            "project archive",
+            "project members list",
+            "project members add",
+            "project members remove",
+            "intent list",
+            "intent show",
+            "intent create",
+            "intent messages",
+            "intent message",
+            "intent answer",
+            "intent spec",
+            "intent spec-accept",
+            "intent spec-versions",
+            "intent findings",
+            "intent plan",
+            "intent jobs",
+            "intent evidence",
+            "intent overview",
+            "intent accept",
+            "intent rework",
+            "intent cancel",
+            "intent retry",
+            "intent resume",
+            "intent wait",
+            "intent watch",
+            "runner list",
+            "runner show",
+            "runner registration-token",
+            "runner rotate-token",
+            "runner update-policy",
+            "runner delete",
             "today",
             "search",
             "notifications list",
@@ -1160,9 +1160,9 @@ fn help_topics_and_command_help() {
     let home = TempHome::new();
     for topic in [
         "auth",
-        "projects",
-        "intents",
-        "runners",
+        "project",
+        "intent",
+        "runner",
         "read-models",
         "daemon",
         "output",
@@ -1206,7 +1206,17 @@ fn help_topics_and_command_help() {
         }
     }
 
-    for args in [vec!["help", "nope"], vec!["nope"], vec!["--nope"]] {
+    for args in [
+        vec!["help", "nope"],
+        vec!["nope"],
+        vec!["--nope"],
+        vec!["help", "projects"],
+        vec!["help", "runners"],
+        vec!["help", "intents"],
+        vec!["projects", "list"],
+        vec!["runners", "list"],
+        vec!["intents", "list"],
+    ] {
         let output = run(&home, &args);
         assert_eq!(
             exit_code(&output),
@@ -1483,19 +1493,25 @@ fn destructive_commands_require_confirmation() {
 #[test]
 fn sibling_command_modules_are_wired() {
     let root = intentra_runner::cli::args::command();
-    for group in ["projects", "intents"] {
+    for group in ["project", "intent", "runner"] {
         assert!(
             root.find_subcommand(group).is_some(),
             "{group} is missing from the command tree"
         );
     }
+    for group in ["projects", "intents", "runners"] {
+        assert!(
+            root.find_subcommand(group).is_none(),
+            "{group} is an alias of a renamed group"
+        );
+    }
     assert_eq!(
         intentra_runner::cli::commands::intents::HELP_TOPICS.to_vec(),
-        ["projects", "intents"]
+        ["project", "intent"]
     );
     assert_eq!(
         intentra_runner::cli::commands::platform::HELP_TOPICS.to_vec(),
-        ["runners", "read-models"]
+        ["runner", "read-models"]
     );
 }
 

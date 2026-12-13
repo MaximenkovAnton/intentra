@@ -89,7 +89,7 @@ web UI and every machine read the same project.
 ```bash
 intentra use demo
 intentra context
-intentra projects list --output plain
+intentra project list --output plain
 ```
 
 `intentra use <project-key>` sends `PATCH /api/auth/me` with
@@ -129,7 +129,7 @@ session token from the device flow; the CLI does not mint tokens from the enviro
 `intentra help <command>` prints one command's summary, long description, examples, exit codes
 and related topics. `<command> --help` adds the usage line, the positional arguments and the
 options. A command path is one argument, so quote every path with more than one word:
-`intentra help "intents answer"`. `intentra schema` is the machine form and also carries each
+`intentra help "intent answer"`. `intentra schema` is the machine form and also carries each
 command's output note and plain field.
 
 ### Auth, identity and configuration
@@ -152,40 +152,40 @@ the runner daemon config, token permissions, git and workspaces.
 
 | Command | What it does |
 | --- | --- |
-| `projects list` | List the projects the account can access. The table shows key, name, id and createdAt; `--output plain` prints one key per line. |
-| `projects show [--project KEY]` | Print the selected project. |
-| `projects create --key KEY --name NAME [--description TEXT] [--repo-url URL] [--default-branch BRANCH]` | Create a project. The creator becomes its owner. |
-| `projects update [--project KEY] [--name NAME] [--description TEXT] [--repo-url URL] [--default-branch BRANCH]` | Change the fields whose flags are given. With no field it exits 2. |
-| `projects archive [--project KEY] [--yes]` | Set `archivedAt`. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. |
-| `projects members list [--project KEY]` | List members with email, name, role and userId. |
-| `projects members add [--project KEY] --email EMAIL [--role viewer\|editor\|owner]` | Add a member. The role defaults to viewer. |
-| `projects members remove [--project KEY] USER_ID [--yes]` | Remove a member. Removing the last owner exits 7. |
+| `project list` | List the projects the account can access. The table shows key, name, id and createdAt; `--output plain` prints one key per line. |
+| `project show [--project KEY]` | Print the selected project. |
+| `project create --key KEY --name NAME [--description TEXT] [--repo-url URL] [--default-branch BRANCH]` | Create a project. The creator becomes its owner. |
+| `project update [--project KEY] [--name NAME] [--description TEXT] [--repo-url URL] [--default-branch BRANCH]` | Change the fields whose flags are given. With no field it exits 2. |
+| `project archive [--project KEY] [--yes]` | Set `archivedAt`. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. |
+| `project members list [--project KEY]` | List members with email, name, role and userId. |
+| `project members add [--project KEY] --email EMAIL [--role viewer\|editor\|owner]` | Add a member. The role defaults to viewer. |
+| `project members remove [--project KEY] USER_ID [--yes]` | Remove a member. Removing the last owner exits 7. |
 
 ### Intents
 
 | Command | What it does |
 | --- | --- |
-| `intents list [--project KEY]` | List the intents of the active project with id, status, stage, title and last activity. |
-| `intents show INTENT_ID` | Print the intent, its card, participants and open escalations with their option ids. |
-| `intents create --title TITLE (--statement TEXT \| --file PATH)` | Create an intent. Pass exactly one statement source; `--file -` reads stdin. |
-| `intents messages INTENT_ID` | Print the conversation with role, body and createdAt. |
-| `intents message INTENT_ID --body TEXT` | Post one message to the intent. |
-| `intents answer INTENT_ID --escalation ID (--option OPTION_ID \| --text ANSWER)` | Answer one open escalation. Pass exactly one of `--option` and `--text`. |
-| `intents spec INTENT_ID` | Print the agreed specification with its requirements and DoD rows. |
-| `intents spec-accept INTENT_ID` | Accept the specification. The caller must be an owner. |
-| `intents spec-versions INTENT_ID` | Print the specification history with status, sha256, requirement count and DoD row count. |
-| `intents findings INTENT_ID` | Print the review findings with id, severity, class, status and acceptance criterion. |
-| `intents plan INTENT_ID` | Print the plan tasks with their dependencies, paths and acceptance criteria. |
-| `intents jobs INTENT_ID` | Print the jobs with id, status, attempt and timestamps. `--json` includes payload and result. |
-| `intents evidence INTENT_ID` | Print decisions, findings, verdicts, stages, jobs, gates, metrics and the acceptance summary. |
-| `intents overview INTENT_ID` | Print the intent, its stages, the active job, the last event and the next stage. |
-| `intents accept INTENT_ID [--yes]` | Accept the intent. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. A blocking finding exits 7. |
-| `intents rework INTENT_ID --reason TEXT [--target build\|plan]` | Send the intent back. The target defaults to build. |
-| `intents cancel INTENT_ID [--yes]` | Cancel the intent. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. |
-| `intents retry INTENT_ID` | Retry the failed stage. |
-| `intents resume INTENT_ID` | Resume the paused stage. |
-| `intents wait INTENT_ID [--status STATUS] [--stage STAGE] [--terminal] [--timeout SECONDS]` | Poll every 500 ms until one requested condition appears. On timeout it exits 7. |
-| `intents watch [--project KEY]` | Stream `GET /api/events` for the project as one JSON event per line until interrupted. |
+| `intent list [--project KEY]` | List the intents of the active project with id, status, stage, title and last activity. |
+| `intent show INTENT_ID` | Print the intent, its card, participants and open escalations with their option ids. |
+| `intent create --title TITLE (--statement TEXT \| --file PATH)` | Create an intent. Pass exactly one statement source; `--file -` reads stdin. |
+| `intent messages INTENT_ID` | Print the conversation with role, body and createdAt. |
+| `intent message INTENT_ID --body TEXT` | Post one message to the intent. |
+| `intent answer INTENT_ID --escalation ID (--option OPTION_ID \| --text ANSWER)` | Answer one open escalation. Pass exactly one of `--option` and `--text`. |
+| `intent spec INTENT_ID` | Print the agreed specification with its requirements and DoD rows. |
+| `intent spec-accept INTENT_ID` | Accept the specification. The caller must be an owner. |
+| `intent spec-versions INTENT_ID` | Print the specification history with status, sha256, requirement count and DoD row count. |
+| `intent findings INTENT_ID` | Print the review findings with id, severity, class, status and acceptance criterion. |
+| `intent plan INTENT_ID` | Print the plan tasks with their dependencies, paths and acceptance criteria. |
+| `intent jobs INTENT_ID` | Print the jobs with id, status, attempt and timestamps. `--json` includes payload and result. |
+| `intent evidence INTENT_ID` | Print decisions, findings, verdicts, stages, jobs, gates, metrics and the acceptance summary. |
+| `intent overview INTENT_ID` | Print the intent, its stages, the active job, the last event and the next stage. |
+| `intent accept INTENT_ID [--yes]` | Accept the intent. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. A blocking finding exits 7. |
+| `intent rework INTENT_ID --reason TEXT [--target build\|plan]` | Send the intent back. The target defaults to build. |
+| `intent cancel INTENT_ID [--yes]` | Cancel the intent. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. |
+| `intent retry INTENT_ID` | Retry the failed stage. |
+| `intent resume INTENT_ID` | Resume the paused stage. |
+| `intent wait INTENT_ID [--status STATUS] [--stage STAGE] [--terminal] [--timeout SECONDS]` | Poll every 500 ms until one requested condition appears. On timeout it exits 7. |
+| `intent watch [--project KEY]` | Stream `GET /api/events` for the project as one JSON event per line until interrupted. |
 
 `wait` accepts the intent statuses `draft`, `clarifying`, `specified`, `critiqued`, `planned`,
 `building`, `verifying`, `awaiting_acceptance`, `accepted`, `rejected` and `cancelled`, and the
@@ -197,12 +197,12 @@ intent changed between the read and the write; read it again before answering.
 
 | Command | What it does |
 | --- | --- |
-| `runners list [--project KEY] [--all] [--cursor CURSOR] [--limit N]` | List the project's runners, or every runner the account can see with `--all`. |
-| `runners show RUNNER_ID` | Print the runner, its owner, projects, jobs, heartbeat, branch, commit, pull request URL and diff summary. |
-| `runners registration-token [--project KEY] [--yes]` | Issue a one-time token for a new machine. It expires after 15 minutes. |
-| `runners rotate-token RUNNER_ID [--yes]` | Replace the runner token and print the new one. The old token stops working immediately. |
-| `runners update-policy RUNNER_ID [--pinned-version VERSION] [--auto-update]` | Set the version pin and the auto-update flag. Without `--pinned-version` the pin is cleared. |
-| `runners delete RUNNER_ID [--yes]` | Revoke the runner. Its project bindings stay and it remains listed with status `revoked`. |
+| `runner list [--project KEY] [--all] [--cursor CURSOR] [--limit N]` | List the project's runners, or every runner the account can see with `--all`. |
+| `runner show RUNNER_ID` | Print the runner, its owner, projects, jobs, heartbeat, branch, commit, pull request URL and diff summary. |
+| `runner registration-token [--project KEY] [--yes]` | Issue a one-time token for a new machine. It expires after 15 minutes. |
+| `runner rotate-token RUNNER_ID [--yes]` | Replace the runner token and print the new one. The old token stops working immediately. |
+| `runner update-policy RUNNER_ID [--pinned-version VERSION] [--auto-update]` | Set the version pin and the auto-update flag. Without `--pinned-version` the pin is cleared. |
+| `runner delete RUNNER_ID [--yes]` | Revoke the runner. Its project bindings stay and it remains listed with status `revoked`. |
 
 ### Today, search, notifications and memory
 
@@ -247,8 +247,8 @@ replaces the binary that was invoked.
 | Command | What it does |
 | --- | --- |
 | `help` | Print the overview: usage, command groups, global options and first steps. |
-| `help COMMAND` | Print one command's summary, description, examples, exit codes and related topics. Quote every path with more than one word: `help "intents answer"`. |
-| `help TOPIC` | Print one topic: `auth`, `projects`, `intents`, `runners`, `read-models`, `daemon`, `output`, `exit-codes`, `scripting`, `agent` or `repl`. |
+| `help COMMAND` | Print one command's summary, description, examples, exit codes and related topics. Quote every path with more than one word: `help "intent answer"`. |
+| `help TOPIC` | Print one topic: `auth`, `project`, `intent`, `runner`, `read-models`, `daemon`, `output`, `exit-codes`, `scripting`, `agent` or `repl`. |
 | `help --json` | Print the whole catalogue as JSON. |
 | `schema` | Print the machine catalogue as one JSON object. The bytes equal `help --json`. |
 | `agent-guide` | Print the markdown walkthrough from a fresh machine to an accepted intent. |
@@ -270,7 +270,7 @@ pipes the CLI needs no flag to get JSON. `--json` is the same as `--output json`
 | `json` | One JSON value for a single result, one JSON array for a list. Stable for scripts. |
 | `table` | `key  value` lines for one object, an upper-case header with two spaces between columns for a list. |
 | `plain` | One value per line from the command's plain field. A null value prints an empty line. |
-| `ndjson` | One JSON object per line for lists and for `intents watch`. |
+| `ndjson` | One JSON object per line for lists and for `intent watch`. |
 
 A failure writes one `{"error":{"code":"<CODE>","message":"<MESSAGE>"}}` line to stderr in JSON
 mode and `error: <message>` in text mode. stdout stays empty. Colour appears only on a terminal,
@@ -303,8 +303,8 @@ Piped stdout is JSON, so a script parses it without a flag:
 
 ```bash
 intentra whoami --output json | jq -r .email
-intentra intents list --output json | jq -r '.[].id'
-intentra projects list --output plain
+intentra intent list --output json | jq -r '.[].id'
+intentra project list --output plain
 ```
 
 Set `INTENTRA_TOKEN` and `INTENTRA_SERVER` to skip the config file. Check the exit code instead of
@@ -315,12 +315,12 @@ An agent reads the catalogue instead of this page:
 
 ```bash
 intentra schema > catalogue.json
-intentra help "intents answer"
+intentra help "intent answer"
 intentra agent-guide
 ```
 
 The walkthrough uses `intentra auth login` and `intentra whoami` to prove the session,
-`intentra use` to select a project, then the `intentra intents` commands to create an intent,
+`intentra use` to select a project, then the `intentra intent` commands to create an intent,
 answer escalations, follow the stage over `GET /api/events`, read evidence and accept or rework.
 Parse JSON with `--output json` and branch on the exit code.
 
@@ -337,7 +337,7 @@ prints the overview, `clear` does nothing, a failed command prints its error and
 going, and the process exits 0 at end of input:
 
 ```bash
-printf 'whoami\nintents list --output plain\n' | intentra shell
+printf 'whoami\nintent list --output plain\n' | intentra shell
 ```
 
 The REPL splits a line on whitespace and does not parse quotes. Run a command that needs an
@@ -374,8 +374,8 @@ them:
 - A full-screen or TUI client, and a browser loopback login. If the Pocket ID client does not
   allow the device grant, `auth login` fails with an auth error and the loopback flow remains a
   follow-up.
-- Paging through every project page: `projects list` prints the page the server returns.
-- A per-intent event filter: `intents watch` streams the project's events.
+- Paging through every project page: `project list` prints the page the server returns.
+- A per-intent event filter: `intent watch` streams the project's events.
 
 ## Related documentation
 

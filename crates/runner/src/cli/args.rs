@@ -97,17 +97,17 @@ pub enum Command {
     /// Print the active project.
     Context,
     /// List, create, update and archive projects and their members.
-    Projects {
+    Project {
         #[command(subcommand)]
         command: ProjectsCommand,
     },
     /// Create and follow intents through their lifecycle.
-    Intents {
+    Intent {
         #[command(subcommand)]
         command: IntentsCommand,
     },
     /// List, show and manage runners.
-    Runners {
+    Runner {
         #[command(subcommand)]
         command: RunnersCommand,
     },

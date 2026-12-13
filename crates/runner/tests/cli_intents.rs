@@ -244,16 +244,16 @@ fn request_body(request: &RecordedRequest) -> Value {
 fn projects_commands_send_the_documented_requests() {
     let cases: Vec<ProjectCommandCase> = vec![
         (
-            vec!["projects", "list", "--output", "json"],
+            vec!["project", "list", "--output", "json"],
             vec![("GET", "/api/projects".to_string(), None)],
         ),
         (
-            vec!["projects", "show", "--project", "demo", "--output", "json"],
+            vec!["project", "show", "--project", "demo", "--output", "json"],
             vec![("GET", "/api/projects/demo".to_string(), None)],
         ),
         (
             vec![
-                "projects",
+                "project",
                 "create",
                 "--key",
                 "demo",
@@ -280,7 +280,7 @@ fn projects_commands_send_the_documented_requests() {
         ),
         (
             vec![
-                "projects",
+                "project",
                 "update",
                 "--project",
                 "demo",
@@ -296,11 +296,11 @@ fn projects_commands_send_the_documented_requests() {
             )],
         ),
         (
-            vec!["projects", "archive", "--project", "demo", "--yes"],
+            vec!["project", "archive", "--project", "demo", "--yes"],
             vec![("DELETE", "/api/projects/demo".to_string(), None)],
         ),
         (
-            vec!["projects", "members", "list", "--project", "demo"],
+            vec!["project", "members", "list", "--project", "demo"],
             vec![
                 ("GET", "/api/projects/demo".to_string(), None),
                 ("GET", "/api/workspaces/demo-ws/members".to_string(), None),
@@ -308,7 +308,7 @@ fn projects_commands_send_the_documented_requests() {
         ),
         (
             vec![
-                "projects",
+                "project",
                 "members",
                 "add",
                 "--project",
@@ -329,7 +329,7 @@ fn projects_commands_send_the_documented_requests() {
         ),
         (
             vec![
-                "projects",
+                "project",
                 "members",
                 "remove",
                 "--project",
@@ -380,20 +380,20 @@ fn projects_commands_send_the_documented_requests() {
 fn intents_commands_send_the_documented_requests() {
     let cases: Vec<(Vec<&str>, &str, String, Option<Value>)> = vec![
         (
-            vec!["intents", "list", "--project", "demo", "--output", "json"],
+            vec!["intent", "list", "--project", "demo", "--output", "json"],
             "GET",
             "/api/intents".to_string(),
             None,
         ),
         (
-            vec!["intents", "show", INTENT, "--output", "json"],
+            vec!["intent", "show", INTENT, "--output", "json"],
             "GET",
             format!("/api/intents/{INTENT}"),
             None,
         ),
         (
             vec![
-                "intents",
+                "intent",
                 "create",
                 "--project",
                 "demo",
@@ -407,26 +407,20 @@ fn intents_commands_send_the_documented_requests() {
             Some(json!({"title": "Add search", "statement": "A search box"})),
         ),
         (
-            vec!["intents", "messages", INTENT],
+            vec!["intent", "messages", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/messages"),
             None,
         ),
         (
-            vec![
-                "intents",
-                "message",
-                INTENT,
-                "--body",
-                "Keep the API stable",
-            ],
+            vec!["intent", "message", INTENT, "--body", "Keep the API stable"],
             "POST",
             format!("/api/intents/{INTENT}/messages"),
             Some(json!({"body": "Keep the API stable"})),
         ),
         (
             vec![
-                "intents",
+                "intent",
                 "answer",
                 INTENT,
                 "--escalation",
@@ -440,7 +434,7 @@ fn intents_commands_send_the_documented_requests() {
         ),
         (
             vec![
-                "intents",
+                "intent",
                 "answer",
                 INTENT,
                 "--escalation",
@@ -453,62 +447,62 @@ fn intents_commands_send_the_documented_requests() {
             Some(json!({"escalationId": ESCALATION, "customAnswer": "Use Postgres"})),
         ),
         (
-            vec!["intents", "spec", INTENT],
+            vec!["intent", "spec", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/spec"),
             None,
         ),
         (
-            vec!["intents", "spec-accept", INTENT],
+            vec!["intent", "spec-accept", INTENT],
             "POST",
             format!("/api/intents/{INTENT}/spec/accept"),
             None,
         ),
         (
-            vec!["intents", "spec-versions", INTENT],
+            vec!["intent", "spec-versions", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/spec/versions"),
             None,
         ),
         (
-            vec!["intents", "findings", INTENT],
+            vec!["intent", "findings", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/findings"),
             None,
         ),
         (
-            vec!["intents", "plan", INTENT],
+            vec!["intent", "plan", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/plan"),
             None,
         ),
         (
-            vec!["intents", "jobs", INTENT],
+            vec!["intent", "jobs", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/jobs"),
             None,
         ),
         (
-            vec!["intents", "evidence", INTENT],
+            vec!["intent", "evidence", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/evidence"),
             None,
         ),
         (
-            vec!["intents", "overview", INTENT],
+            vec!["intent", "overview", INTENT],
             "GET",
             format!("/api/intents/{INTENT}/overview"),
             None,
         ),
         (
-            vec!["intents", "accept", INTENT, "--yes"],
+            vec!["intent", "accept", INTENT, "--yes"],
             "POST",
             format!("/api/intents/{INTENT}/accept"),
             None,
         ),
         (
             vec![
-                "intents",
+                "intent",
                 "rework",
                 INTENT,
                 "--reason",
@@ -521,19 +515,19 @@ fn intents_commands_send_the_documented_requests() {
             Some(json!({"reason": "Cover the empty input", "target": "plan"})),
         ),
         (
-            vec!["intents", "cancel", INTENT, "--yes"],
+            vec!["intent", "cancel", INTENT, "--yes"],
             "POST",
             format!("/api/intents/{INTENT}/cancel"),
             None,
         ),
         (
-            vec!["intents", "retry", INTENT],
+            vec!["intent", "retry", INTENT],
             "POST",
             format!("/api/intents/{INTENT}/retry"),
             None,
         ),
         (
-            vec!["intents", "resume", INTENT],
+            vec!["intent", "resume", INTENT],
             "POST",
             format!("/api/intents/{INTENT}/stages/resume"),
             None,
@@ -563,7 +557,7 @@ fn intents_commands_send_the_documented_requests() {
     let (home, stub) = setup();
     let output = run(
         &home,
-        &["intents", "list", "--project", "demo", "--output", "json"],
+        &["intent", "list", "--project", "demo", "--output", "json"],
     );
     assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
     let request = find(&stub, "GET", "/api/intents");
@@ -574,14 +568,14 @@ fn intents_commands_send_the_documented_requests() {
 #[test]
 fn active_project_is_the_default_target() {
     let (home, stub) = setup();
-    let output = run(&home, &["projects", "show", "--output", "json"]);
+    let output = run(&home, &["project", "show", "--output", "json"]);
     assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
     find(&stub, "GET", "/api/auth/me");
     find(&stub, "GET", "/api/projects/demo");
     let _ = stub.finish();
 
     let (home, stub) = setup();
-    let output = run(&home, &["intents", "list", "--output", "json"]);
+    let output = run(&home, &["intent", "list", "--output", "json"]);
     assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
     find(&stub, "GET", "/api/auth/me");
     let request = find(&stub, "GET", "/api/intents");
@@ -620,7 +614,7 @@ fn create_answer_spec_accept_sequence() {
     let created = run(
         &home,
         &[
-            "intents",
+            "intent",
             "create",
             "--project",
             "demo",
@@ -635,7 +629,7 @@ fn create_answer_spec_accept_sequence() {
     let answered = run(
         &home,
         &[
-            "intents",
+            "intent",
             "answer",
             INTENT,
             "--escalation",
@@ -646,10 +640,10 @@ fn create_answer_spec_accept_sequence() {
     );
     assert_eq!(exit_code(&answered), Some(0), "{}", stderr_text(&answered));
 
-    let spec = run(&home, &["intents", "spec", INTENT]);
+    let spec = run(&home, &["intent", "spec", INTENT]);
     assert_eq!(exit_code(&spec), Some(0), "{}", stderr_text(&spec));
 
-    let accepted = run(&home, &["intents", "spec-accept", INTENT]);
+    let accepted = run(&home, &["intent", "spec-accept", INTENT]);
     assert_eq!(exit_code(&accepted), Some(0), "{}", stderr_text(&accepted));
 
     let requests = stub.finish();
@@ -677,7 +671,7 @@ fn create_reads_the_statement_from_stdin() {
     let (home, stub) = setup();
     let mut child = intentra(&home)
         .args([
-            "intents",
+            "intent",
             "create",
             "--project",
             "demo",
@@ -713,7 +707,7 @@ fn create_reads_the_statement_from_stdin() {
     let output = run(
         &home,
         &[
-            "intents",
+            "intent",
             "create",
             "--project",
             "demo",
@@ -767,7 +761,7 @@ fn json_output_is_stable() {
 
     let list = run(
         &home,
-        &["intents", "list", "--project", "demo", "--output", "json"],
+        &["intent", "list", "--project", "demo", "--output", "json"],
     );
     assert_eq!(exit_code(&list), Some(0), "{}", stderr_text(&list));
     let rows = json_out(&stdout_text(&list));
@@ -779,7 +773,7 @@ fn json_output_is_stable() {
 
     let table = run(
         &home,
-        &["intents", "list", "--project", "demo", "--output", "table"],
+        &["intent", "list", "--project", "demo", "--output", "table"],
     );
     assert_eq!(exit_code(&table), Some(0), "{}", stderr_text(&table));
     let table_text = stdout_text(&table);
@@ -791,7 +785,7 @@ fn json_output_is_stable() {
         assert!(table_text.contains(expected), "{expected}: {table_text}");
     }
 
-    let show = run(&home, &["intents", "show", INTENT, "--output", "json"]);
+    let show = run(&home, &["intent", "show", INTENT, "--output", "json"]);
     assert_eq!(exit_code(&show), Some(0), "{}", stderr_text(&show));
     let detail = json_out(&stdout_text(&show));
     assert_eq!(
@@ -800,7 +794,7 @@ fn json_output_is_stable() {
         "{detail}"
     );
 
-    let plain = run(&home, &["intents", "show", INTENT, "--output", "plain"]);
+    let plain = run(&home, &["intent", "show", INTENT, "--output", "plain"]);
     assert_eq!(exit_code(&plain), Some(0), "{}", stderr_text(&plain));
     assert_eq!(
         stdout_text(&plain).trim(),
@@ -809,7 +803,7 @@ fn json_output_is_stable() {
         stdout_text(&plain)
     );
 
-    let table_show = run(&home, &["intents", "show", INTENT, "--output", "table"]);
+    let table_show = run(&home, &["intent", "show", INTENT, "--output", "table"]);
     assert_eq!(
         exit_code(&table_show),
         Some(0),
@@ -837,7 +831,7 @@ fn api_errors_map_to_exit_codes() {
         )]);
         let base = stub.base_url();
         home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
-        let output = run(&home, &["intents", "findings", INTENT, "--json"]);
+        let output = run(&home, &["intent", "findings", INTENT, "--json"]);
         assert_eq!(
             exit_code(&output),
             Some(expected),
@@ -856,10 +850,10 @@ fn api_errors_map_to_exit_codes() {
 #[test]
 fn destructive_commands_need_yes_without_a_terminal() {
     for args in [
-        vec!["projects", "archive", "--project", "demo"],
-        vec!["projects", "members", "remove", "--project", "demo", USER],
-        vec!["intents", "accept", INTENT],
-        vec!["intents", "cancel", INTENT],
+        vec!["project", "archive", "--project", "demo"],
+        vec!["project", "members", "remove", "--project", "demo", USER],
+        vec!["intent", "accept", INTENT],
+        vec!["intent", "cancel", INTENT],
     ] {
         let (home, stub) = setup();
         let output = run(&home, &args);
@@ -876,10 +870,10 @@ fn destructive_commands_need_yes_without_a_terminal() {
 #[test]
 fn usage_errors_send_no_request() {
     for args in [
-        vec!["projects", "update", "--project", "demo"],
-        vec!["intents", "create", "--project", "demo", "--title", "T"],
+        vec!["project", "update", "--project", "demo"],
+        vec!["intent", "create", "--project", "demo", "--title", "T"],
         vec![
-            "intents",
+            "intent",
             "create",
             "--project",
             "demo",
@@ -890,9 +884,9 @@ fn usage_errors_send_no_request() {
             "--file",
             "x",
         ],
-        vec!["intents", "answer", INTENT, "--escalation", ESCALATION],
+        vec!["intent", "answer", INTENT, "--escalation", ESCALATION],
         vec![
-            "intents",
+            "intent",
             "answer",
             INTENT,
             "--escalation",
@@ -902,8 +896,8 @@ fn usage_errors_send_no_request() {
             "--text",
             "text",
         ],
-        vec!["intents", "wait", INTENT],
-        vec!["intents", "show", "not a segment"],
+        vec!["intent", "wait", INTENT],
+        vec!["intent", "show", "not a segment"],
     ] {
         let (home, stub) = setup();
         let output = run(&home, &args);
@@ -923,7 +917,7 @@ fn usage_errors_send_no_request() {
     });
     let base = stub.base_url();
     home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
-    let output = run(&home, &["intents", "list"]);
+    let output = run(&home, &["intent", "list"]);
     assert_eq!(exit_code(&output), Some(2), "{}", stderr_text(&output));
     assert!(
         stderr_text(&output).contains("no active project"),
@@ -958,7 +952,7 @@ fn wait_returns_the_matching_overview() {
     let status = run(
         &home,
         &[
-            "intents",
+            "intent",
             "wait",
             INTENT,
             "--status",
@@ -978,7 +972,7 @@ fn wait_returns_the_matching_overview() {
     let stage = run(
         &home,
         &[
-            "intents",
+            "intent",
             "wait",
             INTENT,
             "--stage",
@@ -992,7 +986,7 @@ fn wait_returns_the_matching_overview() {
 
     let terminal = run(
         &home,
-        &["intents", "wait", INTENT, "--terminal", "--timeout", "5"],
+        &["intent", "wait", INTENT, "--terminal", "--timeout", "5"],
     );
     assert_eq!(exit_code(&terminal), Some(0), "{}", stderr_text(&terminal));
 }
@@ -1014,7 +1008,7 @@ fn wait_accepts_dropped_and_the_new_stage_kinds() {
 
     for args in [
         vec![
-            "intents",
+            "intent",
             "wait",
             INTENT,
             "--status",
@@ -1024,7 +1018,7 @@ fn wait_accepts_dropped_and_the_new_stage_kinds() {
             "--json",
         ],
         vec![
-            "intents",
+            "intent",
             "wait",
             INTENT,
             "--stage",
@@ -1034,7 +1028,7 @@ fn wait_accepts_dropped_and_the_new_stage_kinds() {
             "--json",
         ],
         vec![
-            "intents",
+            "intent",
             "wait",
             INTENT,
             "--terminal",
@@ -1063,7 +1057,7 @@ fn wait_times_out_with_exit_7() {
     let output = run(
         &home,
         &[
-            "intents",
+            "intent",
             "wait",
             INTENT,
             "--status",
@@ -1093,7 +1087,7 @@ fn watch_streams_events_as_ndjson() {
     let base = stub.base_url();
     home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
 
-    let output = run(&home, &["intents", "watch", "--project", "demo"]);
+    let output = run(&home, &["intent", "watch", "--project", "demo"]);
     assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
     let text = stdout_text(&output);
     let lines: Vec<&str> = text
@@ -1123,7 +1117,7 @@ fn watch_keeps_a_multibyte_character_split_across_chunks() {
     let base = stub.base_url();
     home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
 
-    let output = run(&home, &["intents", "watch", "--project", "demo"]);
+    let output = run(&home, &["intent", "watch", "--project", "demo"]);
     assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
     let text = stdout_text(&output);
     assert_eq!(json_out(&text)["title"], json!("Д"), "{text}");
@@ -1178,7 +1172,7 @@ fn watch_relogins_on_a_terminal_after_401() {
         "id: 1\nevent: intent.updated\ndata: {\"id\":\"1\",\"type\":\"intent.updated\"}\n\n",
     ));
 
-    let output = run_tty(&home, binary(), &["intents", "watch", "--project", "demo"]);
+    let output = run_tty(&home, binary(), &["intent", "watch", "--project", "demo"]);
     assert_eq!(exit_code(&output), Some(0), "{}", stderr_text(&output));
     assert!(
         strip_carriage_returns(&stdout_text(&output)).contains("\"id\":\"1\""),
