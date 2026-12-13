@@ -67,9 +67,9 @@ clears the fragment with `history.replaceState(null, "", "/invite")` and never p
 `/work`. A `404` renders the invalid-invitation message, a `403` the wrong-address message and a
 `409` the already-a-member message; there is no retry loop.
 
-`/cli` is a static transcript: the four jobs `work`, `open`, `answer` and `retry` plus `runners`,
-`memory`, `help`, `--json`, `--no-color`, the exit codes, one copy button per command and the
-exact web target. It imports no API module and makes no request.
+`/cli` is a static command tree generated from the real binary: one heading per command group and
+one row per shipped path with its summary and a copy button, the exit codes and the exact web
+target. It imports no API module and makes no request.
 
 ## Acceptance
 

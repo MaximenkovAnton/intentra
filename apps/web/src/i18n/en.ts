@@ -107,46 +107,10 @@ export const en: typeof ru = {
   cli: {
     eyebrow: "Terminal · the same product",
     title: "CLI",
-    purpose: "Four jobs in the same words.",
-    blocks: {
-      work: {
-        title: "Work",
-        transcript:
-          "Workspace “Platform” · 4 projects\nNeeds you · 2 questions · INT-142 · backend+api+web\nQueued · 2 · api 1, web 1\n→ {{url}}",
-      },
-      open: {
-        title: "Open",
-        transcript: "INT-142 · Keep intents · awaiting an answer\nBrowser: /intents/INT-142",
-      },
-      answer: {
-        title: "Answer",
-        transcript:
-          "2 questions · one batch\nAnswers sent. The stage continues.\nNext: /intents/INT-142",
-      },
-      retry: {
-        title: "Retry",
-        transcript: "Check failed · api · lint · attempt 2 of 3\nRetry from the last step · position 2",
-      },
-      runners: {
-        title: "Runners",
-        transcript: "backend · macbook-antona is building · 1 of 2 · reserved 1\nweb · no runner connected",
-      },
-      memory: {
-        title: "Memory",
-        transcript: "Workspace “Platform” · project alpha\nFound: 2 claims · freshness 2 hours",
-      },
-      help: {
-        title: "Help",
-        transcript: "Commands, global options and first steps.\nTopic: intentra help exit-codes",
-      },
-      json: {
-        title: "Machine output --json",
-        transcript: "One JSON object on stdout.\nStable fields for scripts and agents.",
-      },
-      noColor: {
-        title: "No color --no-color",
-        transcript: "Color only on a terminal.\nNO_COLOR=1 has the same effect.",
-      },
+    purpose: "The same product in the terminal.",
+    tree: {
+      title: "Command tree",
+      hint: "Generated from the real CLI: a path, a summary and a copy button in every row.",
     },
     exitCodes: {
       title: "Exit codes",

@@ -1,19 +1,23 @@
+import { readFileSync } from "node:fs"
 import { expect, test } from "@playwright/test"
 import { installPulseApi } from "./support/pulse"
 
-const COMMANDS = [
-  "intentra work --workspace platform",
-  "intentra open INT-142",
-  "intentra answer INT-142",
-  "intentra retry INT-131",
-  "intentra runners --workspace platform",
-  "intentra memory --workspace platform",
-  "intentra help",
-  "intentra work --workspace platform --json",
-  "intentra work --workspace platform --no-color",
-] as const
+type Catalogue = {
+  groups: ReadonlyArray<{
+    name: string
+    commands: ReadonlyArray<{ path: string; summary: string }>
+  }>
+}
 
-test("renders the CLI transcript and makes no API request", async ({ page, context }) => {
+const catalogue = JSON.parse(
+  readFileSync(new URL("../src/generated/cli-catalogue.json", import.meta.url), "utf8"),
+) as Catalogue
+
+const COMMANDS = catalogue.groups.flatMap((group) =>
+  group.commands.map((command) => `intentra ${command.path}`),
+)
+
+test("renders the shipped command tree and no target verb", async ({ page, context }) => {
   const apiRequests: string[] = []
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname
@@ -24,18 +28,26 @@ test("renders the CLI transcript and makes no API request", async ({ page, conte
 
   await page.goto("/cli")
   await expect(page.getByRole("heading", { name: "CLI", level: 1 })).toBeVisible()
-  await expect(page.getByText("Терминал · тот же продукт")).toBeVisible()
-  await expect(page.getByText("Четыре задачи теми же словами.")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Дерево команд" })).toBeVisible()
 
   const webTarget = new URL("/work", page.url()).toString()
   const target = page.getByRole("link", { name: webTarget })
   await expect(target).toBeVisible()
   await expect(target).toHaveAttribute("href", webTarget)
 
+  for (const group of catalogue.groups) {
+    await expect(
+      page.getByRole("heading", { name: group.name, level: 3 }),
+      group.name,
+    ).toBeVisible()
+  }
+  await expect(page.locator("li.p-list-row")).toHaveCount(COMMANDS.length)
   for (const command of COMMANDS) {
     await expect(page.getByText(command, { exact: true }), command).toBeVisible()
   }
-  await expect(page.getByRole("button", { name: "Скопировать" })).toHaveCount(COMMANDS.length)
+  for (const absent of ["intentra open", "intentra retry", "intentra work --workspace"]) {
+    await expect(page.getByText(absent, { exact: true }), absent).toHaveCount(0)
+  }
 
   const exitCodes = page
     .locator("section")
@@ -49,12 +61,12 @@ test("renders the CLI transcript and makes no API request", async ({ page, conte
 
   await page.waitForLoadState("networkidle")
   const settled = apiRequests.length
-  const answerBlock = page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "Ответить" }) })
-  await answerBlock.getByRole("button", { name: "Скопировать" }).click()
-  await expect(answerBlock.getByRole("button", { name: "Скопировано" })).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("intentra answer INT-142")
+  const first = COMMANDS[0]
+  if (first === undefined) throw new Error("the catalogue is empty")
+  const row = page.locator("li.p-list-row").filter({ hasText: first })
+  await row.getByRole("button", { name: "Скопировать" }).click()
+  await expect(row.getByRole("button", { name: "Скопировано" })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(first)
 
   expect(apiRequests.length, "the CLI page adds no API request").toBe(settled)
   expect(
