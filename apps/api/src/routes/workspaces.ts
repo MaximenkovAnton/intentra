@@ -46,7 +46,7 @@ import {
   removeWorkspaceMember,
   upsertWorkspaceMember,
 } from '../services/workspace-members.js';
-import { acceptInvitation, createInvitation, invitationLink } from '../workspaces/invitations.js';
+import { acceptInvitation, createInvitation, invitationLink, revokeInvitation } from '../workspaces/invitations.js';
 
 const toWorkspaceDto = (workspace: WorkspaceRow): Workspace => ({
   id: workspace.id,
@@ -81,6 +81,7 @@ const invitationStatus = (
   now: Date,
 ): Invitation['status'] => {
   if (row.acceptedAt !== null) return 'accepted';
+  if (row.revokedAt !== null) return 'revoked';
   if (row.expiresAt.getTime() <= now.getTime()) return 'expired';
   return 'pending';
 };
@@ -96,6 +97,7 @@ const toInvitationDto = (
   createdAt: row.createdAt.toISOString(),
   expiresAt: row.expiresAt.toISOString(),
   acceptedAt: row.acceptedAt === null ? null : row.acceptedAt.toISOString(),
+  revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),
 });
 
 export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
@@ -352,6 +354,37 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
         .where(eq(workspaceInvitations.workspaceId, workspace.id))
         .orderBy(desc(workspaceInvitations.createdAt));
       return { items: rows.map((row) => toInvitationDto(row, deps.now())) };
+    },
+  );
+
+  typed.delete(
+    '/api/workspaces/:key/invitations/:id',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('owner')],
+      schema: {
+        params: z.object({ key: z.string(), id: z.string().uuid() }),
+        response: { 204: z.void(), 403: ApiErrorSchema, 404: ApiErrorSchema, 409: ApiErrorSchema },
+      },
+    },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const workspace = currentWorkspace(request);
+      const revoked = await revokeInvitation(deps.db, {
+        workspaceId: workspace.id,
+        invitationId: request.params.id,
+        actorId: actor.id,
+        now: deps.now(),
+      });
+      if (revoked.revoked) {
+        await recordAudit(deps.db, {
+          actorKind: 'user',
+          actorId: actor.id,
+          action: 'workspace.invite.revoke',
+          target: workspace.key,
+          meta: { invitationId: revoked.invitation.id },
+        });
+      }
+      return reply.status(204).send();
     },
   );
 

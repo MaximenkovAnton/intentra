@@ -13,6 +13,7 @@ export type AuditAction =
   | 'workspace.update'
   | 'workspace.invite.create'
   | 'workspace.invite.accept'
+  | 'workspace.invite.revoke'
   | 'member.add'
   | 'member.role'
   | 'member.remove'

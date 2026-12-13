@@ -141,6 +141,13 @@
       "when": 1797068586014,
       "tag": "0019_queue_lane",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797166208422,
+      "tag": "0020_invitation_revocation",
+      "breakpoints": true
     }
   ]
 }

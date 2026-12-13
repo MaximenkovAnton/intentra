@@ -1396,10 +1396,12 @@ const resource = {
         expiresAt: "Действует до",
         empty: "Приглашений пока нет.",
         linkOnly: "Ссылка",
+        revoke: "Отозвать",
         statuses: {
           pending: "Ожидает",
           accepted: "Принято",
           expired: "Истекло",
+          revoked: "Отозвано",
         },
       },
       projects: {

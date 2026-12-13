@@ -1879,13 +1879,15 @@ export interface paths {
                                 /** @enum {string} */
                                 role: "owner" | "editor" | "viewer";
                                 /** @enum {string} */
-                                status: "pending" | "accepted" | "expired";
+                                status: "pending" | "accepted" | "expired" | "revoked";
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
                                 expiresAt: string;
                                 /** Format: date-time */
                                 acceptedAt: string | null;
+                                /** Format: date-time */
+                                revokedAt: string | null;
                             }[];
                         };
                     };
@@ -1943,13 +1945,15 @@ export interface paths {
                                 /** @enum {string} */
                                 role: "owner" | "editor" | "viewer";
                                 /** @enum {string} */
-                                status: "pending" | "accepted" | "expired";
+                                status: "pending" | "accepted" | "expired" | "revoked";
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
                                 expiresAt: string;
                                 /** Format: date-time */
                                 acceptedAt: string | null;
+                                /** Format: date-time */
+                                revokedAt: string | null;
                             };
                             token: string;
                             link: string;
@@ -1988,6 +1992,85 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{key}/invitations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a pending invitation; the owner only */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Invitation revoked */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Invitation not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Invitation already accepted */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -2075,7 +2158,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Invitation not found, expired or already accepted */
+                /** @description Invitation not found, expired, revoked or already accepted */
                 404: {
                     headers: {
                         [name: string]: unknown;

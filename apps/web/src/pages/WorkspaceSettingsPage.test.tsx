@@ -274,4 +274,71 @@ describe("WorkspaceSettingsPage", () => {
       await screen.findByRole("dialog", { name: "Пригласить участника" }),
     ).toBeInTheDocument()
   })
+
+  it("revokes a pending invitation and shows the revoked status", async () => {
+    await i18n.changeLanguage("ru")
+    let revoked = false
+    const fetchMock = installApiMock(
+      ownerRoutes({
+        "GET /api/workspaces/platform/invitations": () =>
+          jsonResponse({
+            items: [
+              revoked
+                ? { ...pendingInvitation, status: "revoked", revokedAt: isoNow }
+                : pendingInvitation,
+              acceptedInvitation,
+            ],
+          }),
+        [`DELETE /api/workspaces/platform/invitations/${pendingInvitation.id}`]: () => {
+          revoked = true
+          return new Response(null, { status: 204 })
+        },
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp("/workspace")
+
+    const row = (await screen.findByText("bob@example.com")).closest("tr")
+    expect(row).not.toBeNull()
+    if (row === null) return
+    await user.click(within(row).getByRole("button", { name: "Отозвать" }))
+
+    await waitFor(() => {
+      expect(
+        callsTo(fetchMock, "DELETE", `/api/workspaces/platform/invitations/${pendingInvitation.id}`),
+      ).toHaveLength(1)
+    })
+    expect(await screen.findByText("Отозвано")).toBeInTheDocument()
+
+    const acceptedRow = screen.getByText("Ссылка").closest("tr")
+    expect(acceptedRow).not.toBeNull()
+    if (acceptedRow === null) return
+    expect(
+      within(acceptedRow).queryByRole("button", { name: "Отозвать" }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows an error banner when the revoke fails", async () => {
+    await i18n.changeLanguage("ru")
+    const fetchMock = installApiMock(
+      ownerRoutes({
+        [`DELETE /api/workspaces/platform/invitations/${pendingInvitation.id}`]: () =>
+          jsonResponse({ code: "CONFLICT", message: "Invitation already accepted" }, 409),
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp("/workspace")
+
+    const row = (await screen.findByText("bob@example.com")).closest("tr")
+    expect(row).not.toBeNull()
+    if (row === null) return
+    await user.click(within(row).getByRole("button", { name: "Отозвать" }))
+
+    expect(
+      await screen.findByText("Данные уже существуют или конфликтуют с текущим состоянием."),
+    ).toBeInTheDocument()
+    expect(
+      callsTo(fetchMock, "DELETE", `/api/workspaces/platform/invitations/${pendingInvitation.id}`),
+    ).toHaveLength(1)
+  })
 })
