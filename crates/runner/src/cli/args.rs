@@ -9,6 +9,7 @@ use crate::cli::commands::help;
 use crate::cli::commands::intents::IntentsCommand;
 use crate::cli::commands::platform::{MemoryCommand, NotificationsCommand, RunnersCommand};
 use crate::cli::commands::projects::ProjectsCommand;
+use crate::cli::commands::workspace::{WORK_SEGMENTS, WorkflowCommand, WorkspaceCommand};
 
 pub const ROOT_ABOUT: &str = "Intentra is a command-line client for the control plane";
 
@@ -96,6 +97,11 @@ pub enum Command {
     },
     /// Print the active project.
     Context,
+    /// List, create, update and switch workspaces, their members and their invitations.
+    Workspace {
+        #[command(subcommand)]
+        command: WorkspaceCommand,
+    },
     /// List, create, update and archive projects and their members.
     Project {
         #[command(subcommand)]
@@ -110,6 +116,31 @@ pub enum Command {
     Runner {
         #[command(subcommand)]
         command: RunnersCommand,
+    },
+    /// Print the queue of the active workspace.
+    Queue {
+        /// Workspace key; defaults to the active workspace.
+        #[arg(long, value_name = "KEY")]
+        workspace: Option<String>,
+    },
+    /// Print the Work read model of the active workspace.
+    Work {
+        /// Workspace key; defaults to the active workspace.
+        #[arg(long, value_name = "KEY")]
+        workspace: Option<String>,
+        /// Segment: all, mine, active, queued or done.
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(WORK_SEGMENTS))]
+        segment: Option<String>,
+        #[arg(long, value_name = "CURSOR")]
+        cursor: Option<String>,
+        /// Maximum intents: 1 to 50.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..=50))]
+        limit: Option<u16>,
+    },
+    /// List the workflow definitions.
+    Workflow {
+        #[command(subcommand)]
+        command: WorkflowCommand,
     },
     /// Print the work that needs attention.
     Today,

@@ -5,7 +5,8 @@ use crate::cli::Options;
 use crate::cli::auth::Session;
 use crate::cli::catalog::CommandDoc;
 use crate::cli::commands::projects::{
-    call, confirm_or_abort, finish, finish_list, items, resolve_project, segment,
+    call, confirm_or_abort, finish, finish_list, items, pagination, path_with_query,
+    resolve_project, resolve_workspace, segment,
 };
 use crate::cli::error::{CliError, EXIT_OK};
 use crate::cli::output::{OutputMode, Renderer};
@@ -95,6 +96,12 @@ pub enum NotificationsCommand {
     },
     /// Mark every notification read.
     ReadAll,
+    /// List the grouped active notifications of the active workspace, or of --workspace.
+    Active {
+        /// Workspace key; defaults to the active workspace.
+        #[arg(long, value_name = "KEY")]
+        workspace: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -227,6 +234,12 @@ pub async fn run_notifications(
             .await,
             renderer,
             "notifications read-all",
+        ),
+        NotificationsCommand::Active { workspace } => finish_list(
+            active_notifications(options, workspace.as_deref()).await,
+            renderer,
+            "notifications active",
+            &["id", "kind", "title", "intentId", "createdAt"],
         ),
     }
 }
@@ -469,6 +482,21 @@ async fn notification_read(options: &Options, id: &str) -> Result<Value, CliErro
     .await
 }
 
+async fn active_notifications(
+    options: &Options,
+    explicit: Option<&str>,
+) -> Result<Value, CliError> {
+    let mut session = Session::open(options.server.as_deref())?;
+    let workspace = resolve_workspace(&mut session, explicit).await?;
+    session
+        .call(
+            reqwest::Method::GET,
+            &format!("/api/workspaces/{workspace}/notifications/active"),
+            None,
+        )
+        .await
+}
+
 async fn memory_get(options: &Options, suffix: &str) -> Result<Value, CliError> {
     let mut session = Session::open(options.server.as_deref())?;
     let key = resolve_project(options, &mut session).await?;
@@ -524,40 +552,6 @@ async fn memory_search_request(
     let key = resolve_project(options, &mut session).await?;
     let path = path_with_query(&format!("/api/projects/{key}/memory/search"), &request);
     session.call(reqwest::Method::GET, &path, None).await
-}
-
-fn pagination(cursor: Option<String>, limit: Option<u16>) -> Vec<(&'static str, String)> {
-    let mut query = Vec::new();
-    if let Some(cursor) = cursor {
-        query.push(("cursor", cursor));
-    }
-    if let Some(limit) = limit {
-        query.push(("limit", limit.to_string()));
-    }
-    query
-}
-
-fn path_with_query(path: &str, query: &[(&str, String)]) -> String {
-    if query.is_empty() {
-        return path.to_string();
-    }
-    let pairs: Vec<String> = query
-        .iter()
-        .map(|(name, value)| format!("{name}={}", percent_encode(value)))
-        .collect();
-    format!("{path}?{}", pairs.join("&"))
-}
-
-fn percent_encode(value: &str) -> String {
-    let mut encoded = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
 }
 
 pub const COMMANDS: &[CommandDoc] = &[
@@ -761,6 +755,25 @@ updated and the remaining unread count."#,
         plain: "updated",
         exit_codes: &[0, 1, 3, 4],
         related_topics: &["read-models"],
+    },
+    CommandDoc {
+        path: "notifications active",
+        summary: "List the active notifications of the workspace.",
+        description: r#"Calls GET /api/workspaces/<key>/notifications/active for the
+workspace selected by --workspace or by the active workspace from intentra workspace use. The
+response groups the notifications that still need attention by kind: question, acceptance,
+gate_failed, runner_offline and missing_runner. Each row carries the id, kind, title, intentId,
+questionId, questionCount, taskId, runnerId, projectKeys, createdAt, ageMs and the notification
+ids behind it. The table shows id, kind, title, intentId and createdAt."#,
+        options: &["--workspace <KEY>", "--json", "--verbose", "--no-color"],
+        examples: &[
+            "intentra notifications active",
+            "intentra notifications active --workspace demo-ws --json",
+        ],
+        output: "stdout: an array of ActiveNotificationItem objects",
+        plain: "id",
+        exit_codes: &[0, 1, 2, 3, 4, 8],
+        related_topics: &["read-models", "output"],
     },
     CommandDoc {
         path: "memory search",

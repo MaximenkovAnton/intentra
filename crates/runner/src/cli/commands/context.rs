@@ -37,6 +37,14 @@ async fn use_inner(options: &Options, project: &str) -> Result<Value, CliError> 
 
 async fn context_inner(options: &Options) -> Result<Value, CliError> {
     let mut session = Session::open(options.server.as_deref())?;
-    let me = session.me().await?;
-    Ok(json!({"server": session.server, "project": me.active_project}))
+    let context = session
+        .call(reqwest::Method::GET, "/api/me/context", None)
+        .await?;
+    let active = |path: &str| context.pointer(path).cloned().unwrap_or(Value::Null);
+    Ok(json!({
+        "server": session.server,
+        "project": active("/activeProject/key"),
+        "workspace": active("/activeWorkspace/key"),
+        "workspaces": active("/workspaces"),
+    }))
 }

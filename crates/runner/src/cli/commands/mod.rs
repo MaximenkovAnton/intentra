@@ -8,6 +8,7 @@ pub mod intents;
 pub mod platform;
 pub mod projects;
 pub mod shell;
+pub mod workspace;
 
 use crate::cli::Options;
 use crate::cli::args::{self, Command};
@@ -26,9 +27,20 @@ pub async fn dispatch(
         Command::Doctor => doctor::run(&options, &renderer).await,
         Command::Use { project } => context::use_project(&options, &renderer, &project).await,
         Command::Context => context::context(&options, &renderer).await,
+        Command::Workspace { command } => workspace::run(&options, &renderer, command).await,
         Command::Project { command } => projects::run(&options, &renderer, command).await,
         Command::Intent { command } => intents::run(&options, &renderer, command).await,
         Command::Runner { command } => platform::run_runners(&options, &renderer, command).await,
+        Command::Queue { workspace } => workspace::run_queue(&options, &renderer, workspace).await,
+        Command::Work {
+            workspace,
+            segment,
+            cursor,
+            limit,
+        } => workspace::run_work(&options, &renderer, workspace, segment, cursor, limit).await,
+        Command::Workflow { command } => {
+            workspace::run_workflow(&options, &renderer, command).await
+        }
         Command::Today => platform::run_today(&options, &renderer).await,
         Command::Search { query, limit } => {
             platform::run_search(&options, &renderer, query, limit).await

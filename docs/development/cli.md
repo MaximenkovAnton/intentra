@@ -81,20 +81,31 @@ from `GET /api/auth/me`. `auth logout` revokes the current host's session, remov
 from `cli.json`, and keeps the other hosts. With `INTENTRA_TOKEN` set, logout revokes the
 environment token and leaves the file unchanged.
 
-## Choose a project
+## Choose a workspace and a project
+
+A workspace groups projects, members and invitations. `intentra workspace list --output plain`
+prints the workspaces you belong to, and `intentra workspace use <workspace-key>` sends
+`PATCH /api/me/context` with `{"workspaceKey":"<workspace-key>"}`. The active workspace is the
+server-side default for `queue`, `work`, `notifications active` and the workspace member and
+invitation commands. `--workspace <key>` reads another workspace in `workspace show`,
+`workspace update`, `queue`, `work` and `notifications active`.
+
+`intentra context` reads `GET /api/me/context` and prints the server, the active workspace, the
+active project and every workspace membership.
 
 Project-scoped commands default to the active project. The choice is stored on the server, so the
 web UI and every machine read the same project.
 
 ```bash
+intentra workspace use platform
 intentra use demo
 intentra context
 intentra project list --output plain
 ```
 
 `intentra use <project-key>` sends `PATCH /api/auth/me` with
-`{"activeProject":"<project-key>"}`. `intentra context` reads it back from
-`GET /api/auth/me`; it prints `null` when no project is selected. `--project <key>` overrides
+`{"activeProject":"<project-key>"}`. `intentra context` reads the active project back from
+`GET /api/me/context`; it prints `null` when no project is selected. `--project <key>` overrides
 the stored choice for one command. A project the account cannot access exits 4.
 
 ## Global options
@@ -143,10 +154,28 @@ command's output note and plain field.
 | `config show` | Print the resolved server and its source (`flag`, `env`, `current`, `daemon` or `baked`). It reads no network. |
 | `doctor` | Check the server, the token source and one `GET /api/auth/me`. Prints `{ok, checks}`. Exit 1 on a failed check, 4 on auth failure. |
 | `use <project-key>` | Set the active project on the server. |
-| `context` | Print the server and the active project key, or `null`. |
+| `context` | Read `GET /api/me/context` and print the server, the active workspace and project keys, and the workspace memberships. |
 
 `intentra doctor` checks the CLI configuration and the session. `intentra daemon doctor` checks
 the runner daemon config, token permissions, git and workspaces.
+
+### Workspaces
+
+| Command | What it does |
+| --- | --- |
+| `workspace list` | List the workspaces the account belongs to with key, name, role and project count. `--output plain` prints one key per line. |
+| `workspace create --key KEY --name NAME` | Create a workspace. The caller must be an administrator and becomes its owner. |
+| `workspace show [--workspace KEY]` | Print the workspace with its role and the project and member counts. |
+| `workspace update [--workspace KEY] [--name NAME] [--key KEY] [--reserved-interactive-share N]` | Change the fields whose flags are given: the name, the key and the interactive reservation share, 0 to 100. With no field it exits 2. |
+| `workspace use KEY` | Set the active workspace through `PATCH /api/me/context`. |
+| `workspace accept --token TOKEN` | Accept an invitation link and join the workspace. An expired, revoked or unknown token exits 6; a fresh link for an existing member exits 7 and does not change the role. |
+| `workspace members list` | List the members of the active workspace with email, name, role and userId. |
+| `workspace members add --email EMAIL --role ROLE` | Add a member. The user must have signed in at least once. |
+| `workspace members role USER_ID --role ROLE` | Change a member role. |
+| `workspace members remove USER_ID [--yes]` | Remove a member. It asks when stdin and stdout are both terminals and needs `--yes` otherwise. Removing the last owner exits 7. |
+| `workspace invitations list` | List the invitations with id, email, role, status and expiry. |
+| `workspace invitations create [--email EMAIL] --role ROLE` | Create an invitation with a 7-day link. It sends the email only when `--email` is given. |
+| `workspace invitations revoke INVITATION_ID [--yes]` | Revoke a pending invitation. An accepted invitation exits 7. It asks on a terminal and needs `--yes` otherwise. |
 
 ### Projects
 
@@ -204,6 +233,14 @@ intent changed between the read and the write; read it again before answering.
 | `runner update-policy RUNNER_ID [--pinned-version VERSION] [--auto-update]` | Set the version pin and the auto-update flag. Without `--pinned-version` the pin is cleared. |
 | `runner delete RUNNER_ID [--yes]` | Revoke the runner. Its project bindings stay and it remains listed with status `revoked`. |
 
+### Queue, work and workflows
+
+| Command | What it does |
+| --- | --- |
+| `queue [--workspace KEY]` | Print the workspace queue: the totals, the per-project waiting items with lane, position, reason and wait, and the runner capacity with the reserved share. |
+| `work [--workspace KEY] [--project KEY] [--segment all\|mine\|active\|queued\|done] [--cursor CURSOR] [--limit N]` | Print the Work read model: the attention list, the segment counts, the intents page, the queue and the runner health. The limit is 1 to 50. |
+| `workflow list` | List the workflow definitions with id, title, scope and stages. |
+
 ### Today, search, notifications and memory
 
 | Command | What it does |
@@ -214,6 +251,7 @@ intent changed between the read and the write; read it again before answering.
 | `notifications unread-count` | Print the unread count. |
 | `notifications read NOTIFICATION_ID` | Mark one notification read. |
 | `notifications read-all` | Mark every notification read. |
+| `notifications active [--workspace KEY]` | List the grouped active notifications of the workspace with their kind, title and notification ids. |
 | `memory search QUERY [--project KEY] [--kind KIND] [--limit N]` | Search the project memory. The limit is 1 to 50. |
 | `memory graph [--project KEY]` | Print the memory graph nodes, edges, updatedAt and degraded state. |
 | `memory health` | Print whether the memory layer is degraded and the state of FalkorDB, Qdrant and Ollama. |

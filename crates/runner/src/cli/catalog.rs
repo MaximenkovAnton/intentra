@@ -146,16 +146,18 @@ inaccessible project exits 4; an invalid project key exits 8."#,
     },
     CommandDoc {
         path: "context",
-        summary: "Print the active project from GET /api/auth/me.",
-        description: r#"Reads GET /api/auth/me and prints the server and the active project key,
-with null when the user has no project selected. It makes one request and reads no daemon
-state. `intentra use <project-key>` changes the value."#,
+        summary: "Print the active workspace and project from GET /api/me/context.",
+        description: r#"Reads GET /api/me/context and prints the server, the active workspace
+key, the active project key and the workspaces the account belongs to, each with key, name, role
+and projectCount. workspace and project are null when the user has none selected. It makes one
+request and reads no daemon state. `intentra workspace use <key>` changes the active workspace
+and `intentra use <project-key>` changes the active project."#,
         options: &["--json", "--verbose", "--no-color"],
         examples: &["intentra context", "intentra context --output plain"],
-        output: "stdout: server and project, null when no project is selected",
+        output: "stdout: server, workspace, project and workspaces; workspace and project are null when unset",
         plain: "project",
         exit_codes: &[0, 1, 2, 3, 4],
-        related_topics: &["project", "intent", "read-models"],
+        related_topics: &["project", "read-models", "output"],
     },
     CommandDoc {
         path: "daemon register",
@@ -397,8 +399,13 @@ every domain command.
 
 `intentra use <project-key>` sends `PATCH /api/auth/me` with
 `{"activeProject":"<project-key>"}` and stores the choice on the server, so every machine and
-the web UI agree. `intentra context` prints the stored key from `GET /api/auth/me`, and
-`intentra config show` prints the resolved server.
+the web UI agree. `intentra context` prints the stored project and workspace keys from
+`GET /api/me/context`, and `intentra config show` prints the resolved server.
+
+A workspace groups the projects, the members and the invitations. `intentra workspace list`
+prints the workspaces the user belongs to, `intentra workspace use <workspace-key>` sets the
+active one, and `--workspace <key>` reads another one in `workspace show`, `workspace update`,
+`queue`, `work` and `notifications active`.
 
 `intentra project list` prints the projects the user can access, one key per line with
 `--output plain`. `--project <key>` overrides the stored project for one command. A key that
@@ -460,7 +467,12 @@ agents. Every read is scoped to the projects the caller can access.
 
 `GET /api/today` returns the work that needs attention, and `GET /api/search?q=<query>`
 searches intents, projects, runners and memory. `intentra today` and `intentra search <query>`
-print those read models. `intentra context` prints the selected server and the active project.
+print those read models. `intentra context` reads `GET /api/me/context` and prints the selected
+server, the active workspace, the active project and the workspace memberships.
+
+`GET /api/workspaces/<key>/queue`, `/work` and `/notifications/active` back `intentra queue`,
+`intentra work` and `intentra notifications active`; `GET /api/workflows` backs
+`intentra workflow list`.
 
 `GET /api/notifications` and its `unread-count`, `read` and `read-all` routes back `intentra
 notifications list|unread-count|read|read-all`. The memory reads `GET
@@ -610,14 +622,20 @@ When `INTENTRA_TOKEN` is set, the CLI uses that token instead of the stored one 
 
 ## Choose a project
 
+`intentra workspace list --output plain` prints the workspaces you belong to and
+`intentra workspace use <workspace-key>` sends `PATCH /api/me/context` with
+`{"workspaceKey":"<workspace-key>"}` to make one active. The active workspace is the server-side
+default for `queue`, `work`, `notifications active` and the workspace member and invitation
+commands.
+
 `intentra use <project-key>` sends `PATCH /api/auth/me` with
 `{"activeProject":"<project-key>"}` and prints
 `{"server":"https://intentra.example","project":"demo"}`. The selection is stored on the server,
 so the next command in any process uses the same project.
 
-`intentra context` reads it back from `GET /api/auth/me`; it prints `"project":null` when the
-user has no project yet. `intentra project list --output plain` prints one key per line when you
-need to pick a project.
+`intentra context` reads both back from `GET /api/me/context`; it prints `"project":null` when
+the user has no project yet. `intentra project list --output plain` prints one key per line when
+you need to pick a project.
 
 ## Create an intent
 
@@ -676,6 +694,7 @@ pub fn commands() -> impl Iterator<Item = &'static CommandDoc> {
         .chain(crate::cli::commands::projects::COMMANDS)
         .chain(crate::cli::commands::intents::COMMANDS)
         .chain(crate::cli::commands::platform::COMMANDS)
+        .chain(crate::cli::commands::workspace::COMMANDS)
 }
 
 pub fn command(path: &str) -> Option<&'static CommandDoc> {
