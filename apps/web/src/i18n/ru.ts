@@ -105,48 +105,10 @@ const resource = {
   cli: {
     eyebrow: "Терминал · тот же продукт",
     title: "CLI",
-    purpose: "Четыре задачи теми же словами.",
-    blocks: {
-      work: {
-        title: "Работа",
-        transcript:
-          "Пространство «Платформа» · 4 проекта\nТребует вас · 2 вопроса · INT-142 · backend+api+web\nВ очереди · 2 · api 1, web 1\n→ {{url}}",
-      },
-      open: {
-        title: "Открыть",
-        transcript: "INT-142 · Хранить интенты · ждёт ответа\nБраузер: /intents/INT-142",
-      },
-      answer: {
-        title: "Ответить",
-        transcript:
-          "2 вопроса · один батч\nОтветы отправлены. Этап продолжается.\nДальше: /intents/INT-142",
-      },
-      retry: {
-        title: "Повторить",
-        transcript:
-          "Проверка не прошла · api · lint · попытка 2 из 3\nПовтор с последнего шага · позиция 2",
-      },
-      runners: {
-        title: "Runner’ы",
-        transcript: "backend · macbook-antona собирает · 1 из 2 · резерв 1\nweb · раннер не подключён",
-      },
-      memory: {
-        title: "Память",
-        transcript:
-          "Пространство «Платформа» · проект alpha\nНайдено: 2 claims · свежесть 2 часа",
-      },
-      help: {
-        title: "Справка",
-        transcript: "Команды, глобальные опции и первые шаги.\nТема: intentra help exit-codes",
-      },
-      json: {
-        title: "Машинный вывод --json",
-        transcript: "Один JSON-объект на stdout.\nСтабильные поля для скриптов и агентов.",
-      },
-      noColor: {
-        title: "Без цвета --no-color",
-        transcript: "Цвет только на терминале.\nNO_COLOR=1 даёт тот же результат.",
-      },
+    purpose: "Один и тот же продукт в терминале.",
+    tree: {
+      title: "Дерево команд",
+      hint: "Сгенерировано из реального CLI: путь, описание и копирование в каждой строке.",
     },
     exitCodes: {
       title: "Коды выхода",
