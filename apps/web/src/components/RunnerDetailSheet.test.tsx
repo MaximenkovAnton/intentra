@@ -167,4 +167,18 @@ describe("RunnerDetailSheet", () => {
     expect(screen.queryByRole("button", { name: /передать/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /отключить/i })).toBeNull()
   })
+
+  it("renders the active project names and keeps the stale bindings marked", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(
+      routes(detailWith({ projectKeys: ["alpha"], staleProjectKeys: ["beta"] })),
+    )
+    renderSheet()
+
+    expect(await screen.findByText("Проекты")).toBeInTheDocument()
+    expect(screen.getByText("Alpha")).toBeInTheDocument()
+    expect(screen.getByText("Устаревшие привязки")).toBeInTheDocument()
+    expect(screen.getByText("Beta")).toBeInTheDocument()
+    expect(screen.getByText("устарел")).toBeInTheDocument()
+  })
 })

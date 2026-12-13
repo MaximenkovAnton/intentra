@@ -75,9 +75,16 @@ export interface BuildWorkView {
   readonly link?: BuildLinkView;
 }
 
+export interface PlanScopeView {
+  readonly id: string;
+  readonly key: string;
+  readonly name: string;
+}
+
 export interface PlanPromptOptions {
   readonly stacks?: readonly string[];
   readonly lenses?: readonly string[];
+  readonly scope?: readonly PlanScopeView[];
   readonly agentSection?: string;
   readonly previousPlan?: Plan | null;
   readonly findings?: readonly FindingView[];
@@ -218,6 +225,14 @@ export function planPrompt(
     'Plan one proof per result: the verify stage of a task runs the full suite, e2e and architecture tests once on the task branch before it merges, and a build task runs only the linter and the tests its change touches. Two tasks that run the same proof on the same worktree are one task.',
     '',
     `## Acceptance criteria\n${acIds.map((acId) => `- ${acId}`).join('\n')}`,
+    ...((options.scope ?? []).length === 0
+      ? []
+      : [
+          '',
+          `## Intent scope projects\n${(options.scope ?? []).map((project) => `- ${project.id} — ${project.key} (${project.name})`).join('\n')}`,
+          'Every task names `projectId` from this list; a task that touches only shared files still names the project it serves.',
+          'Every project in this list must be served by at least one task.',
+        ]),
   ];
   if (options.previousPlan !== undefined && options.previousPlan !== null) {
     lines.push(
@@ -244,7 +259,7 @@ export function planPrompt(
     '',
     'Call submit_plan with the plan; do not return it any other way.',
     '',
-    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer","reviewers":["code-reviewer","test-reviewer"],"workflow":"feature-delivery"}]}}',
+    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"projectId":"<uuid>","stack":"react","reviewLens":"code-reviewer","reviewers":["code-reviewer","test-reviewer"],"workflow":"feature-delivery"}]}}',
   );
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }

@@ -1,14 +1,17 @@
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
 
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import type { QueueView } from "@intentra/contracts"
 import type { RunnerSummary } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
+  isoNow,
   meContext,
   member,
   project,
+  queueView,
   registrationToken,
   runner,
   runnerDetail,
@@ -38,6 +41,7 @@ const shellRoutes = () => ({
 const runnerRoutes = () => ({
   ...shellRoutes(),
   "GET /api/runners": () => jsonResponse(runnerList),
+  "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
   [`GET /api/runners/${runnerId}`]: () => jsonResponse(runnerDetail),
 })
 
@@ -427,26 +431,200 @@ describe("RunnersPage", () => {
     })
   })
 
-  it("opens the runner detail from the runner query parameter", async () => {
+  it("scrolls the deep-linked runner row into view once and highlights it without opening the sheet", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    const fetchMock = installApiMock(runnerRoutes())
-    const view = renderApp(`/runners?runner=${runnerId}`)
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      const fetchMock = installApiMock(runnerRoutes())
+      const view = renderApp(`/runners?runner=${runnerId}`)
 
-    const sheet = await screen.findByRole("dialog")
-    expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
-    expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
-    view.unmount()
+      expect(await screen.findByText("build-box")).toBeInTheDocument()
+      const row = document.getElementById(`runner-${runnerId}`)
+      if (row === null) throw new Error("the highlighted runner row is absent")
+      expect(row).toHaveClass("p-runner-row--highlight")
+      expect(row.className.match(/p-runner-row--highlight/g)).toHaveLength(1)
 
-    const unknownRunnerId = "00000000-0000-4000-8000-0000000000ff"
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+      expect(scrollIntoView.mock.instances[0]).toBe(row)
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" })
+      expect(screen.queryByRole("dialog")).toBeNull()
+      expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(0)
+      expect(view.router.state.location.search).toEqual({ runner: runnerId })
+      view.unmount()
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it("keeps the runner URL when the detail sheet closes", async () => {
+    await i18n.changeLanguage("ru")
     installShellApi()
-    const unknownMock = installApiMock(runnerRoutes())
-    renderApp(`/runners?runner=${unknownRunnerId}`)
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = vi.fn()
+    try {
+      const userEventApi = userEvent.setup()
+      installApiMock(runnerRoutes())
+      const view = renderApp(`/runners?runner=${runnerId}`)
+
+      expect(await screen.findByText("build-box")).toBeInTheDocument()
+      await userEventApi.click(screen.getByRole("button", { name: "Детали" }))
+      const sheet = await screen.findByRole("dialog")
+      expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
+
+      await userEventApi.keyboard("{Escape}")
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(view.router.state.location.pathname).toBe("/runners")
+      expect(view.router.state.location.search).toEqual({ runner: runnerId })
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it("puts the capacity hero and the project queue above the runner list", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/workspaces/platform/queue": () =>
+        jsonResponse({
+          ...queueView,
+          totals: { queued: 1, active: 1, capacity: 2, free: 1, reserved: 1 },
+          runners: [
+            {
+              runnerId,
+              name: "build-box",
+              online: true,
+              capacity: 2,
+              reserved: 1,
+              free: 1,
+              batchPausedAt: null,
+            },
+          ],
+        }),
+    })
+    renderApp("/runners")
+
+    expect(await screen.findByRole("heading", { name: "Ёмкость" })).toBeInTheDocument()
+    expect(screen.getByText("пакетные · интерактивные · свободно")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Очередь по проектам" })).toBeInTheDocument()
+    expect(screen.getByText("Ждёт свободный слот")).toBeInTheDocument()
+
+    const capacity = screen.getByRole("heading", { name: "Ёмкость" })
+    const queueTitle = screen.getByRole("heading", { name: "Очередь по проектам" })
+    const runnerCard = await screen.findByText("build-box")
+    expect(
+      capacity.compareDocumentPosition(queueTitle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      queueTitle.compareDocumentPosition(runnerCard) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it("scopes the queue read by the workspace and project search params", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const scopedQueue: QueueView = {
+      ...queueView,
+      workspaceKey: "design",
+      projects: [
+        queueView.projects[0] as QueueView["projects"][number],
+        {
+          ...(queueView.projects[0] as QueueView["projects"][number]),
+          projectKey: "beta",
+          projectName: "Beta",
+        },
+      ],
+    }
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      "GET /api/workspaces/design/queue": () => jsonResponse(scopedQueue),
+    })
+    const view = renderApp("/runners?workspace=design&project=alpha")
+
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(countPath(fetchMock, "/api/workspaces/design/queue")).toBe(1)
+    expect(countPath(fetchMock, "/api/workspaces/platform/queue")).toBe(0)
+    expect(screen.queryByRole("heading", { name: "Beta" })).toBeNull()
+    expect(screen.getByText("build-box")).toBeInTheDocument()
+    expect(view.router.state.location.search).toEqual({ workspace: "design", project: "alpha" })
+    view.unmount()
+  })
+
+  it("pauses batch builds for the runner owner with the batch-pause body", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const bodies: unknown[] = []
+    let listCalls = 0
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () => {
+        listCalls += 1
+        return jsonResponse(
+          listCalls === 1
+            ? runnerList
+            : {
+                items: [{ ...runnerSummary, batchPausedAt: isoNow }],
+                nextCursor: null,
+              },
+        )
+      },
+      [`PUT /api/runners/${runnerId}/batch-pause`]: async (request) => {
+        expect(request.method).toBe("PUT")
+        expect(new URL(request.url, "http://localhost").pathname).toBe(
+          `/api/runners/${runnerId}/batch-pause`,
+        )
+        bodies.push(await request.json())
+        return jsonResponse({ ...runner, batchPausedAt: isoNow })
+      },
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    await userEventApi.click(await screen.findByRole("button", { name: "Пауза сборок" }))
+
+    await waitFor(() => expect(bodies).toEqual([{ paused: true }]))
+    expect(
+      await screen.findByRole("button", { name: "Возобновить сборки" }),
+    ).toBeInTheDocument()
+    expect(countPath(fetchMock, "/api/runners")).toBe(2)
+  })
+
+  it("hides the batch pause from a non-owner", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const foreignRunner = { ...runner, ownerUserId: "00000000-0000-4000-8000-000000000099" }
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () => jsonResponse({ items: [foreignRunner], nextCursor: null }),
+    })
+    renderApp("/runners")
 
     expect(await screen.findByText("build-box")).toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Пауза сборок" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Возобновить сборки" })).toBeNull()
+  })
+
+  it("renders the project bindings as names and marks the stale ones on the runner row", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () =>
+        jsonResponse({
+          items: [{ ...runnerSummary, projectKeys: ["alpha"], staleProjectKeys: ["beta"] }],
+          nextCursor: null,
+        }),
     })
-    expect(countPath(unknownMock, `/api/runners/${unknownRunnerId}`)).toBe(0)
+    renderApp("/runners")
+
+    const card = (await screen.findByText("build-box")).closest(".p-card")
+    if (card === null) throw new Error("the runner card is absent")
+    expect(within(card as HTMLElement).getByText("Alpha")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("Beta")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("устарел")).toBeInTheDocument()
   })
 })

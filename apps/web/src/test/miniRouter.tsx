@@ -17,6 +17,7 @@ import { createTestQueryClient } from "./render"
 export type MiniRoute = { path: string; element?: ReactNode }
 
 export const SHELL_ROUTES: readonly MiniRoute[] = [
+  { path: "/work", element: <h1>Работа</h1> },
   { path: "/overview", element: <h1>Обзор</h1> },
   { path: "/intents", element: <h1>Интенты</h1> },
   { path: "/projects", element: <h1>Проекты</h1> },
@@ -47,6 +48,7 @@ export const renderMiniRouter = async (
   initialPath: string,
   root: () => ReactNode,
   routes: readonly MiniRoute[],
+  queryClient: ReturnType<typeof createTestQueryClient> = createTestQueryClient(),
 ) => {
   const rootRoute = createRootRoute({ component: root })
   const children = routes.map((route) =>
@@ -62,7 +64,7 @@ export const renderMiniRouter = async (
   })
   await router.load()
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <MotionProvider>
           <RouterProvider router={router} />

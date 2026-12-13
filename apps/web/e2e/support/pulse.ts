@@ -7,6 +7,12 @@ export const intentId = "00000000-0000-4000-8000-000000000003"
 export const escalationId = "00000000-0000-4000-8000-000000000004"
 export const teammateId = "00000000-0000-4000-8000-000000000028"
 export const runnerId = "00000000-0000-4000-8000-000000000021"
+export const workspaceId = "00000000-0000-4000-8000-0000000000a1"
+export const questionIntentId = "00000000-0000-4000-8000-000000000101"
+export const failedIntentId = "00000000-0000-4000-8000-000000000104"
+export const acceptanceIntentId = "00000000-0000-4000-8000-000000000105"
+export const firstQuestionId = "00000000-0000-4000-8000-000000000201"
+export const offlineRunnerId = "00000000-0000-4000-8000-000000000301"
 
 export type Role = "owner" | "editor" | "viewer"
 
@@ -27,8 +33,10 @@ export const project = {
   key: "alpha",
   name: "Alpha",
   description: null,
-  repoUrl: null,
+  repoUrl: "https://github.com/acme/alpha",
   defaultBranch: "main",
+  workspaceId,
+  workspaceKey: "platform",
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
@@ -42,9 +50,67 @@ export const member = (role: Role) => ({
   createdAt: "2026-01-01T00:00:00.000Z",
 })
 
+export const workspaceRef = (role: Role = "owner") => ({
+  key: "platform",
+  name: "Платформа",
+  role,
+  projectCount: 1,
+})
+
+export const designWorkspaceRef = (role: Role = "editor") => ({
+  key: "design",
+  name: "Дизайн-система",
+  role,
+  projectCount: 1,
+})
+
+export const workspaceDetail = (role: Role = "owner") => ({
+  id: workspaceId,
+  key: "platform",
+  name: "Платформа",
+  reservedInteractiveShare: 50,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  role,
+  counts: { projects: 1, members: 1 },
+})
+
+export const invitation = {
+  id: "00000000-0000-4000-8000-000000000701",
+  email: null,
+  role: "viewer",
+  status: "pending",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  expiresAt: "2026-01-15T00:00:00.000Z",
+  acceptedAt: null,
+}
+
+export const activeNotifications = {
+  items: [
+    {
+      id: `intent:${questionIntentId}`,
+      kind: "escalation",
+      title: "Какую базу использовать?",
+      intentId: questionIntentId,
+      questionId: firstQuestionId,
+      questionCount: 2,
+      taskId: null,
+      runnerId: null,
+      projectKeys: ["alpha"],
+      createdAt: "2026-01-05T09:00:00.000Z",
+      ageMs: 7_200_000,
+      notificationIds: ["00000000-0000-4000-8000-000000000601"],
+    },
+  ],
+  total: 1,
+  generatedAt: "2026-01-05T10:00:00.000Z",
+}
+
 export const intent = {
   id: intentId,
+  workspaceId,
+  workspaceKey: "platform",
   projectId,
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
   title: "Хранить интенты",
   statement: "Нужно хранить интенты и их историю.",
   status: "awaiting_acceptance",
@@ -59,6 +125,8 @@ export const intent = {
 export const escalation = {
   id: escalationId,
   intentId,
+  batchId: escalationId,
+  kind: "decision",
   stage: "intake",
   question: "Какую базу использовать?",
   context: "Проект новый, данных нет.",
@@ -75,6 +143,82 @@ export const escalation = {
   answeredBy: null,
   answeredAt: null,
   decisionId: null,
+}
+
+export const journalRows = [
+  {
+    id: "00000000-0000-4000-8000-000000000601",
+    kind: "escalation",
+    status: "resolved",
+    title: "Вопрос: Какую базу использовать?",
+    workspaceId,
+    project: { id: projectId, key: "alpha", name: "Alpha" },
+    projectKeys: ["alpha"],
+    intentId: questionIntentId,
+    runnerId: null,
+    questionId: firstQuestionId,
+    taskId: null,
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+    resolvedAt: new Date().toISOString(),
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000602",
+    kind: "acceptance",
+    status: "read",
+    title: "Приёмка: хранить интенты",
+    workspaceId,
+    project: { id: projectId, key: "alpha", name: "Alpha" },
+    projectKeys: ["alpha"],
+    intentId: acceptanceIntentId,
+    runnerId: null,
+    questionId: null,
+    taskId: null,
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+    resolvedAt: null,
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000603",
+    kind: "gate_failed",
+    status: "read",
+    title: "Гейт упал: tests",
+    workspaceId,
+    project: { id: projectId, key: "alpha", name: "Alpha" },
+    projectKeys: ["alpha"],
+    intentId: failedIntentId,
+    runnerId: null,
+    questionId: null,
+    taskId: "task-1",
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+    resolvedAt: null,
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000604",
+    kind: "runner_offline",
+    status: "read",
+    title: "Раннер офлайн: build-box",
+    workspaceId,
+    project: { id: projectId, key: "alpha", name: "Alpha" },
+    projectKeys: [],
+    intentId: null,
+    runnerId: offlineRunnerId,
+    questionId: null,
+    taskId: null,
+    createdAt: new Date().toISOString(),
+    readAt: new Date().toISOString(),
+    resolvedAt: null,
+  },
+]
+
+export const unreadQuestionRow = {
+  ...journalRows[0],
+  id: "00000000-0000-4000-8000-000000000605",
+  status: "unread",
+  title: "Требуется ответ: Какую базу использовать?",
+  readAt: null,
+  resolvedAt: null,
 }
 
 export const specBundle = {
@@ -213,7 +357,9 @@ export const evidence = (gateStatus: "pass" | "fail") => ({
     ],
     met: gateStatus === "pass" ? 1 : 0,
     total: 1,
+    projects: [],
   },
+  research: null,
 })
 
 export const plan = {
@@ -405,7 +551,9 @@ export const runner = {
   latestVersion: "0.1.0",
   updateAvailable: false,
   lastUpdate: null,
+  batchPausedAt: null,
   projectKeys: ["alpha"],
+  staleProjectKeys: [],
   activeJob: {
     id: "00000000-0000-4000-8000-000000000006",
     intentId,
@@ -423,9 +571,79 @@ export const revokedRunner = {
   activeJob: null,
 }
 
+export const surfaceQueue = {
+  workspaceKey: "platform",
+  generatedAt: "2026-01-05T10:00:00.000Z",
+  totals: { queued: 1, active: 1, capacity: 2, free: 1, reserved: 1 },
+  projects: [
+    {
+      projectKey: "web",
+      projectName: "Web",
+      queued: 1,
+      active: 0,
+      items: [
+        {
+          jobId: "00000000-0000-4000-8000-000000000801",
+          intentId: questionIntentId,
+          intentTitle: "Ответить на вопрос",
+          intentPriority: "normal",
+          kind: "build",
+          lane: "batch",
+          position: 1,
+          reason: "no_runner",
+          wait: null,
+          queuedAt: "2026-01-05T09:30:00.000Z",
+        },
+      ],
+    },
+    {
+      projectKey: "alpha",
+      projectName: "Alpha",
+      queued: 1,
+      active: 1,
+      items: [
+        {
+          jobId: "00000000-0000-4000-8000-000000000802",
+          intentId,
+          intentTitle: intent.title,
+          intentPriority: "normal",
+          kind: "build",
+          lane: "batch",
+          position: 2,
+          reason: "waiting_slot",
+          wait: { minMs: 480_000, maxMs: 720_000 },
+          queuedAt: "2026-01-05T09:40:00.000Z",
+        },
+      ],
+    },
+  ],
+  runners: [
+    {
+      runnerId,
+      name: runner.name,
+      online: true,
+      capacity: 2,
+      reserved: 1,
+      free: 1,
+      batchPausedAt: null,
+    },
+  ],
+}
+
+export const emptyQueue = {
+  workspaceKey: "platform",
+  generatedAt: "2026-01-01T00:00:00.000Z",
+  totals: { queued: 0, active: 0, capacity: 2, free: 2, reserved: 0 },
+  projects: [],
+  runners: [],
+}
+
 const intentSummary = (status: string) => ({
   id: intentId,
-  project: { key: "alpha", name: "Alpha" },
+  workspaceId,
+  workspaceKey: "platform",
+  project: { id: projectId, key: "alpha", name: "Alpha" },
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
   title: intent.title,
   status,
   priority: "normal",
@@ -441,12 +659,13 @@ const intentSummary = (status: string) => ({
   prUrl: null,
   createdAt: intent.createdAt,
   acceptedAt: null,
+  pausedAt: null,
 })
 
 const acceptedResults = [
-  { id: "00000000-0000-4000-8000-000000000101", title: "Результат A", acceptedAt: "2026-01-04T10:00:00.000Z" },
-  { id: "00000000-0000-4000-8000-000000000102", title: "Результат B", acceptedAt: "2026-01-03T10:00:00.000Z" },
-  { id: "00000000-0000-4000-8000-000000000103", title: "Результат C", acceptedAt: "2026-01-02T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000111", title: "Результат A", acceptedAt: "2026-01-04T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000112", title: "Результат B", acceptedAt: "2026-01-03T10:00:00.000Z" },
+  { id: "00000000-0000-4000-8000-000000000113", title: "Результат C", acceptedAt: "2026-01-02T10:00:00.000Z" },
 ].map((entry) => ({
   ...intentSummary("accepted"),
   id: entry.id,
@@ -454,6 +673,155 @@ const acceptedResults = [
   stage: null,
   acceptedAt: entry.acceptedAt,
 }))
+
+const workAttention = [
+  {
+    id: `question:${questionIntentId}`,
+    kind: "question",
+    intentId: questionIntentId,
+    intentTitle: "Ответить на вопрос",
+    projectKeys: ["alpha"],
+    questionId: firstQuestionId,
+    questionCount: 2,
+    taskId: null,
+    runnerId: null,
+    createdAt: "2026-01-05T09:00:00.000Z",
+    ageMs: 7_200_000,
+  },
+  {
+    id: `acceptance:${acceptanceIntentId}`,
+    kind: "acceptance",
+    intentId: acceptanceIntentId,
+    intentTitle: "Принять UI",
+    projectKeys: ["alpha"],
+    questionId: null,
+    questionCount: 0,
+    taskId: null,
+    runnerId: null,
+    createdAt: "2026-01-05T08:00:00.000Z",
+    ageMs: 10_800_000,
+  },
+  {
+    id: `gate_failed:${failedIntentId}`,
+    kind: "gate_failed",
+    intentId: failedIntentId,
+    intentTitle: "Починить проверку",
+    projectKeys: ["alpha"],
+    questionId: null,
+    questionCount: 0,
+    taskId: "task-1",
+    runnerId: null,
+    createdAt: "2026-01-05T07:00:00.000Z",
+    ageMs: 14_400_000,
+  },
+  {
+    id: `runner_offline:${offlineRunnerId}`,
+    kind: "runner_offline",
+    intentId: null,
+    intentTitle: null,
+    projectKeys: ["alpha"],
+    questionId: null,
+    questionCount: 0,
+    taskId: null,
+    runnerId: offlineRunnerId,
+    createdAt: "2026-01-05T06:00:00.000Z",
+    ageMs: 18_000_000,
+  },
+]
+
+export const emptyWorkView = () => ({
+  workspace: {
+    key: "platform",
+    name: "Платформа",
+    role: "owner",
+    projectCount: 1,
+    reservedInteractiveShare: 50,
+  },
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
+  attention: [],
+  segments: { all: 0, mine: 0, active: 0, queued: 0, done: 0 },
+  intents: { items: [], nextCursor: null },
+  queue: {
+    workspaceKey: "platform",
+    generatedAt: "2026-01-05T10:00:00.000Z",
+    totals: { queued: 0, active: 0, capacity: 0, free: 0, reserved: 0 },
+    projects: [],
+    runners: [],
+  },
+  health: {
+    results: [],
+    checks: { windowMs: 86_400_000, passed: 0, failed: 0 },
+    runners: [{ projectKey: "alpha", online: 0, total: 0 }],
+  },
+  generatedAt: "2026-01-05T10:00:00.000Z",
+})
+
+export type WorkFilter = { project?: string | null; segment?: string | null }
+
+const segmentOfStatus = (status: string): "active" | "queued" | "done" => {
+  if (["building", "verifying", "awaiting_acceptance"].includes(status)) return "active"
+  if (["accepted", "rejected", "cancelled", "dropped"].includes(status)) return "done"
+  return "queued"
+}
+
+export const platformWorkView = (role: Role = "owner", filter: WorkFilter = {}) => {
+  const project = filter.project ?? null
+  const segment = filter.segment ?? "all"
+  const inProject = (projectKeys: string[]): boolean =>
+    project === null || projectKeys.includes(project)
+  const items = [
+    { ...intentSummary("building"), id: questionIntentId, title: "Ответить на вопрос" },
+    { ...intentSummary("awaiting_acceptance"), id: acceptanceIntentId, title: "Принять UI" },
+    { ...intentSummary("building"), id: failedIntentId, title: "Починить проверку" },
+  ].filter(
+    (item) =>
+      inProject(item.projects.map((entry) => entry.key)) &&
+      (segment === "all" || segmentOfStatus(item.status) === segment),
+  )
+  const narrowsQueue = project !== null && project !== "alpha"
+  return {
+    workspace: {
+      key: "platform",
+      name: "Платформа",
+      role,
+      projectCount: 1,
+      reservedInteractiveShare: 50,
+    },
+    projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
+    attention: workAttention.filter((card) => inProject(card.projectKeys)),
+    segments: { all: 3, mine: 2, active: 2, queued: 1, done: 0 },
+    intents: { items, nextCursor: null },
+    queue: {
+      workspaceKey: "platform",
+      generatedAt: "2026-01-05T10:00:00.000Z",
+      totals: narrowsQueue
+        ? { queued: 0, active: 0, capacity: 0, free: 0, reserved: 0 }
+        : { queued: 1, active: 1, capacity: 2, free: 1, reserved: 1 },
+      projects: narrowsQueue
+        ? []
+        : [{ projectKey: "alpha", projectName: "Alpha", queued: 1, active: 1, items: [] }],
+      runners: narrowsQueue
+        ? []
+        : [
+            {
+              runnerId,
+              name: runner.name,
+              online: true,
+              capacity: 2,
+              reserved: 1,
+              free: 1,
+              batchPausedAt: null,
+            },
+          ],
+    },
+    health: {
+      results: acceptedResults,
+      checks: { windowMs: 86_400_000, passed: 1, failed: 0 },
+      runners: [{ projectKey: "alpha", online: 1, total: 1 }],
+    },
+    generatedAt: "2026-01-05T10:00:00.000Z",
+  }
+}
 
 export type ChannelPatch = {
   preferences?: { kind: string; channel: string; enabled: boolean }[]
@@ -474,7 +842,15 @@ export type PulseState = {
   todayDelayMs: number
   todayFailsAfterFirst: boolean
   todayCalls: number
+  workMode: "data" | "empty" | "error" | "long"
+  workDelayMs: number
+  workCalls: number
+  createBody: unknown
   channelPatches: ChannelPatch[]
+  invitationToken: string | null
+  contextPatches: { workspaceKey?: string }[]
+  batchPauses: boolean[]
+  inviteOutcome: "ok" | "not-found"
 }
 
 const channelKinds = ["escalation", "acceptance", "gate_failed", "runner_offline"] as const
@@ -526,21 +902,44 @@ export type PulseOptions = {
   todayMode?: "data" | "empty" | "error"
   todayDelayMs?: number
   todayFailsAfterFirst?: boolean
+  workMode?: "data" | "empty" | "error" | "long"
+  workDelayMs?: number
   isAdmin?: boolean
   noProjects?: boolean
   officeFlow?: boolean
+  queueMode?: "empty" | "surface"
+  inviteOutcome?: "ok" | "not-found"
 }
 
 const json = (route: Route, body: unknown, status = 200) =>
-  route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })
+  route.fulfill({
+    status,
+    contentType: "application/json",
+    headers: { "cache-control": "no-store" },
+    body: JSON.stringify(body),
+  })
+
+const installedPages = new WeakSet<Page>()
 
 export const installPulseApi = async (
   page: Page,
   options: PulseOptions = {},
 ): Promise<PulseState> => {
+  if (installedPages.has(page)) {
+    await page.unrouteAll({ behavior: "ignoreErrors" })
+    await page.addInitScript(() => {
+      try {
+        indexedDB.deleteDatabase("intentra.read-cache")
+      } catch {
+        return
+      }
+    })
+  }
+  installedPages.add(page)
   const role = options.role ?? "owner"
   const isAdmin = options.isAdmin ?? false
   const noProjects = options.noProjects ?? false
+  const queueMode = options.queueMode ?? "empty"
   const state: PulseState = {
     signedIn: options.signedIn ?? true,
     intentStatus: options.intentStatus ?? intent.status,
@@ -555,7 +954,15 @@ export const installPulseApi = async (
     todayDelayMs: options.todayDelayMs ?? 0,
     todayFailsAfterFirst: options.todayFailsAfterFirst ?? false,
     todayCalls: 0,
+    workMode: options.workMode ?? "data",
+    workDelayMs: options.workDelayMs ?? 0,
+    workCalls: 0,
+    createBody: null,
     channelPatches: [],
+    invitationToken: null,
+    contextPatches: [],
+    batchPauses: [],
+    inviteOutcome: options.inviteOutcome ?? "ok",
   }
 
   await page.route("**/favicon.ico", (route) => route.fulfill({ status: 204, body: "" }))
@@ -580,30 +987,105 @@ export const installPulseApi = async (
   )
   await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
     state.signedIn = true
-    return route.fulfill({ status: 302, headers: { location: "/overview" } })
+    return route.fulfill({ status: 302, headers: { location: "/work" } })
   })
-  await page.route("**/api/me/context*", (route) =>
-    json(
+  const platformWorkspace: { key: string; name: string; role: Role; projectCount: number } = {
+    key: "platform",
+    name: "Платформа",
+    role,
+    projectCount: 1,
+  }
+  const designWorkspace: { key: string; name: string; role: Role; projectCount: number } = {
+    key: "design",
+    name: "Дизайн-система",
+    role: "editor",
+    projectCount: 1,
+  }
+  const contextWorkspaces = [platformWorkspace, designWorkspace]
+  const contextWith = (activeWorkspace: { key: string; name: string; role: Role }) => ({
+    user: { ...user, isAdmin },
+    workspaces: contextWorkspaces,
+    activeWorkspace,
+    activeProject: { key: "alpha", name: "Alpha", role },
+    projects: [
+      {
+        ...project,
+        role,
+        counts: { intents: 1, openIntents: 1, members: 1, runners: 1, openEscalations: 1 },
+      },
+    ],
+  })
+  await page.route("**/api/me/context*", (route) => {
+    if (noProjects) {
+      return json(route, {
+        user: { ...user, isAdmin, activeProject: null },
+        workspaces: [],
+        activeWorkspace: null,
+        activeProject: null,
+        projects: [],
+      })
+    }
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as { workspaceKey?: string }
+      state.contextPatches.push(body)
+      const selected = contextWorkspaces.find(
+        (workspace) => workspace.key === body.workspaceKey,
+      )
+      return json(route, contextWith(selected ?? platformWorkspace))
+    }
+    return json(route, contextWith(platformWorkspace))
+  })
+  await page.route("**/api/workspaces/platform/work*", async (route) => {
+    state.workCalls += 1
+    if (state.workDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, state.workDelayMs))
+    }
+    if (state.workMode === "error") {
+      return json(route, { code: "INTERNAL", message: "boom" }, 500)
+    }
+    if (state.workMode === "empty") {
+      return json(route, emptyWorkView())
+    }
+    const url = new URL(route.request().url())
+    const view = platformWorkView(role, {
+      project: url.searchParams.get("project"),
+      segment: url.searchParams.get("segment"),
+    })
+    if (state.workMode === "long") {
+      view.intents.items = Array.from({ length: 12 }, (_, index) => ({
+        ...intentSummary("queued"),
+        id: `00000000-0000-4000-8000-0000000009${String(index).padStart(2, "0")}`,
+        title: `Длинный список ${String(index + 1)}`,
+      }))
+      view.segments.all = 12
+      return json(route, view)
+    }
+    if (state.answerBody !== null) {
+      view.attention = view.attention.filter((card) => card.kind !== "question")
+    }
+    return json(route, view)
+  })
+  await page.route("**/api/workspaces/platform/intents", (route) => {
+    if (route.request().method() !== "POST") return route.fallback()
+    const body = route.request().postDataJSON() as {
+      title?: string
+      statement?: string
+      priority?: string
+      projectKeys?: string[]
+    }
+    state.createBody = body
+    return json(
       route,
-      noProjects
-        ? {
-            user: { ...user, isAdmin, activeProject: null },
-            activeProject: null,
-            projects: [],
-          }
-        : {
-            user: { ...user, isAdmin },
-            activeProject: { key: "alpha", name: "Alpha", role },
-            projects: [
-              {
-                ...project,
-                role,
-                counts: { intents: 1, members: 1, runners: 1, openEscalations: 1 },
-              },
-            ],
-          },
-    ),
-  )
+      {
+        ...intent,
+        title: body.title ?? intent.title,
+        statement: body.statement ?? intent.statement,
+        priority: body.priority ?? intent.priority,
+        status: "draft",
+      },
+      201,
+    )
+  })
   await page.route("**/api/memory/health", (route) =>
     json(route, {
       degraded: false,
@@ -634,11 +1116,58 @@ export const installPulseApi = async (
       json(route, { items: [agentSkill], nextCursor: null }),
     )
   }
-  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
-  await page.route("**/api/notifications*", (route) =>
-    json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  await page.route("**/api/notifications/unread-count*", (route) =>
+    json(route, { count: state.answerBody === null ? 1 : 0 }),
   )
+  await page.route("**/api/notifications/*/read", (route) =>
+    json(route, {
+      id: unreadQuestionRow.id,
+      status: "read",
+      readAt: new Date().toISOString(),
+      unreadCount: 0,
+    }),
+  )
+  await page.route("**/api/notifications*", (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get("unread") === "true") {
+      const answered = state.answerBody !== null
+      return json(route, {
+        items: answered ? [] : [unreadQuestionRow],
+        nextCursor: null,
+        unreadCount: answered ? 0 : 1,
+      })
+    }
+    const status = url.searchParams.get("status")
+    const items =
+      status === "resolved"
+        ? journalRows.filter((row) => row.status === "resolved")
+        : status === "read"
+          ? journalRows.filter((row) => row.status === "read")
+          : journalRows
+    return json(route, { items, nextCursor: null, unreadCount: 1 })
+  })
+  await page.route("**/api/workspaces/*/queue", (route) =>
+    json(
+      route,
+      queueMode === "surface" ? surfaceQueue : emptyQueue,
+    ),
+  )
+  await page.route("**/api/intents/*/runner-groups", (route) =>
+    json(route, { groups: [] }),
+  )
+  await page.route("**/api/search*", (route) => {
+    const url = new URL(route.request().url())
+    return json(route, {
+      query: url.searchParams.get("q") ?? "",
+      projects: [],
+      intents: [],
+      runners: [],
+      memory: [],
+      total: 0,
+    })
+  })
   let pausedAt: string | null = null
+  let priority = intent.priority
   let channelSettings = initialChannelSettings()
   await page.route("**/api/channels", (route) => {
     if (route.request().method() !== "PATCH") return json(route, channelSettings)
@@ -702,6 +1231,7 @@ export const installPulseApi = async (
       runner,
       ownerName: runner.ownerName,
       projectKeys: ["alpha"],
+      staleProjectKeys: [],
       activeJob: runner.activeJob,
       lastJob: null,
       heartbeat: { lastSeenAt: runner.lastSeenAt, ageMs: 120_000 },
@@ -721,36 +1251,42 @@ export const installPulseApi = async (
       nextCursor: null,
     })
   })
-  await page.route(/\/api\/intents\/[0-9a-f-]+\/answer$/, (route) => {
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/answers$/, (route) => {
     const body = route.request().postDataJSON() as {
-      optionId?: string
-      customAnswer?: string
+      batchId?: string
+      answers?: { escalationId?: string; optionId?: string; customAnswer?: string }[]
     }
     state.answerBody = body
     state.intentStatus = "awaiting_acceptance"
-    const custom = body.customAnswer ?? null
-    const option = escalation.options.find((entry) => entry.id === body.optionId)
+    const answer = body.answers?.[0]
+    const custom = answer?.customAnswer ?? null
+    const option = escalation.options.find((entry) => entry.id === answer?.optionId)
     return json(route, {
-      escalation: {
-        ...escalation,
-        status: "answered",
-        answerOption: custom === null ? (body.optionId ?? null) : "custom",
-      },
-      decision: {
-        id: "00000000-0000-4000-8000-000000000005",
-        projectId,
-        intentId,
-        question: escalation.question,
-        answer: custom ?? option?.label ?? "",
-        rationale: null,
-        alternatives: ["PostgreSQL"],
-        status: "accepted",
-        supersedesId: null,
-        authorKind: "user",
-        authorId: userId,
-        evidence: null,
-        createdAt: "2026-01-01T00:00:00.000Z",
-      },
+      batchId: body.batchId,
+      answers: [
+        {
+          escalation: {
+            ...escalation,
+            status: "answered",
+            answerOption: custom === null ? (answer?.optionId ?? null) : "custom",
+          },
+          decision: {
+            id: "00000000-0000-4000-8000-000000000005",
+            projectId,
+            intentId,
+            question: escalation.question,
+            answer: custom ?? option?.label ?? "",
+            rationale: null,
+            alternatives: ["PostgreSQL"],
+            status: "accepted",
+            supersedesId: null,
+            authorKind: "user",
+            authorId: userId,
+            evidence: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      ],
     })
   })
   await page.route(/\/api\/intents\/[0-9a-f-]+\/start$/, (route) => {
@@ -789,7 +1325,12 @@ export const installPulseApi = async (
     })
   })
   await page.route(/\/api\/intents\/[0-9a-f-]+\/evidence$/, (route) =>
-    json(route, evidence(state.gateStatus)),
+    json(
+      route,
+      options.officeFlow === true && !state.started
+        ? { ...evidence(state.gateStatus), stages: [] }
+        : evidence(state.gateStatus),
+    ),
   )
   await page.route(/\/api\/intents\/[0-9a-f-]+\/findings$/, (route) =>
     json(route, { items: [], nextCursor: null }),
@@ -890,9 +1431,14 @@ export const installPulseApi = async (
       next: { kind: "verify", status: "pending" },
     }),
   )
-  await page.route(/\/api\/intents\/[0-9a-f-]+\/?$/, (route) =>
-    json(route, {
-      intent: { ...intent, status: state.intentStatus, pausedAt },
+  await page.route(/\/api\/intents\/[0-9a-f-]+\/?$/, (route) => {
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as { priority?: string }
+      if (body.priority !== undefined) priority = body.priority
+      return json(route, { ...intent, status: state.intentStatus, pausedAt, priority })
+    }
+    return json(route, {
+      intent: { ...intent, status: state.intentStatus, pausedAt, priority },
       card: null,
       participants: [
         { userId, name: user.name, avatarUrl: user.avatarUrl, role: "owner" },
@@ -902,8 +1448,74 @@ export const installPulseApi = async (
         state.answerBody === null && state.intentStatus === "awaiting_acceptance"
           ? [escalation]
           : [],
+    })
+  })
+  await page.route("**/api/workspaces", (route) =>
+    json(route, {
+      items: contextWorkspaces.map(({ key, name, role: itemRole, projectCount }) => ({
+        key,
+        name,
+        role: itemRole,
+        projectCount,
+      })),
     }),
   )
+  await page.route("**/api/workspaces/*", (route) => {
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as {
+        name?: string
+        key?: string
+        reservedInteractiveShare?: number
+      }
+      return json(route, { ...workspaceDetail(role), ...body })
+    }
+    return json(route, workspaceDetail(role))
+  })
+  await page.route("**/api/workspaces/*/members", (route) => {
+    if (route.request().method() === "DELETE") return route.fulfill({ status: 204, body: "" })
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as { role?: Role }
+      return json(route, { ...member(role), role: body.role ?? role })
+    }
+    return json(route, { items: [member(role)], nextCursor: null })
+  })
+  await page.route("**/api/workspaces/*/invitations", (route) => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON() as { email?: string | null; role?: Role }
+      return json(
+        route,
+        {
+          invitation: {
+            ...invitation,
+            email: body.email ?? null,
+            role: body.role ?? invitation.role,
+          },
+          token: "invite-token-2f4c",
+          link: "https://intentra.example/invite#invite-token-2f4c",
+          emailSent: false,
+        },
+        201,
+      )
+    }
+    return json(route, { items: [invitation] })
+  })
+  await page.route("**/api/workspaces/*/notifications/active", (route) =>
+    json(route, activeNotifications),
+  )
+  await page.route("**/api/invitations/accept", (route) => {
+    const body = route.request().postDataJSON() as { token?: string }
+    state.invitationToken = body.token ?? null
+    if (state.inviteOutcome === "not-found") {
+      return json(route, { code: "NOT_FOUND", message: "Invitation not found" }, 404)
+    }
+    return json(route, { key: "platform", name: "Платформа", role: "editor", projectCount: 1 })
+  })
+  await page.route("**/api/runners/*/batch-pause", (route) => {
+    const body = route.request().postDataJSON() as { paused?: boolean }
+    const paused = body.paused === true
+    state.batchPauses.push(paused)
+    return json(route, { ...runner, batchPausedAt: paused ? new Date().toISOString() : null })
+  })
   return state
 }
 

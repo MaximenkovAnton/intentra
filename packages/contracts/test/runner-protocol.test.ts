@@ -14,7 +14,7 @@ const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../../fixtures/runner/${name}`, import.meta.url)), 'utf8'));
 
 describe('runner WS protocol', () => {
-  it.each(['hello.json', 'heartbeat.json', 'job-accept.json', 'job-result.json'])(
+  it.each(['hello.json', 'heartbeat.json', 'job-accept.json', 'job-result.json', 'job-question.json'])(
     'parses the shared Rust runner fixture %s',
     (name) => {
       const parsed = RunnerToCenterMessageSchema.safeParse(fixture(name));
@@ -169,6 +169,32 @@ describe('runner WS protocol', () => {
     expect(CenterToRunnerMessageSchema.safeParse(answer).success).toBe(true);
     expect(CenterToRunnerMessageSchema.safeParse({ ...answer, answer: { cancelled: true } }).success).toBe(true);
     expect(CenterToRunnerMessageSchema.safeParse({ ...answer, answer: {} }).success).toBe(false);
+  });
+
+  it('parses the batch question and batch answer fixtures', () => {
+    const batchId = '00000000-0000-4000-8000-000000000000:1796947200000000000:1';
+    const question = RunnerToCenterMessageSchema.parse(fixture('job-question.json'));
+    if (question.type !== 'job.question') throw new Error('job-question.json must be a job.question');
+    if (!('questions' in question.question)) throw new Error('job-question.json must carry a batch');
+    expect(question.question.batchId).toBe(batchId);
+    expect(question.question.questions).toHaveLength(2);
+    expect(question.question.questions[0]?.kind).toBe('scope');
+    expect(question.question.questions[1]?.kind).toBe('decision');
+    const answer = CenterToRunnerMessageSchema.parse(fixture('job-answer-batch.json'));
+    if (answer.type !== 'job.answer') throw new Error('job-answer-batch.json must be a job.answer');
+    if (!('answers' in answer.answer)) throw new Error('job-answer-batch.json must carry answers');
+    expect(answer.answer.batchId).toBe(batchId);
+    expect(answer.answer.answers).toHaveLength(2);
+    expect(answer.answer.answers[0]?.label).toBe('api, web');
+    expect(answer.answer.answers[1]?.label).toBe('SQLite');
+    const legacy = CenterToRunnerMessageSchema.parse(fixture('job-answer.json'));
+    if (legacy.type !== 'job.answer') throw new Error('job-answer.json must be a job.answer');
+    expect(legacy.answer).toMatchObject({
+      escalationId: '00000000-0000-4000-8000-000000000002',
+      optionId: 'o2',
+      label: 'SQLite',
+    });
+    expect(PROTOCOL_VERSION).toBe(1);
   });
 
   it('rejects a job offer without a lease', () => {

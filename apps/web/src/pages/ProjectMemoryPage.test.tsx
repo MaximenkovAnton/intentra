@@ -58,7 +58,7 @@ describe("ProjectMemoryPage", () => {
     expect(screen.getAllByText("Устарело").length).toBeGreaterThan(0)
     expect(screen.getByText("apps/api/src/memory/search.ts")).toBeInTheDocument()
     expect(screen.getByText("Почему так")).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
     const crumbs = screen.getByRole("navigation", { name: "Навигационная цепочка" })
     expect(within(crumbs).getByRole("link", { name: "Память" })).toHaveAttribute(
       "href",

@@ -7,6 +7,115 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Intent scope: an intent belongs to one workspace and spans zero or more of its projects through
+  `intent_projects`. One create stores the ordered scope, and the anchor project is optional
+  (`projectId: null`, `projects: []`). Detail, list, today, overview, notifications, search, memory
+  and SSE carry the workspace id, the workspace key and the ordered project list, and the assistant
+  asks the scope question first. `POST /api/workspaces/{key}/intents` creates a workspace intent;
+  the kept `POST /api/projects/{key}/intents` seeds the path project. A start answers `400
+  VALIDATION` when the intent has neither an anchor nor a scope row. Decisions:
+  [2026-12-10-intent-scope-and-workspace-settings.md](docs/adr/2026-12-10-intent-scope-and-workspace-settings.md).
+- Workspace settings and invitations: the owner edits the name, the key and
+  `reservedInteractiveShare`; a key collision answers `409` and an out-of-range share answers `400`.
+  Invitations live in `workspace_invitations`: email-bound or link, single use, stored as
+  `sha256(token)`, valid for 7 days. The raw token travels only in the accept body and in the
+  emailed `/invite#<token>` fragment.
+- Workspace member routes: `PATCH` and `DELETE /api/workspaces/{key}/members/{userId}` change and
+  remove a membership with the last-owner guard. The project member `GET` keeps reading the derived
+  `project_members` view as the inherited list; the project member `POST` and `DELETE` handlers are
+  removed, so no project-level membership write exists.
+- Runner binding sync: on every hello the centre binds the project keys the runner declares where
+  its owner keeps editor or owner, marks a missing key stale in `project_runners.stale_at`, clears
+  the mark when the key returns, deletes the row on lost access and writes no binding at
+  registration. The dispatcher reads the active bindings at offer time, so a demoted owner stops
+  receiving offers at once.
+- Batched questions and the runner protocol: one intake round asks every material question in one
+  `user-question/ask` call with the scope question first, and migration 0017 stores the batch on
+  `escalations` (nullable `batch_id` and `kind`, `position`, one-question backfill).
+  `POST /api/intents/{id}/answers` stores one decision per question, writes the scope
+  `projectKeys` in the same transaction and rejects a partial batch; the kept
+  `POST /api/intents/{id}/answer` answers one open row and stays `deprecated`. The wire carries
+  `batchId`/`questions`/`answers` at `PROTOCOL_VERSION = 1`, a released runner's single-question
+  path keeps working, the DSH host keys pending by `batchId`, and SSE publishes
+  `question.batch_created`/`question.batch_answered`. Decisions:
+  [2026-12-11-batched-questions-and-runner-protocol.md](docs/adr/2026-12-11-batched-questions-and-runner-protocol.md).
+- Queue, interactive lane and batch pause: every job stores its lane (`batch` or `interactive`,
+  written by one mapper), a capacity above 1 reserves interactive slots by the D6 formula from the
+  workspace `reservedInteractiveShare`, and batch offers fill only the unreserved slots.
+  `PUT /api/runners/{id}/batch-pause` pauses new batch offers for the runner owner while
+  interactive work keeps flowing, and `GET /api/workspaces/{key}/queue` returns the per-project
+  queue with position, reason, lane and `wait: null`, plus the bound runners and the workspace
+  total. SSE publishes `queue.updated`. Decisions:
+  [2026-12-12-queue-lane-and-read-model.md](docs/adr/2026-12-12-queue-lane-and-read-model.md).
+- Work home: `/work` is the workspace-scoped home with one composer, five segments with server
+  counts, the project filter, the attention cards with exact targets, the queue strip and system
+  health. `GET /api/workspaces/{key}/work` is the one read model, `/api/today` stays the CLI read
+  model, the bell and search are workspace-scoped, and `/overview`, `/today` and `/intents`
+  redirect to `/work`. Decisions:
+  [2026-12-12-work-home-and-read-model.md](docs/adr/2026-12-12-work-home-and-read-model.md).
+- Remaining surfaces: `/workspace` composes the workspace name, key and `reservedInteractiveShare`
+  edits, the member and invitation blocks and the project list, and the invite sheet returns the
+  link without rendering the token. The public `/invite` page takes the token only from the link
+  fragment and `sessionStorage["intentra.invite.token"]`, clears the fragment and survives the
+  `returnTo` login round-trip. The public `/cli` page is a static transcript of the four jobs and
+  the CLI flags. The project member `POST` and `DELETE` handlers and their web controls are
+  removed; project access is the inherited workspace membership and
+  `GET /api/projects/{key}/members` stays as the read-only list. The runner surface adds the
+  capacity hero, the per-project queue table, the owner-only batch pause and the active and stale
+  bindings, the memory surface adds `?workspace=`, and the time zone becomes a searchable
+  `Combobox`. Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- Project filter and keyboard help: `GET /api/me/context` carries `counts.openIntents`, the
+  non-terminal intents of a project, and the `Есть открытые интенты` filter selects on it, so a
+  project whose intents are all terminal no longer matches. `/settings` gains the persisted
+  «Сочетания клавиш» switch and `?` opens the shortcuts help; off disables the single-letter `/`
+  and `?` globally, while `Cmd/Ctrl+K` stays. Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- Grouped bell: the bell reads `GET /api/workspaces/{key}/notifications/active`, one row per
+  unseen decision (`intent:<id>`, `runner:<id>` or `notification:<id>`) with its question count and
+  underlying ids, and marks every id of an opened group read. The badge is the group total, the
+  Work attention count stays the unresolved decisions, and the Journal keeps one row per event.
+  Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- Push tag: a notification push carries `intent:<intentId>` when the source has an intent id, else
+  `runner:<runnerId>`, else `digest`, so a later push of the same intent replaces the earlier
+  notification and the tag stays an id inside the 2048 byte payload bound. Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- Delivery proof: the surface matrix covers every owned surface and overlay at 1440, 1024 and
+  390 px in both themes, `pulse-invite.spec.ts` and `pulse-cli.spec.ts` prove the two public
+  pages, the 18 AA items run against the delivered tree, the PWA proof runs on the built image and
+  the 120 ms skeleton gate closes the state-matrix gap. Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+
+### Changed
+
+- One intent screen and the Journal: `/intents/:id` is the only intent route and carries the panels
+  `spec`, `plan`, `execution`, `checks`, `files` and `acceptance` behind `?panel=`, one task behind
+  `?panel=execution&task=<id>` and one question behind `?q=<id>`. Every legacy tab, the office page
+  and the task page redirect with `replace`. One batch card answers every open question of a batch
+  with one `POST /api/intents/:id/answers`, and the advanced runner groups live in «Детали». The
+  no-longer-active notification rows become the read-only Journal at `/notifications`, grouped by
+  date with exact targets, and `notificationTargetPath` is the one target rule for the bell, the
+  Journal and every channel; `/runners?runner=<id>` scrolls to and highlights the row without
+  opening the sheet. No migration and no new route. Decisions:
+  [2026-12-12-single-intent-screen-and-journal.md](docs/adr/2026-12-12-single-intent-screen-and-journal.md).
+- Migrations 0015 and 0016 take a read-only window. 0015 replaces `project_members` with a derived
+  view and holds `ACCESS EXCLUSIVE` on `projects` for the whole file. 0016 runs as one transaction
+  that starts with `SET lock_timeout = '10s';` and holds `ACCESS EXCLUSIVE` on `intents` and
+  `decisions` until it commits, so reads and writes on both tables queue for the whole file. Above
+  one million intents or decisions, or a measured window over the agreed budget, run
+  `apps/api/drizzle/pre/0016_intent_scope_precreate.sql` before the deploy. `docs/operations/deploy.md`
+  states the windows and the trigger. 0017 contracts the nullable workspace columns later.
+- Migration 0019 takes a read-only window on `jobs` and `runners`. The first `ALTER TABLE "jobs"`
+  holds `ACCESS EXCLUSIVE` for the whole file while it adds the lane column, validates its CHECK
+  and rewrites the interactive rows; that backfill scans all of `jobs` once under the lock, even
+  though only some rows change. Run the migration before the api rollout, and roll back the
+  previous image first, then `rollback/0019_queue_lane_down.sql`. Above 500,000 jobs run
+  `apps/api/drizzle/pre/0019_queue_lane_precreate.sql` first; it removes the CHECK validation
+  scan, not the backfill scan. `docs/operations/deploy.md` states the window and the trigger.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

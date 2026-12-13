@@ -7,6 +7,7 @@ import { NotificationBell } from "./NotificationBell"
 import { UserMenu } from "./UserMenu"
 import type { UserSummary } from "./UserMenu"
 import type { ProjectSummary } from "./ProjectSwitcher"
+import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
 type TopBarProps = {
   projects: ProjectSummary[]
@@ -37,7 +38,8 @@ export const TopBar = ({
 
   return (
     <header className="p-topbar">
-      <Link className="p-topbar__mark" to="/overview" aria-label={t("app.name")}>
+      <WorkspaceSwitcherHost />
+      <Link className="p-topbar__mark" to="/work" aria-label={t("app.name")}>
         <Logo />
       </Link>
       <button

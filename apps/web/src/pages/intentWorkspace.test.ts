@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest"
-import type { Job, Plan, PlanTask, Stage, Verdict, Workflow } from "../api/types"
-import { intentId } from "../test/fixtures"
+import type { Job, MeContext, Plan, PlanTask, Stage, Verdict, Workflow } from "../api/types"
+import { alphaContextProject, intentId, meContext } from "../test/fixtures"
 import {
   intentDots,
   intentTimeInState,
+  projectRole,
   taskDots,
   taskState,
   verifyFailureReasons,
@@ -505,5 +506,35 @@ describe("verify failure reasons", () => {
     }
     expect(verifyFailureReasons("web-ui", [verify, clean])).toEqual([])
     expect(verifyFailureReasons("web-ui", [build])).toEqual([])
+  })
+})
+
+describe("role resolution", () => {
+  const anchoredProject: MeContext["projects"][number] = {
+    ...alphaContextProject,
+    role: "owner",
+  }
+
+  const editorContext: MeContext = {
+    user: { ...meContext.user, locale: "ru", theme: "dark", activeWorkspace: null },
+    workspaces: [{ key: "demo-ws", name: "Demo workspace", role: "editor", projectCount: 0 }],
+    activeWorkspace: { key: "demo-ws", name: "Demo workspace", role: "editor", projectCount: 0 },
+    activeProject: null,
+    projects: [anchoredProject],
+  }
+
+  const viewerContext: MeContext = {
+    ...editorContext,
+    workspaces: [{ key: "demo-ws", name: "Demo workspace", role: "viewer", projectCount: 0 }],
+    activeWorkspace: { key: "demo-ws", name: "Demo workspace", role: "viewer", projectCount: 0 },
+  }
+
+  it("resolves the role from the workspace key when the intent has no anchor", () => {
+    expect(projectRole(editorContext, null, "demo-ws")).toBe("editor")
+    expect(projectRole(viewerContext, null, "demo-ws")).toBe("viewer")
+    expect(projectRole(editorContext, null, undefined)).toBeNull()
+    expect(projectRole(editorContext, null, "absent-ws")).toBeNull()
+    expect(projectRole(undefined, null, "demo-ws")).toBeNull()
+    expect(projectRole(editorContext, anchoredProject.id, "demo-ws")).toBe("owner")
   })
 })

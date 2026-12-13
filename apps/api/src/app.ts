@@ -11,6 +11,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerIntentRoutes } from './routes/intents.js';
+import { registerIntentRunnerGroupRoutes } from './routes/intent-runner-groups.js';
 import { registerMemberRoutes } from './routes/members.js';
 import { registerMemoryRoutes } from './routes/memory.js';
 import { registerOpenApiRoute } from './routes/openapi.js';
@@ -26,6 +27,8 @@ import { registerTelegramWebhookRoutes } from './routes/telegram-webhook.js';
 import { registerEmailUnsubscribeRoutes } from './routes/email-unsubscribe.js';
 import { registerReadModelRoutes } from './routes/read-models.js';
 import { registerWorkflowRoutes } from './routes/workflows.js';
+import { registerWorkspaceRoutes } from './routes/workspaces.js';
+import { registerWorkRoutes } from './routes/work.js';
 import { createOrchestrator } from './orchestrator/service.js';
 
 export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstance> {
@@ -60,6 +63,8 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   app.decorateRequest('authKind', null);
   app.decorateRequest('project', null);
   app.decorateRequest('runner', null);
+  app.decorateRequest('workspace', null);
+  app.decorateRequest('workspaceRole', null);
   registerErrorHandler(app);
 
   const expectedOrigin = new URL(deps.config.publicUrl).origin;
@@ -101,12 +106,15 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   registerEmailUnsubscribeRoutes(app, deps);
   registerProjectRoutes(app, deps, guards);
   registerMemberRoutes(app, deps, guards);
+  registerWorkspaceRoutes(app, deps, guards);
+  registerWorkRoutes(app, deps, guards);
   registerMemoryRoutes(app, deps, guards);
   registerRunnerRoutes(app, deps, guards);
   registerAdminReleaseRoutes(app, deps);
   registerAgentRoutes(app, deps, guards);
   registerRunnerUpdateRoutes(app, deps, guards);
   registerIntentRoutes(app, deps, guards);
+  registerIntentRunnerGroupRoutes(app, deps, guards);
   registerEventRoutes(app, deps, guards);
 
   return app;

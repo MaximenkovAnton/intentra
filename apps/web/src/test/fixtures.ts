@@ -1,3 +1,4 @@
+import type { WorkView } from "@intentra/contracts"
 import type {
   Agent,
   Plan,
@@ -134,14 +135,87 @@ export const escalation = {
   decisionId: null,
 }
 
+export const scopeEscalation = {
+  id: "00000000-0000-4000-8000-000000000201",
+  intentId,
+  batchId: "batch-1",
+  kind: "scope" as const,
+  stage: "intake",
+  question: "Какие проекты входят в интент?",
+  context: "Область можно уточнить позже.",
+  options: [
+    {
+      id: "alpha-beta",
+      label: "alpha и beta",
+      projectKeys: ["alpha", "beta"],
+      meaning: "Оба проекта пространства.",
+    },
+    {
+      id: "alpha",
+      label: "Только alpha",
+      projectKeys: ["alpha"],
+      meaning: "Минимальная область.",
+    },
+  ],
+  recommendation: "alpha-beta",
+  defaultOption: "alpha-beta",
+  expiresAt: null,
+  status: "open",
+  answerOption: null,
+  answerNote: null,
+  answeredBy: null,
+  answeredAt: null,
+  decisionId: null,
+}
+
+export const decisionEscalation = {
+  id: "00000000-0000-4000-8000-000000000202",
+  intentId,
+  batchId: "batch-1",
+  kind: "decision" as const,
+  stage: "intake",
+  question: "Где хранить историю?",
+  context: "Выбор влияет на схему.",
+  options: [
+    {
+      id: "decision-a",
+      label: "В основной базе",
+      meaning: "Одна база, простые запросы.",
+      reversible: true,
+    },
+    {
+      id: "decision-b",
+      label: "Отдельный журнал",
+      meaning: "Разгрузка основной базы.",
+      cost: "Вторая база",
+      reversible: false,
+    },
+  ],
+  recommendation: "decision-a",
+  defaultOption: "decision-a",
+  expiresAt: null,
+  status: "open",
+  answerOption: null,
+  answerNote: null,
+  answeredBy: null,
+  answeredAt: null,
+  decisionId: null,
+}
+
 export const intentDetail = {
   intent: {
     id: intentId,
+    workspaceId: "00000000-0000-4000-8000-0000000000aa",
+    workspaceKey: "platform",
     projectId,
+    projects: [
+      { id: projectId, key: "alpha", name: "Alpha" },
+      { id: "00000000-0000-4000-8000-000000000012", key: "beta", name: "Beta" },
+    ],
     title: "Хранить интенты",
     statement: "Нужно хранить интенты и их историю.",
     status: "clarifying",
-    priority: "normal",
+    priority: "high",
     workflowId: "delivery",
     createdBy: userId,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -174,7 +248,7 @@ export const intentDetail = {
       role: "participant" as const,
     },
   ],
-  openEscalations: [escalation],
+  openEscalations: [scopeEscalation, decisionEscalation],
 }
 
 const emptyMetrics = {
@@ -307,12 +381,16 @@ const activeJob = {
   startedAt: isoNow,
 } as const
 
+export const platformWorkspace = { key: "platform", name: "Платформа", role: "owner" }
+
+export const designWorkspace = { key: "design", name: "Дизайн-система", role: "editor" }
+
 export const alphaContextProject = {
   id: projectId,
   key: "alpha",
   name: "Alpha",
   role: "owner",
-  counts: { intents: 1, members: 2, runners: 3, openEscalations: 1 },
+  counts: { intents: 1, openIntents: 1, members: 2, runners: 3, openEscalations: 1 },
 }
 
 export const betaContextProject = {
@@ -320,12 +398,14 @@ export const betaContextProject = {
   key: "beta",
   name: "Beta",
   role: "editor",
-  counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+  counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
 }
 
 export const meContext = {
   user,
-  activeProject: { key: "alpha", name: "Alpha", role: "owner" },
+  workspaces: [platformWorkspace, designWorkspace],
+  activeWorkspace: platformWorkspace,
+  activeProject: { id: projectId, key: "alpha", name: "Alpha", role: "owner" },
   projects: [alphaContextProject, betaContextProject],
 }
 
@@ -347,6 +427,7 @@ export const runner: Runner = {
   memoryTotalBytes: null,
   status: "online",
   lastSeenAt: twoMinutesAgo(),
+  batchPausedAt: null,
   revokedAt: null,
   pinnedVersion: null,
   autoUpdate: true,
@@ -360,6 +441,7 @@ export const runnerSummary: RunnerSummary = {
   ownerName: "Ada Lovelace",
   lastSeenAt: twoMinutesAgo(),
   projectKeys: ["alpha"],
+  staleProjectKeys: [],
   activeJob,
 }
 
@@ -371,6 +453,7 @@ export const runnerDetail: RunnerDetail = {
   runner,
   ownerName: "Ada Lovelace",
   projectKeys: ["alpha"],
+  staleProjectKeys: [],
   activeJob,
   lastJob: null,
   heartbeat: { lastSeenAt: twoMinutesAgo(), ageMs: 120_000 },
@@ -382,7 +465,10 @@ export const runnerDetail: RunnerDetail = {
 
 export const intentSummary = {
   id: intentId,
-  project: { key: "alpha", name: "Alpha" },
+  workspaceId: "00000000-0000-4000-8000-0000000000aa",
+  workspaceKey: "alpha",
+  project: { id: projectId, key: "alpha", name: "Alpha" },
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
   title: "Хранить интенты",
   status: "building",
   priority: "normal",
@@ -398,6 +484,7 @@ export const intentSummary = {
   prUrl: null,
   createdAt: isoNow,
   acceptedAt: null,
+  pausedAt: null,
 }
 
 export const awaitingIntentSummary = {
@@ -413,7 +500,7 @@ const weekValues = [1, 0, 0, 1, 0, 1, 0]
 export const todayEscalation = { ...escalation, intentTitle: "Хранить интенты" }
 
 export const today = {
-  project: { key: "alpha", name: "Alpha", role: "owner" },
+  project: { id: projectId, key: "alpha", name: "Alpha", role: "owner" },
   requiresYou: { escalations: [todayEscalation], awaitingAcceptance: [] },
   inMotion: [intentSummary],
   runners: [runnerSummary],
@@ -483,7 +570,7 @@ export const searchResponse = {
 
 export const intentOverview = {
   intent: intentDetail.intent,
-  project: { key: "alpha", name: "Alpha" },
+  project: { id: projectId, key: "alpha", name: "Alpha" },
   stages: [
     {
       id: "00000000-0000-4000-8000-000000000008",
@@ -556,6 +643,24 @@ export const acceptanceEvidence = {
     ],
     met: 1,
     total: 2,
+    projects: [
+      {
+        projectId,
+        projectKey: "alpha",
+        projectName: "Alpha",
+        state: "passed",
+        reason: null,
+        tasks: [{ taskId: "web-ui", title: "Web UI", verify: "passed" }],
+      },
+      {
+        projectId: "00000000-0000-4000-8000-000000000012",
+        projectKey: "beta",
+        projectName: "Beta",
+        state: "waiting",
+        reason: "verify_pending",
+        tasks: [{ taskId: "beta-task", title: "Beta task", verify: "waiting" }],
+      },
+    ],
   },
 }
 
@@ -615,6 +720,7 @@ export const planWithTasks = {
     {
       id: "web-ui",
       title: "Web UI",
+      projectId,
       spec: "Все экраны §10.",
       dependsOn: [],
       paths: ["apps/web/src"],
@@ -622,6 +728,18 @@ export const planWithTasks = {
       reviewLens: "test-reviewer",
       stack: "typescript",
       workflow: "feature-delivery",
+    },
+    {
+      id: "beta-task",
+      title: "Beta task",
+      projectId: "00000000-0000-4000-8000-000000000012",
+      spec: "Бета-проект.",
+      dependsOn: ["web-ui"],
+      paths: ["apps/api/src"],
+      acceptance: ["AC-2"],
+      reviewLens: "test-reviewer",
+      stack: "node",
+      workflow: "quick-fix",
     },
   ],
 }
@@ -919,4 +1037,338 @@ export const researchAcceptanceEvidence = {
     commit: "abcdef1234567890",
     prUrl: null,
   },
+}
+
+
+const workProject = (key: string, name: string, id: string) => ({ id, key, name })
+
+const alphaWorkProject = workProject("alpha", "Alpha", projectId)
+const apiWorkProject = workProject(
+  "api",
+  "Api",
+  "00000000-0000-4000-8000-000000000041",
+)
+const betaWorkProject = workProject(
+  "beta",
+  "Beta",
+  "00000000-0000-4000-8000-000000000042",
+)
+const gammaWorkProject = workProject(
+  "gamma",
+  "Gamma",
+  "00000000-0000-4000-8000-000000000043",
+)
+
+const workIntent = (overrides: {
+  id: string
+  title: string
+  status: "building" | "planned" | "accepted" | "awaiting_acceptance"
+  project: { id: string; key: string; name: string }
+  projects: Array<{ id: string; key: string; name: string }>
+  createdAt: string
+  acceptedAt?: string | null
+  priority?: "low" | "normal" | "high" | "urgent"
+}) => ({
+  id: overrides.id,
+  workspaceId: "00000000-0000-4000-8000-0000000000aa",
+  workspaceKey: "platform",
+  project: overrides.project,
+  projects: overrides.projects,
+  title: overrides.title,
+  status: overrides.status,
+  priority: overrides.priority ?? "normal",
+  author: { userId, name: "Ada Lovelace", avatarUrl: null },
+  stage:
+    overrides.status === "accepted" || overrides.status === "planned"
+      ? null
+      : { kind: "build" as const, status: "running" as const },
+  runner: overrides.status === "building" ? { id: runnerId, name: "build-box" } : null,
+  activeSince: overrides.createdAt,
+  elapsedMs: 3_600_000,
+  findings: { open: 0, blocking: 0 },
+  diff: { files: 0, additions: 0, deletions: 0 },
+  branch: null,
+  commit: null,
+  prUrl: null,
+  createdAt: overrides.createdAt,
+  acceptedAt: overrides.acceptedAt ?? null,
+  pausedAt: null,
+})
+
+const workIntentAlphaQuestion = workIntent({
+  id: "00000000-0000-4000-8000-000000000101",
+  title: "Alpha question",
+  status: "building",
+  project: alphaWorkProject,
+  projects: [alphaWorkProject],
+  createdAt: "2026-01-01T01:00:00.000Z",
+  priority: "high",
+})
+
+const workIntentApiQueued = workIntent({
+  id: "00000000-0000-4000-8000-000000000102",
+  title: "Api queued",
+  status: "planned",
+  project: apiWorkProject,
+  projects: [apiWorkProject],
+  createdAt: "2026-01-01T02:00:00.000Z",
+})
+
+const workIntentApiAccepted = workIntent({
+  id: "00000000-0000-4000-8000-000000000103",
+  title: "Api accepted",
+  status: "accepted",
+  project: apiWorkProject,
+  projects: [apiWorkProject],
+  createdAt: "2026-01-01T03:00:00.000Z",
+  acceptedAt: "2026-01-01T03:30:00.000Z",
+})
+
+const workIntentBetaFailed = workIntent({
+  id: "00000000-0000-4000-8000-000000000104",
+  title: "Beta failed",
+  status: "building",
+  project: betaWorkProject,
+  projects: [betaWorkProject],
+  createdAt: "2026-01-01T04:00:00.000Z",
+})
+
+const workIntentAcceptance = workIntent({
+  id: "00000000-0000-4000-8000-000000000105",
+  title: "Alpha and api acceptance",
+  status: "awaiting_acceptance",
+  project: alphaWorkProject,
+  projects: [alphaWorkProject, apiWorkProject],
+  createdAt: "2026-01-01T05:00:00.000Z",
+})
+
+const workIntentGamma = workIntent({
+  id: "00000000-0000-4000-8000-000000000106",
+  title: "Gamma work",
+  status: "planned",
+  project: gammaWorkProject,
+  projects: [gammaWorkProject],
+  createdAt: "2026-01-01T06:00:00.000Z",
+})
+
+export const workView: WorkView = {
+  workspace: {
+    key: "platform",
+    name: "Платформа",
+    role: "owner",
+    projectCount: 4,
+    reservedInteractiveShare: 25,
+  },
+  projects: [alphaWorkProject, apiWorkProject, betaWorkProject, gammaWorkProject],
+  attention: [
+    {
+      id: "question:00000000-0000-4000-8000-000000000101",
+      kind: "question",
+      intentId: "00000000-0000-4000-8000-000000000101",
+      intentTitle: "Alpha question",
+      projectKeys: ["alpha"],
+      questionId: "00000000-0000-4000-8000-000000000201",
+      questionCount: 2,
+      taskId: null,
+      runnerId: null,
+      createdAt: "2026-01-01T01:30:00.000Z",
+      ageMs: 7_200_000,
+    },
+    {
+      id: "acceptance:00000000-0000-4000-8000-000000000105",
+      kind: "acceptance",
+      intentId: "00000000-0000-4000-8000-000000000105",
+      intentTitle: "Alpha and api acceptance",
+      projectKeys: ["alpha", "api"],
+      questionId: null,
+      questionCount: 0,
+      taskId: null,
+      runnerId: null,
+      createdAt: "2026-01-01T05:10:00.000Z",
+      ageMs: 3_600_000,
+    },
+    {
+      id: "gate_failed:00000000-0000-4000-8000-000000000104",
+      kind: "gate_failed",
+      intentId: "00000000-0000-4000-8000-000000000104",
+      intentTitle: "Beta failed",
+      projectKeys: ["beta"],
+      questionId: null,
+      questionCount: 0,
+      taskId: "task-1",
+      runnerId: null,
+      createdAt: "2026-01-01T04:10:00.000Z",
+      ageMs: 5_400_000,
+    },
+    {
+      id: "runner_offline:00000000-0000-4000-8000-000000000301",
+      kind: "runner_offline",
+      intentId: null,
+      intentTitle: null,
+      projectKeys: ["alpha", "beta"],
+      questionId: null,
+      questionCount: 0,
+      taskId: null,
+      runnerId: "00000000-0000-4000-8000-000000000301",
+      createdAt: "2026-01-01T04:20:00.000Z",
+      ageMs: 5_280_000,
+    },
+    {
+      id: "missing_runner:gamma",
+      kind: "missing_runner",
+      intentId: null,
+      intentTitle: null,
+      projectKeys: ["gamma"],
+      questionId: null,
+      questionCount: 0,
+      taskId: null,
+      runnerId: null,
+      createdAt: "2026-01-01T06:10:00.000Z",
+      ageMs: 2_400_000,
+    },
+    {
+      id: "missing_runner:api",
+      kind: "missing_runner",
+      intentId: null,
+      intentTitle: null,
+      projectKeys: ["api"],
+      questionId: null,
+      questionCount: 0,
+      taskId: null,
+      runnerId: null,
+      createdAt: "2026-01-01T02:10:00.000Z",
+      ageMs: 8_400_000,
+    },
+  ],
+  segments: { all: 6, mine: 3, active: 3, queued: 2, done: 1 },
+  intents: {
+    items: [
+      workIntentGamma,
+      workIntentAcceptance,
+      workIntentBetaFailed,
+      workIntentApiAccepted,
+      workIntentApiQueued,
+      workIntentAlphaQuestion,
+    ],
+    nextCursor: null,
+  },
+  queue: {
+    workspaceKey: "platform",
+    generatedAt: "2026-01-01T07:00:00.000Z",
+    totals: { queued: 2, active: 0, capacity: 2, free: 2, reserved: 1 },
+    projects: [
+      {
+        projectKey: "api",
+        projectName: "Api",
+        queued: 1,
+        active: 0,
+        items: [
+          {
+            jobId: "00000000-0000-4000-8000-000000000402",
+            intentId: "00000000-0000-4000-8000-000000000102",
+            intentTitle: "Api queued",
+            intentPriority: "normal",
+            kind: "build",
+            lane: "batch",
+            position: 1,
+            reason: "waiting_slot",
+            wait: null,
+            queuedAt: "2026-01-01T02:10:00.000Z",
+          },
+        ],
+      },
+      {
+        projectKey: "gamma",
+        projectName: "Gamma",
+        queued: 1,
+        active: 0,
+        items: [
+          {
+            jobId: "00000000-0000-4000-8000-000000000406",
+            intentId: "00000000-0000-4000-8000-000000000106",
+            intentTitle: "Gamma work",
+            intentPriority: "normal",
+            kind: "build",
+            lane: "batch",
+            position: 1,
+            reason: "no_runner",
+            wait: null,
+            queuedAt: "2026-01-01T06:10:00.000Z",
+          },
+        ],
+      },
+    ],
+    runners: [
+      {
+        runnerId: "00000000-0000-4000-8000-000000000301",
+        name: "build-box",
+        online: true,
+        capacity: 2,
+        reserved: 1,
+        free: 2,
+        batchPausedAt: null,
+      },
+    ],
+  },
+  health: {
+    results: [workIntentApiAccepted],
+    checks: { windowMs: 86_400_000, passed: 1, failed: 1 },
+    runners: [
+      { projectKey: "alpha", online: 1, total: 1 },
+      { projectKey: "api", online: 0, total: 0 },
+      { projectKey: "beta", online: 1, total: 1 },
+      { projectKey: "gamma", online: 0, total: 0 },
+    ],
+  },
+  generatedAt: "2026-01-01T07:00:00.000Z",
+}
+
+export const queueView = {
+  workspaceKey: "platform",
+  generatedAt: isoNow,
+  totals: { queued: 1, active: 0, capacity: 2, free: 2, reserved: 0 },
+  projects: [
+    {
+      projectKey: "alpha",
+      projectName: "Alpha",
+      queued: 1,
+      active: 0,
+      items: [
+        {
+          jobId,
+          intentId,
+          intentTitle: "Хранить интенты",
+          intentPriority: "high" as const,
+          kind: "build" as const,
+          lane: "batch" as const,
+          position: 1,
+          reason: "waiting_slot" as const,
+          wait: null,
+          queuedAt: isoNow,
+        },
+      ],
+    },
+  ],
+  runners: [],
+}
+
+export const ciRunnerId = "00000000-0000-4000-8000-000000000301"
+export const ciBetaRunnerId = "00000000-0000-4000-8000-000000000302"
+export const ciAlphaOnlyRunnerId = "00000000-0000-4000-8000-000000000303"
+
+export const runnerGroupList = {
+  groups: [
+    {
+      id: "group-1",
+      position: 0,
+      state: "auto" as const,
+      reason: null,
+      runner: null,
+      projects: [
+        { id: projectId, key: "alpha", name: "Alpha" },
+        { id: "00000000-0000-4000-8000-000000000012", key: "beta", name: "Beta" },
+      ],
+      eligibleRunnerIds: [ciRunnerId, ciBetaRunnerId],
+    },
+  ],
 }

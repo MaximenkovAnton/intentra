@@ -1,7 +1,12 @@
 import type { FindingInput, IntentCard } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
 import type { AcceptedDecisionSummary } from '../spec/critic.js';
-import { renderContextPack, type ContextPack, type MemoryContext } from './context.js';
+import {
+  EMPTY_CONTEXT_PACK,
+  renderContextPack,
+  type ContextPack,
+  type MemoryContext,
+} from './context.js';
 
 export const FRONT_OFFICE_MAX_REPLY_BYTES = 6 * 1024;
 
@@ -88,6 +93,16 @@ const decisionLines = (decisions: readonly AcceptedDecisionSummary[]): string =>
 const reply = (question: string, answer: string, note?: string): string =>
   `- ${question} -> ${answer}${note === undefined || note === '' ? '' : ` (${note})`}`;
 
+const workspaceProjectsLines = (
+  workspaceProjects: readonly { readonly key: string; readonly name: string }[] | undefined,
+): string[] =>
+  workspaceProjects === undefined
+    ? []
+    : [
+        `## Workspace projects\nКакие проекты затронуть?\n${workspaceProjects.map((project) => `- ${project.key} (${project.name})`).join('\n')}`,
+        '',
+      ];
+
 export interface ResolvedQuestion {
   readonly question: string;
   readonly answer: string;
@@ -97,6 +112,7 @@ export interface ResolvedQuestion {
 export interface FrontOfficePromptInput {
   readonly title: string;
   readonly statement: string;
+  readonly workspaceProjects?: readonly { readonly key: string; readonly name: string }[];
   readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
   readonly contextPack: ContextPack;
   readonly resolvedQuestions?: readonly ResolvedQuestion[];
@@ -116,13 +132,14 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
     [
       'You are product_front_office, the product front office of Intentra.',
       'Grill the user until the intent is decidable: every material question is answered before you submit a card. A question is material when two different answers change the scope, a behaviour, the data, permissions, cost or what a test must prove.',
-      'Ask in rounds: one question per decision, 2-4 concrete options, your recommendation first, one line on what each option costs. After an answer, ask the next question that answer opens. Do not stop after one or two questions.',
+      'Ask every material question in one user-question/ask call. Each question gets 2-4 concrete options, your recommendation first, one line on what each option costs. The first question is always the scope question: kind scope, `Какие проекты затронуть?`; every option of the scope question carries projectKeys: [<the project key(s) it stands for>]. The seeded or detected project set is the recommendation, never preselected. Do not stop after one or two questions.',
       'Read the context pack and the code before asking: a question memory, capabilities, decisions or code already answer is waste. You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.',
       'openQuestions must be empty when you submit: an unresolved question is either asked now or recorded as the smallest reversible assumption in assumptions. A card with open questions is rejected and the stage runs again.',
       'Reply with markdown under 6 KB, then call submit_intent_card with kind, purpose, expectedOutcome, alternatives, objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.',
       '',
       `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
       '',
+      ...workspaceProjectsLines(input.workspaceProjects),
       `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
       '',
       `## Resolved questions\n${resolved.length === 0 ? '(none yet)' : resolved.map((item) => reply(item.question, item.answer, item.note)).join('\n')}`,
@@ -152,6 +169,7 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
 export interface DiscussionPromptInput {
   readonly title: string;
   readonly statement: string;
+  readonly workspaceProjects?: readonly { readonly key: string; readonly name: string }[];
   readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
   readonly contextPack: ContextPack;
   readonly resolvedQuestions?: readonly ResolvedQuestion[];
@@ -174,6 +192,7 @@ export function discussionPrompt(input: DiscussionPromptInput): string {
     '',
     `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
     '',
+    ...workspaceProjectsLines(input.workspaceProjects),
     `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
     '',
     `## Resolved questions\n${resolved.length === 0 ? '(none yet)' : resolved.map((item) => reply(item.question, item.answer, item.note)).join('\n')}`,
@@ -321,15 +340,18 @@ export async function assembleFrontOfficePrompt(
 export async function assembleDiscussionPrompt(
   memory: MemoryContext,
   input: Omit<DiscussionPromptInput, 'contextPack'> & {
-    readonly projectId: string;
+    readonly projectId?: string;
     readonly intentId: string;
   },
 ): Promise<string> {
-  const contextPack = await memory.buildContextPack({
-    projectId: input.projectId,
-    intentId: input.intentId,
-    stage: 'discuss',
-  });
+  const contextPack =
+    input.projectId === undefined
+      ? EMPTY_CONTEXT_PACK
+      : await memory.buildContextPack({
+          projectId: input.projectId,
+          intentId: input.intentId,
+          stage: 'discuss',
+        });
   return discussionPrompt({ ...input, contextPack });
 }
 

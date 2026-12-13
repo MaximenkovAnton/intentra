@@ -5,16 +5,31 @@ owner: pulse-foundation
 
 ## What it is
 
-The Pulse design foundation every web screen consumes: the 39-entry colour token layer with
+The Pulse design foundation every web screen consumes: the 41-entry colour token layer with the
+2026-12-09 light palette and the thirteen added layout and motion tokens beside the
 type/radius/spacing/motion/elevation scales, the public landing hero/section/lede type roles
-(`--font-hero-*`, `--font-section-*`, `--font-lede-size`), the derived orb highlight,
-self-hosted variable
-fonts, the 27-icon set, the Intentra brand mark and horizontal lockup, and the presence orb, 31 presentational primitives with
-keyboard and accessibility contracts, the AppShell skeleton with three polite live regions, and
-the DEV-only `/design` gallery. The approved design contract stays tracked at
-`_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/DESIGN.md` and `EXPERIENCE.md`; this map and
-[2026-11-27: Pulse design foundation](../adr/2026-11-27-pulse-design-foundation.md) records how the
-foundation implements it.
+(`--font-hero-*`, `--font-section-*`, `--font-lede-size`), the derived orb highlight, self-hosted
+variable fonts, the 27-icon set, the Intentra brand mark and horizontal lockup, and the presence
+orb, 43 presentational primitives with keyboard and accessibility contracts, the AppShell skeleton
+with three polite live regions, and the DEV-only `/design` gallery with 42 sections. The approved
+design contract stays tracked at `_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/DESIGN.md` and
+`EXPERIENCE.md`; this map,
+[2026-11-27: Pulse design foundation](../adr/2026-11-27-pulse-design-foundation.md) and
+[2026-12-10: Light palette and token inventory](../adr/2026-12-10-light-palette-and-token-inventory.md)
+record how the foundation implements it.
+
+The light palette is a `[data-theme="light"]` replacement of the same token names, not alias
+tokens: 21 light entries plus 20 dark twins, including `--color-surface-hover`. The light primary
+action reads `accent-strong` fill with a `surface` label; the dark rule stays `accent` with
+`accent-contrast`. The thirteen added layout and motion tokens cover the three page gutters
+(`--page-gutter-desktop`, `--page-gutter-tablet`, `--page-gutter-mobile`), the aside
+(`--aside-width`), the workspace switcher (`--workspace-switcher-width`), the back row
+(`--back-row-height`), the sticky action (`--sticky-action-height`), the panel (`--panel-width`),
+both dialogs (`--dialog-sm`, `--dialog-md`), the sheet (`--sheet-max-width`), the content width
+(`--content-max-width`) and `--duration-route`. There is no token build step: the CSS file is
+hand-authored and is the runtime source. The slice-4 acceptance criteria are AC-1 (tokens and
+theme), AC-7 (the 42-section gallery), AC-11 (Segmented, Combobox, InlineEdit and the Priority
+menu) and AC-12 (Panel, BackRow and StickyAction).
 
 ## Entry points
 
@@ -34,12 +49,28 @@ entry points:
 - apps/web/src/ui/primitives/CodeChip.tsx
 - apps/web/src/ui/primitives/Breadcrumbs.tsx
 - apps/web/src/ui/primitives/Listbox.tsx
+- apps/web/src/ui/primitives/PriorityIcon.tsx
+- apps/web/src/ui/primitives/PriorityChip.tsx
+- apps/web/src/ui/primitives/PriorityMenu.tsx
+- apps/web/src/ui/primitives/Segmented.tsx
+- apps/web/src/ui/primitives/Skeleton.tsx
+- apps/web/src/ui/primitives/Panel.tsx
+- apps/web/src/ui/primitives/Combobox.tsx
+- apps/web/src/ui/primitives/InlineEdit.tsx
+- apps/web/src/ui/primitives/ProjectChip.tsx
+- apps/web/src/ui/primitives/ProjectFilter.tsx
+- apps/web/src/ui/primitives/BackRow.tsx
+- apps/web/src/ui/primitives/StickyAction.tsx
+- apps/web/src/ui/primitives/WorkspaceSwitcher.tsx
+- apps/web/src/ui/primitives/useFocusReturn.ts
 - apps/web/src/components/intent/IntentRow.tsx
+- apps/web/src/hooks/useVisualViewport.ts
 - apps/web/src/i18n/time.ts
+- apps/web/e2e/pulse-layout.spec.ts
 
-`apps/web/src/ui/primitives` holds the 31 primitives, `apps/web/src/components/shell` the
-unmounted shell skeleton, and `apps/web/src/pages/DesignGalleryPage.tsx` is reachable only in
-DEV through the `import.meta.env.DEV` guard in `src/router.tsx`.
+`apps/web/src/ui/primitives` holds the 43 primitives, `apps/web/src/components/shell` the shell and
+`apps/web/src/pages/DesignGalleryPage.tsx` is reachable only in DEV through the
+`import.meta.env.DEV` guard in `src/router.tsx`.
 
 ## Tests
 
@@ -52,10 +83,24 @@ tests:
 - apps/web/src/pages/DesignGalleryPage.test.tsx
 - apps/web/src/ui/primitives/ProgressDots.test.tsx
 - apps/web/src/ui/primitives/StageRail.test.tsx
+- apps/web/src/ui/primitives/PriorityIcon.test.tsx
+- apps/web/src/ui/primitives/Priority.test.tsx
+- apps/web/src/ui/primitives/Segmented.test.tsx
+- apps/web/src/ui/primitives/Panel.test.tsx
+- apps/web/src/ui/primitives/Combobox.test.tsx
+- apps/web/src/ui/primitives/InlineEdit.test.tsx
+- apps/web/src/ui/primitives/ProjectChip.test.tsx
+- apps/web/src/ui/primitives/ProjectFilter.test.tsx
+- apps/web/src/ui/primitives/BackRow.test.tsx
+- apps/web/src/ui/primitives/StickyAction.test.tsx
 - apps/web/src/ui/primitives/no-native-controls.test.ts
 - apps/web/src/theme/*.test.ts
+- apps/web/src/hooks/useVisualViewport.test.ts
+- apps/web/src/components/shell/WorkspaceSwitcherHost.test.tsx
 - apps/web/src/components/intent/IntentRow.test.tsx
-- `apps/web/e2e/pulse-a11y.spec.ts`
+- apps/web/src/ui/primitives/Skeleton.test.tsx
+- apps/web/e2e/pulse-a11y.spec.ts
+- apps/web/e2e/pulse-layout.spec.ts
 
 The bundle budget that belongs to the same foundation is measured by
 `apps/web/scripts/check-budget.mjs` (`pnpm --filter @intentra/web budget`, after `build`) and
@@ -71,6 +116,30 @@ Checkbox/Switch/RadioGroup uses `.p-control--card`, and `IntentRow` composes the
 (`components/intent/IntentRow.tsx`). `i18n/time.ts` owns the elapsed clock and the localized
 relative time.
 
+The design-foundation layer adds the controls the contract names. `PriorityIcon` draws the four
+16 px glyphs with a 2 px stroke; `PriorityChip` pairs the glyph with the level word and a chevron
+and opens `PriorityMenu`, a Radix DropdownMenu whose four `menuitemradio` options carry the label
+and its consequence. `Segmented` is the one `role="group"` control for two to five exclusive
+choices. `Panel` is a Radix Dialog on the right, 760 px from `--panel-width` and full screen with
+the back row below 768 px. `Combobox` reuses the `Listbox` disclosure and adds the filter input,
+the active option and the empty label. `InlineEdit` saves a single field in place with `Enter`,
+cancels with `Escape` and keeps the input and an inline error when the write rejects. `ProjectChip`
+and `ProjectFilter` render the project key as text with an `accent-strong` selected border.
+`BackRow` is the 56 px phone detail row with a 44 px back button, the `Breadcrumbs` slot and one
+overflow action, and `StickyAction` is the fixed bottom zone above the safe area and the keyboard.
+`WorkspaceSwitcher` is a presentational primitive: the trigger carries the avatar, name and role,
+the layer is a searchable `role="listbox"` and the component imports no `api`, page, router or
+`i18n` module; its search, selection and focus-return contract is proved through
+`apps/web/src/ui/primitives/WorkspaceSwitcher.test.tsx`, and the data-aware host is proved through
+`apps/web/src/components/shell/WorkspaceSwitcherHost.test.tsx`; `useFocusReturn` moves the
+duplicated opener/focus-restore effect out of `Dialog`, `Sheet` and `Panel`. `apps/web/src/hooks/useVisualViewport.ts` writes `--visual-viewport-height`
+and `--keyboard-inset` from `window.visualViewport`; the data-aware host that binds the switcher to
+`GET /api/me/context` lives in `apps/web/src/components/shell/WorkspaceSwitcherHost.tsx` and is
+recorded in
+[`web-app-shell.md`](web-app-shell.md).
+`apps/web/e2e/pulse-layout.spec.ts` audits the Work shell at six widths for page scroll,
+overlap and the 8 px gap between interactive elements.
+
 The workspace extends `IntentRow` additively instead of adding a second row component: `href` is
 optional, and the row accepts a pre-rendered typed `link` node (the component stays router-free), a
 `subtitle`, `children`, `hasChildren` (default `true`) and an optional `states` (absent means no
@@ -85,3 +154,14 @@ The truth of this capability map and of the development docs is checked by
 `Avatar` renders an image only for a same-origin path or a `data:image/…` URI and falls back to
 initials otherwise, so the pinned `img-src 'self' data:` CSP is never widened by a remote avatar
 URL; the rule is proved by `apps/web/src/ui/primitives/Avatar.test.tsx`.
+
+The 120 ms skeleton gate belongs to the same foundation. `Skeleton` returns `null` until 120 ms
+have passed since mount and then renders; the caller keeps `aria-busy` on its container from the
+first render. `apps/web/src/ui/primitives/Skeleton.test.tsx` proves the absent placeholder at
+119 ms and the present one at 120 ms, so AA item 16 is a pass. No token, primitive count or bundle
+budget changes.
+
+## Acceptance
+
+The gate ships with AC-4 (the AA evidence run, item 16) of
+[2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).

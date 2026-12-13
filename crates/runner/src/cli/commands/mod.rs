@@ -8,6 +8,7 @@ pub mod intents;
 pub mod platform;
 pub mod projects;
 pub mod shell;
+pub mod workspace;
 
 use crate::cli::Options;
 use crate::cli::args::{self, Command};
@@ -26,9 +27,20 @@ pub async fn dispatch(
         Command::Doctor => doctor::run(&options, &renderer).await,
         Command::Use { project } => context::use_project(&options, &renderer, &project).await,
         Command::Context => context::context(&options, &renderer).await,
-        Command::Projects { command } => projects::run(&options, &renderer, command).await,
-        Command::Intents { command } => intents::run(&options, &renderer, command).await,
-        Command::Runners { command } => platform::run_runners(&options, &renderer, command).await,
+        Command::Workspace { command } => workspace::run(&options, &renderer, command).await,
+        Command::Project { command } => projects::run(&options, &renderer, command).await,
+        Command::Intent { command } => intents::run(&options, &renderer, command).await,
+        Command::Runner { command } => platform::run_runners(&options, &renderer, command).await,
+        Command::Queue { workspace } => workspace::run_queue(&options, &renderer, workspace).await,
+        Command::Work {
+            workspace,
+            segment,
+            cursor,
+            limit,
+        } => workspace::run_work(&options, &renderer, workspace, segment, cursor, limit).await,
+        Command::Workflow { command } => {
+            workspace::run_workflow(&options, &renderer, command).await
+        }
         Command::Today => platform::run_today(&options, &renderer).await,
         Command::Search { query, limit } => {
             platform::run_search(&options, &renderer, query, limit).await
@@ -39,7 +51,7 @@ pub async fn dispatch(
         Command::Memory { command } => platform::run_memory(&options, &renderer, command).await,
         Command::Daemon { command } => daemon::run(&options, &renderer, command, cli_mode).await,
         Command::Help { topic } => help::run(topic.as_deref(), &renderer, options.json),
-        Command::Schema => help::schema(),
+        Command::Schema { tree } => help::schema(tree),
         Command::AgentGuide => help::agent_guide(),
         Command::Completions { shell } => help::completions(shell),
         Command::Man => help::man(options.output.as_deref()),

@@ -334,6 +334,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
         activeProjectKey === undefined
           ? await membershipProjectKey(deps.db, user.activeProject, user.id)
           : activeProjectKey,
+        user.activeWorkspace,
       );
     },
   );

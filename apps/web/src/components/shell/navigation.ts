@@ -1,6 +1,5 @@
 import type { IntentIcon } from "../../ui/icons"
 import {
-  IntentIcon as IntentSectionIcon,
   MemoryIcon,
   ProjectIcon,
   RunnerIcon,
@@ -11,16 +10,17 @@ import {
 
 type IconComponent = typeof IntentIcon
 
+type NavTarget = "/work" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
+
 export type NavSection = {
-  to: "/overview" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
+  to: NavTarget
   labelKey: string
   Icon: IconComponent
   adminOnly?: true
 }
 
 export const NAV_SECTIONS: readonly NavSection[] = [
-  { to: "/overview", labelKey: "nav.overview", Icon: TodayIcon },
-  { to: "/intents", labelKey: "nav.intents", Icon: IntentSectionIcon },
+  { to: "/work", labelKey: "nav.work", Icon: TodayIcon },
   { to: "/projects", labelKey: "nav.projects", Icon: ProjectIcon },
   { to: "/runners", labelKey: "nav.runners", Icon: RunnerIcon },
   { to: "/memory", labelKey: "nav.memory", Icon: MemoryIcon },
@@ -34,6 +34,4 @@ export const visibleSections = (
 ): readonly NavSection[] =>
   sections.filter((section) => section.adminOnly !== true || isAdmin)
 
-export const MOBILE_SECTIONS: readonly NavSection[] = NAV_SECTIONS.filter(
-  (section) => section.adminOnly !== true && section.to !== "/projects" && section.to !== "/settings",
-)
+export const MOBILE_SECTIONS: readonly NavSection[] = NAV_SECTIONS.slice(0, 4)

@@ -360,7 +360,11 @@ mod tests {
             "job-offer.json" => include_str!("../../../fixtures/runner/job-offer.json"),
             "job-accept.json" => include_str!("../../../fixtures/runner/job-accept.json"),
             "job-cancel.json" => include_str!("../../../fixtures/runner/job-cancel.json"),
+            "job-question.json" => include_str!("../../../fixtures/runner/job-question.json"),
             "job-answer.json" => include_str!("../../../fixtures/runner/job-answer.json"),
+            "job-answer-batch.json" => {
+                include_str!("../../../fixtures/runner/job-answer-batch.json")
+            }
             "job-result.json" => include_str!("../../../fixtures/runner/job-result.json"),
             other => panic!("unknown fixture {other}"),
         }
@@ -372,6 +376,7 @@ mod tests {
             "hello.json",
             "heartbeat.json",
             "job-accept.json",
+            "job-question.json",
             "job-result.json",
         ] {
             let raw = fixture(name);
@@ -388,7 +393,12 @@ mod tests {
 
     #[test]
     fn center_fixtures_round_trip_through_the_contract() {
-        for name in ["job-offer.json", "job-cancel.json", "job-answer.json"] {
+        for name in [
+            "job-offer.json",
+            "job-cancel.json",
+            "job-answer.json",
+            "job-answer-batch.json",
+        ] {
             let raw = fixture(name);
             let message: CenterMessage = serde_json::from_str(raw)
                 .unwrap_or_else(|error| panic!("{name} must decode as a center message: {error}"));
@@ -425,6 +435,57 @@ mod tests {
     }
 
     #[test]
+    fn batch_question_and_answer_fixtures_round_trip() {
+        let batch_id = "00000000-0000-4000-8000-000000000000:1796947200000000000:1";
+        let RunnerMessage::JobQuestion(question) =
+            serde_json::from_str(fixture("job-question.json")).expect("job-question.json parses")
+        else {
+            panic!("job-question.json must decode as a job question");
+        };
+        assert_eq!(question.job_id, "00000000-0000-4000-8000-000000000000");
+        assert_eq!(question.question["batchId"], batch_id);
+        let questions = question.question["questions"]
+            .as_array()
+            .expect("the batch questions");
+        assert_eq!(questions.len(), 2);
+        assert_eq!(questions[0]["kind"], "scope");
+        assert_eq!(
+            questions[0]["options"][0]["projectKeys"],
+            json!(["api", "web"])
+        );
+        assert_eq!(questions[1]["kind"], "decision");
+
+        let CenterMessage::JobAnswer(answer) =
+            serde_json::from_str(fixture("job-answer-batch.json"))
+                .expect("job-answer-batch.json parses")
+        else {
+            panic!("job-answer-batch.json must decode as a job answer");
+        };
+        assert_eq!(answer.answer["batchId"], batch_id);
+        let answers = answer.answer["answers"]
+            .as_array()
+            .expect("the batch answers");
+        assert_eq!(answers.len(), 2);
+        assert_eq!(answers[0]["optionId"], "o1");
+        assert_eq!(answers[0]["label"], "api, web");
+        assert_eq!(answers[1]["label"], "SQLite");
+
+        let CenterMessage::JobAnswer(legacy) =
+            serde_json::from_str(fixture("job-answer.json")).expect("job-answer.json parses")
+        else {
+            panic!("job-answer.json must decode as a job answer");
+        };
+        assert_eq!(
+            legacy.answer["escalationId"],
+            "00000000-0000-4000-8000-000000000002"
+        );
+        assert_eq!(legacy.answer["optionId"], "o2");
+        assert_eq!(legacy.answer["label"], "SQLite");
+        assert!(legacy.answer.get("batchId").is_none());
+        assert!(legacy.answer.get("answers").is_none());
+    }
+
+    #[test]
     fn hello_fixture_carries_the_shared_protocol_version() {
         let RunnerMessage::Hello(hello) =
             serde_json::from_str::<RunnerMessage>(fixture("hello.json")).expect("hello parses")
@@ -432,8 +493,16 @@ mod tests {
             panic!("hello fixture must decode as hello");
         };
         assert_eq!(hello.protocol_version, PROTOCOL_VERSION);
+        assert_eq!(PROTOCOL_VERSION, 1);
         assert_eq!(hello.os, "linux");
         assert_eq!(hello.adapters[0].id, "dsh");
+        assert_eq!(hello.workspaces, ["core", "api"]);
+        assert!(
+            hello
+                .workspaces
+                .iter()
+                .all(|workspace| !workspace.contains('/'))
+        );
     }
 
     #[test]

@@ -1,8 +1,8 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { useEffect, useRef } from "react"
 import type { ReactNode } from "react"
 import { XIcon } from "../icons/icons"
 import { useModalLayer } from "./modalStack"
+import { useFocusReturn } from "./useFocusReturn"
 
 export type DialogProps = {
   open: boolean
@@ -21,21 +21,8 @@ export const Dialog = ({
   closeLabel,
   footer,
 }: DialogProps) => {
-  const openerRef = useRef<HTMLElement | null>(null)
-  const wasOpenRef = useRef(false)
   useModalLayer(open)
-
-  useEffect(() => {
-    if (open && !wasOpenRef.current) {
-      openerRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null
-    }
-    if (!open && wasOpenRef.current) {
-      openerRef.current?.focus()
-      openerRef.current = null
-    }
-    wasOpenRef.current = open
-  }, [open])
+  useFocusReturn(open)
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>

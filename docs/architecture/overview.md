@@ -26,7 +26,7 @@ DSH/generic-CLI/mock adapters) are in the tree. Deployment and operating steps a
 | ingress | `infra/compose/ingress.conf` | nginx 1.29, Docker DNS resolver | The only published port (`${WEB_PORT:-8090}`); proxies to the web upstream and re-resolves it so a rolled web container is picked up without a restart. |
 | api | `apps/api` | Fastify 5, Node 24, TypeScript strict, Zod, Drizzle + `pg`, pino, `openid-client`, SSE | OIDC login/session, RBAC, projects/members/runners; the resting place for orchestration (stages, jobs, leases, retries, budgets), the global agent/skill catalogue with agent selection, memory context API and the WSS runner hub. |
 | contracts | `packages/contracts` | Zod, OpenAPI 3.1 via `@asteasolutions/zod-to-openapi`, WS protocol and adapter types | Single source of REST/WS shapes; emits the OpenAPI document consumed by web via `openapi-typescript`. |
-| Postgres 18 | external instance | — | Users, sessions, projects, members, runners, and the intent/spec/job/finding tables. |
+| Postgres 18 | external instance | — | Users, sessions, workspaces, workspace members, `workspace_invitations`, projects, runners, `intent_projects`, and the intent, decision, spec, job and finding tables. Decisions carry their workspace, and an intent without a project carries `workspace_id` with `project_id` null. |
 
 Supporting services are deployed separately and reached by URL, not by this compose file: Pocket
 ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
@@ -60,15 +60,42 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 2. Login: web redirects to `/api/auth/login`; api performs OIDC authorization code + PKCE with
    Pocket ID and returns to `/api/auth/callback`; api stores a server-side session and sets an
    httpOnly, Secure, SameSite=Lax cookie. Intentra has no passwords, registration or reset.
-3. Authenticated requests carry the session cookie; api resolves the user and the project role
-   from `project_members` (`owner`, `editor`, `viewer`). The CLI sends the same session as
-   `Authorization: Bearer <token>`: `requireUser` resolves it to the same user, and the web
-   cookie and CSRF behaviour are unchanged. The instance-admin flag (`users.is_admin`)
-   is not a project role and grants no project access: an instance admin who is not a member is
-   treated like any non-member (`403` on project surfaces). The flag only unlocks instance-wide
-   administration — the agent and skill catalogue under `/api/admin/*` is guarded by
-   `requireAdmin` — and labels the instance profile in the UI.
-4. Intent lifecycle: a new intent is stored as `draft` and enqueues nothing. Until the human starts
+3. Authenticated requests carry the session cookie; api resolves the workspace role from
+   `workspace_members` (`owner`, `editor`, `viewer`), and project access is inherited from the
+   project's workspace. An intent belongs to one workspace and spans zero or more of its projects
+   through `intent_projects`; access resolves from the intent's workspace and, while
+   `intents.workspace_id` is null between migrations 0016 and 0017, from the anchor project's
+   workspace as a temporary fallback. `project_members` is a read-only derived view over `projects`
+   and `workspace_members`, kept for one release: the database rejects every write to it. The
+   project member `GET` serves the inherited members from that view; the project member `POST` and
+   `DELETE` handlers are removed, so the workspace member routes are the only membership write
+   path. The CLI
+   sends the same session as `Authorization: Bearer <token>`: `requireUser` resolves it to the
+   same user, and the web cookie and CSRF behaviour are unchanged. The instance-admin flag
+   (`users.is_admin`) is not a workspace role and grants no project or workspace access without
+   membership: an instance admin who is not a member is treated like any non-member (`403` on
+   project and workspace surfaces). The flag only unlocks instance-wide administration — the
+   agent and skill catalogue under `/api/admin/*` and workspace creation on `POST /api/workspaces`
+   are guarded by `requireAdmin` — and labels the instance profile in the UI. On `/api/events`
+   without `?project=`, an intent event reaches a member when its project is in the member's
+   allowed projects, or, for a project-less event, when its `workspaceId` is in the member's
+   allowed workspaces; `?project=` keeps project filtering. Both sets are recomputed from
+   `workspace_members` on every event and heartbeat, so a removed member receives no further
+   project-less frame.
+4. Product reads: the web home reads one workspace-scoped read model,
+   `GET /api/workspaces/{key}/work`. One response carries the workspace, its projects, the
+   attention cards, the five segment counts, one page of intents, the queue and the system health,
+   and the web composes nothing. `GET /api/today` is the CLI read model after this slice: the
+   released `intentra` CLI reads it and the web stops calling it. The bell reads a second read
+   model, `GET /api/workspaces/{key}/notifications/active`: `activeNotificationGroups` in
+   `apps/api/src/read-models/notifications.ts` groups the unresolved rows by intent
+   (`intent:<id>`), runner (`runner:<id>`) or loose row (`notification:<id>`), and its `total` is
+   the unseen decision count, so it may differ from the Work attention count. A notification push
+   carries a derived tag: `intent:<id>` for an intent row, `runner:<id>` for a runner row and
+   `digest` for a digest. The decision is recorded in
+   [2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md)
+   and [2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).
+5. Intent lifecycle: a new intent is stored as `draft` and enqueues nothing. Until the human starts
    it, each user message enqueues at most one stage-less `discuss` job; the job reads the last 20
    messages, answers in chat under the front-office prompt and has no stage row, and its reply
    becomes an assistant intent message. A burst of messages drains through one follow-up that
@@ -123,7 +150,34 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    workflow; a task passes only when every lens approves, and a changes pass carries its findings,
    reopens the task workflow of every task whose acceptance covers them and re-reviews only those
    tasks. Acceptance reads the latest verify report of every task whose workflow has a verify
-   stage.
+   stage. Every plan task and every task job carries the id of the project it serves
+   (`PlanTask.projectId`, `JobPayload.projectId`); the planner prompt lists the intent scope
+   projects and plan validation rejects a task project outside the scope and a scope project that
+   no task serves, while a task without a project falls back to the intent anchor. The dispatcher
+   resolves the job's project to its runner group and then to the pinned runner or to the
+   automatic set actively bound to that project; a project without an online runner keeps its
+   jobs queued and the intent `building`, and a pinned runner that is offline, unbound or revoked
+   leaves its group waiting with the reason and the explicit continue-on-auto action, never a
+   silent fallback. Acceptance carries the per-project check summary inside `Acceptance.projects`
+   and the one accept action refuses with 409 naming every blocked project and its reason, so the
+   overall acceptance waits for every project.
+   The queue is a product object. Every job carries a lane: `intake` and `discuss` are
+   `interactive`, every other stage kind is `batch`. The dispatcher orders queued jobs by lane
+   first, then priority, age and id, and offers interactive work whenever a slot is free. Batch
+   work is offered only while the free slots stay above the reservation
+   `reservedSlots(capacity, share) = min(capacity - 1, max(1, floor(capacity × share / 100)))`:
+   at least one slot, bounded by the runner, and zero at capacity 1. The share is the workspace
+   policy `workspaces.reservedInteractiveShare` (default 20); there is no runner policy. A runner
+   owner can pause batch on one runner through `PUT /api/runners/{id}/batch-pause`; running jobs
+   finish, only new batch offers stop, and interactive work keeps flowing. The heartbeat that
+   renews a job lease also feeds the queue: a runner whose last heartbeat is older than three
+   30 s beats is stale, the sweep marks it offline once without requeueing, and dispatch skips
+   it. `GET /api/workspaces/{key}/queue` is the read model: per project the queued items with
+   their position, lane, reason (`intent_paused`, `no_runner`, `runner_offline`, `batch_paused`,
+   `reserved_for_interactive`, `waiting_slot`) and a nullable wait that stays unknown in this
+   slice, plus the distinct bound runners with their capacity and reserved slots; the workspace
+   total is the sum of its projects and a shared runner is counted once. The read model is
+   recomputed on every read, so `queue.updated` SSE events are invalidation signals, not state.
    Every stage job is isolated: the runner checks out the intent branch `intentra/<intent>-task`,
    creates a job branch `intentra/<intent>-task--<task or stage>` from it in its own worktree, and
    when the job succeeds merges that branch back into the intent branch and pushes it. The merge
@@ -152,7 +206,7 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    jobs and stays at one. It never runs two jobs of one intent at the same time when one of them
    works on the intent branch directly, because that branch can only be checked out once; jobs of
    different intents have separate branches and run together.
-5. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
+6. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
    context pack as it is at that stage, and every stage prompt carries the results of the stages
    before it: the writer revises the previous spec against the current findings and may change only
    the criteria those findings name (drift is a mechanical `scope` finding), the spec critic
@@ -211,7 +265,7 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    running keeps running and reports as usual. Both actions need the editor role and write an
    `intent.pause`/`intent.resume` audit entry; the intent payloads carry `pausedAt` so the client
    shows the paused state.
-6. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
+7. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.
 

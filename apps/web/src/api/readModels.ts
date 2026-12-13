@@ -7,11 +7,20 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
+import type {
+  BatchPauseInput,
+  QueueView,
+  RunnerGroupList,
+  SetActiveWorkspaceInput,
+  WorkSegment,
+  WorkView,
+} from "@intentra/contracts"
 import { api, expectNoContent, unwrapResponse } from "./client"
 import { queryKeys } from "./queries"
 import type {
   AgentList,
   CreateAgentBody,
+  CreateIntentInput,
   CreateSkillInput,
   IntentOverview,
   IntentStatus,
@@ -42,15 +51,19 @@ export type IntentFilters = {
 export const readModelKeys = {
   meContext: ["me", "context"] as const,
   workflows: ["workflows"] as const,
-  today: (project: string | null) => ["today", project] as const,
+  work: (workspaceKey: string | null, project: string | undefined, segment: WorkSegment) =>
+    ["work", workspaceKey, project ?? "all", segment] as const,
   intents: (filters: IntentFilters) => ["intents", "search", filters] as const,
-  search: (query: string) => ["search", query] as const,
+  search: (query: string, workspaceKey: string | null) =>
+    ["search", query, workspaceKey ?? "all"] as const,
   runners: ["runners"] as const,
   projectRunners: (key: string) => ["projects", "runners", key] as const,
   runnerDetail: (id: string) => ["runners", "detail", id] as const,
   intentOverview: (id: string) => ["intents", "overview", id] as const,
   intentMessages: (id: string) => ["intents", "messages", id] as const,
   specVersions: (id: string) => ["intents", "versions", id] as const,
+  runnerGroups: (id: string) => ["intents", "runner-groups", id] as const,
+  queue: (workspaceKey: string) => ["workspaces", "queue", workspaceKey] as const,
   adminAgents: ["admin", "agents"] as const,
   adminSkills: ["admin", "skills"] as const,
 }
@@ -63,6 +76,17 @@ export const meContextQueryOptions = queryOptions<MeContext>({
 
 export const useMeContext = () => useQuery(meContextQueryOptions)
 
+export const useSetActiveWorkspace = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: SetActiveWorkspaceInput) =>
+      unwrapResponse(api.PATCH("/api/me/context", { body: input })),
+    onSuccess: (context) => {
+      queryClient.setQueryData<MeContext>(readModelKeys.meContext, context)
+    },
+  })
+}
+
 export const workflowsQueryOptions = queryOptions<WorkflowList>({
   queryKey: readModelKeys.workflows,
   queryFn: () => unwrapResponse(api.GET("/api/workflows")),
@@ -71,16 +95,45 @@ export const workflowsQueryOptions = queryOptions<WorkflowList>({
 
 export const useWorkflows = () => useQuery(workflowsQueryOptions)
 
-export const useToday = (project: string | null) =>
-  useQuery({
-    queryKey: readModelKeys.today(project),
+export const useWork = (
+  workspaceKey: string | null,
+  project: string | undefined,
+  segment: WorkSegment,
+) =>
+  useQuery<WorkView>({
+    queryKey: readModelKeys.work(workspaceKey, project, segment),
     queryFn: () =>
       unwrapResponse(
-        api.GET("/api/today", {
-          params: { query: project === null ? {} : { project } },
+        api.GET("/api/workspaces/{key}/work", {
+          params: {
+            path: { key: workspaceKey ?? "" },
+            query: {
+              segment,
+              ...(project === undefined ? {} : { project }),
+            },
+          },
         }),
       ),
+    enabled: workspaceKey !== null,
+    placeholderData: keepPreviousData,
   })
+
+export const useCreateWorkspaceIntent = (workspaceKey: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: CreateIntentInput) =>
+      unwrapResponse(
+        api.POST("/api/workspaces/{key}/intents", {
+          params: { path: { key: workspaceKey } },
+          body: input,
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["work"] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.intents })
+    },
+  })
+}
 
 export const useIntentList = (filters: IntentFilters, options: { enabled?: boolean } = {}) =>
   useQuery({
@@ -160,12 +213,43 @@ export const useSpecVersions = (intentId: string) =>
     enabled: intentId.length > 0,
   })
 
-export const useSearch = (query: string) => {
+export const useRunnerGroups = (intentId: string, enabled = true) =>
+  useQuery<RunnerGroupList>({
+    queryKey: readModelKeys.runnerGroups(intentId),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/intents/{id}/runner-groups", { params: { path: { id: intentId } } }),
+      ),
+    enabled: enabled && intentId.length > 0,
+  })
+
+export const useQueue = (workspaceKey: string | null, enabled = true) =>
+  useQuery<QueueView>({
+    queryKey: readModelKeys.queue(workspaceKey ?? ""),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/workspaces/{key}/queue", { params: { path: { key: workspaceKey ?? "" } } }),
+      ),
+    enabled: enabled && workspaceKey !== null,
+    refetchInterval: 30_000,
+  })
+
+export const useSearch = (query: string, workspaceKey?: string | null) => {
   const trimmed = query.trim()
   return useQuery({
-    queryKey: readModelKeys.search(trimmed),
+    queryKey: readModelKeys.search(trimmed, workspaceKey ?? null),
     queryFn: () =>
-      unwrapResponse(api.GET("/api/search", { params: { query: { q: trimmed, limit: 50 } } })),
+      unwrapResponse(
+        api.GET("/api/search", {
+          params: {
+            query: {
+              q: trimmed,
+              limit: 50,
+              ...(workspaceKey === undefined || workspaceKey === null ? {} : { workspace: workspaceKey }),
+            },
+          },
+        }),
+      ),
     enabled: trimmed.length >= 2,
   })
 }
@@ -346,8 +430,26 @@ export const useRenameRunner = () => {
   })
 }
 
+export const useBatchPause = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ runnerId, input }: { runnerId: string; input: BatchPauseInput }) =>
+      unwrapResponse(
+        api.PUT("/api/runners/{id}/batch-pause", {
+          params: { path: { id: runnerId } },
+          body: input,
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: readModelKeys.runners })
+      void queryClient.invalidateQueries({ queryKey: ["workspaces", "queue"] })
+    },
+  })
+}
+
 export type NotificationFilters = {
   unread?: boolean
+  status?: "unread" | "read" | "resolved" | "history"
   cursor?: string
   limit?: number
   sort?: "newest" | "unread_first"
@@ -355,38 +457,69 @@ export type NotificationFilters = {
 
 export const notificationKeys = {
   all: ["notifications"] as const,
-  list: (filters: NotificationFilters) => ["notifications", "list", filters] as const,
-  unreadCount: ["notifications", "unread-count"] as const,
+  list: (filters: NotificationFilters, workspaceKey: string | null) =>
+    ["notifications", "list", filters, workspaceKey ?? "all"] as const,
+  unreadCount: (workspaceKey: string | null) =>
+    ["notifications", "unread-count", workspaceKey ?? "all"] as const,
 }
 
 type NotificationQuery = {
   cursor?: string
   limit?: number
   unread?: "true" | "false"
+  status?: "unread" | "read" | "resolved" | "history"
   sort?: "newest" | "unread_first"
 }
 
-const notificationQuery = (filters: NotificationFilters): NotificationQuery => ({
+const notificationQuery = (
+  filters: NotificationFilters,
+  workspaceKey: string | null,
+): NotificationQuery => ({
   ...(filters.cursor === undefined ? {} : { cursor: filters.cursor }),
   ...(filters.limit === undefined ? {} : { limit: filters.limit }),
   ...(filters.unread === undefined ? {} : { unread: filters.unread ? "true" : "false" }),
+  ...(filters.status === undefined ? {} : { status: filters.status }),
   ...(filters.sort === undefined ? {} : { sort: filters.sort }),
+  ...(workspaceKey === null ? {} : { workspace: workspaceKey }),
 })
 
-export const useNotifications = (filters: NotificationFilters = {}) =>
+export const useNotifications = (
+  filters: NotificationFilters = {},
+  workspaceKey: string | null = null,
+) =>
   useQuery<NotificationList>({
-    queryKey: notificationKeys.list(filters),
+    queryKey: notificationKeys.list(filters, workspaceKey),
     queryFn: () =>
       unwrapResponse(
-        api.GET("/api/notifications", { params: { query: notificationQuery(filters) } }),
+        api.GET("/api/notifications", {
+          params: { query: notificationQuery(filters, workspaceKey) },
+        }),
       ),
     placeholderData: keepPreviousData,
   })
 
-export const useUnreadCount = () =>
+export const useActiveNotifications = (workspaceKey: string | null) =>
+  useQuery({
+    queryKey: ["notifications", "active", workspaceKey ?? "all"],
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/workspaces/{key}/notifications/active", {
+          params: { path: { key: workspaceKey ?? "" } },
+        }),
+      ),
+    enabled: workspaceKey !== null,
+    refetchInterval: 30_000,
+  })
+
+export const useUnreadCount = (workspaceKey: string | null = null) =>
   useQuery<{ count: number }>({
-    queryKey: notificationKeys.unreadCount,
-    queryFn: () => unwrapResponse(api.GET("/api/notifications/unread-count")),
+    queryKey: notificationKeys.unreadCount(workspaceKey),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/notifications/unread-count", {
+          params: { query: workspaceKey === null ? {} : { workspace: workspaceKey } },
+        }),
+      ),
   })
 
 type NotificationSnapshot = {

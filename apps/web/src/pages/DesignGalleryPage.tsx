@@ -30,6 +30,20 @@ import { Tabs } from "../ui/primitives/Tabs"
 import { ToastStack } from "../ui/primitives/Toast"
 import { Tooltip } from "../ui/primitives/Tooltip"
 import { WeekPulse } from "../ui/primitives/WeekPulse"
+import { BackRow } from "../ui/primitives/BackRow"
+import { Combobox } from "../ui/primitives/Combobox"
+import { InlineEdit } from "../ui/primitives/InlineEdit"
+import { Panel } from "../ui/primitives/Panel"
+import { PriorityChip } from "../ui/primitives/PriorityChip"
+import { PriorityIcon } from "../ui/primitives/PriorityIcon"
+import type { PriorityLevel } from "../ui/primitives/PriorityIcon"
+import { PriorityMenu } from "../ui/primitives/PriorityMenu"
+import type { PriorityOption } from "../ui/primitives/PriorityMenu"
+import { ProjectChip } from "../ui/primitives/ProjectChip"
+import { ProjectFilter } from "../ui/primitives/ProjectFilter"
+import { Segmented } from "../ui/primitives/Segmented"
+import { StickyAction } from "../ui/primitives/StickyAction"
+import { WorkspaceSwitcher } from "../ui/primitives/WorkspaceSwitcher"
 
 type GalleryState = "default" | "hover" | "active" | "focus" | "disabled" | "loading"
 
@@ -53,6 +67,17 @@ const DesignSection = ({
     <h2 className="design-gallery__section-title">{title}</h2>
     <div className="design-gallery__section-body">{children}</div>
   </section>
+)
+
+const ThemePair = ({ children }: { children: ReactNode }) => (
+  <>
+    <div data-theme="light" className="design-gallery__theme">
+      {children}
+    </div>
+    <div data-theme="dark" className="design-gallery__theme">
+      {children}
+    </div>
+  </>
 )
 
 const stageRailNodes = [
@@ -233,12 +258,169 @@ const SheetDemo = () => {
   )
 }
 
+const priorityLevels: PriorityLevel[] = ["urgent", "high", "normal", "low"]
+
+const priorityOptions: PriorityOption[] = [
+  { level: "urgent", label: "Срочный", consequence: "Вперёд всей очереди" },
+  { level: "high", label: "Высокий", consequence: "Раньше обычных" },
+  { level: "normal", label: "Обычный", consequence: "В порядке очереди" },
+  { level: "low", label: "Низкий", consequence: "После обычных" },
+]
+
+const priorityLabel = (level: PriorityLevel): string =>
+  priorityOptions.find((option) => option.level === level)?.label ?? ""
+
+const PriorityChipDemo = () => {
+  const [level, setLevel] = useState<PriorityLevel>("high")
+  return (
+    <PriorityChip
+      level={level}
+      label={priorityLabel(level)}
+      menuLabel={`Приоритет: ${priorityLabel(level)}. Нажмите, чтобы изменить.`}
+      options={priorityOptions}
+      onChange={setLevel}
+    />
+  )
+}
+
+const PriorityMenuDemo = () => {
+  const [level, setLevel] = useState<PriorityLevel>("urgent")
+  return (
+    <PriorityMenu
+      value={level}
+      options={priorityOptions}
+      onChange={setLevel}
+      trigger={
+        <Button variant="secondary">
+          {`Приоритет: ${priorityLabel(level)}`}
+        </Button>
+      }
+    />
+  )
+}
+
+const SegmentedDemo = () => {
+  const [value, setValue] = useState("all")
+  return (
+    <Segmented
+      label="Фильтр интентов"
+      value={value}
+      onChange={setValue}
+      options={[
+        { value: "all", label: "Все", count: 12 },
+        { value: "mine", label: "Мои", count: 4 },
+        { value: "urgent", label: "Срочные", count: 2 },
+      ]}
+    />
+  )
+}
+
+const PanelDemo = () => {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Открыть панель</Button>
+      <Panel
+        open={open}
+        onOpenChange={setOpen}
+        title="Артефакт интента"
+        closeLabel="Закрыть"
+        footer={<Button>Применить</Button>}
+      >
+        <p>Содержимое панели с артефактом.</p>
+      </Panel>
+    </>
+  )
+}
+
+const comboboxOptions = [
+  { value: "platform", label: "Платформа" },
+  { value: "design", label: "Дизайн-система" },
+  { value: "memory", label: "Память" },
+]
+
+const ComboboxDemo = () => {
+  const [value, setValue] = useState("platform")
+  return (
+    <Combobox
+      label="Проект"
+      options={comboboxOptions}
+      value={value}
+      onChange={setValue}
+      searchPlaceholder="Название проекта"
+      emptyText="Ничего не нашлось. Попробуйте другое название."
+    />
+  )
+}
+
+const InlineEditDemo = () => {
+  const [value, setValue] = useState("Платформа")
+  return (
+    <InlineEdit
+      label="Название проекта"
+      value={value}
+      onSave={setValue}
+      saveLabel="Сохранить"
+      cancelLabel="Отмена"
+      error="Не удалось сохранить"
+    />
+  )
+}
+
+const ProjectFilterDemo = () => {
+  const [value, setValue] = useState("all")
+  return (
+    <ProjectFilter
+      label="Проекты"
+      allLabel="Все"
+      options={["alpha", "beta", "gamma"]}
+      value={value}
+      onChange={setValue}
+    />
+  )
+}
+
+const BackRowDemo = () => (
+  <BackRow
+    backLabel="Назад"
+    title="Альфа"
+    onBack={() => undefined}
+    actions={
+      <Button size="sm" variant="ghost">
+        Ещё
+      </Button>
+    }
+  />
+)
+
+const workspaceOptions = [
+  { key: "platform", name: "Платформа", roleLabel: "Владелец", projectsLabel: "4 проекта" },
+  { key: "design", name: "Дизайн-система", roleLabel: "Редактор", projectsLabel: "1 проект" },
+]
+
+const WorkspaceSwitcherDemo = () => {
+  const [activeKey, setActiveKey] = useState("platform")
+  const active = workspaceOptions.find((workspace) => workspace.key === activeKey)
+  return (
+    <WorkspaceSwitcher
+      workspaces={workspaceOptions}
+      activeKey={activeKey}
+      triggerName="Пространство"
+      triggerRole={active?.roleLabel ?? ""}
+      searchPlaceholder="Название или ключ пространства"
+      emptyText="Ничего не нашлось. Попробуйте другое название."
+      closeLabel="Закрыть"
+      onSelect={setActiveKey}
+    />
+  )
+}
+
 export const DesignGalleryPage = () => (
   <div data-design-gallery className="design-gallery">
     <header className="design-gallery__header">
       <h1 className="design-gallery__title">Pulse design gallery</h1>
       <p className="design-gallery__lead">
-        Демонстрация 26 примитивов, состояний, тем и режимов ширины. Только для разработки.
+        Демонстрация 42 разделов примитивов, состояний, тем и режимов ширины. Только для разработки.
       </p>
     </header>
 
@@ -615,6 +797,109 @@ export const DesignGalleryPage = () => (
     <DesignSection name="sheet" title="Sheet">
       <StateRow state="default">
         <SheetDemo />
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="priority-icon" title="PriorityIcon">
+      <StateRow state="default">
+        <ThemePair>
+          <div className="design-gallery__row">
+            {priorityLevels.map((level) => (
+              <PriorityIcon key={level} level={level} />
+            ))}
+          </div>
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="priority-chip" title="PriorityChip">
+      <StateRow state="default">
+        <ThemePair>
+          <PriorityChipDemo />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="priority-menu" title="PriorityMenu">
+      <StateRow state="default">
+        <ThemePair>
+          <PriorityMenuDemo />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="segmented" title="Segmented">
+      <StateRow state="default">
+        <ThemePair>
+          <SegmentedDemo />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="panel" title="Panel">
+      <StateRow state="default">
+        <ThemePair>
+          <PanelDemo />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="combobox" title="Combobox">
+      <StateRow state="default">
+        <ThemePair>
+          <ComboboxDemo />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="inline-edit" title="InlineEdit">
+      <StateRow state="default">
+        <ThemePair>
+          <InlineEditDemo />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="project-chip" title="ProjectChip">
+      <StateRow state="default">
+        <ThemePair>
+          <div className="design-gallery__row">
+            <ProjectChip projectKey="alpha" count={2} />
+            <ProjectChip projectKey="beta" selected onSelect={() => undefined} />
+          </div>
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="project-filter" title="ProjectFilter">
+      <StateRow state="default">
+        <ThemePair>
+          <ProjectFilterDemo />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="back-row" title="BackRow">
+      <StateRow state="default">
+        <ThemePair>
+          <BackRowDemo />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="sticky-action" title="StickyAction">
+      <StateRow state="default">
+        <ThemePair>
+          <StickyAction label="Создать" onClick={() => undefined} />
+        </ThemePair>
+      </StateRow>
+    </DesignSection>
+
+    <DesignSection name="workspace-switcher" title="WorkspaceSwitcher">
+      <StateRow state="default">
+        <ThemePair>
+          <WorkspaceSwitcherDemo />
+        </ThemePair>
       </StateRow>
     </DesignSection>
   </div>

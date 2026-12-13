@@ -73,10 +73,10 @@ pub async fn run(options: &Options, renderer: &Renderer, command: ProjectsComman
         ProjectsCommand::List => finish_list(
             list(options).await,
             renderer,
-            "projects list",
+            "project list",
             &["key", "name", "id", "createdAt"],
         ),
-        ProjectsCommand::Show => finish(show(options).await, renderer, "projects show"),
+        ProjectsCommand::Show => finish(show(options).await, renderer, "project show"),
         ProjectsCommand::Create {
             key,
             name,
@@ -94,7 +94,7 @@ pub async fn run(options: &Options, renderer: &Renderer, command: ProjectsComman
             if let Some(value) = default_branch {
                 body["defaultBranch"] = json!(value);
             }
-            finish(create(options, body).await, renderer, "projects create")
+            finish(create(options, body).await, renderer, "project create")
         }
         ProjectsCommand::Update {
             name,
@@ -117,14 +117,14 @@ pub async fn run(options: &Options, renderer: &Renderer, command: ProjectsComman
             }
             if body.is_empty() {
                 return renderer.emit_error(&CliError::Usage(
-                    "projects update needs --name, --description, --repo-url or --default-branch"
+                    "project update needs --name, --description, --repo-url or --default-branch"
                         .to_string(),
                 ));
             }
             finish(
                 update(options, Value::Object(body)).await,
                 renderer,
-                "projects update",
+                "project update",
             )
         }
         ProjectsCommand::Archive => {
@@ -133,7 +133,7 @@ pub async fn run(options: &Options, renderer: &Renderer, command: ProjectsComman
             {
                 return code;
             }
-            finish(archive(options).await, renderer, "projects archive")
+            finish(archive(options).await, renderer, "project archive")
         }
         ProjectsCommand::Members { command } => members(options, renderer, command).await,
     }
@@ -142,28 +142,22 @@ pub async fn run(options: &Options, renderer: &Renderer, command: ProjectsComman
 async fn members(options: &Options, renderer: &Renderer, command: MembersCommand) -> i32 {
     match command {
         MembersCommand::List => finish_list(
-            with_project(options, reqwest::Method::GET, "/members".to_string()).await,
+            workspace_members(options, reqwest::Method::GET, String::new(), None).await,
             renderer,
-            "projects members list",
+            "project members list",
             &["email", "name", "role", "userId"],
         ),
-        MembersCommand::Add { email, role } => {
-            let path = match project_path(options, "/members").await {
-                Ok(path) => path,
-                Err(error) => return renderer.emit_error(&error),
-            };
-            finish(
-                call(
-                    options,
-                    reqwest::Method::POST,
-                    &path,
-                    Some(json!({"email": email, "role": role})),
-                )
-                .await,
-                renderer,
-                "projects members add",
+        MembersCommand::Add { email, role } => finish(
+            workspace_members(
+                options,
+                reqwest::Method::POST,
+                String::new(),
+                Some(json!({"email": email, "role": role})),
             )
-        }
+            .await,
+            renderer,
+            "project members add",
+        ),
         MembersCommand::Remove { user_id } => {
             let user_id = match segment(&user_id, "user id") {
                 Ok(user_id) => user_id,
@@ -175,9 +169,16 @@ async fn members(options: &Options, renderer: &Renderer, command: MembersCommand
                 return code;
             }
             finish(
-                remove_member(options, &user_id).await,
+                workspace_members(
+                    options,
+                    reqwest::Method::DELETE,
+                    format!("/{user_id}"),
+                    None,
+                )
+                .await
+                .map(|_| json!({"userId": user_id, "removed": true})),
                 renderer,
-                "projects members remove",
+                "project members remove",
             )
         }
     }
@@ -212,23 +213,33 @@ async fn archive(options: &Options) -> Result<Value, CliError> {
     Ok(json!({"key": key, "archived": true}))
 }
 
-async fn remove_member(options: &Options, user_id: &str) -> Result<Value, CliError> {
+async fn workspace_members(
+    options: &Options,
+    method: reqwest::Method,
+    suffix: String,
+    body: Option<Value>,
+) -> Result<Value, CliError> {
     let mut session = Session::open(options.server.as_deref())?;
-    let key = resolve_project(options, &mut session).await?;
-    session
+    let project_key = resolve_project(options, &mut session).await?;
+    let project = session
         .call(
-            reqwest::Method::DELETE,
-            &format!("/api/projects/{key}/members/{user_id}"),
+            reqwest::Method::GET,
+            &format!("/api/projects/{project_key}"),
             None,
         )
         .await?;
-    Ok(json!({"userId": user_id, "removed": true}))
-}
-
-async fn project_path(options: &Options, suffix: &str) -> Result<String, CliError> {
-    let mut session = Session::open(options.server.as_deref())?;
-    let key = resolve_project(options, &mut session).await?;
-    Ok(format!("/api/projects/{key}{suffix}"))
+    let workspace_key = project
+        .get("workspaceKey")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CliError::Failure("the project response has no workspaceKey".to_string()))?;
+    let workspace_key = segment(workspace_key, "workspace key")?;
+    session
+        .call(
+            method,
+            &format!("/api/workspaces/{workspace_key}/members{suffix}"),
+            body,
+        )
+        .await
 }
 
 async fn with_project(
@@ -275,6 +286,65 @@ pub(crate) async fn resolve_project(
             "no active project; pass --project <key> or run intentra use <key>".to_string(),
         )),
     }
+}
+
+pub(crate) async fn resolve_workspace(
+    session: &mut Session,
+    explicit: Option<&str>,
+) -> Result<String, CliError> {
+    if let Some(workspace) = explicit {
+        return segment(workspace, "workspace key");
+    }
+    let context = session
+        .call(reqwest::Method::GET, "/api/me/context", None)
+        .await?;
+    match context
+        .pointer("/activeWorkspace/key")
+        .and_then(Value::as_str)
+    {
+        Some(workspace) => segment(workspace, "workspace key"),
+        None => Err(CliError::Usage(
+            "no active workspace; pass --workspace <key> or run intentra workspace use <key>"
+                .to_string(),
+        )),
+    }
+}
+
+pub(crate) fn pagination(
+    cursor: Option<String>,
+    limit: Option<u16>,
+) -> Vec<(&'static str, String)> {
+    let mut query = Vec::new();
+    if let Some(cursor) = cursor {
+        query.push(("cursor", cursor));
+    }
+    if let Some(limit) = limit {
+        query.push(("limit", limit.to_string()));
+    }
+    query
+}
+
+pub(crate) fn path_with_query(path: &str, query: &[(&str, String)]) -> String {
+    if query.is_empty() {
+        return path.to_string();
+    }
+    let pairs: Vec<String> = query
+        .iter()
+        .map(|(name, value)| format!("{name}={}", percent_encode(value)))
+        .collect();
+    format!("{path}?{}", pairs.join("&"))
+}
+
+fn percent_encode(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
 }
 
 pub(crate) fn segment(value: &str, label: &str) -> Result<String, CliError> {
@@ -340,36 +410,36 @@ pub(crate) fn items(value: Value) -> Result<Vec<Value>, CliError> {
 
 pub const COMMANDS: &[CommandDoc] = &[
     CommandDoc {
-        path: "projects list",
+        path: "project list",
         summary: "List the projects you can access.",
         description: r#"Calls GET /api/projects and prints the projects the account can
 access. JSON is an array of Project objects; the table shows key, name, id and createdAt. A
 paginated server response prints the current page; the CLI does not request further pages."#,
         options: &["--json", "--verbose", "--no-color"],
-        examples: &["intentra projects list", "intentra projects list --json"],
+        examples: &["intentra project list", "intentra project list --json"],
         output: "stdout: an array of projects; the table shows key, name, id and createdAt",
         plain: "key",
         exit_codes: &[0, 1, 2, 3, 4],
-        related_topics: &["projects", "output", "exit-codes"],
+        related_topics: &["project", "output", "exit-codes"],
     },
     CommandDoc {
-        path: "projects show",
+        path: "project show",
         summary: "Show the selected project.",
         description: r#"Calls GET /api/projects/<key> for the project selected by --project,
 or by the active project from intentra use. Prints the Project object with id, key, name,
 description, repoUrl, defaultBranch, createdAt and archivedAt."#,
         options: &["--project <KEY>", "--json", "--verbose", "--no-color"],
         examples: &[
-            "intentra projects show",
-            "intentra projects show --project demo --json",
+            "intentra project show",
+            "intentra project show --project demo --json",
         ],
         output: "stdout: the Project object",
         plain: "key",
         exit_codes: &[0, 1, 2, 3, 4, 6, 8],
-        related_topics: &["projects", "output"],
+        related_topics: &["project", "output"],
     },
     CommandDoc {
-        path: "projects create",
+        path: "project create",
         summary: "Create a project.",
         description: r#"Calls POST /api/projects with the key and name, plus description,
 repoUrl and defaultBranch when the flags are given. The creator becomes the owner. A key that
@@ -383,16 +453,16 @@ already exists exits 7; an invalid key exits 8. Prints the created Project."#,
             "--json",
         ],
         examples: &[
-            "intentra projects create --key demo --name Demo",
-            "intentra projects create --key demo --name Demo --default-branch main",
+            "intentra project create --key demo --name Demo",
+            "intentra project create --key demo --name Demo --default-branch main",
         ],
         output: "stdout: the created Project object",
         plain: "key",
         exit_codes: &[0, 1, 2, 3, 4, 7, 8],
-        related_topics: &["projects", "intents"],
+        related_topics: &["project", "intent"],
     },
     CommandDoc {
-        path: "projects update",
+        path: "project update",
         summary: "Update the selected project.",
         description: r#"Calls PATCH /api/projects/<key> with only the fields whose flags are
 given: --name, --description, --repo-url and --default-branch. The project is selected by
@@ -407,53 +477,55 @@ an owner; otherwise the server answers 403 and the CLI exits 4."#,
             "--json",
         ],
         examples: &[
-            "intentra projects update --name Renamed",
-            "intentra projects update --project demo --default-branch trunk",
+            "intentra project update --name Renamed",
+            "intentra project update --project demo --default-branch trunk",
         ],
         output: "stdout: the updated Project object",
         plain: "key",
         exit_codes: &[0, 1, 2, 3, 4, 6, 8],
-        related_topics: &["projects"],
+        related_topics: &["project"],
     },
     CommandDoc {
-        path: "projects archive",
+        path: "project archive",
         summary: "Archive the selected project.",
         description: r#"Calls DELETE /api/projects/<key>, which sets archivedAt. The project is
 selected by --project or the active project. The command confirms on a TTY and needs --yes
 without one. Calling it again on an archived project is a no-op. The caller must be an owner."#,
         options: &["--project <KEY>", "--yes", "--json", "--verbose"],
         examples: &[
-            "intentra projects archive --yes",
-            "intentra projects archive --project demo --yes --json",
+            "intentra project archive --yes",
+            "intentra project archive --project demo --yes --json",
         ],
         output: "stdout: the archived project key",
         plain: "key",
         exit_codes: &[0, 1, 2, 3, 4, 6],
-        related_topics: &["projects", "exit-codes"],
+        related_topics: &["project", "exit-codes"],
     },
     CommandDoc {
-        path: "projects members list",
+        path: "project members list",
         summary: "List the members of the selected project.",
-        description: r#"Calls GET /api/projects/<key>/members and prints the members with
-email, name, role and userId. The project is selected by --project or the active project. The
-caller needs viewer access."#,
+        description: r#"Resolves the project's workspaceKey through GET /api/projects/<key>,
+then calls GET /api/workspaces/<workspaceKey>/members and prints the members with email, name,
+role and userId. The project is selected by --project or the active project. The caller needs
+viewer access."#,
         options: &["--project <KEY>", "--json", "--verbose", "--no-color"],
         examples: &[
-            "intentra projects members list",
-            "intentra projects members list --project demo --json",
+            "intentra project members list",
+            "intentra project members list --project demo --json",
         ],
         output: "stdout: an array of members",
         plain: "email",
         exit_codes: &[0, 1, 2, 3, 4, 6],
-        related_topics: &["projects"],
+        related_topics: &["project"],
     },
     CommandDoc {
-        path: "projects members add",
+        path: "project members add",
         summary: "Add a project member by email.",
-        description: r#"Calls POST /api/projects/<key>/members with the email and role. The
-role defaults to viewer; owner and editor are also accepted. The user must have signed in at
-least once, otherwise the server answers 404 and the CLI exits 6. An existing member exits 7.
-The caller must be an owner."#,
+        description: r#"Resolves the project's workspaceKey through GET /api/projects/<key>,
+then calls POST /api/workspaces/<workspaceKey>/members with the email and role. The role defaults
+to viewer; owner and editor are also accepted. The user must have signed in at least once,
+otherwise the server answers 404 and the CLI exits 6. An existing member exits 7. The caller must
+be an owner."#,
         options: &[
             "--project <KEY>",
             "--email <EMAIL>",
@@ -461,28 +533,29 @@ The caller must be an owner."#,
             "--json",
         ],
         examples: &[
-            "intentra projects members add --email ada@example.com",
-            "intentra projects members add --email bob@example.com --role editor",
+            "intentra project members add --email ada@example.com",
+            "intentra project members add --email bob@example.com --role editor",
         ],
         output: "stdout: the added member with email, name, role and userId",
         plain: "email",
         exit_codes: &[0, 1, 2, 3, 4, 6, 7, 8],
-        related_topics: &["projects"],
+        related_topics: &["project"],
     },
     CommandDoc {
-        path: "projects members remove",
+        path: "project members remove",
         summary: "Remove a project member by user id.",
-        description: r#"Calls DELETE /api/projects/<key>/members/<userId>. The command confirms
-on a TTY and needs --yes without one. Removing the last owner exits 7; the caller must be an
-owner. Prints the removed user id."#,
+        description: r#"Resolves the project's workspaceKey through GET /api/projects/<key>,
+then calls DELETE /api/workspaces/<workspaceKey>/members/<userId>. The command confirms on a TTY
+and needs --yes without one. Removing the last owner exits 7; the caller must be an owner. Prints
+the removed user id."#,
         options: &["--project <KEY>", "USER_ID", "--yes", "--json", "--verbose"],
         examples: &[
-            "intentra projects members remove 3d0f1d10-0000-4000-8000-000000000001 --yes",
-            "intentra projects members remove --project demo <user-id> --yes",
+            "intentra project members remove 3d0f1d10-0000-4000-8000-000000000001 --yes",
+            "intentra project members remove --project demo <user-id> --yes",
         ],
         output: "stdout: the removed userId",
         plain: "userId",
         exit_codes: &[0, 1, 2, 3, 4, 6, 7],
-        related_topics: &["projects", "exit-codes"],
+        related_topics: &["project", "exit-codes"],
     },
 ];

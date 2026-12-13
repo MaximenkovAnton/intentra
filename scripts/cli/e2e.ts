@@ -240,9 +240,9 @@ const seedLifecycle = async (
   const [first, second] = requirementRows;
   if (!first || !second) throw new Error('requirement insert returned no row');
   await harness.db.insert(dodRows).values([
-    { requirementId: first.id, testRef: 'scripts/cli-e2e.sh', probe: 'intentra intents spec', status: 'pass' },
-    { requirementId: first.id, testRef: 'scripts/cli-e2e.sh', probe: 'intentra intents findings', status: 'pending' },
-    { requirementId: second.id, testRef: 'scripts/cli-e2e.sh', probe: 'intentra intents plan', status: 'pass' },
+    { requirementId: first.id, testRef: 'scripts/cli-e2e.sh', probe: 'intentra intent spec', status: 'pass' },
+    { requirementId: first.id, testRef: 'scripts/cli-e2e.sh', probe: 'intentra intent findings', status: 'pending' },
+    { requirementId: second.id, testRef: 'scripts/cli-e2e.sh', probe: 'intentra intent plan', status: 'pass' },
   ]);
   await harness.db.insert(decisions).values({
     projectId: input.projectId,
@@ -384,7 +384,7 @@ const run = async (harness: Harness): Promise<void> => {
   check(authStatus.server === base && authStatus.email === identity.email, 'auth status reads the server and the user');
   check(authStatus.expiresAt !== null, 'auth status prints the stored expiry');
 
-  const projects = await runCli(['projects', 'list', '--output', 'json']);
+  const projects = await runCli(['project', 'list', '--output', 'json']);
   expectOk(projects);
   const projectRows = parse<Project[]>(projects);
   check(projectRows.some((row) => row.key === 'e2e' && row.id === project.id), 'projects list contains e2e');
@@ -397,7 +397,7 @@ const run = async (harness: Harness): Promise<void> => {
   check(parse<{ project: string | null }>(context).project === 'e2e', 'context reads the active project back');
 
   const create = await runCli([
-    'intents',
+    'intent',
     'create',
     '--title',
     'Proof intent',
@@ -410,7 +410,7 @@ const run = async (harness: Harness): Promise<void> => {
   const target = parse<CreatedIntent>(create);
   check(target.status === 'draft' && target.projectId === project.id, `intents create returned ${target.status}`);
   const createRework = await runCli([
-    'intents',
+    'intent',
     'create',
     '--title',
     'Rework intent',
@@ -482,7 +482,7 @@ const run = async (harness: Harness): Promise<void> => {
     'today lists the intent awaiting acceptance',
   );
 
-  const list = await runCli(['intents', 'list', '--output', 'json']);
+  const list = await runCli(['intent', 'list', '--output', 'json']);
   expectOk(list);
   const listed = parse<readonly { id: string; status: string; title: string }[]>(list);
   check(
@@ -494,7 +494,7 @@ const run = async (harness: Harness): Promise<void> => {
     'intents list contains the rework target',
   );
 
-  const show = await runCli(['intents', 'show', target.id, '--output', 'json']);
+  const show = await runCli(['intent', 'show', target.id, '--output', 'json']);
   expectOk(show);
   const detail = parse<IntentDetail>(show);
   check(detail.intent.id === target.id, 'intents show prints the intent');
@@ -505,7 +505,7 @@ const run = async (harness: Harness): Promise<void> => {
     'intents show lists the escalation options',
   );
 
-  const messages = await runCli(['intents', 'messages', target.id, '--output', 'json']);
+  const messages = await runCli(['intent', 'messages', target.id, '--output', 'json']);
   expectOk(messages);
   const messageRows = parse<readonly { role: string; body: string }[]>(messages);
   check(
@@ -514,7 +514,7 @@ const run = async (harness: Harness): Promise<void> => {
   );
 
   const answer = await runCli([
-    'intents',
+    'intent',
     'answer',
     target.id,
     '--escalation',
@@ -534,7 +534,7 @@ const run = async (harness: Harness): Promise<void> => {
   );
   check(answered.decision.answer === 'Option A', `intents answer records ${answered.decision.answer}`);
 
-  const spec = await runCli(['intents', 'spec', target.id, '--output', 'json']);
+  const spec = await runCli(['intent', 'spec', target.id, '--output', 'json']);
   expectOk(spec);
   const bundle = parse<SpecBundle>(spec);
   check(bundle.spec.status === 'approved' && bundle.spec.bodyMd.includes('AC-1'), 'intents spec prints the agreed spec');
@@ -543,7 +543,7 @@ const run = async (harness: Harness): Promise<void> => {
     'intents spec prints the requirements and DoD rows',
   );
 
-  const findingsResult = await runCli(['intents', 'findings', target.id, '--output', 'json']);
+  const findingsResult = await runCli(['intent', 'findings', target.id, '--output', 'json']);
   expectOk(findingsResult);
   const findingRows = parse<readonly Finding[]>(findingsResult);
   check(
@@ -551,7 +551,7 @@ const run = async (harness: Harness): Promise<void> => {
     'intents findings prints the review finding',
   );
 
-  const plan = await runCli(['intents', 'plan', target.id, '--output', 'json']);
+  const plan = await runCli(['intent', 'plan', target.id, '--output', 'json']);
   expectOk(plan);
   const planBody = parse<Plan>(plan);
   check(
@@ -559,7 +559,7 @@ const run = async (harness: Harness): Promise<void> => {
     'intents plan prints the task',
   );
 
-  const evidenceResult = await runCli(['intents', 'evidence', target.id, '--output', 'json']);
+  const evidenceResult = await runCli(['intent', 'evidence', target.id, '--output', 'json']);
   expectOk(evidenceResult);
   const evidenceBody = parse<Evidence>(evidenceResult);
   check(evidenceBody.decisions.some((row) => row.answer === 'Option A'), 'intents evidence prints the decision');
@@ -577,7 +577,7 @@ const run = async (harness: Harness): Promise<void> => {
     'intents evidence prints the acceptance summary',
   );
 
-  const runnersList = await runCli(['runners', 'list', '--output', 'json']);
+  const runnersList = await runCli(['runner', 'list', '--output', 'json']);
   expectOk(runnersList);
   const runnerRows = parse<readonly RunnerSummary[]>(runnersList);
   check(
@@ -615,12 +615,12 @@ const run = async (harness: Harness): Promise<void> => {
   check(memoryBody.degraded === true, 'memory search reports the Postgres fallback');
   check(memoryBody.items.some((item) => item.kind === 'intent'), 'memory search falls back to the intent rows');
 
-  const accepted = await runCli(['intents', 'accept', target.id, '--yes', '--output', 'json']);
+  const accepted = await runCli(['intent', 'accept', target.id, '--yes', '--output', 'json']);
   expectOk(accepted);
   check(parse<CreatedIntent>(accepted).status === 'accepted', 'intents accept moves the intent to accepted');
 
   const reworked = await runCli([
-    'intents',
+    'intent',
     'rework',
     reworkTarget.id,
     '--reason',

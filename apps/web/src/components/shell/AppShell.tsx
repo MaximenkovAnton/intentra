@@ -2,11 +2,11 @@ import { Outlet, useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import type { MouseEvent, ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import type { NotificationArrival } from "../../api/events"
 import { useShellEvents } from "../../api/events"
 import { useLogout } from "../../api/queries"
 import { useMeContext } from "../../api/readModels"
 import { revokeChannelPush } from "../../channels/push"
+import { useVisualViewport } from "../../hooks/useVisualViewport"
 import { PwaUpdateToast } from "../pwa/PwaUpdateToast"
 import { readCache } from "../../pwa/readCache"
 import { clearRuntimeCaches } from "../../pwa/runtime"
@@ -15,10 +15,10 @@ import { BottomBar } from "./BottomBar"
 import { CommandPalette } from "./CommandPalette"
 import { LiveRegions } from "./LiveRegions"
 import { MoreSheet } from "./MoreSheet"
-import { NotificationToasts } from "./NotificationToasts"
-import type { NotificationArrivalEntry } from "./NotificationToasts"
 import { Rail } from "./Rail"
 import { ShellStreamProvider } from "./ShellStreamContext"
+import { ShortcutsDialog } from "./ShortcutsDialog"
+import { useShortcutsEnabled } from "./shortcutsStore"
 import { Sidebar } from "./Sidebar"
 import { TopBar } from "./TopBar"
 import { useActiveProjectKey } from "./activeProject"
@@ -50,19 +50,14 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const context = useMeContext()
   const logout = useLogout()
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
-  const [arrivals, setArrivals] = useState<NotificationArrivalEntry[]>([])
   const paletteTriggerRef = useRef<HTMLButtonElement>(null)
-  const arrivalKey = useRef(0)
+  const shortcutsOn = useShortcutsEnabled()
 
-  const handleNotification = (notification: NotificationArrival) => {
-    arrivalKey.current += 1
-    const entry: NotificationArrivalEntry = { key: arrivalKey.current, arrival: notification }
-    setArrivals((current) => [...current, entry].slice(-20))
-  }
-
-  const streamStatus = useShellEvents(handleNotification)
+  useVisualViewport()
+  const streamStatus = useShellEvents()
 
   const isAdmin = context.data?.user.isAdmin === true
   const projects = context.data?.projects ?? []
@@ -76,7 +71,7 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (moreOpen || userMenuOpen) return
+      if (moreOpen || userMenuOpen || helpOpen) return
       const target = event.target
       const editable =
         target instanceof HTMLElement &&
@@ -84,19 +79,35 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
           target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT")
-      const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey
+      const inLayer =
+        target instanceof HTMLElement &&
+        target.closest('[role="menu"], [role="listbox"], [role="combobox"], [role="dialog"]') !==
+          null
       const alias = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
-      if (!slash && !alias) return
-      if (slash && editable) return
+      if (alias) {
+        event.preventDefault()
+        paletteTriggerRef.current?.focus()
+        setPaletteOpen(true)
+        return
+      }
+      if (!shortcutsOn) return
+      const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey
+      const question = event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey
+      if (!slash && !question) return
+      if (editable || inLayer) return
       event.preventDefault()
-      paletteTriggerRef.current?.focus()
-      setPaletteOpen(true)
+      if (slash) {
+        paletteTriggerRef.current?.focus()
+        setPaletteOpen(true)
+        return
+      }
+      setHelpOpen(true)
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => {
       window.removeEventListener("keydown", handleKeyDown)
     }
-  }, [moreOpen, userMenuOpen])
+  }, [helpOpen, moreOpen, shortcutsOn, userMenuOpen])
 
   const handleSkip = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault()
@@ -153,14 +164,17 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
           onUserMenuOpenChange={setUserMenuOpen}
           onLogout={handleLogout}
         />
-        <Sidebar onNewIntent={() => void navigate({ to: "/intents" })} isAdmin={isAdmin} />
-        <Rail onNewIntent={() => void navigate({ to: "/intents" })} isAdmin={isAdmin} />
+        <Sidebar
+          onNewIntent={() => void navigate({ to: "/work", hash: "create" })}
+          isAdmin={isAdmin}
+        />
+        <Rail onNewIntent={() => void navigate({ to: "/work", hash: "create" })} isAdmin={isAdmin} />
         <main id="main-content" tabIndex={-1} className="p-shell__main">
           {children ?? <Outlet />}
         </main>
         <BottomBar onOpenMore={() => setMoreOpen(true)} />
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} isAdmin={isAdmin} />
-        <NotificationToasts arrivals={arrivals} />
+        <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
         <PwaUpdateToast />
         <MoreSheet
           open={moreOpen}

@@ -12,6 +12,7 @@ import {
   type SkillMaterial,
 } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -28,7 +29,6 @@ import {
   agents,
   intents,
   jobs,
-  projectMembers,
   skills,
   specs,
   type IntentRow,
@@ -228,7 +228,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     expect(intakeJob.payload.agent).toBeUndefined();
     expect(intakeJob.payload.skills).toBeUndefined();
     const intakePack = await harness.memory.buildContextPack({
-      projectId: empty.projectId,
+      projectId: empty.projectId ?? '',
       intentId: empty.id,
       stage: 'intake',
     });
@@ -383,7 +383,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     expect(job.payload.agent).toBeUndefined();
     expect(job.payload.skills).toBeUndefined();
     const intakePack = await harness.memory.buildContextPack({
-      projectId: intent.projectId,
+      projectId: intent.projectId ?? '',
       intentId: intent.id,
       stage: 'intake',
     });
@@ -404,7 +404,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     const owner = await seedUser(harness.db, { name: 'Owner' });
     const project = await seedProject(harness.db, owner.id, 'acme');
     const viewer = await seedUser(harness.db, { name: 'Viewer' });
-    await harness.db.insert(projectMembers).values({ projectId: project.id, userId: viewer.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.id, 'viewer');
     const headers = authCookie(await seedSession(harness.db, viewer.id));
     const [intent] = await harness.db
       .insert(intents)

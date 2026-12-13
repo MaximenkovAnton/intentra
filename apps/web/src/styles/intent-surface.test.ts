@@ -32,14 +32,42 @@ const mediaBlocks = (source: string): { header: string; body: string }[] => {
 }
 
 describe("intent surface styles", () => {
-  it("keeps the mobile sticky action above the fixed bottom bar and flush on desktop", () => {
-    const base = blockOf(screens, ".p-intent-sticky {")
-    expect(base).toContain("inset-block-end: 0")
+  it("stacks the timeline above the aside and splits them from 1200px", () => {
+    expect(blockOf(screens, ".p-intent-layout {")).toContain("flex-direction: column")
 
-    const stickyBlocks = mediaBlocks(screens).filter((block) => block.body.includes(".p-intent-sticky"))
-    expect(stickyBlocks.map((block) => block.header)).toEqual(["(max-width: 767px)"])
-    expect(stickyBlocks[0]?.body).toContain(
-      "inset-block-end: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom))",
-    )
+    const grids = mediaBlocks(screens).filter((block) => block.body.includes(".p-intent-layout"))
+    expect(grids.map((block) => block.header)).toEqual(["(min-width: 1200px)"])
+    expect(grids[0]?.body).toContain("grid-template-columns: minmax(0, 1fr) 320px")
+  })
+
+  it("keeps the Сейчас aside a stretched column and sticks it only from 1200px", () => {
+    const base = blockOf(screens, ".p-intent-now {")
+    expect(base).toContain("flex-direction: column")
+    expect(base).toContain("align-items: stretch")
+    expect(base).not.toContain("position: sticky")
+
+    const sticky = mediaBlocks(screens).filter((block) => block.body.includes(".p-intent-now"))
+    expect(sticky.map((block) => block.header)).toEqual(["(min-width: 1200px)"])
+    expect(sticky[0]?.body).toContain("position: sticky")
+    expect(sticky[0]?.body).toContain("inset-block-start")
+  })
+
+  it("drops the retired tab, sticky-action and tab-page selectors", () => {
+    for (const selector of [
+      ".p-intent-tabs",
+      ".p-intent-tab {",
+      ".p-intent-tab-surface",
+      ".p-intent-sticky",
+      ".p-intent-overview",
+      ".p-intent-now__stage",
+      ".p-intent-now__clock",
+      ".p-screen__grid",
+      ".p-intent-escalations",
+      ".p-escalation",
+      ".p-acceptance__source",
+      ".p-intent-task-header__meta",
+    ]) {
+      expect(screens.includes(selector), selector).toBe(false)
+    }
   })
 })

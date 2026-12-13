@@ -1,18 +1,24 @@
-import { useNavigate } from "@tanstack/react-router"
+import { useLocation, useNavigate } from "@tanstack/react-router"
 import { useEffect, useId, useRef, useState } from "react"
 import type { KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { useSearch as useSearchQuery } from "../../api/readModels"
+import { useSearch as useSearchQuery, useSetActiveWorkspace } from "../../api/readModels"
 import type { SearchHit } from "../../api/types"
 import { useTheme } from "../../theme/ThemeProvider"
-import { Dialog } from "../../ui/primitives"
+import { Dialog } from "../../ui/primitives/Dialog"
 import { NAV_SECTIONS, visibleSections } from "./navigation"
+import { useRouteWorkspace } from "./useRouteWorkspace"
 
-type PaletteTarget = "/overview" | "/intents" | "/projects" | "/runners" | "/memory" | "/settings" | "/agents"
+type PaletteTarget =
+  | "/work"
+  | "/projects"
+  | "/runners"
+  | "/memory"
+  | "/settings"
+  | "/agents"
 
 const HREFS: Record<PaletteTarget, string> = {
-  "/overview": "/overview",
-  "/intents": "/intents",
+  "/work": "/work",
   "/projects": "/projects",
   "/runners": "/runners",
   "/memory": "/memory",
@@ -62,6 +68,10 @@ export const CommandPalette = ({ open, onOpenChange, isAdmin }: CommandPalettePr
   const { t, i18n } = useTranslation()
   const { setMode } = useTheme()
   const navigate = useNavigate()
+  const location = useLocation()
+  const route = useRouteWorkspace()
+  const setActiveWorkspace = useSetActiveWorkspace()
+  const activeWorkspace = route.workspace
   const [query, setQuery] = useState("")
   const [debounced, setDebounced] = useState("")
   const [highlight, setHighlight] = useState(0)
@@ -79,7 +89,23 @@ export const CommandPalette = ({ open, onOpenChange, isAdmin }: CommandPalettePr
     }
   }, [trimmed])
 
-  const search = useSearchQuery(debounced)
+  const search = useSearchQuery(debounced, activeWorkspace?.key ?? null)
+
+  const switchWorkspace = (workspaceKey: string) => {
+    setActiveWorkspace.mutate(
+      { workspaceKey },
+      {
+        onSuccess: () => {
+          if (location.pathname !== "/work") return
+          void navigate({
+            to: "/work",
+            search: (previous) => ({ ...previous, workspace: workspaceKey }),
+            replace: true,
+          })
+        },
+      },
+    )
+  }
 
   const commands: Command[] = [
     {
@@ -110,6 +136,16 @@ export const CommandPalette = ({ open, onOpenChange, isAdmin }: CommandPalettePr
         void i18n.changeLanguage("ru")
       },
     },
+    ...route.workspaces
+      .filter((workspace) => workspace.key !== activeWorkspace?.key)
+      .map((workspace) => ({
+        id: `workspace-${workspace.key}`,
+        group: "actions" as const,
+        label: workspace.name,
+        run: () => {
+          switchWorkspace(workspace.key)
+        },
+      })),
     ...visibleSections(NAV_SECTIONS, isAdmin).map((section) => ({
       id: `nav-${section.to.slice(1)}`,
       group: "navigation" as const,
@@ -231,6 +267,11 @@ export const CommandPalette = ({ open, onOpenChange, isAdmin }: CommandPalettePr
       closeLabel={t("common.close")}
     >
       <div className="p-palette">
+        {activeWorkspace === null ? null : (
+          <p className="p-palette__context">
+            {t("palette.workspace", { name: activeWorkspace.name })}
+          </p>
+        )}
         <input
           ref={inputRef}
           type="text"

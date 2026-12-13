@@ -50,25 +50,26 @@ const colorEntries = (rule: Rule): [string, string][] =>
 const colorMap = (rule: Rule): Map<string, string> => new Map(colorEntries(rule))
 
 const expectedLightColors: Record<string, string> = {
-  "--color-bg": "#F5F8FA",
-  "--color-bg-elevated": "#FFFFFF",
-  "--color-surface": "#FFFFFF",
-  "--color-surface-muted": "#EDF2F5",
-  "--color-surface-glass": "#FFFFFFB8",
-  "--color-border": "#D8E1E8",
-  "--color-border-strong": "#788997",
-  "--color-text": "#0C1620",
-  "--color-text-muted": "#55636F",
-  "--color-text-faint": "#62707B",
-  "--color-accent": "#0E9F7E",
-  "--color-accent-strong": "#0B7A5E",
+  "--color-bg": "#E7EDF1",
+  "--color-bg-elevated": "#EEF3F6",
+  "--color-surface": "#F7F9FA",
+  "--color-surface-muted": "#DEE6EC",
+  "--color-surface-hover": "#D5E0E7",
+  "--color-surface-glass": "#F7F9FAB8",
+  "--color-border": "#C5D1DA",
+  "--color-border-strong": "#6F8492",
+  "--color-text": "#17232B",
+  "--color-text-muted": "#465A68",
+  "--color-text-faint": "#526875",
+  "--color-accent": "#0C8F72",
+  "--color-accent-strong": "#0A6C55",
   "--color-accent-contrast": "#04120E",
-  "--color-info": "#0B6FA4",
-  "--color-memory": "#6A4FD1",
-  "--color-warning": "#9A5B00",
-  "--color-danger": "#B3261E",
-  "--color-success": "#12734A",
-  "--color-focus": "#0C9777",
+  "--color-info": "#0B5F86",
+  "--color-memory": "#5B3FBF",
+  "--color-warning": "#8A5200",
+  "--color-danger": "#A4261D",
+  "--color-success": "#0B6B4A",
+  "--color-focus": "#0A6C55",
   "--color-overlay": "#0C16208C",
 }
 
@@ -77,6 +78,7 @@ const expectedDarkColors: Record<string, string> = {
   "--color-bg-elevated": "#090D12",
   "--color-surface": "#0E131A",
   "--color-surface-muted": "#141B24",
+  "--color-surface-hover": "#1A2026",
   "--color-surface-glass": "#FFFFFF0D",
   "--color-border": "#FFFFFF17",
   "--color-border-strong": "#FFFFFF5C",
@@ -161,6 +163,7 @@ const pairs: Pair[] = [
   { foreground: "text-faint", background: "bg", threshold: 4.5, usage: "tertiary labels" },
   { foreground: "accent-contrast", background: "accent", threshold: 4.5, usage: "label on the mint fill" },
   { foreground: "accent-strong", background: "surface", threshold: 4.5, usage: "links and active labels" },
+  { foreground: "accent-strong", background: "surface-muted", threshold: 4.5, usage: "active nav, tab indicator, progress fill" },
   { foreground: "danger", background: "bg", threshold: 4.5, usage: "danger text" },
   { foreground: "warning", background: "bg", threshold: 4.5, usage: "warning text" },
   { foreground: "info", background: "bg", threshold: 4.5, usage: "info text" },
@@ -169,48 +172,47 @@ const pairs: Pair[] = [
   { foreground: "focus", background: "bg", threshold: 3, usage: "focus ring on the canvas" },
   { foreground: "focus", background: "surface-muted", threshold: 3, usage: "focus ring on muted fills" },
   { foreground: "accent", background: "surface", threshold: 3, usage: "accent ring, dot and fill" },
-  {
-    foreground: "accent",
-    background: "surface",
-    threshold: 4.5,
-    usage: "accent used as text",
-    documentedLight: 3.34,
-    rule: "never as text: use --color-accent-strong on --color-surface",
-  },
+  { foreground: "border-strong", background: "surface", threshold: 3, usage: "control borders" },
+  { foreground: "text-muted", background: "surface-muted", threshold: 4.5, usage: "neutral badge on a tinted card" },
+  { foreground: "text", background: "surface-muted", threshold: 4.5, usage: "active navigation label" },
+  { foreground: "text-faint", background: "surface-muted", threshold: 4.5, usage: "tertiary labels on muted fills" },
+  { foreground: "border-strong", background: "surface-muted", threshold: 3, usage: "skeleton and track outline" },
+  { foreground: "accent", background: "bg", threshold: 3, usage: "accent ring, dot and fill on the canvas" },
+  { foreground: "text-muted", background: "surface-glass", threshold: 4.5, usage: "metadata on glass over the canvas" },
+  { foreground: "text-faint", background: "surface-glass", threshold: 4.5, usage: "service labels on glass over the canvas" },
   {
     foreground: "border",
     background: "surface",
     threshold: 3,
     usage: "decorative hairline",
-    documentedLight: 1.32,
+    documentedLight: 1.47,
     rule: "decorative only; every control border uses --color-border-strong",
   },
-  { foreground: "border-strong", background: "surface", threshold: 3, usage: "control borders" },
-  { foreground: "text-muted", background: "surface-glass", threshold: 4.5, usage: "metadata on glass over the canvas" },
-  { foreground: "text-faint", background: "surface-glass", threshold: 4.5, usage: "service labels on glass over the canvas" },
-  { foreground: "accent", background: "bg", threshold: 3, usage: "accent ring, dot and fill on the canvas" },
+  {
+    foreground: "accent",
+    background: "surface",
+    threshold: 4.5,
+    usage: "accent used as text",
+    documentedLight: 3.83,
+    rule: "never as text: use --color-accent-strong on --color-surface",
+  },
   {
     foreground: "accent",
     background: "surface-muted",
-    threshold: 3,
-    usage: "accent indicator on muted fills",
-    documentedLight: 2.97,
-    rule: "only --color-accent-strong is allowed on --color-surface-muted",
+    threshold: 4.5,
+    usage: "accent used as text on muted fills",
+    documentedLight: 3.21,
+    rule: "never as text: use --color-accent-strong on --color-surface-muted",
   },
-  { foreground: "accent-strong", background: "surface-muted", threshold: 4.5, usage: "active nav, tab indicator, progress fill" },
-  { foreground: "text", background: "surface-muted", threshold: 4.5, usage: "active navigation label" },
-  { foreground: "border-strong", background: "surface-muted", threshold: 3, usage: "skeleton and track outline" },
-  { foreground: "text-muted", background: "surface-muted", threshold: 4.5, usage: "neutral badge on a tinted card" },
-  { foreground: "accent-contrast", background: "accent", threshold: 4.5, usage: "solid user bubble" },
 ]
 
 describe("tokens.css", () => {
-  it("defines the 20 light and 19 dark colour values", () => {
+  it("defines the 21 light and 20 dark colour values", () => {
     const lightNames = colorEntries(lightRule)
       .map(([name]) => name)
       .filter((name) => name !== "--color-orb-highlight")
       .sort()
-    expect(lightNames).toHaveLength(20)
+    expect(lightNames).toHaveLength(21)
     expect(lightNames).toEqual(Object.keys(expectedLightColors).sort())
     for (const [name, value] of Object.entries(expectedLightColors)) {
       expect(lightRule.declarations.get(name), name).toBe(value)
@@ -218,7 +220,7 @@ describe("tokens.css", () => {
     expect(lightRule.declarations.get("--color-orb-highlight")).toBe("#FFFFFFF2")
 
     const darkEntries = colorEntries(darkRule)
-    expect(darkEntries).toHaveLength(19)
+    expect(darkEntries).toHaveLength(20)
     expect(darkEntries.map(([name]) => name).sort()).toEqual(Object.keys(expectedDarkColors).sort())
     for (const [name, value] of Object.entries(expectedDarkColors)) {
       expect(darkRule.declarations.get(name), name).toBe(value)
@@ -237,7 +239,11 @@ describe("tokens.css", () => {
     const dark = new Map([...colorMap(lightRule), ...colorMap(darkRule)])
     const documented = pairs.filter((pair) => pair.documentedLight !== undefined)
     expect(documented).toHaveLength(3)
-    expect(documented.map((pair) => pair.documentedLight)).toEqual([3.34, 1.32, 2.97])
+    expect(
+      documented
+        .map((pair) => pair.documentedLight ?? 0)
+        .sort((left, right) => right - left),
+    ).toEqual([3.83, 3.21, 1.47])
 
     for (const pair of pairs) {
       if (pair.documentedLight !== undefined) continue
@@ -260,7 +266,6 @@ describe("tokens.css", () => {
     const rules = documented.map((pair) => pair.rule ?? "").join(" ")
     expect(rules).toContain("--color-accent-strong")
     expect(rules).toContain("--color-border-strong")
-    expect(rules).toContain("--color-surface-muted")
 
     const primitivesPath = resolve(stylesDir, "primitives.css")
     expect(existsSync(primitivesPath), "src/styles/primitives.css is created by the lead").toBe(true)
@@ -320,6 +325,7 @@ describe("tokens.css", () => {
       fast: "120ms",
       base: "200ms",
       slow: "320ms",
+      route: "160ms",
       shimmer: "2400ms",
       "pulse-live": "3100ms",
       "pulse-wait": "3600ms",
@@ -343,6 +349,20 @@ describe("tokens.css", () => {
       "--bottom-bar-safe-inset": "20px",
       "--bottom-bar-safe": "env(safe-area-inset-bottom, 20px)",
       "--touch-target": "44px",
+      "--page-gutter-desktop": "40px",
+      "--page-gutter-tablet": "24px",
+      "--page-gutter-mobile": "16px",
+      "--aside-width": "360px",
+      "--workspace-switcher-width": "360px",
+      "--back-row-height": "56px",
+      "--sticky-action-height": "52px",
+      "--panel-width": "760px",
+      "--dialog-sm": "400px",
+      "--dialog-md": "560px",
+      "--sheet-max-width": "560px",
+      "--content-max-width": "1200px",
+      "--keyboard-inset": "0px",
+      "--visual-viewport-height": "100dvh",
     }
     for (const [name, value] of Object.entries(layout)) {
       expect(lightRule.declarations.get(name), name).toBe(value)
@@ -387,5 +407,16 @@ describe("tokens.css", () => {
     for (const [name, value] of Object.entries(roles)) {
       expect(lightRule.declarations.get(name), name).toBe(value)
     }
+  })
+
+  it("applies the light primary override from accent-strong", () => {
+    const primitivesCss = readFileSync(resolve(stylesDir, "primitives.css"), "utf8")
+    const lightPrimary = parseRules(primitivesCss).find((rule) =>
+      rule.selector.includes('[data-theme="light"] .p-button--primary'),
+    )
+    expect(lightPrimary, "missing [data-theme=\"light\"] .p-button--primary").toBeDefined()
+    expect(lightPrimary?.body).toContain("var(--color-accent-strong)")
+    expect(lightPrimary?.body).toContain("var(--color-surface)")
+    expect(lightPrimary?.body).not.toContain("var(--color-accent-contrast)")
   })
 })

@@ -1,12 +1,17 @@
-import { useState, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { useTranslation } from "react-i18next"
 import { useMe, useUpdateTimezone } from "../api/queries"
 import { PwaInstallRow } from "../components/pwa/PwaInstallRow"
 import { LanguageChoice, ThemeChoice } from "../components/shell/PreferenceControls"
+import { setShortcutsEnabled, useShortcutsEnabled } from "../components/shell/shortcutsStore"
 import { useMotion } from "../motion/MotionProvider"
 import { updateManager } from "../pwa/updateManager"
 import type { UpdateManager } from "../pwa/updateManager"
-import { Banner, Button, Card, Listbox, ListRow, Switch } from "../ui/primitives"
+import { Banner, Button, Card, Combobox, ListRow, Sheet, Switch } from "../ui/primitives"
+import { ChevronDownIcon } from "../ui/icons"
+
+const PHONE_MEDIA_QUERY = "(max-width: 767px)"
+const PHONE_MAX_WIDTH = 768
 
 const supportedTimeZones = (): string[] => {
   try {
@@ -14,6 +19,102 @@ const supportedTimeZones = (): string[] => {
   } catch {
     return ["UTC"]
   }
+}
+
+const timeZoneLabel = (zone: string, locale: string): string => {
+  try {
+    const localized = new Intl.DateTimeFormat(locale, {
+      timeZone: zone,
+      timeZoneName: "longGeneric",
+    })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value
+    return localized === undefined || localized === "" ? zone : `${zone} · ${localized}`
+  } catch {
+    return zone
+  }
+}
+
+const usePhoneLayout = (): boolean => {
+  const [phone, setPhone] = useState(false)
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(PHONE_MEDIA_QUERY)
+    const update = () => {
+      setPhone(mediaQuery.matches || window.innerWidth < PHONE_MAX_WIDTH)
+    }
+    update()
+    mediaQuery.addEventListener("change", update)
+    return () => {
+      mediaQuery.removeEventListener("change", update)
+    }
+  }, [])
+
+  return phone
+}
+
+type TimeZoneFieldProps = {
+  zones: readonly string[]
+  locale: string
+  value: string
+  onChange: (zone: string) => void
+}
+
+const TimeZoneField = ({ zones, locale, value, onChange }: TimeZoneFieldProps) => {
+  const { t } = useTranslation()
+  const phone = usePhoneLayout()
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const options = useMemo(
+    () => zones.map((zone) => ({ value: zone, label: timeZoneLabel(zone, locale) })),
+    [zones, locale],
+  )
+  const label = t("settings.timezone")
+  const combobox = (
+    <Combobox
+      label={label}
+      value={value}
+      options={options}
+      onChange={(next) => {
+        onChange(next)
+        setSheetOpen(false)
+      }}
+      searchPlaceholder={t("settings.timezoneSearch")}
+      emptyText={t("settings.timezoneEmpty")}
+    />
+  )
+
+  if (!phone) return combobox
+
+  const selected = options.find((option) => option.value === value)
+  const valueLabel = selected?.label ?? value
+
+  return (
+    <>
+      <div className="p-field">
+        <span className="p-field__label">{label}</span>
+        <button
+          type="button"
+          className="p-listbox__trigger p-combobox__trigger"
+          aria-haspopup="dialog"
+          aria-label={`${label}: ${valueLabel}`}
+          onClick={() => {
+            setSheetOpen(true)
+          }}
+        >
+          <span className="p-listbox__value">{valueLabel}</span>
+          <ChevronDownIcon />
+        </button>
+      </div>
+      <Sheet
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        title={label}
+        closeLabel={t("common.close")}
+      >
+        {combobox}
+      </Sheet>
+    </>
+  )
 }
 
 const PwaUpdateRow = ({ manager = updateManager }: { manager?: UpdateManager }) => {
@@ -40,15 +141,20 @@ const PwaUpdateRow = ({ manager = updateManager }: { manager?: UpdateManager }) 
 }
 
 export const SettingsPage = () => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage ?? "ru"
   const me = useMe()
   const updateTimezone = useUpdateTimezone()
   const { preference, setPreference } = useMotion()
+  const shortcutsOn = useShortcutsEnabled()
   const [timezoneFailed, setTimezoneFailed] = useState(false)
 
-  const zones = supportedTimeZones()
+  const zones = useMemo(supportedTimeZones, [])
   const currentZone = me.data?.timezone ?? "UTC"
-  const zoneOptions = zones.includes(currentZone) ? zones : [currentZone, ...zones]
+  const zoneOptions = useMemo(
+    () => (zones.includes(currentZone) ? zones : [currentZone, ...zones]),
+    [zones, currentZone],
+  )
 
   return (
     <section className="page" aria-labelledby="settings-title">
@@ -78,16 +184,16 @@ export const SettingsPage = () => {
 
       <Card title={t("settings.timezone")}>
         {me.status === "success" ? (
-          <Listbox
-            label={t("settings.timezone")}
+          <TimeZoneField
+            zones={zoneOptions}
+            locale={locale}
             value={currentZone}
-            onValueChange={(next) => {
+            onChange={(next) => {
               setTimezoneFailed(false)
               void updateTimezone.mutateAsync(next).catch(() => {
                 setTimezoneFailed(true)
               })
             }}
-            options={zoneOptions.map((zone) => ({ value: zone, label: zone }))}
           />
         ) : null}
         <p className="p-field__hint">{t("settings.timezoneHint")}</p>
@@ -109,6 +215,15 @@ export const SettingsPage = () => {
           label={t("settings.animation")}
         />
         <p className="p-field__hint">{t("settings.animationHint")}</p>
+      </Card>
+
+      <Card title={t("settings.shortcutsCard")}>
+        <Switch
+          checked={shortcutsOn}
+          onChange={setShortcutsEnabled}
+          label={t("settings.shortcuts")}
+        />
+        <p className="p-field__hint">{t("settings.shortcutsHint")}</p>
       </Card>
 
       <Card title={t("settings.notificationsTitle")}>

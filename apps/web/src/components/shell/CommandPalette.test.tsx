@@ -4,9 +4,18 @@ import type { UserEvent } from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
 import type { RouteHandler } from "../../test/apiMock"
-import { installApiMock, jsonResponse } from "../../test/apiMock"
-import { adminMeContext, meContext, searchResponse, today } from "../../test/fixtures"
+import { installApiMock, jsonResponse, requestJson } from "../../test/apiMock"
+import {
+  adminMeContext,
+  designWorkspace,
+  meContext,
+  searchResponse,
+  today,
+  user,
+  workView,
+} from "../../test/fixtures"
 import { renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
+import { renderApp } from "../../test/render"
 import { AppShell } from "./AppShell"
 
 const PALETTE = "Команда или переход"
@@ -72,16 +81,16 @@ describe("CommandPalette", () => {
     expect(searchCalls(fetchMock)[0]?.[0]).toBeDefined()
   })
 
-  it("lists overview as the first navigation command and opens it", async () => {
+  it("lists work as the first navigation command and opens it", async () => {
     await i18n.changeLanguage("ru")
     const { user, router } = await mount(undefined, false, "/intents")
     const { dialog } = await openPalette(user)
 
     const navigation = within(dialog).getByRole("group", { name: "Перейти" })
-    expect(within(navigation).getAllByRole("option")[0]).toHaveAccessibleName("Обзор")
-    await user.click(within(navigation).getByRole("option", { name: "Обзор" }))
+    expect(within(navigation).getAllByRole("option")[0]).toHaveAccessibleName("Работа")
+    await user.click(within(navigation).getByRole("option", { name: "Работа" }))
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/overview")
+      expect(router.state.location.pathname).toBe("/work")
     })
   })
 
@@ -129,7 +138,7 @@ describe("CommandPalette", () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
 
     expect(searchCalls(fetchMock)).toHaveLength(0)
-    expect(within(dialog).getByRole("option", { name: "Обзор" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: "Работа" })).toBeInTheDocument()
   })
 
   it("navigates to the selected project hit", async () => {
@@ -159,8 +168,56 @@ describe("CommandPalette", () => {
 
     await user.type(input, "alp")
     expect(await within(dialog).findByText("Поиск недоступен — доступны команды.")).toBeInTheDocument()
-    expect(within(dialog).getByRole("option", { name: "Обзор" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: "Работа" })).toBeInTheDocument()
     expect(within(dialog).getAllByRole("option").length).toBeGreaterThan(0)
+  })
+
+  it("shows the active workspace and scopes search to it", async () => {
+    await i18n.changeLanguage("ru")
+    let patchBody: unknown
+    const fetchMock = installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "GET /api/me/context": () => jsonResponse(meContext),
+      "GET /api/workspaces/platform/work": () => jsonResponse(workView),
+      "GET /api/workspaces/design/work": () => jsonResponse(workView),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+      "PATCH /api/me/context": async (request) => {
+        patchBody = await requestJson<unknown>(request)
+        return jsonResponse({ ...meContext, activeWorkspace: designWorkspace })
+      },
+      "GET /api/search": (request) => {
+        const url = new URL(request.url, "http://localhost")
+        expect(url.searchParams.get("q")).toBe("Alp")
+        expect(url.searchParams.get("workspace")).toBe("platform")
+        return jsonResponse(searchResponse)
+      },
+    })
+    const userEventInstance = userEvent.setup()
+    renderApp("/work?workspace=platform")
+
+    await screen.findByRole("heading", { name: "Работа", level: 1 })
+    const { dialog, input } = await openPalette(userEventInstance)
+    expect(within(dialog).getByText("Пространство: Платформа")).toBeInTheDocument()
+
+    await userEventInstance.type(input, "Alp")
+    await waitFor(() => {
+      expect(searchCalls(fetchMock)).toHaveLength(1)
+    })
+
+    await userEventInstance.click(
+      await within(dialog).findByRole("option", { name: "Дизайн-система" }),
+    )
+    await waitFor(() => {
+      expect(patchBody).toEqual({ workspaceKey: "design" })
+    })
+    expect(
+      fetchMock.mock.calls.filter(
+        ([request]) =>
+          request.method === "PATCH" && new URL(request.url, "http://localhost").pathname === "/api/me/context",
+      ),
+    ).toHaveLength(1)
   })
 
   it("shows the searching line while the request is in flight", async () => {

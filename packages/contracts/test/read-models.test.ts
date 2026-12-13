@@ -28,6 +28,7 @@ const INTENT_ID = '00000000-0000-4000-8000-000000000003';
 const RUNNER_ID = '00000000-0000-4000-8000-000000000004';
 const JOB_ID = '00000000-0000-4000-8000-000000000005';
 const STAGE_ID = '00000000-0000-4000-8000-000000000006';
+const WORKSPACE_ID = '00000000-0000-4000-8000-000000000007';
 const ESCALATION_ID = '00000000-0000-4000-8000-000000000007';
 const SPEC_ID = '00000000-0000-4000-8000-000000000008';
 const CREATED_AT = '2026-11-27T22:30:00.000Z';
@@ -43,20 +44,23 @@ const me = {
   theme: 'dark',
   timezone: 'Europe/Berlin',
   activeProject: 'alpha',
+  activeWorkspace: 'default',
 };
 
-const projectRef = { key: 'alpha', name: 'Alpha' };
+const projectRef = { id: PROJECT_ID, key: 'alpha', name: 'Alpha' };
 
 const meContext = {
   user: me,
-  activeProject: { key: 'alpha', name: 'Alpha', role: 'owner' },
+  workspaces: [{ key: 'default', name: 'Пространство', role: 'owner', projectCount: 1 }],
+  activeWorkspace: { key: 'default', name: 'Пространство', role: 'owner', projectCount: 1 },
+  activeProject: { id: PROJECT_ID, key: 'alpha', name: 'Alpha', role: 'owner' },
   projects: [
     {
       id: PROJECT_ID,
       key: 'alpha',
       name: 'Alpha',
       role: 'owner',
-      counts: { intents: 5, members: 2, runners: 3, openEscalations: 1 },
+      counts: { intents: 5, openIntents: 2, members: 2, runners: 3, openEscalations: 1 },
     },
   ],
 };
@@ -72,7 +76,10 @@ const activeJob = {
 
 const intentSummary = {
   id: INTENT_ID,
+  workspaceId: WORKSPACE_ID,
+  workspaceKey: 'default',
   project: projectRef,
+  projects: [projectRef],
   title: 'Alpha rollout',
   status: 'awaiting_acceptance',
   priority: 'high',
@@ -88,6 +95,7 @@ const intentSummary = {
   prUrl: 'https://github.com/acme/alpha/pull/7',
   createdAt: '2026-11-22T22:30:00.000Z',
   acceptedAt: null,
+  pausedAt: null,
 };
 
 const runner = {
@@ -106,6 +114,7 @@ const runner = {
   memoryTotalBytes: 17179869184,
   status: 'online',
   lastSeenAt: '2026-11-27T22:29:57.000Z',
+  batchPausedAt: null,
   revokedAt: null,
   pinnedVersion: null,
   autoUpdate: true,
@@ -118,12 +127,15 @@ const runnerSummary = {
   ...runner,
   ownerName: 'Anton',
   projectKeys: ['alpha'],
+  staleProjectKeys: [],
   activeJob,
 };
 
 const escalation = {
   id: ESCALATION_ID,
   intentId: INTENT_ID,
+  batchId: ESCALATION_ID,
+  kind: 'decision',
   stage: 'intake',
   question: 'Which runtime?',
   context: 'No existing stack',
@@ -154,7 +166,7 @@ const weekDays = [
 ];
 
 const today = {
-  project: { key: 'alpha', name: 'Alpha', role: 'owner' },
+  project: { id: PROJECT_ID, key: 'alpha', name: 'Alpha', role: 'owner' },
   requiresYou: { escalations: [escalation], awaitingAcceptance: [intentSummary] },
   inMotion: [intentSummary],
   runners: [runnerSummary],
@@ -163,7 +175,10 @@ const today = {
 
 const intent = {
   id: INTENT_ID,
+  workspaceId: WORKSPACE_ID,
+  workspaceKey: 'default',
   projectId: PROJECT_ID,
+  projects: [projectRef],
   title: 'Alpha rollout',
   statement: 'Roll out alpha',
   status: 'awaiting_acceptance',
@@ -188,7 +203,10 @@ const stage = {
 
 const intentOverview = {
   intent,
+  workspaceId: WORKSPACE_ID,
+  workspaceKey: 'default',
   project: projectRef,
+  projects: [projectRef],
   stages: [stage],
   activeJob,
   lastEvent: {
@@ -205,6 +223,7 @@ const runnerDetail = {
   runner,
   ownerName: 'Anton',
   projectKeys: ['alpha'],
+  staleProjectKeys: [],
   activeJob,
   lastJob: null,
   heartbeat: { lastSeenAt: '2026-11-27T22:29:57.000Z', ageMs: 3000 },
@@ -232,6 +251,8 @@ const specVersions = {
 const searchHit = {
   id: PROJECT_ID,
   kind: 'project',
+  workspaceId: WORKSPACE_ID,
+  projectKeys: ['alpha'],
   title: 'Alpha',
   subtitle: null,
   projectKey: 'alpha',

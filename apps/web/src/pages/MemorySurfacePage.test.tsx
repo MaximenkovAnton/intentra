@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Claim, MemoryHealth } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { member, project, user } from "../test/fixtures"
+import { meContext, member, project, user } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
 const claim = (over: Partial<Claim>): Claim => ({
@@ -65,16 +65,16 @@ describe("MemorySurfacePage", () => {
     window.dispatchEvent(new Event("online"))
   })
 
-  it("shows the project breadcrumb and heading on the project memory", async () => {
+  it("shows the project breadcrumb and the memory heading on the project memory", async () => {
     renderMemory({ ...baseRoutes(), ...bundleRoutes([claim({})]) })
 
-    expect(await screen.findByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
     const crumbs = screen.getByRole("navigation", { name: "Навигационная цепочка" })
     expect(within(crumbs).getByRole("link", { name: "Память" })).toHaveAttribute(
       "href",
       "/memory",
     )
-    expect(within(crumbs).getByText("Alpha")).toBeInTheDocument()
+    expect(await within(crumbs).findByText("Alpha")).toBeInTheDocument()
   })
 
   it.each(["/memory?project=", "/memory?project=%20"])(
@@ -102,6 +102,43 @@ describe("MemorySurfacePage", () => {
     expect(link).toHaveAttribute("href", "/memory?project=alpha")
     expect(document.querySelectorAll(".p-intent-row")).toHaveLength(1)
     expect(screen.getByText("alpha")).toBeInTheDocument()
+  })
+
+  it("scopes the project list and the project links to the requested workspace", async () => {
+    const alpha = { ...project, workspaceKey: "platform" }
+    const beta = {
+      ...project,
+      id: "00000000-0000-4000-8000-000000000012",
+      key: "beta",
+      name: "Beta",
+      workspaceKey: "design",
+    }
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "GET /api/me/context": () => jsonResponse(meContext),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+      "GET /api/projects": () => jsonResponse({ items: [alpha, beta], nextCursor: null }),
+    })
+    const platform = renderApp("/memory?workspace=platform")
+
+    const scope = await screen.findByRole("navigation", { name: "Область памяти" })
+    expect(within(scope).getByText("Пространство «Платформа»")).toBeInTheDocument()
+    expect(within(scope).getByRole("link", { name: "alpha" })).toBeInTheDocument()
+    expect(within(scope).queryByRole("link", { name: "beta" })).toBeNull()
+
+    const link = await screen.findByRole("link", { name: "Alpha" })
+    const href = new URL(link.getAttribute("href") ?? "", "http://localhost")
+    expect(href.pathname).toBe("/memory")
+    expect(href.searchParams.get("workspace")).toBe("platform")
+    expect(href.searchParams.get("project")).toBe("alpha")
+    expect(screen.queryByRole("link", { name: "Beta" })).toBeNull()
+    platform.unmount()
+
+    renderApp("/memory?workspace=design")
+    expect(await screen.findByRole("link", { name: "Beta" })).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Alpha" })).toBeNull()
   })
 
   it("degrades honestly with a reason", async () => {
@@ -189,11 +226,10 @@ describe("MemorySurfacePage", () => {
           resolveBundle = resolve
         }),
     })
-    await screen.findByRole("heading", { name: "Alpha" })
+    await screen.findByRole("heading", { name: "Память" })
     expect(await screen.findByText("Загрузка…")).toBeInTheDocument()
     const loadingStatus = screen.getByText("Загрузка…").closest('[role="status"]')
     expect(loadingStatus).not.toBeNull()
-    expect(loadingStatus?.querySelector(".p-skeleton-group")).not.toBeNull()
     await waitFor(() => {
       expect(document.querySelector(".p-skeleton-group")).not.toBeNull()
     })

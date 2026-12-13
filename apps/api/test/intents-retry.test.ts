@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { JobPayloadSchema } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -17,7 +18,7 @@ import {
 import { frontOfficePrompt } from '../src/prompts/templates.js';
 import { writeArtifact } from '../src/intents/artifacts.js';
 import { INTENT_CARD } from './fixtures.js';
-import { auditLog, intents, jobs, projectMembers, projects, stages } from '../src/db/schema.js';
+import { auditLog, intents, jobs, projects, stages } from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
 import { createIntent, transitionIntent, type Actor, type IntentDeps } from '../src/intents/service.js';
 
@@ -57,10 +58,8 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
     const project = await seedProject(harness.db, owner.user.id, key);
     const editor = await session();
     const viewer = await session();
-    await harness.db.insert(projectMembers).values([
-      { projectId: project.id, userId: editor.user.id, role: 'editor' },
-      { projectId: project.id, userId: viewer.user.id, role: 'viewer' },
-    ]);
+    await addWorkspaceMember(harness.db, project.workspaceId, editor.user.id, 'editor');
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.user.id, 'viewer');
     return { owner, editor, viewer, project };
   };
 
@@ -129,14 +128,23 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
     const payload = JobPayloadSchema.parse(queued[0]?.payload);
     expect(payload.kind).toBe('intake');
     const intakePack = await harness.memory.buildContextPack({
-      projectId: intent.projectId,
+      projectId: intent.projectId ?? '',
       intentId: intent.id,
       stage: 'intake',
     });
+    const workspaceProjects =
+      intent.workspaceId === null
+        ? undefined
+        : await harness.db
+            .select({ key: projects.key, name: projects.name })
+            .from(projects)
+            .where(and(eq(projects.workspaceId, intent.workspaceId), isNull(projects.archivedAt)))
+            .orderBy(asc(projects.key));
     expect(payload.prompt).toBe(
       frontOfficePrompt({
         title: intent.title,
         statement: intent.statement,
+        ...(workspaceProjects === undefined ? {} : { workspaceProjects }),
         messages: [],
         contextPack: intakePack,
       }),

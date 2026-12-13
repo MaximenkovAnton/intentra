@@ -1,8 +1,9 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import type { ReactNode } from "react"
 import { XIcon } from "../icons/icons"
 import { useModalLayer } from "./modalStack"
+import { useFocusReturn } from "./useFocusReturn"
 
 export type SheetProps = {
   open: boolean
@@ -27,21 +28,8 @@ export const Sheet = ({
   side,
 }: SheetProps) => {
   const [isBottomSheet, setIsBottomSheet] = useState(false)
-  const openerRef = useRef<HTMLElement | null>(null)
-  const wasOpenRef = useRef(false)
   useModalLayer(open)
-
-  useEffect(() => {
-    if (open && !wasOpenRef.current) {
-      openerRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null
-    }
-    if (!open && wasOpenRef.current) {
-      openerRef.current?.focus()
-      openerRef.current = null
-    }
-    wasOpenRef.current = open
-  }, [open])
+  useFocusReturn(open)
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(MOBILE_QUERY)

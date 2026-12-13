@@ -102,6 +102,65 @@ describe('prompt templates', () => {
     expect(prompt).toMatchSnapshot();
   });
 
+  it('renders the scope question first', () => {
+    const workspaceProjects = [
+      { key: 'core', name: 'Core' },
+      { key: 'api', name: 'API' },
+    ];
+    const prompt = frontOfficePrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(prompt).toContain('## Workspace projects');
+    expect(prompt).toContain('- core (Core)');
+    expect(prompt).toContain('- api (API)');
+    expect(prompt).toContain('Какие проекты затронуть?');
+    expect(prompt.indexOf('## Workspace projects')).toBeLessThan(prompt.indexOf('## Conversation'));
+
+    const discussion = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [{ role: 'user', body: 'Which projects should this touch?' }],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(discussion).toContain('## Workspace projects');
+    expect(discussion).toContain('- core (Core)');
+    expect(discussion).toContain('Какие проекты затронуть?');
+    expect(discussion.indexOf('## Workspace projects')).toBeLessThan(
+      discussion.indexOf('## Conversation'),
+    );
+  });
+
+  it('renders one batch instruction and puts the scope question first', () => {
+    const workspaceProjects = [
+      { key: 'core', name: 'Core' },
+      { key: 'api', name: 'API' },
+    ];
+    const prompt = frontOfficePrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(prompt).toContain('Ask every material question in one user-question/ask call.');
+    expect(prompt).toContain('The first question is always the scope question: kind scope');
+    expect(prompt).toContain('Какие проекты затронуть?');
+    expect(prompt).toContain('projectKeys: [<the project key(s) it stands for>]');
+    expect(prompt).toContain('recommendation, never preselected');
+    expect(prompt).not.toContain('Ask in rounds: one question per decision');
+    expect(prompt.indexOf('The first question is always the scope question')).toBeLessThan(
+      prompt.indexOf('## Workspace projects'),
+    );
+    expect(prompt.indexOf('The first question is always the scope question')).toBeLessThan(
+      prompt.indexOf('## Conversation'),
+    );
+  });
+
   it('renders a discussion prompt that answers the chat and submits no card', () => {
     const prompt = discussionPrompt({
       title: 'Intent-driven flow',
@@ -353,6 +412,17 @@ describe('prompt templates', () => {
   });
 
   it('asks the planner for a task workflow from the catalog', () => {
+    const scopePrompt = planPrompt('# Spec', ['AC-1'], {
+      scope: [
+        { id: '00000000-0000-4000-8000-0000000000a1', key: 'alpha', name: 'Alpha' },
+        { id: '00000000-0000-4000-8000-0000000000a2', key: 'beta', name: 'Beta' },
+      ],
+    });
+    expect(scopePrompt).toContain('## Intent scope projects');
+    expect(scopePrompt).toContain('- 00000000-0000-4000-8000-0000000000a1 — alpha (Alpha)');
+    expect(scopePrompt).toContain('Every project in this list must be served by at least one task.');
+    expect(scopePrompt).toContain('"projectId":"<uuid>"');
+
     const prompt = planPrompt('# Spec', ['AC-1']);
     expect(prompt).toContain(
       'Choose workflow only from this list: feature-delivery, quick-fix, bugfix, test-authoring, research, docs.',

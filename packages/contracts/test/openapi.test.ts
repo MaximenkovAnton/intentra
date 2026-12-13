@@ -24,6 +24,9 @@ describe('OpenAPI 3.1 document', () => {
     '/api/projects',
     '/api/projects/{key}',
     '/api/projects/{key}/members',
+    '/api/workspaces',
+    '/api/workspaces/{key}',
+    '/api/workspaces/{key}/members',
     '/api/runners',
     '/api/runners/register',
     '/api/runners/ws',
@@ -424,7 +427,51 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(73);
+    expect(sessionOperations).toHaveLength(93);
+    expect(document.paths?.['/api/intents/{id}/answers']?.post).toBeDefined();
+    expect(document.paths?.['/api/intents/{id}/answer']?.post?.deprecated).toBe(true);
+    expect(document.components?.schemas?.AnswerBatchInput).toBeDefined();
+    expect(document.components?.schemas?.BatchAnswerChoice).toBeDefined();
+    expect(document.components?.schemas?.IntentBatchAnswerResult).toBeDefined();
+    expect(document.paths?.['/api/workspaces']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces']?.post).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}']?.patch).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/members']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/members']?.post).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/invitations/{id}']?.delete?.security).toEqual([
+      { session: [] },
+      { bearerSession: [] },
+    ]);
+    const invitationList = document.paths?.['/api/workspaces/{key}/invitations']?.get?.responses?.[200];
+    const invitationListSchema =
+      invitationList !== undefined && 'content' in invitationList
+        ? invitationList.content?.['application/json']?.schema
+        : undefined;
+    expect(invitationListSchema).toMatchObject({
+      properties: {
+        items: {
+          items: {
+            properties: {
+              status: { enum: ['pending', 'accepted', 'expired', 'revoked'] },
+              revokedAt: { type: ['string', 'null'], format: 'date-time' },
+            },
+            required: expect.arrayContaining(['revokedAt']),
+          },
+        },
+      },
+    });
+    expect(document.paths?.['/api/workspaces/{key}/queue']?.get).toBeDefined();
+    expect(document.paths?.['/api/runners/{id}/batch-pause']?.put).toBeDefined();
+    expect(document.components?.schemas?.QueueView).toBeDefined();
+    expect(document.components?.schemas?.BatchPauseInput).toBeDefined();
+    expect(document.paths?.['/api/me/context']?.patch).toBeDefined();
+    expect(document.components?.schemas?.Workspace).toBeDefined();
+    expect(document.components?.schemas?.WorkspaceDetail).toBeDefined();
+    expect(document.components?.schemas?.WorkspaceList).toBeDefined();
+    expect(document.components?.schemas?.CreateWorkspaceInput).toBeDefined();
+    expect(document.components?.schemas?.UpdateWorkspaceInput).toBeDefined();
+    expect(document.components?.schemas?.SetActiveWorkspaceInput).toBeDefined();
     expect(document.paths?.['/api/intents/{id}']?.patch).toBeDefined();
     expect(document.components?.schemas?.IntentPriority).toBeDefined();
     expect(document.components?.schemas?.UpdateIntentInput).toBeDefined();

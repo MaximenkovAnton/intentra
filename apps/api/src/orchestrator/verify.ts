@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
   VerifyReportSchema,
   type DropIntentInput,
@@ -17,8 +17,12 @@ import {
   type JobRow,
 } from '../db/schema.js';
 import { HttpError } from '../errors.js';
-import { resolveDecision } from '../intents/decisions.js';
-import { resetAcceptance } from '../intents/acceptance.js';
+import { decisionScope, resolveDecision } from '../intents/decisions.js';
+import {
+  latestTaskVerifyReports,
+  projectChecksOf,
+  resetAcceptance,
+} from '../intents/acceptance.js';
 import { readPlan, transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
@@ -65,39 +69,6 @@ export async function openBlockingFindings(db: Database, intentId: string): Prom
   return rows.map((row) => row.id);
 }
 
-export interface TaskVerifyEntry {
-  readonly job: JobRow;
-  readonly report: VerifyReport | null;
-}
-
-// The verify stage runs inside each task pipeline, so every task carries its own report on the
-// verify job of that task; the latest job per task is the one that decided its merge.
-export async function latestTaskVerifyReports(
-  db: Database,
-  intentId: string,
-): Promise<Map<string, TaskVerifyEntry>> {
-  const rows = await db
-    .select({ job: jobs })
-    .from(jobs)
-    .where(
-      and(
-        eq(jobs.intentId, intentId),
-        sql`${jobs.payload}->>'kind' = 'verify'`,
-        sql`${jobs.payload}->>'taskId' IS NOT NULL`,
-      ),
-    )
-    .orderBy(desc(jobs.createdAt), desc(jobs.id));
-  const byTask = new Map<string, TaskVerifyEntry>();
-  for (const row of rows) {
-    const taskId = typeof row.job.payload.taskId === 'string' ? row.job.payload.taskId : null;
-    if (taskId === null || byTask.has(taskId)) continue;
-    const candidate = row.job.result === null ? undefined : (row.job.result.report ?? row.job.result);
-    const parsed = VerifyReportSchema.safeParse(candidate);
-    byTask.set(taskId, { job: row.job, report: parsed.success ? parsed.data : null });
-  }
-  return byTask;
-}
-
 const verifyReportProblems = (report: VerifyReport): string[] => [
   ...report.gates.filter((gate) => gate.status === 'fail').map((gate) => `gate ${gate.criterion} failed`),
   ...report.claims
@@ -126,6 +97,17 @@ export async function assertAcceptable(
   );
   const taskVerifies = await latestTaskVerifyReports(db, intent.id);
   if (required.length > 0 && taskVerifies.size > 0) {
+    const checks = await projectChecksOf(db, intent.id);
+    const blocked = checks.filter((check) => check.state !== 'passed');
+    if (blocked.length > 0) {
+      throw new HttpError('CONFLICT', 'Accept is blocked by a project check', {
+        projects: blocked.map((check) => ({
+          projectKey: check.projectKey,
+          state: check.state,
+          reason: check.reason,
+        })),
+      });
+    }
     const failures: { readonly taskId: string; readonly problems: readonly string[] }[] = [];
     for (const task of required) {
       const entry = taskVerifies.get(task.id);
@@ -209,14 +191,14 @@ export async function acceptIntent(
     .from(decisions)
     .where(
       and(
-        eq(decisions.projectId, intent.projectId),
+        decisionScope({ workspaceId: intent.workspaceId, projectId: intent.projectId }),
         eq(decisions.intentId, intent.id),
         eq(decisions.status, 'accepted'),
       ),
     )
     .orderBy(desc(decisions.createdAt));
   await deps.memory.recordEpisode({
-    projectId: intent.projectId,
+    projectId: intent.projectId ?? '',
     intentId: intent.id,
     title: intent.title,
     statement: intent.statement,
@@ -302,6 +284,7 @@ export async function dropIntent(
     await resolveDecision(
       { db: tx, now: deps.now },
       {
+        workspaceId: current.workspaceId,
         projectId: current.projectId,
         intentId: current.id,
         question: `Why was intent "${current.title}" dropped?`,

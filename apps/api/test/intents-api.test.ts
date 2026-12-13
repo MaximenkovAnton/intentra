@@ -3,6 +3,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import type { Plan } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -21,7 +22,6 @@ import {
   intentMessages,
   intents,
   jobs,
-  projectMembers,
   stages,
 } from '../src/db/schema.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
@@ -98,10 +98,8 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const project = await seedProject(harness.db, owner.user.id, 'acme');
     const editor = await session();
     const viewer = await session();
-    await harness.db.insert(projectMembers).values([
-      { projectId: project.id, userId: editor.user.id, role: 'editor' },
-      { projectId: project.id, userId: viewer.user.id, role: 'viewer' },
-    ]);
+    await addWorkspaceMember(harness.db, project.workspaceId, editor.user.id, 'editor');
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.user.id, 'viewer');
     return { owner, editor, viewer, project };
   };
 
@@ -469,11 +467,9 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const writer = await seedUser(harness.db, { name: 'Grace Hopper' });
     const idle = await seedUser(harness.db, { name: 'Zoe Idle' });
     const project = await seedProject(harness.db, owner.id, 'acme');
-    await harness.db.insert(projectMembers).values([
-      { projectId: project.id, userId: answerer.id, role: 'editor' },
-      { projectId: project.id, userId: writer.id, role: 'editor' },
-      { projectId: project.id, userId: idle.id, role: 'viewer' },
-    ]);
+    await addWorkspaceMember(harness.db, project.workspaceId, answerer.id, 'editor');
+    await addWorkspaceMember(harness.db, project.workspaceId, writer.id, 'editor');
+    await addWorkspaceMember(harness.db, project.workspaceId, idle.id, 'viewer');
     const headersOf = async (user: UserRow): Promise<Session['headers']> =>
       authCookie(await seedSession(harness.db, user.id));
     const ownerHeaders = await headersOf(owner);

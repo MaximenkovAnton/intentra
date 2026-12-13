@@ -41,7 +41,10 @@ describe('intent card contracts', () => {
   it('carries a nullable workflow id on the intent', () => {
     const intent = {
       id: '6f1b3a52-9b52-4a9d-8f2e-1a2b3c4d5e6f',
+      workspaceId: '9f1b3a52-9b52-4a9d-8f2e-1a2b3c4d5e6f',
+      workspaceKey: 'demo-ws',
       projectId: '7f1b3a52-9b52-4a9d-8f2e-1a2b3c4d5e6f',
+      projects: [],
       title: 'Fix it',
       statement: 'The endpoint returns 500',
       status: 'draft',

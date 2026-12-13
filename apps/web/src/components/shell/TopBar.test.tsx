@@ -37,7 +37,7 @@ describe("TopBar", () => {
     expect(header?.querySelector(".p-brand-lockup")).toBeNull()
     const mark = scope.getByRole("link", { name: "Intentra" })
     expect(mark).toHaveClass("p-topbar__mark")
-    expect(mark).toHaveAttribute("href", "/overview")
+    expect(mark).toHaveAttribute("href", "/work")
     expect(
       scope.getByRole("button", { name: "Поиск по Intentra и её возможностям…" }),
     ).toBeInTheDocument()

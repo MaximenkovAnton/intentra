@@ -44,6 +44,10 @@
   padding: var(--space-3);
 }
 
+.p-notification-popover > .p-dialog__close {
+  margin-block-end: var(--space-2);
+}
+
 .p-notification-popover__body {
   display: flex;
   flex-direction: column;
@@ -145,14 +149,6 @@
 
 .p-notification-row__kind {
   text-transform: uppercase;
-}
-
-.p-notification-toasts {
-  display: contents;
-}
-
-.p-notification-toasts .p-toast {
-  border-color: var(--color-accent-strong);
 }
 
 @media (max-width: 767px) {

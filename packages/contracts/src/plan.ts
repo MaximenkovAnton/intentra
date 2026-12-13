@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IdSchema } from './common.js';
 import { WorkflowIdSchema } from './workflow.js';
 
 export const PlanTaskSchema = z.object({
@@ -14,6 +15,7 @@ export const PlanTaskSchema = z.object({
   reviewers: z.array(z.string().min(1)).max(5).optional(),
   stack: z.string().min(1).max(32).optional(),
   workflow: WorkflowIdSchema.optional(),
+  projectId: IdSchema.optional(),
 });
 export type PlanTask = z.infer<typeof PlanTaskSchema>;
 

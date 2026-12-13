@@ -1,4 +1,4 @@
-export const DEFAULT_RETURN_TO = "/overview"
+export const DEFAULT_RETURN_TO = "/work"
 
 export const RETURN_TO_MAX_LENGTH = 500
 

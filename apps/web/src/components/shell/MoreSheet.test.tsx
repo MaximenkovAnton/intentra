@@ -20,8 +20,8 @@ describe("MoreSheet", () => {
     const slots = bottom.querySelectorAll(".p-bottom-nav__link")
     expect(slots).toHaveLength(5)
     expect(within(bottom).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "Обзор",
-      "Интенты",
+      "Работа",
+      "Проекты",
       "Runner’ы",
       "Память",
     ])
@@ -30,7 +30,7 @@ describe("MoreSheet", () => {
 
     const rail = document.querySelector(".p-shell__rail") as HTMLElement
     const railLinks = Array.from(rail.querySelectorAll<HTMLAnchorElement>(".p-rail-nav__link"))
-    expect(railLinks).toHaveLength(6)
+    expect(railLinks).toHaveLength(5)
     for (const link of railLinks) {
       const label = link.getAttribute("aria-label")
       const describedBy = link.getAttribute("aria-describedby")
@@ -42,7 +42,7 @@ describe("MoreSheet", () => {
     await user.click(moreButton)
     const sheet = await screen.findByRole("dialog", { name: "Ещё" })
     const scope = within(sheet)
-    expect(scope.getByRole("link", { name: "Проекты" })).toHaveAttribute("href", "/projects")
+    expect(scope.queryByRole("link", { name: "Проекты" })).toBeNull()
     expect(scope.getByRole("link", { name: "Настройки" })).toHaveAttribute("href", "/settings")
     expect(scope.getByRole("button", { name: "Поиск" })).toBeInTheDocument()
     expect(scope.getByText("Язык")).toBeInTheDocument()
@@ -68,7 +68,7 @@ describe("MoreSheet", () => {
     const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
     expect(bottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
     const rail = document.querySelector(".p-shell__rail") as HTMLElement
-    expect(rail.querySelectorAll(".p-rail-nav__link")).toHaveLength(7)
+    expect(rail.querySelectorAll(".p-rail-nav__link")).toHaveLength(6)
 
     await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
     const sheet = await screen.findByRole("dialog", { name: "Ещё" })
@@ -85,7 +85,7 @@ describe("MoreSheet", () => {
     const regularBottom = document.querySelector(".p-shell__bottom") as HTMLElement
     expect(regularBottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
     const regularRail = document.querySelector(".p-shell__rail") as HTMLElement
-    expect(regularRail.querySelectorAll(".p-rail-nav__link")).toHaveLength(6)
+    expect(regularRail.querySelectorAll(".p-rail-nav__link")).toHaveLength(5)
     await regular.click(within(regularBottom).getByRole("button", { name: "Ещё" }))
     const regularSheet = await screen.findByRole("dialog", { name: "Ещё" })
     expect(within(regularSheet).queryByRole("link", { name: "Команда агентов" })).toBeNull()

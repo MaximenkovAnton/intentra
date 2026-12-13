@@ -3,7 +3,17 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { IdSchema, type ProjectRole } from '@intentra/contracts';
 import type { AppConfig } from '../config.js';
 import type { Database } from '../db/client.js';
-import { intents, projectMembers, projects, type IntentRow, type ProjectRow, type RunnerRow } from '../db/schema.js';
+import {
+  intents,
+  projectMembers,
+  projects,
+  workspaceMembers,
+  workspaces,
+  type IntentRow,
+  type ProjectRow,
+  type RunnerRow,
+  type WorkspaceRow,
+} from '../db/schema.js';
 import { HttpError } from '../errors.js';
 import {
   findSession,
@@ -31,7 +41,9 @@ export interface Guards {
     minimum: ProjectRole,
     options?: IntentAccessOptions,
   ) => (request: FastifyRequest) => Promise<void>;
+  readonly workspaceAccess: (minimum: ProjectRole) => (request: FastifyRequest) => Promise<void>;
   readonly allowedProjectIds: (user: AuthUser) => Promise<readonly string[]>;
+  readonly allowedWorkspaceIds: (user: AuthUser) => Promise<readonly string[]>;
 }
 
 export function currentUser(request: FastifyRequest): AuthUser {
@@ -47,6 +59,16 @@ export function currentProject(request: FastifyRequest): ProjectRow {
 export function currentIntent(request: FastifyRequest): IntentRow {
   if (!request.intent) throw new HttpError('NOT_FOUND', 'Intent not found');
   return request.intent;
+}
+
+export function currentWorkspace(request: FastifyRequest): WorkspaceRow {
+  if (!request.workspace) throw new HttpError('NOT_FOUND', 'Workspace not found');
+  return request.workspace;
+}
+
+export function currentWorkspaceRole(request: FastifyRequest): ProjectRole {
+  if (!request.workspaceRole) throw new HttpError('FORBIDDEN', 'Forbidden');
+  return request.workspaceRole;
 }
 
 export function isAtLeast(role: ProjectAccess, minimum: ProjectRole): boolean {
@@ -100,7 +122,11 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
       const authenticated = await findSession(db, bearer, now());
       if (!authenticated) throw new HttpError('AUTH_REQUIRED', 'Session expired');
       await touchSession(db, authenticated.session, now());
-      request.user = toAuthUser(authenticated.user, authenticated.activeProjectKey);
+      request.user = toAuthUser(
+        authenticated.user,
+        authenticated.activeProjectKey,
+        authenticated.activeWorkspaceKey,
+      );
       request.authToken = bearer;
       request.authKind = 'bearer';
       return;
@@ -113,7 +139,11 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
     if (touched.expiresAt.getTime() !== authenticated.session.expiresAt.getTime()) {
       reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions(config, touched.expiresAt));
     }
-    request.user = toAuthUser(authenticated.user, authenticated.activeProjectKey);
+    request.user = toAuthUser(
+      authenticated.user,
+      authenticated.activeProjectKey,
+      authenticated.activeWorkspaceKey,
+    );
     request.authToken = token;
     request.authKind = 'cookie';
   };
@@ -149,22 +179,30 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
       const [row] = await db
         .select({ intent: intents, project: projects })
         .from(intents)
-        .innerJoin(projects, eq(intents.projectId, projects.id))
+        .leftJoin(projects, eq(intents.projectId, projects.id))
         .where(eq(intents.id, parsed.data))
         .limit(1);
       if (!row) {
         if (hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
         throw new HttpError('FORBIDDEN', 'Forbidden');
       }
-      if (row.project.archivedAt) {
+      if (row.project?.archivedAt) {
+        if (hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
+        throw new HttpError('FORBIDDEN', 'Forbidden');
+      }
+      const workspaceId = row.intent.workspaceId ?? row.project?.workspaceId ?? null;
+      if (workspaceId === null) {
         if (hidden) throw new HttpError('NOT_FOUND', 'Intent not found');
         throw new HttpError('FORBIDDEN', 'Forbidden');
       }
       const [membership] = await db
         .select()
-        .from(projectMembers)
+        .from(workspaceMembers)
         .where(
-          and(eq(projectMembers.projectId, row.project.id), eq(projectMembers.userId, request.user.id)),
+          and(
+            eq(workspaceMembers.workspaceId, workspaceId),
+            eq(workspaceMembers.userId, request.user.id),
+          ),
         )
         .limit(1);
       if (!membership) {
@@ -173,7 +211,7 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
       }
       if (!isAtLeast(membership.role, minimum)) throw new HttpError('FORBIDDEN', 'Forbidden');
       request.intent = row.intent;
-      request.project = row.project;
+      if (row.project !== null) request.project = row.project;
     };
 
   const projectAccessIfPresent =
@@ -181,6 +219,29 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
     async (request: FastifyRequest): Promise<void> => {
       if ((readPathKey(request) ?? readQueryProject(request)) === null) return;
       await projectAccess(minimum)(request);
+    };
+
+  const workspaceAccess =
+    (minimum: ProjectRole) =>
+    async (request: FastifyRequest): Promise<void> => {
+      if (!request.user) throw new HttpError('AUTH_REQUIRED', 'Authentication required');
+      const key = readPathKey(request);
+      if (key === null) throw new HttpError('FORBIDDEN', 'Forbidden');
+      const [workspace] = await db.select().from(workspaces).where(eq(workspaces.key, key)).limit(1);
+      if (!workspace) throw new HttpError('FORBIDDEN', 'Forbidden');
+      const [membership] = await db
+        .select()
+        .from(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, workspace.id),
+            eq(workspaceMembers.userId, request.user.id),
+          ),
+        )
+        .limit(1);
+      if (!membership || !isAtLeast(membership.role, minimum)) throw new HttpError('FORBIDDEN', 'Forbidden');
+      request.workspace = workspace;
+      request.workspaceRole = membership.role;
     };
 
   const allowedProjectIds = async (user: AuthUser): Promise<readonly string[]> => {
@@ -192,5 +253,22 @@ export function createGuards(db: Database, config: AppConfig, now: () => Date): 
     return rows.map((row) => row.id);
   };
 
-  return { requireUser, requireAdmin, projectAccess, projectAccessIfPresent, intentAccess, allowedProjectIds };
+  const allowedWorkspaceIds = async (user: AuthUser): Promise<readonly string[]> => {
+    const rows = await db
+      .select({ id: workspaceMembers.workspaceId })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.userId, user.id));
+    return rows.map((row) => row.id);
+  };
+
+  return {
+    requireUser,
+    requireAdmin,
+    projectAccess,
+    projectAccessIfPresent,
+    intentAccess,
+    workspaceAccess,
+    allowedProjectIds,
+    allowedWorkspaceIds,
+  };
 }

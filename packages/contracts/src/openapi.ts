@@ -18,7 +18,26 @@ import {
   ProjectSchema,
   UpdateProjectInputSchema,
 } from './project.js';
-import { AddMemberInputSchema, MemberListSchema, MemberSchema } from './member.js';
+import {
+  AddMemberInputSchema,
+  MemberListSchema,
+  MemberSchema,
+  UpdateMemberInputSchema,
+} from './member.js';
+import {
+  AcceptInvitationInputSchema,
+  CreateInvitationInputSchema,
+  CreateInvitationResultSchema,
+  CreateWorkspaceInputSchema,
+  InvitationListSchema,
+  SetActiveWorkspaceInputSchema,
+  UpdateWorkspaceInputSchema,
+  WorkspaceDetailSchema,
+  WorkspaceKeySchema,
+  WorkspaceListSchema,
+  WorkspaceRefSchema,
+  WorkspaceSchema,
+} from './workspace.js';
 import {
   CreateRegistrationTokenInputSchema,
   RegisterRunnerInputSchema,
@@ -30,12 +49,22 @@ import {
   RunnerSchema,
 } from './runner.js';
 import { CursorSchema, CatalogSlugSchema, IdSchema, LimitSchema, ProjectKeySchema } from './common.js';
+import {
+  BatchPauseInputSchema,
+  QueueItemSchema,
+  QueueProjectSchema,
+  QueueRunnerSchema,
+  QueueViewSchema,
+} from './queue.js';
 import { SseEventSchema, SseQuerySchema } from './events.js';
 import {
+  ActiveNotificationItemSchema,
+  ActiveNotificationListSchema,
   NotificationItemSchema,
   NotificationListSchema,
   NotificationReadAckSchema,
   NotificationReadAllSchema,
+  NotificationUnreadCountQuerySchema,
   NotificationUnreadCountSchema,
   NotificationsQuerySchema,
 } from './notifications.js';
@@ -53,10 +82,13 @@ import {
   UnsubscribeResultSchema,
 } from './channels.js';
 import {
+  AnswerBatchInputSchema,
   AnswerIntentInputSchema,
+  BatchAnswerChoiceSchema,
   CreateIntentInputSchema,
   DropIntentInputSchema,
   IntentAnswerResultSchema,
+  IntentBatchAnswerResultSchema,
   IntentCardSchema,
   IntentDetailSchema,
   IntentListSchema,
@@ -72,6 +104,11 @@ import {
 import { SpecBundleSchema, SpecVersionListSchema, SpecVersionSchema } from './spec.js';
 import { FindingListSchema, FindingSchema } from './finding.js';
 import { PlanSchema, PlanTaskSchema } from './plan.js';
+import {
+  ReplaceRunnerGroupsInputSchema,
+  RunnerGroupListSchema,
+  RunnerGroupParamsSchema,
+} from './runner-group.js';
 import {
   WorkflowListSchema,
   WorkflowSchema,
@@ -124,6 +161,14 @@ import {
   WeekPointSchema,
 } from './read-models.js';
 import {
+  WorkAttentionSchema,
+  WorkHealthSchema,
+  WorkQuerySchema,
+  WorkSegmentsSchema,
+  WorkViewSchema,
+  WorkWorkspaceSchema,
+} from './work.js';
+import {
   ChannelSchema,
   ReleasePublishInputSchema,
   ReleaseSchema,
@@ -138,8 +183,10 @@ import {
 } from './release.js';
 
 const ProjectParams = z.object({ key: ProjectKeySchema });
+const WorkspaceParams = z.object({ key: WorkspaceKeySchema });
 const RunnerParams = z.object({ id: IdSchema });
-const MemberParams = z.object({ key: ProjectKeySchema, userId: IdSchema });
+const WorkspaceMemberParams = z.object({ key: WorkspaceKeySchema, userId: IdSchema });
+const WorkspaceInvitationParams = z.object({ key: WorkspaceKeySchema, id: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
 const NotificationParams = z.object({ id: IdSchema });
 const AgentParams = z.object({ id: IdSchema });
@@ -186,6 +233,13 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('Member', MemberSchema);
   registry.register('MemberList', MemberListSchema);
   registry.register('AddMemberInput', AddMemberInputSchema);
+  registry.register('WorkspaceRef', WorkspaceRefSchema);
+  registry.register('Workspace', WorkspaceSchema);
+  registry.register('WorkspaceDetail', WorkspaceDetailSchema);
+  registry.register('WorkspaceList', WorkspaceListSchema);
+  registry.register('CreateWorkspaceInput', CreateWorkspaceInputSchema);
+  registry.register('UpdateWorkspaceInput', UpdateWorkspaceInputSchema);
+  registry.register('SetActiveWorkspaceInput', SetActiveWorkspaceInputSchema);
   registry.register('Runner', RunnerListSchema.shape.items.element);
   registry.register('RunnerList', RunnerListSchema);
   registry.register('RegisterRunnerInput', RegisterRunnerInputSchema);
@@ -196,6 +250,8 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('SseEvent', SseEventSchema);
   registry.register('NotificationItem', NotificationItemSchema);
   registry.register('NotificationList', NotificationListSchema);
+  registry.register('ActiveNotificationItem', ActiveNotificationItemSchema);
+  registry.register('ActiveNotificationList', ActiveNotificationListSchema);
   registry.register('NotificationUnreadCount', NotificationUnreadCountSchema);
   registry.register('NotificationReadAck', NotificationReadAckSchema);
   registry.register('NotificationReadAll', NotificationReadAllSchema);
@@ -228,6 +284,9 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('IntentPriority', IntentPrioritySchema);
   registry.register('PostIntentMessageInput', PostIntentMessageInputSchema);
   registry.register('AnswerIntentInput', AnswerIntentInputSchema);
+  registry.register('AnswerBatchInput', AnswerBatchInputSchema);
+  registry.register('BatchAnswerChoice', BatchAnswerChoiceSchema);
+  registry.register('IntentBatchAnswerResult', IntentBatchAnswerResultSchema);
   registry.register('ReworkIntentInput', ReworkIntentInputSchema);
   registry.register('DropIntentInput', DropIntentInputSchema);
   registry.register('SpecBundle', SpecBundleSchema);
@@ -266,6 +325,11 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('RunnerSummary', RunnerSummarySchema);
   registry.register('RunnerSummaryList', RunnerSummaryListSchema);
   registry.register('RunnerDetail', RunnerDetailSchema);
+  registry.register('QueueItem', QueueItemSchema);
+  registry.register('QueueProject', QueueProjectSchema);
+  registry.register('QueueRunner', QueueRunnerSchema);
+  registry.register('QueueView', QueueViewSchema);
+  registry.register('BatchPauseInput', BatchPauseInputSchema);
   registry.register('TodayEscalation', TodayEscalationSchema);
   registry.register('WeekPoint', WeekPointSchema);
   registry.register('Today', TodaySchema);
@@ -274,6 +338,12 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('SearchHit', SearchHitSchema);
   registry.register('SearchResponse', SearchResponseSchema);
   registry.register('SearchQuery', SearchQuerySchema);
+  registry.register('WorkWorkspace', WorkWorkspaceSchema);
+  registry.register('WorkAttention', WorkAttentionSchema);
+  registry.register('WorkSegments', WorkSegmentsSchema);
+  registry.register('WorkHealth', WorkHealthSchema);
+  registry.register('WorkView', WorkViewSchema);
+  registry.register('WorkQuery', WorkQuerySchema);
   registry.register('UpdateAsset', UpdateAssetSchema);
   registry.register('UpdateManifest', UpdateManifestSchema);
   registry.register('ReleasePublishInput', ReleasePublishInputSchema);
@@ -394,11 +464,265 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     method: 'get',
     path: '/api/me/context',
     tags: ['read-models'],
-    summary: 'Current user with the accessible projects, roles and per-project counts',
+    summary: 'Current user with the workspace memberships, the active workspace and the accessible projects',
     security: sessionAuth,
     responses: {
-      200: { description: 'User and project context', content: { 'application/json': { schema: MeContextSchema } } },
+      200: { description: 'User, workspace and project context', content: { 'application/json': { schema: MeContextSchema } } },
       401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/me/context',
+    tags: ['read-models'],
+    summary: 'Persist the selected active workspace and return the recomputed context',
+    security: sessionAuth,
+    request: { body: { content: { 'application/json': { schema: SetActiveWorkspaceInputSchema } } } },
+    responses: {
+      200: { description: 'User, workspace and project context', content: { 'application/json': { schema: MeContextSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('The workspace is not a membership of the caller'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces',
+    tags: ['workspaces'],
+    summary: 'Workspaces the caller is a member of, ordered by key',
+    security: sessionAuth,
+    responses: {
+      200: { description: 'Workspace memberships', content: { 'application/json': { schema: WorkspaceListSchema } } },
+      401: errorResponse('Authentication required'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces',
+    tags: ['workspaces'],
+    summary: 'Create a workspace; the instance admin only',
+    security: sessionAuth,
+    request: { body: { content: { 'application/json': { schema: CreateWorkspaceInputSchema } } } },
+    responses: {
+      201: {
+        description: 'Created workspace with the caller as owner',
+        content: { 'application/json': { schema: WorkspaceDetailSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      409: errorResponse('Workspace key already exists'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}',
+    tags: ['workspaces'],
+    summary: 'Workspace summary with the caller role and counts',
+    security: sessionAuth,
+    request: { params: WorkspaceParams },
+    responses: {
+      200: { description: 'Workspace summary', content: { 'application/json': { schema: WorkspaceDetailSchema } } },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/queue',
+    tags: ['workspaces'],
+    security: sessionAuth,
+    summary: 'Workspace queue: per project the queued items with position, reason, lane and wait, and the bound runners',
+    request: { params: WorkspaceParams },
+    responses: {
+      200: { description: 'Workspace queue read model', content: { 'application/json': { schema: QueueViewSchema } } },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/notifications/active',
+    tags: ['notifications'],
+    security: sessionAuth,
+    summary:
+      'Active notifications grouped by intent or runner: one row per decision, the open-question count and the underlying ids',
+    request: { params: WorkspaceParams },
+    responses: {
+      200: {
+        description: 'Active notifications grouped',
+        content: { 'application/json': { schema: ActiveNotificationListSchema } },
+      },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/work',
+    tags: ['workspaces'],
+    security: sessionAuth,
+    summary: 'Workspace Work home: attention, segment counts, one intent page, the queue and system health',
+    request: { params: WorkspaceParams, query: WorkQuerySchema },
+    responses: {
+      200: { description: 'Workspace Work read model', content: { 'application/json': { schema: WorkViewSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/workspaces/{key}',
+    tags: ['workspaces'],
+    summary: 'Rename a workspace; the owner only',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceParams,
+      body: { content: { 'application/json': { schema: UpdateWorkspaceInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Updated workspace summary', content: { 'application/json': { schema: WorkspaceDetailSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/members',
+    tags: ['workspaces'],
+    summary: 'Workspace members',
+    security: sessionAuth,
+    request: { params: WorkspaceParams, query: CursorQuery },
+    responses: {
+      200: { description: 'Workspace members', content: { 'application/json': { schema: MemberListSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces/{key}/members',
+    tags: ['workspaces'],
+    summary: 'Invite a workspace member or raise an existing role; the owner only',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceParams,
+      body: { content: { 'application/json': { schema: AddMemberInputSchema } } },
+    },
+    responses: {
+      201: { description: 'Member added or raised', content: { 'application/json': { schema: MemberSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('User not found'),
+      409: errorResponse('Member already has the same or a higher role'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces/{key}/intents',
+    tags: ['intents'],
+    summary: 'Create a workspace intent with an optional ordered project scope; editors and owners',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceParams,
+      body: { content: { 'application/json': { schema: CreateIntentInputSchema } } },
+    },
+    responses: {
+      201: { description: 'Created intent', content: { 'application/json': { schema: IntentSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Workspace not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces/{key}/invitations',
+    tags: ['workspaces'],
+    summary: 'Create an email or link invitation with a one-time token; the owner only',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceParams,
+      body: { content: { 'application/json': { schema: CreateInvitationInputSchema } } },
+    },
+    responses: {
+      201: {
+        description: 'Created invitation with its one-time token and link',
+        content: { 'application/json': { schema: CreateInvitationResultSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/invitations',
+    tags: ['workspaces'],
+    summary: 'List invitations without a token or link; the owner only',
+    security: sessionAuth,
+    request: { params: WorkspaceParams },
+    responses: {
+      200: { description: 'Invitations', content: { 'application/json': { schema: InvitationListSchema } } },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/workspaces/{key}/invitations/{id}',
+    tags: ['workspaces'],
+    summary: 'Revoke a pending invitation; the owner only',
+    security: sessionAuth,
+    request: { params: WorkspaceInvitationParams },
+    responses: {
+      204: { description: 'Invitation revoked' },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Invitation not found'),
+      409: errorResponse('Invitation already accepted'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/invitations/accept',
+    tags: ['workspaces'],
+    summary: 'Accept an invitation token carried in the request body',
+    security: sessionAuth,
+    request: { body: { content: { 'application/json': { schema: AcceptInvitationInputSchema } } } },
+    responses: {
+      200: { description: 'Joined workspace', content: { 'application/json': { schema: WorkspaceRefSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('The invitation is bound to another email'),
+      404: errorResponse('Invitation not found, expired, revoked or already accepted'),
+      409: errorResponse('Already a workspace member'),
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/workspaces/{key}/members/{userId}',
+    tags: ['workspaces'],
+    summary: 'Change a workspace member role with the last-owner guard; the owner only',
+    security: sessionAuth,
+    request: {
+      params: WorkspaceMemberParams,
+      body: { content: { 'application/json': { schema: UpdateMemberInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Updated member', content: { 'application/json': { schema: MemberSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Member not found'),
+      409: errorResponse('The last owner cannot be demoted'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/workspaces/{key}/members/{userId}',
+    tags: ['workspaces'],
+    summary: 'Remove a workspace member with the last-owner guard; the owner only',
+    security: sessionAuth,
+    request: { params: WorkspaceMemberParams },
+    responses: {
+      204: { description: 'Member removed' },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Member not found'),
+      409: errorResponse('The last owner cannot be removed'),
     },
   });
   registry.registerPath({
@@ -494,36 +818,6 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
   registry.registerPath({
-    method: 'post',
-    path: '/api/projects/{key}/members',
-    tags: ['members'],
-    security: sessionAuth,
-    request: {
-      params: ProjectParams,
-      body: { content: { 'application/json': { schema: AddMemberInputSchema } } },
-    },
-    responses: {
-      201: { description: 'Member added', content: { 'application/json': { schema: MemberSchema } } },
-      400: errorResponse('Validation failed'),
-      403: errorResponse('Forbidden'),
-      404: errorResponse('User not found'),
-      409: errorResponse('Member already exists'),
-    },
-  });
-  registry.registerPath({
-    method: 'delete',
-    path: '/api/projects/{key}/members/{userId}',
-    tags: ['members'],
-    security: sessionAuth,
-    request: { params: MemberParams },
-    responses: {
-      204: { description: 'Member removed' },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  });
-
-  registry.registerPath({
     method: 'get',
     path: '/api/runners',
     tags: ['runners'],
@@ -612,6 +906,23 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
     responses: {
       200: { description: 'Renamed runner', content: { 'application/json': { schema: RunnerSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'put',
+    path: '/api/runners/{id}/batch-pause',
+    tags: ['runners'],
+    security: sessionAuth,
+    summary: 'Pause or resume new batch offers on a runner; the owner only and idempotent',
+    request: {
+      params: RunnerParams,
+      body: { content: { 'application/json': { schema: BatchPauseInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Runner with batchPausedAt set or cleared', content: { 'application/json': { schema: RunnerSchema } } },
       400: errorResponse('Validation failed'),
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
@@ -852,6 +1163,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/intents/{id}/answer',
     tags: ['intents'],
     security: sessionAuth,
+    deprecated: true,
     summary: 'Answer an escalation; the answer becomes an accepted decision',
     request: {
       params: IntentParams,
@@ -864,6 +1176,77 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       404: errorResponse('Not found'),
       409: errorResponse('Escalation is already resolved'),
       410: errorResponse('Escalation expired and applied its default'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/answers',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Answer every open question of a batch; the answers become accepted decisions',
+    request: {
+      params: IntentParams,
+      body: { content: { 'application/json': { schema: AnswerBatchInputSchema } } },
+    },
+    responses: {
+      200: { description: 'Batch answered', content: { 'application/json': { schema: IntentBatchAnswerResultSchema } } },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('A question of the batch is already resolved'),
+      410: errorResponse('The batch expired and applied its defaults'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/intents/{id}/runner-groups',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Read the intent runner-group partition',
+    request: { params: IntentParams },
+    responses: {
+      200: {
+        description: 'Runner groups with their projects, pin and computed state',
+        content: { 'application/json': { schema: RunnerGroupListSchema } },
+      },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'put',
+    path: '/api/intents/{id}/runner-groups',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Replace the runner-group partition',
+    request: {
+      params: IntentParams,
+      body: { content: { 'application/json': { schema: ReplaceRunnerGroupsInputSchema } } },
+    },
+    responses: {
+      200: {
+        description: 'Stored partition',
+        content: { 'application/json': { schema: RunnerGroupListSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/intents/{id}/runner-groups/{groupId}/continue-on-auto',
+    tags: ['intents'],
+    security: sessionAuth,
+    summary: 'Clear the pin of one runner group and dispatch',
+    request: { params: RunnerGroupParamsSchema },
+    responses: {
+      200: {
+        description: 'Partition with the group on auto',
+        content: { 'application/json': { schema: RunnerGroupListSchema } },
+      },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
     },
   });
   registry.registerPath({
@@ -1134,12 +1517,13 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/notifications',
     tags: ['notifications'],
     security: sessionAuth,
-    summary: 'Notification inbox, newest first or unread first for the bell',
+    summary: 'Notification inbox, newest first or unread first for the bell, optionally scoped to one workspace',
     request: { query: NotificationsQuerySchema },
     responses: {
       200: { description: 'Notification page', content: { 'application/json': { schema: NotificationListSchema } } },
       400: errorResponse('Validation failed'),
       401: errorResponse('Authentication required'),
+      403: errorResponse('The workspace is not a membership of the caller'),
     },
   });
   registry.registerPath({
@@ -1147,13 +1531,15 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/notifications/unread-count',
     tags: ['notifications'],
     security: sessionAuth,
-    summary: 'Unread notification count of the current user',
+    summary: 'Unread notification count of the current user, optionally scoped to one workspace',
+    request: { query: NotificationUnreadCountQuerySchema },
     responses: {
       200: {
         description: 'Unread count',
         content: { 'application/json': { schema: NotificationUnreadCountSchema } },
       },
       401: errorResponse('Authentication required'),
+      403: errorResponse('The workspace is not a membership of the caller'),
     },
   });
   registry.registerPath({
@@ -1588,6 +1974,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       { name: 'auth' },
       { name: 'projects' },
       { name: 'members' },
+      { name: 'workspaces' },
       { name: 'intents' },
       { name: 'spec' },
       { name: 'runners' },

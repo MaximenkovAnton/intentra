@@ -49,6 +49,7 @@ const ALLOWED_PREFIXES: ReadonlyArray<ReadonlyArray<unknown>> = [
   ["me"],
   ["me", "context"],
   ["today"],
+  ["work"],
   ["intents", "search"],
   ["projects"],
   ["projects", "detail"],

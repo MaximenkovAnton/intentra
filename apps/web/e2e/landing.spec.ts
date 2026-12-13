@@ -14,7 +14,7 @@ const RU = {
   notice: "Регистрация пока закрыта",
   pocketId: "Войти через Pocket ID",
   back: "На главную",
-  home: "Обзор",
+  home: "Работа",
 } as const
 
 const EN = {
@@ -37,7 +37,7 @@ const SECTION_IDS = [
 
 const WIDTHS = [1440, 1200, 1024, 768, 390, 320] as const
 
-const LOGIN_HREF = "/api/auth/login?redirect=%2Foverview"
+const LOGIN_HREF = "/api/auth/login?redirect=%2Fwork"
 
 const setPreferences = async (page: Page, theme: "dark" | "light", locale: "ru" | "en") => {
   await page.addInitScript(
@@ -236,14 +236,16 @@ test("sends Get started to the closed registration", async ({ page }) => {
   expectNoConsoleErrors(consoleErrors)
 })
 
-test("redirects a signed-in visitor from / and /register to /overview", async ({ page }) => {
+test("redirects a signed-in visitor from / and /register to the Work home", async ({ page }) => {
   await installPulseApi(page, { signedIn: true })
   await page.goto("/")
-  await expect(page).toHaveURL(/\/overview/)
+  await expect(page).toHaveURL(/\/work(\?.*)?$/)
+  expect(new URL(page.url()).pathname).toBe("/work")
   await expect(page.getByRole("heading", { level: 1, name: RU.home })).toBeVisible()
 
   await page.goto("/register")
-  await expect(page).toHaveURL(/\/overview/)
+  await expect(page).toHaveURL(/\/work(\?.*)?$/)
+  expect(new URL(page.url()).pathname).toBe("/work")
 })
 
 test("reaches the content by keyboard with a visible focus ring", async ({ page }) => {

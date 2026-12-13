@@ -2,6 +2,9 @@ import { vi } from "vitest"
 
 export type RouteHandler = (request: Request) => Response | Promise<Response>
 
+export const requestJson = async <T>(request: Request): Promise<T> =>
+  (await request.json()) as T
+
 export const jsonResponse = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
     status,

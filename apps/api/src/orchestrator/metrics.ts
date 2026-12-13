@@ -8,6 +8,8 @@ import {
   type IntentMetrics,
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
+import { decisionScope } from '../intents/decisions.js';
+import { intentProjectKeys } from '../intents/scope.js';
 import {
   artifacts,
   decisions,
@@ -47,7 +49,7 @@ export async function buildEvidence(db: Database, intent: IntentRow, now: Date):
       db
         .select()
         .from(decisions)
-        .where(and(eq(decisions.projectId, intent.projectId), eq(decisions.intentId, intent.id))),
+        .where(and(decisionScope({ workspaceId: intent.workspaceId, projectId: intent.projectId }), eq(decisions.intentId, intent.id))),
       db.select().from(findings).where(eq(findings.intentId, intent.id)),
       db
         .select({ verdict: verdicts })
@@ -67,6 +69,7 @@ export async function buildEvidence(db: Database, intent: IntentRow, now: Date):
 
   const parsedResearch =
     researchRow[0] === undefined ? null : ResearchAcceptanceSchema.safeParse(researchRow[0].meta);
+  const scopeKeys = await intentProjectKeys(db, [intent.id]);
 
   const gates = jobRows.flatMap((job) => gatesOf(job.result));
   const findingsByClass = Object.fromEntries(
@@ -93,7 +96,9 @@ export async function buildEvidence(db: Database, intent: IntentRow, now: Date):
   };
 
   return {
-    decisions: decisionRows.map(toDecisionDto),
+    decisions: decisionRows.map((row) =>
+      toDecisionDto(row, row.intentId === null ? [] : (scopeKeys.get(row.intentId) ?? [])),
+    ),
     findings: findingRows.map(toFindingDto),
     verdicts: verdictRows.map((row) => toVerdictDto(row.verdict)),
     stages: stageRows.map(toStageDto),

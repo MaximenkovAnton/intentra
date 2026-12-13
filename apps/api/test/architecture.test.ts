@@ -11,6 +11,9 @@ const CONTRACTS = join(REPO_ROOT, 'packages/contracts/src');
 const WEB_CHANNELS = join(REPO_ROOT, 'apps/web/src/channels');
 const NOTIFICATION_SETTINGS_PAGE = join(REPO_ROOT, 'apps/web/src/pages/NotificationSettingsPage.tsx');
 const AGENT_PROMPT = join(REPO_ROOT, 'apps/api/src/agents/prompt.ts');
+const API_SRC = join(REPO_ROOT, 'apps/api/src');
+const QUEUE_RULES = join(REPO_ROOT, 'apps/api/src/orchestrator/queue-rules.ts');
+const ORCHESTRATOR_JOBS = join(REPO_ROOT, 'apps/api/src/orchestrator/jobs.ts');
 
 const readSources = async (root: string): Promise<readonly { path: string; text: string }[]> => {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
@@ -131,5 +134,93 @@ describe('module boundaries', () => {
     const source = await readFile(AGENT_PROMPT, 'utf8');
     expect(source.length).toBeGreaterThan(0);
     expect(source).not.toContain('../db/');
+  });
+
+  it('writes membership only through workspace_members', async () => {
+    const sources = await readSources(API_SRC);
+    expect(sources.length).toBeGreaterThan(20);
+
+    const write = (name: string): RegExp => new RegExp(`\\.(insert|update|delete)\\(\\s*${name}\\b`);
+    const normalized = sources.map((source) => ({ path: source.path, text: source.text.replace(/\s+/g, ' ') }));
+
+    const offenders = normalized.filter((source) => write('projectMembers').test(source.text));
+    expect(offenders.map((source) => source.path)).toEqual([]);
+
+    const workspaceWrites = normalized.filter((source) => write('workspaceMembers').test(source.text));
+    expect(workspaceWrites.map((source) => source.path).length).toBeGreaterThan(0);
+  });
+
+  it('writes runner bindings only through the binding service', async () => {
+    const sources = await readSources(API_SRC);
+    expect(sources.length).toBeGreaterThan(20);
+
+    const normalized = sources.map((source) => ({
+      path: source.path,
+      text: source.text.replace(/\s+/g, ' '),
+    }));
+    const offenders = normalized
+      .filter((source) => /\.(insert|update|delete)\(\s*projectRunners\b/.test(source.text))
+      .map((source) => source.path);
+
+    expect(offenders).toEqual(['apps/api/src/orchestrator/bindings.ts']);
+  });
+
+  it('writes intent runner groups only through the group service', async () => {
+    const sources = await readSources(API_SRC);
+    const write = /\.(insert|update|delete)\(\s*intentRunnerGroup(?:s|Projects)\b/;
+    const normalized = sources.map((source) => ({
+      path: source.path,
+      text: source.text.replace(/\s+/g, ' '),
+    }));
+    const offenders = normalized.filter((source) => write.test(source.text)).map((source) => source.path);
+
+    expect(offenders).toEqual(['apps/api/src/intents/runner-groups.ts']);
+  });
+
+  it('keeps the queue rules pure and the lane mapping in one module', async () => {
+    const rules = await readFile(QUEUE_RULES, 'utf8');
+    expect(rules.length).toBeGreaterThan(0);
+    expect(rules).not.toContain("from 'fastify'");
+    expect(rules).not.toContain('drizzle-orm');
+    expect(rules).not.toContain('db/');
+    expect(rules).not.toContain('routes/');
+
+    const jobsSource = await readFile(ORCHESTRATOR_JOBS, 'utf8');
+    expect(jobsSource).toContain('laneForKind');
+  });
+
+  it('writes escalations only through the intent service', async () => {
+    const sources = await readSources(API_SRC);
+    expect(sources.length).toBeGreaterThan(20);
+
+    const write = /\.(insert|update|delete)\(\s*escalations\b/;
+    const normalized = sources.map((source) => ({
+      path: source.path,
+      text: source.text.replace(/\s+/g, ' '),
+    }));
+    const offenders = normalized
+      .filter((source) => write.test(source.text) && source.path !== 'apps/api/src/intents/service.ts')
+      .map((source) => source.path);
+
+    expect(offenders).toEqual([]);
+    const serviceWrites = normalized.filter(
+      (source) => source.path === 'apps/api/src/intents/service.ts' && write.test(source.text),
+    );
+    expect(serviceWrites).toHaveLength(1);
+  });
+
+  it('defines the active notification grouping once in the notification read model', async () => {
+    const sources = await readSources(API_SRC);
+    expect(sources.length).toBeGreaterThan(20);
+    const definition = /export async function activeNotificationGroups\s*\(/;
+    const owners = sources.filter((source) => definition.test(source.text)).map((source) => source.path);
+    expect(owners).toEqual(['apps/api/src/read-models/notifications.ts']);
+
+    const routes = await readSources(join(API_SRC, 'routes'));
+    expect(routes.length).toBeGreaterThanOrEqual(10);
+    const routeDefinitions = routes
+      .filter((source) => /function activeNotificationGroups\s*\(/.test(source.text))
+      .map((source) => source.path);
+    expect(routeDefinitions).toEqual([]);
   });
 });

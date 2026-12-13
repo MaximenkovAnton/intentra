@@ -1,16 +1,22 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { Link } from "@tanstack/react-router"
 import type { NotificationFilters } from "../api/readModels"
-import { useNotifications, useUnreadCount } from "../api/readModels"
+import { useNotifications } from "../api/readModels"
 import type { NotificationItem } from "../api/types"
 import { NotificationRow } from "../components/shell/NotificationRow"
+import { useRouteWorkspace } from "../components/shell/useRouteWorkspace"
 import { useOnline } from "../components/LiveStatusBanner"
-import { Banner, Button, EmptyState, Skeleton, Tabs, Toast } from "../ui/primitives"
+import { Banner } from "../ui/primitives/Banner"
+import { Button } from "../ui/primitives/Button"
+import { EmptyState } from "../ui/primitives/EmptyState"
+import { Segmented } from "../ui/primitives/Segmented"
+import { Skeleton } from "../ui/primitives/Skeleton"
 
 const PAGE_LIMIT = 50
 const DAY_MS = 86_400_000
 
-type InboxTab = "all" | "unread"
+type JournalFilter = "history" | "resolved" | "read"
 
 type NotificationGroup = {
   key: string
@@ -46,11 +52,8 @@ const groupNotifications = (
     const key = String(startOfDay(date))
     const label = dayLabel(date, now, locale, labels)
     const last = groups[groups.length - 1]
-    if (last !== undefined && last.key === key) {
-      last.items.push(item)
-    } else {
-      groups.push({ key, label, items: [item] })
-    }
+    if (last !== undefined && last.key === key) last.items.push(item)
+    else groups.push({ key, label, items: [item] })
   }
   return groups
 }
@@ -59,20 +62,16 @@ export const NotificationsPage = () => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
   const online = useOnline()
-  const [tab, setTab] = useState<InboxTab>("all")
-  const [markReadFailed, setMarkReadFailed] = useState(false)
-  const filters: NotificationFilters = {
-    limit: PAGE_LIMIT,
-    ...(tab === "unread" ? { unread: true } : {}),
-  }
-  const notifications = useNotifications(filters)
-  const unread = useUnreadCount()
+  const route = useRouteWorkspace()
+  const workspaceKey = route.workspace?.key ?? null
+  const [filter, setFilter] = useState<JournalFilter>("history")
+  const filters: NotificationFilters = { limit: PAGE_LIMIT, status: filter }
+  const notifications = useNotifications(filters, workspaceKey)
 
   const data = notifications.data
   const items = data?.items ?? []
   const isColdError = notifications.isError && data === undefined
   const isDegraded = notifications.isError && data !== undefined
-  const unreadCount = unread.data?.count ?? data?.unreadCount ?? 0
   const groups = groupNotifications(items, locale, {
     today: t("notifications.groups.today"),
     yesterday: t("notifications.groups.yesterday"),
@@ -80,7 +79,6 @@ export const NotificationsPage = () => {
 
   const retry = () => {
     void notifications.refetch()
-    void unread.refetch()
   }
 
   const list = notifications.isPending ? (
@@ -88,10 +86,7 @@ export const NotificationsPage = () => {
       <Skeleton lines={4} />
     </section>
   ) : items.length === 0 ? (
-    <EmptyState
-      title={t("notifications.empty")}
-      description={t("notifications.emptyHint")}
-    />
+    <EmptyState title={t("notifications.journal.empty")} description={t("notifications.journal.emptyHint")} />
   ) : (
     <div className="p-screen__rows">
       {groups.map((group) => (
@@ -102,7 +97,7 @@ export const NotificationsPage = () => {
               <NotificationRow
                 key={item.id}
                 notification={item}
-                onMarkReadError={() => setMarkReadFailed(true)}
+                workspaceLabel={route.workspace?.name}
               />
             ))}
           </div>
@@ -116,7 +111,16 @@ export const NotificationsPage = () => {
       <header className="p-screen__header">
         <div className="p-screen__heading">
           <h1 id="notifications-title">{t("notifications.title")}</h1>
-          <p className="p-screen__meta">{t("notifications.unreadCount", { count: unreadCount })}</p>
+          <p className="p-screen__meta">{t("notifications.journal.subtitle")}</p>
+        </div>
+        <div className="p-screen__toolbar">
+          <Link
+            className="p-button p-button--secondary p-button--sm"
+            to="/work"
+            search={{ workspace: workspaceKey ?? undefined }}
+          >
+            {t("notifications.journal.toWork")}
+          </Link>
         </div>
       </header>
       {online ? null : <Banner severity="danger">{t("notifications.offline")}</Banner>}
@@ -144,27 +148,19 @@ export const NotificationsPage = () => {
           {t("notifications.error")}
         </Banner>
       ) : null}
-      <Tabs
-        label={t("notifications.title")}
-        value={tab}
+      <Segmented
+        label={t("notifications.journal.filtersLabel")}
+        value={filter}
         onChange={(value) => {
-          setTab(value === "unread" ? "unread" : "all")
+          setFilter(value === "resolved" ? "resolved" : value === "read" ? "read" : "history")
         }}
-        items={[
-          { value: "all", label: t("notifications.tabs.all"), content: list },
-          { value: "unread", label: t("notifications.tabs.unread"), content: list },
+        options={[
+          { value: "history", label: t("notifications.journal.filters.all") },
+          { value: "resolved", label: t("notifications.journal.filters.resolved") },
+          { value: "read", label: t("notifications.journal.filters.read") },
         ]}
       />
-      {markReadFailed ? (
-        <Toast
-          severity="danger"
-          message={t("notifications.markReadError")}
-          dismissLabel={t("common.close")}
-          onDismiss={() => {
-            setMarkReadFailed(false)
-          }}
-        />
-      ) : null}
+      {list}
     </section>
   )
 }

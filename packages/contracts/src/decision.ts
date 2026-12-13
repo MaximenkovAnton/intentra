@@ -1,12 +1,14 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './common.js';
+import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 
 export const DecisionStatusSchema = z.enum(['accepted', 'provisional', 'superseded']);
 export type DecisionStatus = z.infer<typeof DecisionStatusSchema>;
 
 export const DecisionSchema = z.object({
   id: IdSchema,
-  projectId: IdSchema,
+  workspaceId: IdSchema.nullable(),
+  projectId: IdSchema.nullable(),
+  projectKeys: z.array(ProjectKeySchema),
   intentId: IdSchema.nullable(),
   question: z.string(),
   answer: z.string(),
