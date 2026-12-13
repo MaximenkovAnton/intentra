@@ -30,6 +30,43 @@ fn unauthorized() -> String {
     json!({"code": "UNAUTHORIZED", "message": "session expired"}).to_string()
 }
 
+fn context_body(active_workspace: Option<&str>, active_project: Option<&str>) -> String {
+    let workspace_ref = json!({
+        "key": "demo-ws",
+        "name": "Demo",
+        "role": "owner",
+        "projectCount": 1,
+    });
+    let user = json!({
+        "id": "u1",
+        "email": EMAIL,
+        "name": "Ada",
+        "avatarUrl": null,
+        "locale": "en",
+        "isAdmin": false,
+        "theme": "dark",
+        "timezone": null,
+        "activeProject": active_project,
+        "activeWorkspace": active_workspace,
+    });
+    let active_workspace = match active_workspace {
+        Some(_) => workspace_ref.clone(),
+        None => Value::Null,
+    };
+    let active_project = match active_project {
+        Some(key) => json!({"id": "p1", "key": key, "name": "Demo", "role": "owner"}),
+        None => Value::Null,
+    };
+    json!({
+        "user": user,
+        "workspaces": [workspace_ref],
+        "activeWorkspace": active_workspace,
+        "activeProject": active_project,
+        "projects": [],
+    })
+    .to_string()
+}
+
 fn device_start(base: &str, interval_seconds: u32) -> String {
     json!({
         "flowId": "flow-1",
@@ -108,6 +145,13 @@ fn help_lists_the_command_groups_and_first_steps() {
             "doctor",
             "use",
             "context",
+            "workspace",
+            "project",
+            "intent",
+            "runner",
+            "queue",
+            "work",
+            "workflow",
             "daemon",
             "help",
             "schema",
@@ -564,8 +608,11 @@ fn use_sets_and_context_reads_the_active_project() {
     let base = stub.base_url();
     home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
     stub.push(Response::json(200, me_body(EMAIL, "Ada", Some("demo"))));
-    stub.push(Response::json(200, me_body(EMAIL, "Ada", Some("demo"))));
-    stub.push(Response::json(200, me_body(EMAIL, "Ada", None)));
+    stub.push(Response::json(
+        200,
+        context_body(Some("demo-ws"), Some("demo")),
+    ));
+    stub.push(Response::json(200, context_body(Some("demo-ws"), None)));
 
     let use_output = run(&home, &["use", "demo"]);
     assert_eq!(
@@ -593,11 +640,12 @@ fn use_sets_and_context_reads_the_active_project() {
         "{}",
         stderr_text(&context_output)
     );
+    let context_value = json_out(&stdout_text(&context_output));
+    assert_eq!(context_value["project"], "demo", "{context_value}");
+    assert_eq!(context_value["workspace"], "demo-ws", "{context_value}");
     assert_eq!(
-        json_out(&stdout_text(&context_output))["project"],
-        "demo",
-        "{}",
-        stdout_text(&context_output)
+        context_value["workspaces"][0]["key"], "demo-ws",
+        "{context_value}"
     );
 
     let none_output = run(&home, &["context"]);
@@ -1093,9 +1141,26 @@ fn help_catalogue_is_complete() {
             "notifications unread-count",
             "notifications read",
             "notifications read-all",
+            "notifications active",
             "memory search",
             "memory graph",
             "memory health",
+            "workspace list",
+            "workspace create",
+            "workspace show",
+            "workspace update",
+            "workspace use",
+            "workspace accept",
+            "workspace members list",
+            "workspace members add",
+            "workspace members role",
+            "workspace members remove",
+            "workspace invitations list",
+            "workspace invitations create",
+            "workspace invitations revoke",
+            "queue",
+            "work",
+            "workflow list",
         ]
     );
     for command in commands {
@@ -1273,6 +1338,9 @@ fn completions_cover_five_shells() {
         assert!(!text.trim().is_empty(), "{shell} script is empty");
         assert!(text.contains("intentra"), "{shell} script names intentra");
         assert!(text.contains("daemon"), "{shell} script names daemon");
+        for group in ["workspace", "queue", "workflow"] {
+            assert!(text.contains(group), "{shell} script names {group}");
+        }
         assert!(text.contains(marker), "{shell} script contains {marker}");
     }
 }

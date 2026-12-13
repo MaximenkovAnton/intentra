@@ -288,6 +288,65 @@ pub(crate) async fn resolve_project(
     }
 }
 
+pub(crate) async fn resolve_workspace(
+    session: &mut Session,
+    explicit: Option<&str>,
+) -> Result<String, CliError> {
+    if let Some(workspace) = explicit {
+        return segment(workspace, "workspace key");
+    }
+    let context = session
+        .call(reqwest::Method::GET, "/api/me/context", None)
+        .await?;
+    match context
+        .pointer("/activeWorkspace/key")
+        .and_then(Value::as_str)
+    {
+        Some(workspace) => segment(workspace, "workspace key"),
+        None => Err(CliError::Usage(
+            "no active workspace; pass --workspace <key> or run intentra workspace use <key>"
+                .to_string(),
+        )),
+    }
+}
+
+pub(crate) fn pagination(
+    cursor: Option<String>,
+    limit: Option<u16>,
+) -> Vec<(&'static str, String)> {
+    let mut query = Vec::new();
+    if let Some(cursor) = cursor {
+        query.push(("cursor", cursor));
+    }
+    if let Some(limit) = limit {
+        query.push(("limit", limit.to_string()));
+    }
+    query
+}
+
+pub(crate) fn path_with_query(path: &str, query: &[(&str, String)]) -> String {
+    if query.is_empty() {
+        return path.to_string();
+    }
+    let pairs: Vec<String> = query
+        .iter()
+        .map(|(name, value)| format!("{name}={}", percent_encode(value)))
+        .collect();
+    format!("{path}?{}", pairs.join("&"))
+}
+
+fn percent_encode(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
 pub(crate) fn segment(value: &str, label: &str) -> Result<String, CliError> {
     if value
         .chars()
