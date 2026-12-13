@@ -174,7 +174,11 @@ pub enum Command {
         topic: Option<String>,
     },
     /// Print the machine-readable command catalogue.
-    Schema,
+    Schema {
+        /// Print the command tree grouped by the first path token.
+        #[arg(long)]
+        tree: bool,
+    },
     /// Print the markdown walkthrough for agents.
     AgentGuide,
     /// Print a completion script for a shell.

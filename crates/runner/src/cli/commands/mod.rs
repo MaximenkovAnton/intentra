@@ -51,7 +51,7 @@ pub async fn dispatch(
         Command::Memory { command } => platform::run_memory(&options, &renderer, command).await,
         Command::Daemon { command } => daemon::run(&options, &renderer, command, cli_mode).await,
         Command::Help { topic } => help::run(topic.as_deref(), &renderer, options.json),
-        Command::Schema => help::schema(),
+        Command::Schema { tree } => help::schema(tree),
         Command::AgentGuide => help::agent_guide(),
         Command::Completions { shell } => help::completions(shell),
         Command::Man => help::man(options.output.as_deref()),
