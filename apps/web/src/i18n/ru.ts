@@ -15,6 +15,7 @@ const resource = {
     copied: "Скопировано",
   },
   nav: {
+    workspace: "Пространство",
     primary: "Основная навигация",
     work: "Работа",
     projects: "Проекты",
@@ -48,6 +49,9 @@ const resource = {
     intentAcceptance: "Приёмка",
     intentOffice: "Front Office",
     intentTask: "Задача",
+    workspace: "Пространство",
+    invite: "Приглашение",
+    cli: "CLI",
   },
   language: {
     label: "Язык интерфейса",
@@ -87,6 +91,75 @@ const resource = {
       UNKNOWN: "Не удалось войти. Попробуйте ещё раз позже.",
     },
   },
+  invite: {
+    title: "Приглашение",
+    checking: "Проверяем приглашение…",
+    accepting: "Принимаем приглашение…",
+    invalid: "Ссылка-приглашение повреждена. Попросите новое у пространства.",
+    failed: "Не удалось принять приглашение. Попробуйте ещё раз.",
+    notFound: "Приглашение недействительно. Попросите новое у пространства.",
+    forbidden: "Приглашение выдано на другой адрес.",
+    conflict: "Вы уже в этом пространстве.",
+  },
+  cli: {
+    eyebrow: "Терминал · тот же продукт",
+    title: "CLI",
+    purpose: "Четыре задачи теми же словами.",
+    blocks: {
+      work: {
+        title: "Работа",
+        transcript:
+          "Пространство «Платформа» · 4 проекта\nТребует вас · 2 вопроса · INT-142 · backend+api+web\nВ очереди · 2 · api 1, web 1\n→ {{url}}",
+      },
+      open: {
+        title: "Открыть",
+        transcript: "INT-142 · Хранить интенты · ждёт ответа\nБраузер: /intents/INT-142",
+      },
+      answer: {
+        title: "Ответить",
+        transcript:
+          "2 вопроса · один батч\nОтветы отправлены. Этап продолжается.\nДальше: /intents/INT-142",
+      },
+      retry: {
+        title: "Повторить",
+        transcript:
+          "Проверка не прошла · api · lint · попытка 2 из 3\nПовтор с последнего шага · позиция 2",
+      },
+      runners: {
+        title: "Runner’ы",
+        transcript: "backend · macbook-antona собирает · 1 из 2 · резерв 1\nweb · раннер не подключён",
+      },
+      memory: {
+        title: "Память",
+        transcript:
+          "Пространство «Платформа» · проект alpha\nНайдено: 2 claims · свежесть 2 часа",
+      },
+      help: {
+        title: "Справка",
+        transcript: "Команды, глобальные опции и первые шаги.\nТема: intentra help exit-codes",
+      },
+      json: {
+        title: "Машинный вывод --json",
+        transcript: "Один JSON-объект на stdout.\nСтабильные поля для скриптов и агентов.",
+      },
+      noColor: {
+        title: "Без цвета --no-color",
+        transcript: "Цвет только на терминале.\nNO_COLOR=1 даёт тот же результат.",
+      },
+    },
+    exitCodes: {
+      title: "Коды выхода",
+      success: "Успех",
+      failure: "Ошибка выполнения",
+      usage: "Неверное использование",
+      config: "Конфигурация",
+      auth: "Вход или права",
+      daemon: "Демон не запущен",
+      notFound: "Не найдено",
+      conflict: "Конфликт состояния",
+      validation: "Проверка или ошибка сервера",
+    },
+  },
   projects: {
     title: "Проекты",
     subtitle: "Проекты, которые доступны вашей учётной записи.",
@@ -94,6 +167,23 @@ const resource = {
     create: "Создать проект",
     createTitle: "Новый проект",
     createSubmit: "Создать",
+    search: {
+      label: "Поиск проектов",
+      placeholder: "Название или ключ",
+    },
+    filters: {
+      label: "Фильтры проектов",
+      all: "Все",
+      withRunner: "С раннером",
+      withoutRunner: "Без раннера",
+      openIntents: "Есть открытые интенты",
+      empty: "По этому фильтру проектов нет.",
+      emptyHint: "Измените фильтр или поисковый запрос.",
+    },
+    access: {
+      inherited: "Доступ наследуется от пространства.",
+      workspaceLink: "Настройки пространства",
+    },
     key: "Ключ проекта",
     keyHint: "Строчные латинские буквы, цифры и дефис; от 2 до 32 символов.",
     name: "Название",
@@ -254,6 +344,45 @@ const resource = {
       codex: "codex — UI-прототипы",
       claude: "Claude — архитектура и спеки",
       deepseek: "DeepSeek — код и значение по умолчанию",
+    },
+    capacity: {
+      title: "Ёмкость",
+      emptyTitle: "Нет доступной ёмкости.",
+      emptyText: "Подключите раннер, чтобы появились слоты.",
+      capacity: "Всего слотов",
+      active: "В работе",
+      queued: "В очереди",
+      free: "Свободно",
+      reserved: "Резерв под ответы",
+      reservedShare: "Доля резерва под ответы",
+      reservedShareValue: "{{reserved}} из {{capacity}}",
+      legend: "пакетные · интерактивные · свободно",
+    },
+    queue: {
+      title: "Очередь по проектам",
+      caption: "Очередь проекта {{project}}",
+      empty: "Очередь пуста.",
+      loadError: "Очередь не загрузилась.",
+      position: "Позиция",
+      reason: "Причина",
+      wait: "Ожидание",
+      lane: "Полоса",
+      waitUnknown: "неизвестно",
+      waitRange: "{{min}} – {{max}}",
+      lanes: {
+        batch: "пакетная",
+        interactive: "интерактивная",
+      },
+    },
+    pause: {
+      pause: "Пауза сборок",
+      resume: "Возобновить сборки",
+      legend: "сборки на паузе · ответы идут",
+    },
+    bindings: {
+      title: "Проекты",
+      stale: "Устаревшие привязки",
+      staleMark: "устарел",
     },
     pagination: { firstPage: "Показаны первые 50" },
   },
@@ -817,6 +946,11 @@ const resource = {
       source: "Источник",
     },
     chooseProject: "Выберите проект, чтобы искать по его памяти.",
+    scope: {
+      label: "Область памяти",
+      workspace: "Пространство «{{name}}»",
+      empty: "В этом пространстве пока нет проектов.",
+    },
   },
 
   landing: {
@@ -1167,6 +1301,20 @@ const resource = {
       gateFailed: "Гейт не пройден",
       runnerOffline: "Runner офлайн",
     },
+    active: {
+      empty: "Новых уведомлений нет…",
+      kinds: {
+        escalation: "Эскалация",
+        acceptance: "Приёмка",
+        gateFailed: "Гейт не пройден",
+        runnerOffline: "Runner офлайн",
+      },
+      questions: {
+        one: "{{count}} вопрос",
+        few: "{{count}} вопроса",
+        many: "{{count}} вопросов",
+      },
+    },
   },
   more: {
     title: "Ещё",
@@ -1201,6 +1349,74 @@ const resource = {
         editor: "Редактор",
         viewer: "Наблюдатель",
       },
+      projects: {
+        one: "{{count}} проект",
+        few: "{{count}} проекта",
+        many: "{{count}} проектов",
+      },
+    },
+    settings: {
+      eyebrow: "Пространство",
+      title: "Пространство «{{name}}»",
+      meta: "Ключ: {{key}} · Ваша роль: {{role}}",
+      readOnly: "Пространство доступно только для чтения.",
+      loadError: "Не получилось загрузить. Повторите попытку.",
+      retry: "Повторить",
+      fields: {
+        name: "Название пространства",
+        key: "Ключ пространства",
+        reservedShare: "Резерв под интерактивные задачи, %",
+      },
+      errors: {
+        nameRequired: "Укажите название пространства.",
+        keyInvalid:
+          "Ключ должен начинаться с буквы и содержать только строчные латинские буквы, цифры и дефис (2–32 символа).",
+        shareInvalid: "Введите целое число от 0 до 100.",
+        saveFailed: "Не удалось сохранить. Попробуйте ещё раз.",
+      },
+      sections: {
+        settings: "Параметры пространства",
+        members: "Участники",
+        invitations: "Приглашения",
+        projects: "Проекты",
+      },
+      members: {
+        name: "Имя",
+        email: "Email",
+        role: "Роль",
+        empty: "В пространстве пока нет участников.",
+        changeRole: "Роль участника {{name}}",
+        remove: "Удалить",
+      },
+      invitations: {
+        email: "Email",
+        role: "Роль",
+        status: "Статус",
+        expiresAt: "Действует до",
+        empty: "Приглашений пока нет.",
+        linkOnly: "Ссылка",
+        statuses: {
+          pending: "Ожидает",
+          accepted: "Принято",
+          expired: "Истекло",
+        },
+      },
+      projects: {
+        empty: "В пространстве пока нет проектов.",
+        emptyHint: "Добавьте проект или пригласите участника.",
+      },
+    },
+    invite: {
+      button: "Пригласить участника",
+      title: "Пригласить участника",
+      email: "Email участника",
+      emailHint: "Необязательно. Без email приглашение выдаётся ссылкой.",
+      emailInvalid: "Введите корректный email.",
+      role: "Роль",
+      submit: "Пригласить",
+      success: "Приглашение создано.",
+      expires: "Ссылка действует до {{date}}.",
+      link: "Ссылка-приглашение",
     },
   },
   priority: {
@@ -1218,6 +1434,11 @@ const resource = {
     },
     menuLabel: "Приоритет: {{label}}. Нажмите, чтобы изменить.",
     chipLabel: "Приоритет: {{label}}",
+  },
+  shortcuts: {
+    title: "Сочетания клавиш",
+    palette: "Открыть поиск и команды",
+    help: "Показать сочетания клавиш",
   },
   work: {
     filter: {
@@ -1353,6 +1574,9 @@ const resource = {
     theme: "Тема",
     animation: "Анимация",
     animationHint: "Выключите декоративные эффекты, если они мешают.",
+    shortcutsCard: "Клавиатура",
+    shortcuts: "Сочетания клавиш",
+    shortcutsHint: "Если выключить, клавиши / и ? не открывают поиск и подсказку. Cmd/Ctrl+K продолжает работать.",
     pocketId: "Pocket ID",
     usersTitle: "Пользователи и роли",
     usersHint: "Учётные записи и организация управляются провайдером Pocket ID. Проектные роли назначаются на странице участников проекта.",
@@ -1362,6 +1586,8 @@ const resource = {
     timezone: "Часовой пояс",
     timezoneHint: "Используется для тихих часов и отображения времени.",
     timezoneError: "Не удалось сохранить часовой пояс",
+    timezoneSearch: "Начните вводить город или зону",
+    timezoneEmpty: "Ничего не нашлось. Попробуйте другое название.",
   },
   channels: {
     title: "Настройки уведомлений",
@@ -1437,6 +1663,7 @@ const resource = {
     back: "К проектам",
   },
   agents: {
+    eyebrow: "Каталог · только администраторы",
     subtitle: "Глобальный каталог агентов и их скиллов.",
     row: {
       expand: "Показать детали",
@@ -1449,6 +1676,7 @@ const resource = {
     refresh: "Обновить",
     retry: "Повторить",
     forbidden: "Нужны права администратора интентра.",
+    forbiddenHint: "Каталог агентов и скиллов доступен только администраторам интентра.",
     firstPageHint: "Показаны первые 50. Обновите, чтобы увидеть новые записи.",
     create: {
       agent: "Создать агента",

@@ -1,9 +1,10 @@
 import { useId, useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { useApiErrorMessage } from "../api/errorMessages"
-import { useCreateProject } from "../api/queries"
-import { Banner, Button, Dialog, Input, Textarea } from "../ui/primitives"
+import { useApiErrorMessage } from "../../api/errorMessages"
+import { useCreateProject } from "../../api/queries"
+import { useMeContext } from "../../api/readModels"
+import { Banner, Button, Input, Sheet } from "../../ui/primitives"
 
 const PROJECT_KEY_PATTERN = /^[a-z][a-z0-9-]{1,31}$/
 const PROJECT_NAME_MAX_LENGTH = 120
@@ -13,7 +14,7 @@ type FormErrors = {
   name?: string
 }
 
-export const CreateProjectDialog = ({
+export const CreateProjectSheet = ({
   open,
   onClose,
 }: {
@@ -21,16 +22,17 @@ export const CreateProjectDialog = ({
   onClose: () => void
 }) => {
   const { t } = useTranslation()
+  const context = useMeContext()
   const createProject = useCreateProject()
   const apiErrorMessage = useApiErrorMessage()
   const [key, setKey] = useState("")
   const [name, setName] = useState("")
-  const [description, setDescription] = useState("")
+  const [repoUrl, setRepoUrl] = useState("")
   const [defaultBranch, setDefaultBranch] = useState("main")
   const [errors, setErrors] = useState<FormErrors>({})
   const keyId = useId()
   const nameId = useId()
-  const descriptionId = useId()
+  const repoUrlId = useId()
   const branchId = useId()
 
   const validate = (): FormErrors => {
@@ -51,21 +53,23 @@ export const CreateProjectDialog = ({
     const nextErrors = validate()
     setErrors(nextErrors)
     if (nextErrors.key !== undefined || nextErrors.name !== undefined) return
-    const trimmedDescription = description.trim()
+    const trimmedRepoUrl = repoUrl.trim()
     const trimmedBranch = defaultBranch.trim()
+    const workspaceKey = context.data?.activeWorkspace?.key
     createProject.mutate(
       {
         key: key.trim(),
         name: name.trim(),
-        description: trimmedDescription === "" ? null : trimmedDescription,
+        repoUrl: trimmedRepoUrl === "" ? null : trimmedRepoUrl,
         defaultBranch: trimmedBranch === "" ? "main" : trimmedBranch,
+        ...(workspaceKey === undefined ? {} : { workspaceKey }),
       },
       { onSuccess: () => onClose() },
     )
   }
 
   return (
-    <Dialog
+    <Sheet
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
@@ -73,7 +77,15 @@ export const CreateProjectDialog = ({
       title={t("projects.createTitle")}
       closeLabel={t("common.close")}
     >
-      <form className="p-screen__section" onSubmit={handleSubmit} noValidate>
+      <form className="p-screen__rows" onSubmit={handleSubmit} noValidate>
+        <Input
+          id={nameId}
+          label={t("projects.name")}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          error={errors.name}
+          autoFocus
+        />
         <Input
           id={keyId}
           label={t("projects.key")}
@@ -83,20 +95,14 @@ export const CreateProjectDialog = ({
           error={errors.key}
           autoComplete="off"
           spellCheck={false}
-          autoFocus
         />
         <Input
-          id={nameId}
-          label={t("projects.name")}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          error={errors.name}
-        />
-        <Textarea
-          id={descriptionId}
-          label={t("projects.description")}
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
+          id={repoUrlId}
+          label={t("projects.repoUrl")}
+          value={repoUrl}
+          onChange={(event) => setRepoUrl(event.target.value)}
+          autoComplete="off"
+          spellCheck={false}
         />
         <Input
           id={branchId}
@@ -116,6 +122,6 @@ export const CreateProjectDialog = ({
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Sheet>
   )
 }

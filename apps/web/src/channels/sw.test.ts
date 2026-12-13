@@ -72,12 +72,14 @@ describe("channel service worker", () => {
         projectName: "Alpha",
         title: "Alpha rollout",
         deepLink: "/intents/00000000-0000-4000-8000-000000000003",
+        tag: "intent:00000000-0000-4000-8000-000000000003",
       },
       first,
     ))
     await first.pending
     expect(showNotification).toHaveBeenCalledWith("Alpha rollout", {
       body: "Alpha · Alpha rollout",
+      tag: "intent:00000000-0000-4000-8000-000000000003",
       data: {
         kind: "escalation",
         url: "/intents/00000000-0000-4000-8000-000000000003",
@@ -92,12 +94,14 @@ describe("channel service worker", () => {
         title: "Ночные уведомления · 1",
         deepLink: "/notifications",
         body: "Готова приёмка · Alpha · Alpha rollout",
+        tag: "digest",
       },
       second,
     ))
     await second.pending
     expect(showNotification).toHaveBeenLastCalledWith("Ночные уведомления · 1", {
       body: "Готова приёмка · Alpha · Alpha rollout",
+      tag: "digest",
       data: { kind: "digest", url: "/notifications" },
     })
 

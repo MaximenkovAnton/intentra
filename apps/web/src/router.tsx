@@ -140,6 +140,20 @@ const notFoundRoute = createRoute({
   component: NotFoundPage,
 })
 
+const inviteRoute = createRoute({
+  getParentRoute: () => publicLayoutRoute,
+  path: "/invite",
+  staticData: { titleKey: "titles.invite" },
+  component: lazyRouteComponent(() => import("./pages/InvitePage"), "InvitePage"),
+})
+
+const cliRoute = createRoute({
+  getParentRoute: () => publicLayoutRoute,
+  path: "/cli",
+  staticData: { titleKey: "titles.cli" },
+  component: lazyRouteComponent(() => import("./pages/CliPage"), "CliPage"),
+})
+
 const designRoute = import.meta.env.DEV
   ? createRoute({
       getParentRoute: () => publicLayoutRoute,
@@ -178,10 +192,14 @@ const authenticatedRoute = createRoute({
   staticData: { titleKey: "titles.projects" },
 })
 
-const projectSearch = (search: Record<string, unknown>): { project?: string } => ({
+const projectSearch = (search: Record<string, unknown>): { project?: string; workspace?: string } => ({
   project:
     typeof search.project === "string" && search.project.trim() !== ""
       ? search.project.trim()
+      : undefined,
+  workspace:
+    typeof search.workspace === "string" && search.workspace.trim() !== ""
+      ? search.workspace.trim()
       : undefined,
 })
 
@@ -345,11 +363,19 @@ const projectMemoryRedirectRoute = createRoute({
   },
 })
 
-type RunnersSearch = { runner?: string }
+type RunnersSearch = { runner?: string; project?: string; workspace?: string }
 
 const runnersSearch = (search: Record<string, unknown>): RunnersSearch => ({
   runner:
     typeof search.runner === "string" && search.runner.trim() !== "" ? search.runner : undefined,
+  project:
+    typeof search.project === "string" && search.project.trim() !== ""
+      ? search.project.trim()
+      : undefined,
+  workspace:
+    typeof search.workspace === "string" && search.workspace.trim() !== ""
+      ? search.workspace.trim()
+      : undefined,
 })
 
 const runnersRoute = createRoute({
@@ -382,6 +408,16 @@ const agentsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/AgentsPage"), "AgentsPage"),
 })
 
+const workspaceSettingsRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/workspace",
+  staticData: { titleKey: "titles.workspace" },
+  component: lazyRouteComponent(
+    () => import("./pages/WorkspaceSettingsPage"),
+    "WorkspaceSettingsPage",
+  ),
+})
+
 const notificationChannelsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/settings/notifications",
@@ -398,6 +434,8 @@ export const routeTree = rootRoute.addChildren([
     registrationRoute,
     loginRoute,
     authErrorRoute,
+    inviteRoute,
+    cliRoute,
     notFoundRoute,
     ...(designRoute === undefined ? [] : [designRoute]),
   ]),
@@ -433,6 +471,7 @@ export const routeTree = rootRoute.addChildren([
     memoryRoute,
     settingsRoute,
     agentsRoute,
+    workspaceSettingsRoute,
     notificationChannelsRoute,
   ]),
 ])

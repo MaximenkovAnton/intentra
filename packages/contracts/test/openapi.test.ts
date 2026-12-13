@@ -427,7 +427,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(93);
+    expect(sessionOperations).toHaveLength(92);
     expect(document.paths?.['/api/intents/{id}/answers']?.post).toBeDefined();
     expect(document.paths?.['/api/intents/{id}/answer']?.post?.deprecated).toBe(true);
     expect(document.components?.schemas?.AnswerBatchInput).toBeDefined();

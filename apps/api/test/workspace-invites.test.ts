@@ -225,7 +225,12 @@ describe.skipIf(!hasDatabase)('workspace invitations', () => {
       const adaHeaders = authCookie(await seedSession(unconfigured.db, ada.id));
       const accepted = await accept(unconfigured, adaHeaders, linkBody.token);
       expect(accepted.statusCode).toBe(200);
-      expect(accepted.json<WorkspaceRefBody>()).toEqual({ key: 'demo-ws', name: 'Demo', role: 'editor' });
+      expect(accepted.json<WorkspaceRefBody>()).toEqual({
+        key: 'demo-ws',
+        name: 'Demo',
+        role: 'editor',
+        projectCount: 0,
+      });
       const adaRows = await membershipsOf(unconfigured, workspace.id, ada.id);
       expect(adaRows).toHaveLength(1);
       expect(adaRows[0]?.role).toBe('editor');

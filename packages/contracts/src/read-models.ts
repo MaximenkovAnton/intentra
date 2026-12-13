@@ -30,6 +30,7 @@ export const MeContextProjectSchema = z.object({
   role: ContextRoleSchema,
   counts: z.object({
     intents: z.number().int().min(0),
+    openIntents: z.number().int().min(0),
     members: z.number().int().min(0),
     runners: z.number().int().min(0),
     openEscalations: z.number().int().min(0),

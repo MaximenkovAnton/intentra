@@ -17,6 +17,8 @@ import { LiveRegions } from "./LiveRegions"
 import { MoreSheet } from "./MoreSheet"
 import { Rail } from "./Rail"
 import { ShellStreamProvider } from "./ShellStreamContext"
+import { ShortcutsDialog } from "./ShortcutsDialog"
+import { useShortcutsEnabled } from "./shortcutsStore"
 import { Sidebar } from "./Sidebar"
 import { TopBar } from "./TopBar"
 import { useActiveProjectKey } from "./activeProject"
@@ -48,9 +50,11 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const context = useMeContext()
   const logout = useLogout()
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const paletteTriggerRef = useRef<HTMLButtonElement>(null)
+  const shortcutsOn = useShortcutsEnabled()
 
   useVisualViewport()
   const streamStatus = useShellEvents()
@@ -67,7 +71,7 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (moreOpen || userMenuOpen) return
+      if (moreOpen || userMenuOpen || helpOpen) return
       const target = event.target
       const editable =
         target instanceof HTMLElement &&
@@ -75,19 +79,35 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
           target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT")
-      const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey
+      const inLayer =
+        target instanceof HTMLElement &&
+        target.closest('[role="menu"], [role="listbox"], [role="combobox"], [role="dialog"]') !==
+          null
       const alias = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
-      if (!slash && !alias) return
-      if (slash && editable) return
+      if (alias) {
+        event.preventDefault()
+        paletteTriggerRef.current?.focus()
+        setPaletteOpen(true)
+        return
+      }
+      if (!shortcutsOn) return
+      const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey
+      const question = event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey
+      if (!slash && !question) return
+      if (editable || inLayer) return
       event.preventDefault()
-      paletteTriggerRef.current?.focus()
-      setPaletteOpen(true)
+      if (slash) {
+        paletteTriggerRef.current?.focus()
+        setPaletteOpen(true)
+        return
+      }
+      setHelpOpen(true)
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => {
       window.removeEventListener("keydown", handleKeyDown)
     }
-  }, [moreOpen, userMenuOpen])
+  }, [helpOpen, moreOpen, shortcutsOn, userMenuOpen])
 
   const handleSkip = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault()
@@ -154,6 +174,7 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
         </main>
         <BottomBar onOpenMore={() => setMoreOpen(true)} />
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} isAdmin={isAdmin} />
+        <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
         <PwaUpdateToast />
         <MoreSheet
           open={moreOpen}

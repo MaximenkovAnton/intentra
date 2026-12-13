@@ -68,22 +68,13 @@ describe("ProjectWorkspace", () => {
     expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/intents")).toHaveLength(0)
   })
 
-  it("lists members and adds one as owner", async () => {
+  it("lists inherited members without a membership mutation", async () => {
     await i18n.changeLanguage("ru")
-    let postBody: unknown = null
     const fetchMock = installApiMock({
       ...baseRoutes,
       "GET /api/projects/alpha/members": () =>
         jsonResponse({ items: [member("owner")], nextCursor: null }),
-      "POST /api/projects/alpha/members": async (request) => {
-        postBody = await request.json()
-        return jsonResponse(
-          { ...member("editor"), email: "bob@example.com", name: "Bob" },
-          201,
-        )
-      },
     })
-    const user = userEvent.setup()
     renderApp("/projects/alpha/members")
 
     expect(
@@ -91,16 +82,15 @@ describe("ProjectWorkspace", () => {
     ).toBeInTheDocument()
     const main = screen.getByRole("main")
     expect(await within(main).findByText("Ada Lovelace")).toBeInTheDocument()
-
-    await user.type(within(main).getByLabelText("Email участника"), "bob@example.com")
-    await user.click(within(main).getByRole("button", { name: /Роль/ }))
-    await user.click(screen.getByRole("option", { name: "Редактор" }))
-    await user.click(within(main).getByRole("button", { name: "Добавить участника" }))
-
-    await waitFor(() => {
-      expect(postBody).toEqual({ email: "bob@example.com", role: "editor" })
-    })
-    expect(requestsTo(fetchMock, "POST", "/api/projects/alpha/members")).toHaveLength(1)
+    expect(within(main).getByText("Доступ наследуется от пространства.")).toBeInTheDocument()
+    expect(within(main).getByRole("link", { name: "Настройки пространства" })).toHaveAttribute(
+      "href",
+      "/workspace",
+    )
+    expect(within(main).queryByRole("button", { name: "Добавить участника" })).toBeNull()
+    expect(within(main).queryByLabelText("Email участника")).toBeNull()
+    expect(requestsTo(fetchMock, "POST", "/api/projects/alpha/members")).toHaveLength(0)
+    expect(requestsTo(fetchMock, "DELETE", "/api/projects/alpha/members")).toHaveLength(0)
   })
 
   it("saves settings as owner", async () => {
@@ -231,7 +221,7 @@ describe("ProjectWorkspace", () => {
     const table = await screen.findByRole("table", { name: "Members" })
     expect(
       within(table).getAllByRole("columnheader").map((header) => header.textContent),
-    ).toEqual(["Name", "Email", "Role", "Remove"])
+    ).toEqual(["Name", "Email", "Role"])
   })
 
   it("shows the offline banner on a project tab", async () => {

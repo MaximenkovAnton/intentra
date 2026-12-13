@@ -58,6 +58,8 @@ import {
 } from './queue.js';
 import { SseEventSchema, SseQuerySchema } from './events.js';
 import {
+  ActiveNotificationItemSchema,
+  ActiveNotificationListSchema,
   NotificationItemSchema,
   NotificationListSchema,
   NotificationReadAckSchema,
@@ -183,7 +185,6 @@ import {
 const ProjectParams = z.object({ key: ProjectKeySchema });
 const WorkspaceParams = z.object({ key: WorkspaceKeySchema });
 const RunnerParams = z.object({ id: IdSchema });
-const MemberParams = z.object({ key: ProjectKeySchema, userId: IdSchema });
 const WorkspaceMemberParams = z.object({ key: WorkspaceKeySchema, userId: IdSchema });
 const IntentParams = z.object({ id: IdSchema });
 const NotificationParams = z.object({ id: IdSchema });
@@ -248,6 +249,8 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('SseEvent', SseEventSchema);
   registry.register('NotificationItem', NotificationItemSchema);
   registry.register('NotificationList', NotificationListSchema);
+  registry.register('ActiveNotificationItem', ActiveNotificationItemSchema);
+  registry.register('ActiveNotificationList', ActiveNotificationListSchema);
   registry.register('NotificationUnreadCount', NotificationUnreadCountSchema);
   registry.register('NotificationReadAck', NotificationReadAckSchema);
   registry.register('NotificationReadAll', NotificationReadAllSchema);
@@ -537,6 +540,22 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
+    path: '/api/workspaces/{key}/notifications/active',
+    tags: ['notifications'],
+    security: sessionAuth,
+    summary:
+      'Active notifications grouped by intent or runner: one row per decision, the open-question count and the underlying ids',
+    request: { params: WorkspaceParams },
+    responses: {
+      200: {
+        description: 'Active notifications grouped',
+        content: { 'application/json': { schema: ActiveNotificationListSchema } },
+      },
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
     path: '/api/workspaces/{key}/work',
     tags: ['workspaces'],
     security: sessionAuth,
@@ -783,37 +802,6 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       404: errorResponse('Not found'),
     },
   });
-  registry.registerPath({
-    method: 'post',
-    path: '/api/projects/{key}/members',
-    tags: ['members'],
-    security: sessionAuth,
-    deprecated: true,
-    request: {
-      params: ProjectParams,
-      body: { content: { 'application/json': { schema: AddMemberInputSchema } } },
-    },
-    responses: {
-      201: { description: 'Member added', content: { 'application/json': { schema: MemberSchema } } },
-      400: errorResponse('Validation failed'),
-      403: errorResponse('Forbidden'),
-      404: errorResponse('User not found'),
-    },
-  });
-  registry.registerPath({
-    method: 'delete',
-    path: '/api/projects/{key}/members/{userId}',
-    tags: ['members'],
-    security: sessionAuth,
-    deprecated: true,
-    request: { params: MemberParams },
-    responses: {
-      204: { description: 'Member removed' },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  });
-
   registry.registerPath({
     method: 'get',
     path: '/api/runners',

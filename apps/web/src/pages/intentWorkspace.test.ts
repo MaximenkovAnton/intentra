@@ -517,16 +517,16 @@ describe("role resolution", () => {
 
   const editorContext: MeContext = {
     user: { ...meContext.user, locale: "ru", theme: "dark", activeWorkspace: null },
-    workspaces: [{ key: "demo-ws", name: "Demo workspace", role: "editor" }],
-    activeWorkspace: { key: "demo-ws", name: "Demo workspace", role: "editor" },
+    workspaces: [{ key: "demo-ws", name: "Demo workspace", role: "editor", projectCount: 0 }],
+    activeWorkspace: { key: "demo-ws", name: "Demo workspace", role: "editor", projectCount: 0 },
     activeProject: null,
     projects: [anchoredProject],
   }
 
   const viewerContext: MeContext = {
     ...editorContext,
-    workspaces: [{ key: "demo-ws", name: "Demo workspace", role: "viewer" }],
-    activeWorkspace: { key: "demo-ws", name: "Demo workspace", role: "viewer" },
+    workspaces: [{ key: "demo-ws", name: "Demo workspace", role: "viewer", projectCount: 0 }],
+    activeWorkspace: { key: "demo-ws", name: "Demo workspace", role: "viewer", projectCount: 0 },
   }
 
   it("resolves the role from the workspace key when the intent has no anchor", () => {

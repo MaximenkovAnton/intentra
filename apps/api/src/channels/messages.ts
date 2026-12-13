@@ -39,6 +39,7 @@ export interface PushPayload {
   readonly projectName: string | null;
   readonly title: string;
   readonly deepLink: string;
+  readonly tag: string;
   readonly body?: string;
 }
 
@@ -64,6 +65,12 @@ export const notificationBody = (projectName: string | null, title: string): str
   projectName === null ? title : `${projectName} · ${title}`;
 
 const pushBytes = (payload: PushPayload): number => Buffer.byteLength(JSON.stringify(payload), 'utf8');
+
+const pushTag = (source: MessageSource): string => {
+  if (source.intentId !== null) return `intent:${source.intentId}`;
+  if (source.runnerId !== null) return `runner:${source.runnerId}`;
+  return 'digest';
+};
 
 const boundedPayload = (payload: PushPayload): PushPayload => {
   if (pushBytes(payload) <= MAX_PUSH_BYTES) return payload;
@@ -95,6 +102,7 @@ export function renderNotification(
       projectName: source.projectName,
       title: source.title,
       deepLink: path,
+      tag: pushTag(source),
     }),
   };
 }
@@ -140,6 +148,7 @@ export function renderDigest(
       projectName: null,
       title,
       deepLink: '/notifications',
+      tag: 'digest',
       body,
     }),
     emailSubject: title,

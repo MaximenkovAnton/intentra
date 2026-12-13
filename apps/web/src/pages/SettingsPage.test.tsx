@@ -1,6 +1,6 @@
-import { configure, screen, waitFor } from "@testing-library/react"
+import { configure, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../i18n"
 import { startInstallCapture } from "../pwa/install"
 import { updateManager } from "../pwa/updateManager"
@@ -23,7 +23,33 @@ const requestCalls = (fetchMock: FetchMock, method: string, path: string): Reque
         new URL(request.url, "http://localhost").pathname === path,
     )
 
+const phoneMediaQuery = (query: string): MediaQueryList =>
+  ({
+    matches: query === "(max-width: 767px)",
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }) as MediaQueryList
+
+const chooseTimeZone = async (
+  events: ReturnType<typeof userEvent.setup>,
+  zone: string,
+): Promise<void> => {
+  await events.click(await screen.findByRole("button", { name: /Часовой пояс/ }))
+  await events.type(await screen.findByRole("combobox", { name: "Часовой пояс" }), zone)
+  await events.click(await screen.findByRole("option", { name: new RegExp(zone) }))
+}
+
 describe("SettingsPage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
+  })
+
   it("renders identity, language, theme and the animation switch", async () => {
     await i18n.changeLanguage("ru")
     installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
@@ -36,7 +62,7 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Язык")).toBeInTheDocument()
     expect(screen.getByText("Тема")).toBeInTheDocument()
     expect(screen.getByText("Анимация")).toBeInTheDocument()
-    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByRole("switch", { name: "Анимация" })).toHaveAttribute("aria-checked", "true")
     expect(screen.getByText("Pocket ID")).toBeInTheDocument()
     expect(document.querySelector('input[type="password"]')).toBeNull()
     expect(screen.getAllByRole("button", { name: "Русский" }).length).toBeGreaterThan(0)
@@ -45,9 +71,25 @@ describe("SettingsPage", () => {
     expect(screen.getAllByRole("button", { name: "Тёмная" }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole("button", { name: "Системная" }).length).toBeGreaterThan(0)
 
-    await view.click(screen.getByRole("switch"))
+    await view.click(screen.getByRole("switch", { name: "Анимация" }))
     expect(window.localStorage.getItem("intentra.motion")).toBe("off")
     expect(document.documentElement.dataset.motion).toBe("off")
+  })
+
+  it("persists the shortcuts switch under the stable key", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
+    const events = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    const toggle = await screen.findByRole("switch", { name: "Сочетания клавиш" })
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+    await events.click(toggle)
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    expect(window.localStorage.getItem("intentra.shortcuts")).toBe("off")
+    await events.click(toggle)
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(window.localStorage.getItem("intentra.shortcuts")).toBe("on")
   })
 
   it("renders the time zone from the profile", async () => {
@@ -72,8 +114,7 @@ describe("SettingsPage", () => {
     const events = userEvent.setup()
     renderWithProviders(<SettingsPage />)
 
-    await events.click(await screen.findByRole("button", { name: /Часовой пояс/ }))
-    await events.click(await screen.findByRole("option", { name: "Asia/Tokyo" }))
+    await chooseTimeZone(events, "Asia/Tokyo")
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Часовой пояс/ })).toHaveTextContent("Asia/Tokyo")
@@ -91,12 +132,45 @@ describe("SettingsPage", () => {
     const events = userEvent.setup()
     renderWithProviders(<SettingsPage />)
 
-    await events.click(await screen.findByRole("button", { name: /Часовой пояс/ }))
-    await events.click(await screen.findByRole("option", { name: "Asia/Tokyo" }))
+    await chooseTimeZone(events, "Asia/Tokyo")
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось сохранить часовой пояс")
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Часовой пояс/ })).toHaveTextContent("UTC")
+    })
+  })
+
+  it("opens the time zone picker as a sheet on a phone width", async () => {
+    await i18n.changeLanguage("ru")
+    const bodies: unknown[] = []
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "PATCH /api/auth/me": async (request: Request) => {
+        bodies.push(await request.json())
+        return jsonResponse({ ...user, timezone: "Asia/Tokyo" })
+      },
+    })
+    vi.spyOn(window, "matchMedia").mockImplementation(phoneMediaQuery)
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
+    const events = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Часовой пояс/ })).toHaveAttribute(
+        "aria-haspopup",
+        "dialog",
+      )
+    })
+    await events.click(screen.getByRole("button", { name: /Часовой пояс/ }))
+    const dialog = await screen.findByRole("dialog", { name: "Часовой пояс" })
+    await events.click(within(dialog).getByRole("button", { name: /Часовой пояс/ }))
+    const search = await within(dialog).findByRole("combobox", { name: "Часовой пояс" })
+    await events.type(search, "Asia/Tokyo")
+    await events.click(await within(dialog).findByRole("option", { name: /Asia\/Tokyo/ }))
+
+    expect(bodies).toEqual([{ timezone: "Asia/Tokyo" }])
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Часовой пояс" })).toBeNull()
     })
   })
 

@@ -155,7 +155,7 @@ describe("WorkHomePage", () => {
       projects: workView.projects.map((entry) => ({
         ...entry,
         role: "owner" as const,
-        counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+        counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
       })),
     }
     const fetchMock = installApiMock({

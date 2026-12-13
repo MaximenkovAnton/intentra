@@ -15,8 +15,9 @@ left grid area with the same sections and the switcher at its bottom, the 64 px 
 More), the phone «Ещё» sheet and the command palette, the skip link to `#main-content`, and exactly
 three permanent polite live regions. The workspace switcher is the primary context control, with
 exactly one visible trigger per breakpoint: the bottom of the sidebar, the bottom of the rail and
-the phone top bar. The account menu carries the project switcher, the settings link, the admin
-entry and the sign-out action; navigation stays in the sidebar, rail and bottom bar. Route titles,
+the phone top bar. The account menu carries the project switcher, the settings link, the «Пространство» entry, the
+admin entry and the sign-out action; the «Ещё» sheet carries the same «Пространство» entry for the
+workspace settings page. Navigation stays in the sidebar, rail and bottom bar. Route titles,
 `h1` focus and scroll restoration are shell-wide. The composer follows the keyboard through
 `apps/web/src/hooks/useVisualViewport.ts`, and there is no arrival toast host: a background event
 updates the bell and the badge and never opens a toast. The slice-4 acceptance criteria are AC-3
@@ -74,6 +75,7 @@ tests:
 - `apps/web/src/pages/workHome.boundary.test.ts`
 - `apps/web/e2e/pulse-work.spec.ts`
 - `apps/web/e2e/pulse-layout.spec.ts`
+- `apps/web/e2e/pulse-surfaces.spec.ts`
 
 ## Switcher, palette and context
 
@@ -93,11 +95,11 @@ bottom of the desktop sidebar, the bottom of the tablet rail, and the phone top 
 context with `useMeContext`, renders the presentational `WorkspaceSwitcher` and calls
 `useSetActiveWorkspace`, which sends `PATCH /api/me/context` `{ workspaceKey }` and replaces the
 cached `MeContext` with the response; only one placement is visible per breakpoint because the
-sidebar and rail are hidden outside their widths and the phone chip is hidden above 767 px. The trigger carries the active workspace avatar, name
-and the caller's role; it does not show a project count because no read model exposes one. The list
-filters the workspaces the caller belongs to by name and key, the layer closes on selection and
-returns focus to the trigger. On `/work` the choice is written into `?workspace=`, and the Work
-home, the bell and the palette all read the effective workspace through `useRouteWorkspace`.
+sidebar and rail are hidden outside their widths and the phone chip is hidden above 767 px. The trigger carries the active workspace avatar, name, role and
+project count from `WorkspaceRef.projectCount`; the list filters the workspaces the caller belongs
+to by name and key, the layer closes on selection and returns focus to the trigger. On `/work` the
+choice is written into `?workspace=`, and the Work home, the bell and the palette all read the
+effective workspace through `useRouteWorkspace`.
 
 The command palette searches the server through `GET /api/search` (two characters minimum, 150 ms
 debounce, projects, intents, runners and memory) and keeps its local commands and actions
@@ -193,3 +195,9 @@ unsubscribed once and the sign-out still completes when that call rejects (`AC-C
 helpers live in `apps/web/src/channels/push.ts`; the worker itself, the VAPID pair and the delivery
 semantics are recorded in
 [`docs/adr/2026-11-28-notification-channels.md`](../adr/2026-11-28-notification-channels.md).
+
+## Acceptance
+
+The shell surface ships with AC-1 (the surface proof matrix) and AC-5 (the capability and
+documentation gates) of
+[2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).

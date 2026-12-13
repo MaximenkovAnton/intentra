@@ -59,7 +59,7 @@ describe.skipIf(!hasDatabase)('deprecated project member routes', () => {
     await resetDatabase(harness.db);
   });
 
-  it('serves the project member list read-only and keeps the deprecated writes', async () => {
+  it('serves the project member list read-only and removes the writes', async () => {
     const owner = await seedUser(harness.db, { email: 'owner@example.com', name: 'Owner' });
     const viewer = await seedUser(harness.db, { email: 'viewer@example.com', name: 'Viewer' });
     const candidate = await seedUser(harness.db, { email: 'candidate@example.com', name: 'Candidate' });
@@ -101,9 +101,7 @@ describe.skipIf(!hasDatabase)('deprecated project member routes', () => {
       url: `/api/projects/demo/members/${viewer.id}`,
       headers: ownerHeaders,
     });
-    expect([added.statusCode, removed.statusCode]).toEqual([403, 403]);
-    expect(added.json()).toEqual({ code: 'FORBIDDEN', message: 'Forbidden' });
-    expect(removed.json()).toEqual({ code: 'FORBIDDEN', message: 'Forbidden' });
+    expect([added.statusCode, removed.statusCode]).toEqual([404, 404]);
     expect(await membershipsOf(harness)).toEqual(before);
 
     const document = JSON.parse(readFileSync(OPENAPI_PATH, 'utf8')) as OpenApiDocument;
@@ -112,15 +110,7 @@ describe.skipIf(!hasDatabase)('deprecated project member routes', () => {
     expect({
       list: collection?.get !== undefined,
       post: collection?.post !== undefined,
-      postDeprecated: collection?.post?.deprecated,
       remove: single?.delete !== undefined,
-      removeDeprecated: single?.delete?.deprecated,
-    }).toEqual({
-      list: true,
-      post: true,
-      postDeprecated: true,
-      remove: true,
-      removeDeprecated: true,
-    });
+    }).toEqual({ list: true, post: false, remove: false });
   });
 });

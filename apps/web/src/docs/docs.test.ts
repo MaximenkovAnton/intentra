@@ -87,6 +87,10 @@ describe("repository documentation", () => {
       "`/memory`",
       "`/memory?project=`",
       "`/settings`",
+      "`/workspace`",
+      "`/invite`",
+      "`/cli`",
+      "`?workspace=`",
       "`/agents`",
       "`/$`",
     ]) {
@@ -127,7 +131,11 @@ describe("repository documentation", () => {
     for (const literal of [
       "| `/work` (`?workspace=`, `?project=`, `?segment=`) |",
       "| `/intents/:id` (`?panel=`, `?task=`, `?q=`) |",
-      "| `/runners` (`?runner=`) |",
+      "| `/runners` (`?workspace=`, `?project=`, `?runner=`) |",
+      "| `/memory` (`?workspace=`, `?project=`) |",
+      "| `/workspace` |",
+      "| `/invite` (`#<token>`) |",
+      "| `/cli` |",
       "| `/notifications` |",
       "«Новое намерение»",
       "`/`",
@@ -329,6 +337,135 @@ describe("repository documentation", () => {
     expect(changelog).toContain(adrPath)
   })
 
+  it("records the remaining surfaces and the delivery proof", () => {
+    const adrPath = "docs/adr/2026-12-12-remaining-surfaces-and-proof.md"
+    const adr = readDoc(adrPath)
+    const webUi = readDoc("docs/development/web-ui.md")
+    const overview = readDoc("docs/architecture/overview.md")
+    const changelog = readDoc("CHANGELOG.md")
+    const projects = readDoc("docs/capabilities/web-projects.md")
+    const projectWorkspace = readDoc("docs/capabilities/web-project-workspace.md")
+    const runners = readDoc("docs/capabilities/web-runners.md")
+    const memory = readDoc("docs/capabilities/web-memory.md")
+    const settings = readDoc("docs/capabilities/web-settings.md")
+    const authEntry = readDoc("docs/capabilities/web-auth-entry.md")
+    const shell = readDoc("docs/capabilities/web-app-shell.md")
+    const intentWorkspace = readDoc("docs/capabilities/web-intent-workspace.md")
+    const notifications = readDoc("docs/capabilities/web-notifications.md")
+    const pwa = readDoc("docs/capabilities/web-pwa.md")
+    const agents = readDoc("docs/capabilities/web-agent-team.md")
+    const design = readDoc("docs/capabilities/web-design-system.md")
+
+    expect(existsSync(join(repoRoot, adrPath)), `${adrPath} must exist`).toBe(true)
+    expect(adr).toContain("# 2026-12-12: Remaining surfaces and the delivery proof")
+    expect(adr).toContain("Status: Accepted")
+    for (const literal of [
+      "/workspace",
+      "/invite",
+      "/cli",
+      'sessionStorage["intentra.invite.token"]',
+      "the project member writes are gone",
+      "CapacityHero",
+      "QueueTable",
+      "PUT /api/runners/{id}/batch-pause",
+      "?workspace=",
+      "activeNotificationGroups",
+      "workspaceAccess('viewer')",
+      "intent:<id>",
+      "runner:<id>",
+      "digest",
+      "120 ms",
+      "No migration",
+      "93",
+      "92",
+      "## Rollback",
+    ]) {
+      expect(adr, `the remaining surfaces ADR must record ${literal}`).toContain(literal)
+    }
+
+    for (const literal of [
+      "| `/workspace` |",
+      "| `/invite` (`#<token>`) |",
+      "| `/cli` |",
+      "| `/memory` (`?workspace=`, `?project=`) |",
+      "| `/runners` (`?workspace=`, `?project=`, `?runner=`) |",
+      "GET /api/workspaces/{key}/notifications/active",
+      "pulse-surfaces.spec.ts",
+      "pulse-invite.spec.ts",
+      "pulse-cli.spec.ts",
+    ]) {
+      expect(webUi, `web-ui.md must record ${literal}`).toContain(literal)
+    }
+    expect(webUi).not.toContain("the 120 ms skeleton delay from `EXPERIENCE.md` is not")
+
+    for (const literal of ["activeNotificationGroups", "intent:<id>", "digest"]) {
+      expect(overview, `the overview must record ${literal}`).toContain(literal)
+    }
+
+    for (const [name, file] of [
+      ["web-projects", projects],
+      ["web-project-workspace", projectWorkspace],
+      ["web-runners", runners],
+      ["web-memory", memory],
+      ["web-settings", settings],
+      ["web-auth-entry", authEntry],
+      ["web-app-shell", shell],
+      ["web-intent-workspace", intentWorkspace],
+      ["web-notifications", notifications],
+      ["web-pwa", pwa],
+      ["web-agent-team", agents],
+      ["web-design-system", design],
+    ] as const) {
+      expect(file, `${name}.md must stay delivered`).toContain("status: delivered")
+      expect(file, `${name}.md must name its AC ids`).toContain("AC-")
+    }
+
+    for (const literal of ["WorkspaceSettingsPage.tsx", "POST /api/workspaces/{key}/invitations"]) {
+      expect(projects, `web-projects.md must name ${literal}`).toContain(literal)
+    }
+    expect(projectWorkspace).toContain("imports no mutation hook")
+    expect(projectWorkspace).not.toContain("apps/web/src/components/AddMemberForm.tsx")
+    for (const literal of [
+      "CapacityHero.tsx",
+      "QueueTable.tsx",
+      "PUT /api/runners/{id}/batch-pause",
+      "staleProjectKeys",
+    ]) {
+      expect(runners, `web-runners.md must name ${literal}`).toContain(literal)
+    }
+    expect(memory).toContain("?workspace=")
+    expect(settings).toContain("Combobox")
+    for (const literal of [
+      "InvitePage.tsx",
+      "CliPage.tsx",
+      "pulse-invite.spec.ts",
+      "pulse-cli.spec.ts",
+    ]) {
+      expect(authEntry, `web-auth-entry.md must name ${literal}`).toContain(literal)
+    }
+    expect(shell).toContain("projectCount")
+    expect(shell).toContain("«Пространство»")
+    for (const literal of [
+      "ActiveNotificationRow.tsx",
+      "notifications-active.test.ts",
+      "/notifications/active",
+    ]) {
+      expect(notifications, `web-notifications.md must name ${literal}`).toContain(literal)
+    }
+    for (const literal of ["PushPayload.tag", "intent:<id>", "runner:<id>", "digest"]) {
+      expect(pwa, `web-pwa.md must record ${literal}`).toContain(literal)
+    }
+    expect(agents).toContain("Каталог · только администраторы")
+    expect(design).toContain("120 ms")
+    expect(design).toContain("apps/web/src/ui/primitives/Skeleton.test.tsx")
+
+    expect(changelog).toContain("[Unreleased]")
+    for (const area of ["Remaining surfaces", "Grouped bell", "Push tag", "Delivery proof"]) {
+      expect(changelog, `CHANGELOG.md must record ${area}`).toContain(area)
+    }
+    expect(changelog.split(adrPath).length - 1).toBeGreaterThanOrEqual(4)
+  })
+
   it("documents the Pulse screen data flow and the screen data flow ADR", () => {
     const webUi = readDoc("docs/development/web-ui.md")
     const adrPath = "docs/adr/2026-11-27-pulse-screen-data-flow.md"
@@ -371,6 +508,12 @@ describe("repository documentation", () => {
       "/api/notifications/unread-count",
       "/api/notifications/{id}/read",
       "/api/notifications/read-all",
+      "/api/workspaces/{key}/notifications/active",
+      "ActiveNotificationList",
+      "intent:<id>",
+      "runner:<id>",
+      "questionCount",
+      "notificationIds",
       "notification.created",
       "notification.read",
       "projectId: null",
@@ -500,6 +643,9 @@ describe("repository documentation", () => {
       "e2e/pulse-a11y.spec.ts",
       "e2e/pulse-navigation.spec.ts",
       "e2e/pulse-states.spec.ts",
+      "e2e/pulse-surfaces.spec.ts",
+      "e2e/pulse-invite.spec.ts",
+      "e2e/pulse-cli.spec.ts",
       "e2e/pwa.spec.ts",
       "e2e/pwa-push.spec.ts",
     ]) {
@@ -1086,7 +1232,7 @@ describe("repository documentation", () => {
       "invitations live in `workspace_invitations` (email-bound or link, single use, hashed, 7 days)",
       "member change and removal carry the last-owner guard",
       "a missing key keeps it with `stale_at`",
-      "the project member routes stay read-only until slice 10",
+      "the project member writes are removed",
       "| delivered |",
       "`packages/contracts/src/workspace.ts`",
       "`apps/api/src/routes/workspaces.ts`",
@@ -1146,7 +1292,7 @@ describe("repository documentation", () => {
       "temporary fallback",
       "project_members",
       "read-only derived view",
-      "deprecated",
+      "`DELETE` handlers are removed",
       "allowed workspaces",
       "project-less event",
     ]) {

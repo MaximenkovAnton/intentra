@@ -146,7 +146,14 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
     async (request) => {
       const user = currentUser(request);
       const memberships = await workspaceMemberships(deps.db, user.id);
-      return { items: memberships.map(({ key, name, role }) => ({ key, name, role })) };
+      return {
+        items: memberships.map(({ key, name, role, projectCount }) => ({
+          key,
+          name,
+          role,
+          projectCount,
+        })),
+      };
     },
   );
 

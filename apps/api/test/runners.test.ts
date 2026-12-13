@@ -139,8 +139,8 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
       url: `/api/projects/acme/members/${admin.id}`,
       headers: secondCookie,
     });
-    expect(deprecated.statusCode).toBe(403);
-    expect(deprecated.json()).toMatchObject({ code: 'FORBIDDEN' });
+    expect(deprecated.statusCode).toBe(404);
+    expect(deprecated.json()).toMatchObject({ code: 'NOT_FOUND' });
     expect(
       await harness.db
         .select()

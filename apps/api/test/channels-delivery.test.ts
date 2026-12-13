@@ -409,6 +409,7 @@ describe.skipIf(!hasDatabase)('channel deliveries', () => {
         title: 'Ночные уведомления · 1',
         deepLink: '/notifications',
         body: 'Готова приёмка · Alpha · Alpha rollout',
+        tag: 'digest',
       });
       expect(Buffer.byteLength(push.calls[0]?.payload ?? '', 'utf8')).toBeLessThanOrEqual(2048);
       const message = email.messages[0];
@@ -603,6 +604,7 @@ describe.skipIf(!hasDatabase)('channel deliveries', () => {
           projectName: 'Alpha',
           title: 'Alpha rollout',
           deepLink: `/intents/${intent.id}?q=${escalation.id}`,
+          tag: `intent:${intent.id}`,
         });
         expect(notificationBody(payload.projectName, payload.title)).toBe('Alpha · Alpha rollout');
         expect(Buffer.byteLength(call.payload, 'utf8')).toBeLessThanOrEqual(2048);

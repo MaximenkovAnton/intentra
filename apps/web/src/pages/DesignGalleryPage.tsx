@@ -394,8 +394,8 @@ const BackRowDemo = () => (
 )
 
 const workspaceOptions = [
-  { key: "platform", name: "Платформа", roleLabel: "Владелец" },
-  { key: "design", name: "Дизайн-система", roleLabel: "Редактор" },
+  { key: "platform", name: "Платформа", roleLabel: "Владелец", projectsLabel: "4 проекта" },
+  { key: "design", name: "Дизайн-система", roleLabel: "Редактор", projectsLabel: "1 проект" },
 ]
 
 const WorkspaceSwitcherDemo = () => {

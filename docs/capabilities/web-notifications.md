@@ -11,8 +11,9 @@ runner that went offline while holding jobs. The shell carries the bell in the t
 breakpoint with the `99+` badge and a 360 px popover, and the "Ещё" sheet also lists the bell on the
 phone. `/notifications` is the Journal: the read-only history of read and resolved rows, grouped by
 date, with the filters "Все / Решённые / Прочитанные", the final state on every row and the exact
-target, and no action at all. The bell keeps the active decisions: it sends `unread=true`, so a read
-or resolved row never occupies its five slots and opening a bell row still marks that row read. The
+target, and no action at all. The bell keeps the active decisions: it reads the grouped active
+read model (`GET /api/workspaces/{key}/notifications/active`), so one unseen decision occupies one
+slot even when it carries several rows, and opening a group marks every underlying row read. The
 bell and the Journal are the only arrival surfaces: a `notification.created` frame updates the bell
 and the badge only, and the shell hosts no background toast. The `Toast`/`ToastStack` primitive
 stays for user-initiated feedback and the PWA update prompt.
@@ -37,6 +38,7 @@ entry points:
 - `apps/web/src/pages/NotificationsPage.tsx`
 - `apps/web/src/components/shell/NotificationBell.tsx`
 - `apps/web/src/components/shell/NotificationRow.tsx`
+- `apps/web/src/components/shell/ActiveNotificationRow.tsx`
 - `apps/api/src/routes/notifications.ts`
 - `apps/api/src/read-models/notifications.ts`
 - `apps/api/src/notifications/service.ts`
@@ -57,9 +59,11 @@ entry points:
 tests:
 - `apps/api/test/notifications.test.ts`
 - `apps/api/test/notifications-sse.test.ts`
+- `apps/api/test/notifications-active.test.ts`
 - `packages/contracts/test/notifications.test.ts`
 - `apps/web/src/components/shell/NotificationBell.test.tsx`
 - `apps/web/src/components/shell/NotificationRow.test.tsx`
+- `apps/web/src/components/shell/ActiveNotificationRow.test.tsx`
 - `apps/web/src/pages/NotificationsPage.test.tsx`
 - `apps/api/test/channels.test.ts`
 - `apps/api/test/channels-delivery.test.ts`
@@ -84,7 +88,8 @@ accessible non-archived projects and the 90-day window:
 
 | Method/path | Returns / use |
 |---|---|
-| `GET /api/notifications?cursor&limit&unread&status&sort&workspace` | `NotificationList`; newest-first pages of 50 (max); the Journal sends `status=history`, switches to `status=resolved` or `status=read` and adds `workspace=<key>` and `limit=50`; `?unread=true` and `sort=unread_first` serve the bell; `?workspace=<key>` scopes the list |
+| `GET /api/notifications?cursor&limit&unread&status&sort&workspace` | `NotificationList`; newest-first pages of 50 (max); the Journal sends `status=history`, switches to `status=resolved` or `status=read` and adds `workspace=<key>` and `limit=50`; `?unread=true` and `sort=unread_first` keep the unread-first read; `?workspace=<key>` scopes the list |
+| `GET /api/workspaces/{key}/notifications/active` | `ActiveNotificationList` for the bell: one `ActiveNotificationItem` per intent (`id = "intent:<id>"`), runner (`id = "runner:<id>"`) or loose row (`id = "notification:<id>"`), with the leading kind in the order escalation, acceptance, gate_failed, runner_offline, the sorted union of `projectKeys`, the oldest `createdAt` and its `ageMs`, the first `questionId` with `questionCount`, the first `taskId`, the `runnerId` and the underlying `notificationIds`; `total` is `items.length` (the unseen decision count) and `generatedAt` is the read time; guarded by `workspaceAccess('viewer')` |
 | `GET /api/notifications/unread-count?workspace` | `{ count }` for the bell; `?workspace=<key>` scopes it |
 | `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; the bell calls it when a row opens, the Journal never does; idempotent, another user's or hidden row is `404` |
 | `POST /api/notifications/read-all` | `{ updated, unreadCount }`; the bell action, a repeated call is `updated: 0` |
@@ -118,12 +123,20 @@ and the project-scoped stream never carries them. Resolving a row publishes no f
 "Повторить", a failed refetch the cached page with "Журнал уведомлений недоступен — показаны
 сохранённые данные", and offline "Нет связи. Показаны последние загруженные данные.".
 
-The bell and the Journal are workspace-scoped. Both send `workspace=<effective key>` to the list and
-the unread count, so the badge is the unseen notifications of the active workspace and a zero count
-hides it; a key the caller does not belong to answers `403 FORBIDDEN`. The parameter is additive and
-the released CLI keeps the unscoped read. The Work attention count is the unresolved decisions and the
-bell badge is the unseen count, so the two may differ
-([`docs/adr/2026-12-09-notifications-and-journal.md`](../adr/2026-12-09-notifications-and-journal.md) A7).
+The bell and the Journal are workspace-scoped. The Journal sends `workspace=<effective key>` to the
+list and the bell sends the key in the active route path, so the badge is the unseen decision
+groups of the active workspace and a zero total hides it; a key the caller does not belong to
+answers `403 FORBIDDEN`. The parameter is additive and the released CLI keeps the unscoped read.
+
+The grouped active list honours ADR D3, so the two counts answer different questions. The bell
+badge is the number of unseen decision groups: a group leaves the bell when its rows are read. The
+Work attention count is the unresolved decisions: a read but unresolved decision stays in Work and
+leaves the bell, and one `intent:<id>` group with three open questions is one bell slot but three
+Work questions. The Journal keeps one row per event, so it stays the history. A project without a
+runner is a state, not a notification kind, so it stays in Work and on the runner surface. The
+`activeNotificationGroups` read model in `apps/api/src/read-models/notifications.ts` owns the
+grouping, and `ActiveNotificationRow` renders one group and marks every id in `notificationIds`
+read when it opens.
 
 ## Channels
 
@@ -152,3 +165,9 @@ hours/digest/retries/privacy (`AC-CH-03`…`AC-CH-09`), subscriptions and Telegr
 (`AC-CH-18`), the screen and shell (`AC-CH-19`…`AC-CH-24`, `AC-CH-30`), migration and contract
 (`AC-CH-25`, `AC-CH-26`), documentation (`AC-CH-27`), module boundaries (`AC-CH-28`) and secret
 redaction with the web scan (`AC-CH-29`).
+
+## Acceptance
+
+The grouped bell and the active route ship with AC-1 (the surface proof matrix, including the bell
+group row), AC-4 (the AA evidence run) and AC-5 (the capability and documentation gates) of
+[2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).

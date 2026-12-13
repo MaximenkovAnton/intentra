@@ -11,7 +11,10 @@ navigation fallback, offline page, runtime asset cache, `SKIP_WAITING`, `pushsub
 the install surface in «Ещё» and `/settings` (with the iOS instruction), the update toast that
 defers on unsaved work and restores focus/scroll, the persisted read cache of the root screens,
 and the cache clearing on sign-out, 401 and account switch. The manifest declares
-`start_url=/work`, and the offline page copy is unchanged.
+`start_url=/work`, and the offline page copy is unchanged. The push payload carries
+`PushPayload.tag`: `intent:<id>` when the source has an intent id, else `runner:<id>` when it has
+a runner id, else `digest`, and `apps/web/public/sw.js` passes it to
+`self.registration.showNotification(title, { body, tag, data })`.
 It owns acceptance criteria
 `AC-PWA-01`…`AC-PWA-21`; the slice-4 criterion it covers is AC-6 (the installed app opens `/work`
 and serves the existing self-contained offline page). Decisions are recorded in
@@ -68,4 +71,23 @@ tests:
 - `apps/web/src/pages/NotificationsPage.test.tsx`
 - `apps/web/src/theme/theme.test.ts`
 - `apps/web/src/docs/deploy.test.ts`
+- `apps/api/test/channels.test.ts`
+- `apps/web/src/channels/sw.test.ts`
 - `apps/web/e2e/pwa.spec.ts`
+- `apps/web/e2e/pwa-push.spec.ts`
+
+## Push tag
+
+The tag is derived data, not configuration. `renderNotification` sets `intent:<intentId>` when the
+source carries an intent id and `runner:<runnerId>` when it carries a runner id; `renderDigest` sets
+`digest`. A later push of the same intent replaces the earlier system notification, so one intent
+holds one notification. The tag is an id, never content, and it stays inside the existing 2048 byte
+payload bound; `boundedPayload` truncates the title and the project name and keeps the tag intact.
+`apps/web/e2e/pwa-push.spec.ts` proves the replacement on the built image with
+`registration.getNotifications()` length `1` and `notification.tag` equal to `intent:<intentId>`.
+
+## Acceptance
+
+The push tag ships with AC-4 (the AA evidence run) and AC-6 (the built-image install and push
+proof) of
+[2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).

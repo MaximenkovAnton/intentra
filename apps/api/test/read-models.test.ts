@@ -739,8 +739,8 @@ describe.skipIf(!hasDatabase)('read models', () => {
     const context = baseline.json<MeContext>();
     expect(context.projects.map((project) => project.key)).toEqual(['alpha', 'beta']);
     expect(context.projects.map((project) => project.role)).toEqual(['owner', 'editor']);
-    expect(context.projects[0]?.counts).toEqual({ intents: 5, members: 2, runners: 3, openEscalations: 1 });
-    expect(context.projects[1]?.counts).toEqual({ intents: 2, members: 2, runners: 2, openEscalations: 0 });
+    expect(context.projects[0]?.counts).toEqual({ intents: 5, openIntents: 2, members: 2, runners: 3, openEscalations: 1 });
+    expect(context.projects[1]?.counts).toEqual({ intents: 2, openIntents: 2, members: 2, runners: 2, openEscalations: 0 });
     expect(context.activeProject).toEqual({
       id: context.projects[0]?.id,
       key: 'alpha',

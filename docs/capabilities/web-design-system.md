@@ -53,6 +53,7 @@ entry points:
 - apps/web/src/ui/primitives/PriorityChip.tsx
 - apps/web/src/ui/primitives/PriorityMenu.tsx
 - apps/web/src/ui/primitives/Segmented.tsx
+- apps/web/src/ui/primitives/Skeleton.tsx
 - apps/web/src/ui/primitives/Panel.tsx
 - apps/web/src/ui/primitives/Combobox.tsx
 - apps/web/src/ui/primitives/InlineEdit.tsx
@@ -97,6 +98,7 @@ tests:
 - apps/web/src/hooks/useVisualViewport.test.ts
 - apps/web/src/components/shell/WorkspaceSwitcherHost.test.tsx
 - apps/web/src/components/intent/IntentRow.test.tsx
+- apps/web/src/ui/primitives/Skeleton.test.tsx
 - apps/web/e2e/pulse-a11y.spec.ts
 - apps/web/e2e/pulse-layout.spec.ts
 
@@ -152,3 +154,14 @@ The truth of this capability map and of the development docs is checked by
 `Avatar` renders an image only for a same-origin path or a `data:image/…` URI and falls back to
 initials otherwise, so the pinned `img-src 'self' data:` CSP is never widened by a remote avatar
 URL; the rule is proved by `apps/web/src/ui/primitives/Avatar.test.tsx`.
+
+The 120 ms skeleton gate belongs to the same foundation. `Skeleton` returns `null` until 120 ms
+have passed since mount and then renders; the caller keeps `aria-busy` on its container from the
+first render. `apps/web/src/ui/primitives/Skeleton.test.tsx` proves the absent placeholder at
+119 ms and the present one at 120 ms, so AA item 16 is a pass. No token, primitive count or bundle
+budget changes.
+
+## Acceptance
+
+The gate ships with AC-4 (the AA evidence run, item 16) of
+[2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).

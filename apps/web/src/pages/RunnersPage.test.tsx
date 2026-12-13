@@ -2,13 +2,16 @@ import { configure, fireEvent, screen, waitFor, within } from "@testing-library/
 
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
+import type { QueueView } from "@intentra/contracts"
 import type { RunnerSummary } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
+  isoNow,
   meContext,
   member,
   project,
+  queueView,
   registrationToken,
   runner,
   runnerDetail,
@@ -38,6 +41,7 @@ const shellRoutes = () => ({
 const runnerRoutes = () => ({
   ...shellRoutes(),
   "GET /api/runners": () => jsonResponse(runnerList),
+  "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
   [`GET /api/runners/${runnerId}`]: () => jsonResponse(runnerDetail),
 })
 
@@ -478,5 +482,149 @@ describe("RunnersPage", () => {
     } finally {
       Element.prototype.scrollIntoView = original
     }
+  })
+
+  it("puts the capacity hero and the project queue above the runner list", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/workspaces/platform/queue": () =>
+        jsonResponse({
+          ...queueView,
+          totals: { queued: 1, active: 1, capacity: 2, free: 1, reserved: 1 },
+          runners: [
+            {
+              runnerId,
+              name: "build-box",
+              online: true,
+              capacity: 2,
+              reserved: 1,
+              free: 1,
+              batchPausedAt: null,
+            },
+          ],
+        }),
+    })
+    renderApp("/runners")
+
+    expect(await screen.findByRole("heading", { name: "Ёмкость" })).toBeInTheDocument()
+    expect(screen.getByText("пакетные · интерактивные · свободно")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Очередь по проектам" })).toBeInTheDocument()
+    expect(screen.getByText("Ждёт свободный слот")).toBeInTheDocument()
+
+    const capacity = screen.getByRole("heading", { name: "Ёмкость" })
+    const queueTitle = screen.getByRole("heading", { name: "Очередь по проектам" })
+    const runnerCard = await screen.findByText("build-box")
+    expect(
+      capacity.compareDocumentPosition(queueTitle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      queueTitle.compareDocumentPosition(runnerCard) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it("scopes the queue read by the workspace and project search params", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const scopedQueue: QueueView = {
+      ...queueView,
+      workspaceKey: "design",
+      projects: [
+        queueView.projects[0] as QueueView["projects"][number],
+        {
+          ...(queueView.projects[0] as QueueView["projects"][number]),
+          projectKey: "beta",
+          projectName: "Beta",
+        },
+      ],
+    }
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      "GET /api/workspaces/design/queue": () => jsonResponse(scopedQueue),
+    })
+    const view = renderApp("/runners?workspace=design&project=alpha")
+
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(countPath(fetchMock, "/api/workspaces/design/queue")).toBe(1)
+    expect(countPath(fetchMock, "/api/workspaces/platform/queue")).toBe(0)
+    expect(screen.queryByRole("heading", { name: "Beta" })).toBeNull()
+    expect(screen.getByText("build-box")).toBeInTheDocument()
+    expect(view.router.state.location.search).toEqual({ workspace: "design", project: "alpha" })
+    view.unmount()
+  })
+
+  it("pauses batch builds for the runner owner with the batch-pause body", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const bodies: unknown[] = []
+    let listCalls = 0
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () => {
+        listCalls += 1
+        return jsonResponse(
+          listCalls === 1
+            ? runnerList
+            : {
+                items: [{ ...runnerSummary, batchPausedAt: isoNow }],
+                nextCursor: null,
+              },
+        )
+      },
+      [`PUT /api/runners/${runnerId}/batch-pause`]: async (request) => {
+        expect(request.method).toBe("PUT")
+        expect(new URL(request.url, "http://localhost").pathname).toBe(
+          `/api/runners/${runnerId}/batch-pause`,
+        )
+        bodies.push(await request.json())
+        return jsonResponse({ ...runner, batchPausedAt: isoNow })
+      },
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    await userEventApi.click(await screen.findByRole("button", { name: "Пауза сборок" }))
+
+    await waitFor(() => expect(bodies).toEqual([{ paused: true }]))
+    expect(
+      await screen.findByRole("button", { name: "Возобновить сборки" }),
+    ).toBeInTheDocument()
+    expect(countPath(fetchMock, "/api/runners")).toBe(2)
+  })
+
+  it("hides the batch pause from a non-owner", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const foreignRunner = { ...runner, ownerUserId: "00000000-0000-4000-8000-000000000099" }
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () => jsonResponse({ items: [foreignRunner], nextCursor: null }),
+    })
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Пауза сборок" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Возобновить сборки" })).toBeNull()
+  })
+
+  it("renders the project bindings as names and marks the stale ones on the runner row", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/runners": () =>
+        jsonResponse({
+          items: [{ ...runnerSummary, projectKeys: ["alpha"], staleProjectKeys: ["beta"] }],
+          nextCursor: null,
+        }),
+    })
+    renderApp("/runners")
+
+    const card = (await screen.findByText("build-box")).closest(".p-card")
+    if (card === null) throw new Error("the runner card is absent")
+    expect(within(card as HTMLElement).getByText("Alpha")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("Beta")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("устарел")).toBeInTheDocument()
   })
 })

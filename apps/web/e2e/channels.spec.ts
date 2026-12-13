@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import type { BrowserContext, Page, Route } from "@playwright/test"
-import { platformWorkView } from "./support/pulse"
+import { activeNotifications, platformWorkView } from "./support/pulse"
 
 test.use({ channel: "chromium" })
 
@@ -88,7 +88,7 @@ const installApi = async (context: BrowserContext): Promise<void> => {
         {
           ...project,
           role: "owner",
-          counts: { intents: 1, members: 1, runners: 0, openEscalations: 0 },
+          counts: { intents: 1, openIntents: 1, members: 1, runners: 0, openEscalations: 0 },
         },
       ],
     }),
@@ -111,6 +111,9 @@ const installApi = async (context: BrowserContext): Promise<void> => {
   await context.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await context.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
+  await context.route("**/api/workspaces/*/notifications/active", (route) =>
+    json(route, activeNotifications),
   )
   await context.route("**/api/channels", (route) =>
     json(route, {

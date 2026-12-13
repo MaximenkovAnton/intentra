@@ -44,6 +44,10 @@
   padding: var(--space-3);
 }
 
+.p-notification-popover > .p-dialog__close {
+  margin-block-end: var(--space-2);
+}
+
 .p-notification-popover__body {
   display: flex;
   flex-direction: column;

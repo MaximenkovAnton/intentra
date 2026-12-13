@@ -7,6 +7,7 @@ import { manageRunner } from "../auth/permissions"
 import { formatDuration } from "../i18n/format"
 import { Badge, Banner, Button, Input, Sheet, Skeleton } from "../ui/primitives"
 import { runnerDisplayStatus, runnerTone } from "../ui/status"
+import { RunnerProjectBindings } from "./RunnerCard"
 import { RunnerTelemetry } from "./RunnerTelemetry"
 import { RunnerUpdateCell } from "./RunnerUpdateCell"
 
@@ -40,6 +41,9 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
     runner === undefined || runner.adapters.length === 0
       ? t("runners.telemetry.unavailable")
       : runner.adapters.map((adapter) => adapter.label).join(", ")
+  const projectNames = Object.fromEntries(
+    (context.data?.projects ?? []).map((project) => [project.key, project.name]),
+  )
 
   const submitRename = () => {
     const trimmed = name.trim()
@@ -111,11 +115,12 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
                   time: formatDuration(detail.data.heartbeat.ageMs, locale),
                 })}
           </p>
-          {detail.data.projectKeys.length === 0 ? null : (
-            <p className="p-screen__inline">
-              <span className="p-screen__meta">{t("runners.project")}</span>
-              <span>{detail.data.projectKeys.join(", ")}</span>
-            </p>
+          {detail.data.projectKeys.length === 0 && detail.data.staleProjectKeys.length === 0 ? null : (
+            <RunnerProjectBindings
+              projectKeys={detail.data.projectKeys}
+              staleProjectKeys={detail.data.staleProjectKeys}
+              projectNames={projectNames}
+            />
           )}
           {detail.data.activeJob === null ? (
             <p className="p-screen__meta">{t("runners.noActiveJob")}</p>

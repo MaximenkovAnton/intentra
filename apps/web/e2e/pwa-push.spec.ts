@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import type { Page, Route } from "@playwright/test"
+import type { BrowserContext, CDPSession, Page, Route } from "@playwright/test"
 
 // The headless shell used by the rest of the PWA suite denies the Notification
 // permission; the full Chromium channel is required for a real push delivery.
@@ -30,7 +30,7 @@ const shellContext = {
       key: "alpha",
       name: "Alpha",
       role: "owner",
-      counts: { intents: 1, members: 1, runners: 0, openEscalations: 1 },
+      counts: { intents: 1, openIntents: 1, members: 1, runners: 0, openEscalations: 1 },
     },
   ],
 }
@@ -56,6 +56,8 @@ const api = async (route: Route): Promise<void> => {
       return route.fulfill({ json: { items: [], nextCursor: null, unreadCount: 0 } })
     case "/api/notifications/unread-count":
       return route.fulfill({ json: { count: 0 } })
+    case "/api/workspaces/platform/notifications/active":
+      return route.fulfill({ json: { items: [], total: 0, generatedAt: "2026-01-01T00:00:00.000Z" } })
     case "/api/events":
       return route.fulfill({ status: 204, body: "" })
     default:
@@ -81,18 +83,11 @@ const waitForController = async (page: Page): Promise<void> => {
     .toBe(true)
 }
 
-test("serves a privacy-bounded push notification in the installed app @push", async ({
-  page,
-  context,
-}) => {
+type InstalledApp = { cdp: CDPSession; registrationId: string }
+
+const openInstalledApp = async (page: Page, context: BrowserContext): Promise<InstalledApp> => {
   await context.grantPermissions(["notifications"], { origin: ORIGIN })
   await stubApi(page)
-  const consoleErrors: string[] = []
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text())
-  })
-  page.on("pageerror", (error) => consoleErrors.push(error.message))
-
   const cdp = await context.newCDPSession(page)
   const registrations: { registrationId: string; scopeURL: string; isDeleted: boolean }[] = []
   cdp.on("ServiceWorker.workerRegistrationUpdated", (event) => {
@@ -101,7 +96,7 @@ test("serves a privacy-bounded push notification in the installed app @push", as
   await cdp.send("ServiceWorker.enable")
 
   await page.goto("/overview?sw=1")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await expect
     .poll(async () => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state))
     .toBe("activated")
@@ -120,44 +115,63 @@ test("serves a privacy-bounded push notification in the installed app @push", as
   if (registration === undefined) throw new Error("push registration not found")
 
   await page.reload()
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true)
 
+  return { cdp, registrationId: registration.registrationId }
+}
+
+type Push = { title: string; tag: string; kind?: string }
+
+const deliverPush = async (cdp: CDPSession, registrationId: string, push: Push): Promise<void> => {
   await cdp.send("ServiceWorker.deliverPushMessage", {
     origin: ORIGIN,
-    registrationId: registration.registrationId,
+    registrationId,
     data: JSON.stringify({
-      kind: "escalation",
+      kind: push.kind ?? "escalation",
       projectName: "Alpha",
-      title: "Alpha rollout",
+      title: push.title,
       deepLink: `/intents/${intentId}`,
+      tag: push.tag,
     }),
   })
+}
 
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        const active = await navigator.serviceWorker.ready
-        return (await active.getNotifications()).length
-      }),
-    )
-    .toBe(1)
-
-  const shown = await page.evaluate(async () => {
+const shownNotifications = (page: Page) =>
+  page.evaluate(async () => {
     const active = await navigator.serviceWorker.ready
-    const [notification] = await active.getNotifications()
-    if (notification === undefined) return null
-    return {
+    return (await active.getNotifications()).map((notification) => ({
       title: notification.title,
       body: notification.body,
+      tag: notification.tag,
       data: notification.data as { kind?: string; url?: string },
-    }
+    }))
   })
-  expect(shown).toEqual({
-    title: "Alpha rollout",
-    body: "Alpha · Alpha rollout",
-    data: { kind: "escalation", url: `/intents/${intentId}` },
+
+test("serves a privacy-bounded push notification in the installed app @push", async ({
+  page,
+  context,
+}) => {
+  const consoleErrors: string[] = []
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text())
   })
+  page.on("pageerror", (error) => consoleErrors.push(error.message))
+  const { cdp, registrationId } = await openInstalledApp(page, context)
+
+  await deliverPush(cdp, registrationId, { title: "Alpha rollout", tag: `intent:${intentId}` })
+
+  await expect.poll(async () => (await shownNotifications(page)).length).toBe(1)
+
+  const shown = await shownNotifications(page)
+  expect(shown).toEqual([
+    {
+      title: "Alpha rollout",
+      body: "Alpha · Alpha rollout",
+      tag: `intent:${intentId}`,
+      data: { kind: "escalation", url: `/intents/${intentId}` },
+    },
+  ])
 
   const worker = context.serviceWorkers()[0]
   if (worker === undefined) throw new Error("service worker target not found")
@@ -182,4 +196,21 @@ test("serves a privacy-bounded push notification in the installed app @push", as
   // The stubbed API has no intent route, so the deep-linked page answers 404 there;
   // the push proof is the payload and the click target asserted above.
   expect(consoleErrors.filter((error) => !error.startsWith("Failed to load resource:"))).toEqual([])
+})
+
+test("replaces the previous notification of the same intent", async ({ page, context }) => {
+  const { cdp, registrationId } = await openInstalledApp(page, context)
+  const tag = `intent:${intentId}`
+
+  await deliverPush(cdp, registrationId, { title: "Alpha rollout", tag })
+  await expect.poll(async () => (await shownNotifications(page)).length).toBe(1)
+
+  await deliverPush(cdp, registrationId, { title: "Alpha rollout updated", tag })
+  await expect
+    .poll(async () => (await shownNotifications(page)).map((notification) => notification.title))
+    .toEqual(["Alpha rollout updated"])
+
+  const shown = await shownNotifications(page)
+  expect(shown).toHaveLength(1)
+  expect(shown[0]?.tag).toBe(tag)
 })

@@ -9,9 +9,9 @@ import type { WorkspaceSwitcherOption } from "./WorkspaceSwitcher"
 const shellCss = readFileSync(resolve(process.cwd(), "src/styles/shell.css"), "utf8")
 
 const WORKSPACES: WorkspaceSwitcherOption[] = [
-  { key: "platform", name: "Платформа", roleLabel: "Владелец" },
-  { key: "design", name: "Дизайн-система", roleLabel: "Редактор" },
-  { key: "memory", name: "Память", roleLabel: "Читатель" },
+  { key: "platform", name: "Платформа", roleLabel: "Владелец", projectsLabel: "4 проекта" },
+  { key: "design", name: "Дизайн-система", roleLabel: "Редактор", projectsLabel: "1 проект" },
+  { key: "memory", name: "Память", roleLabel: "Читатель", projectsLabel: "2 проекта" },
 ]
 
 const renderSwitcher = (onSelect: (key: string) => void = () => undefined) =>

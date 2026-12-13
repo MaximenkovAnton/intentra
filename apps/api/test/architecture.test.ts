@@ -208,4 +208,19 @@ describe('module boundaries', () => {
     );
     expect(serviceWrites).toHaveLength(1);
   });
+
+  it('defines the active notification grouping once in the notification read model', async () => {
+    const sources = await readSources(API_SRC);
+    expect(sources.length).toBeGreaterThan(20);
+    const definition = /export async function activeNotificationGroups\s*\(/;
+    const owners = sources.filter((source) => definition.test(source.text)).map((source) => source.path);
+    expect(owners).toEqual(['apps/api/src/read-models/notifications.ts']);
+
+    const routes = await readSources(join(API_SRC, 'routes'));
+    expect(routes.length).toBeGreaterThanOrEqual(10);
+    const routeDefinitions = routes
+      .filter((source) => /function activeNotificationGroups\s*\(/.test(source.text))
+      .map((source) => source.path);
+    expect(routeDefinitions).toEqual([]);
+  });
 });

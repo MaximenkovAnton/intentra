@@ -26,6 +26,9 @@ export const MoreSheet = ({ open, onOpenChange, onOpenSearch, onLogout, isAdmin 
         <Link className="p-more__link" to="/notifications" onClick={() => onOpenChange(false)}>
           {t("more.notifications")}
         </Link>
+        <Link className="p-more__link" to="/workspace" onClick={() => onOpenChange(false)}>
+          {t("nav.workspace")}
+        </Link>
         <Link className="p-more__link" to="/settings" onClick={() => onOpenChange(false)}>
           {t("more.settings")}
         </Link>

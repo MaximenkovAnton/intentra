@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
@@ -9,6 +9,7 @@ import { intentId, isoNow, meContext, userId } from "../../test/fixtures"
 import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { renderApp } from "../../test/render"
 import { AppShell } from "./AppShell"
+import { setShortcutsEnabled } from "./shortcutsStore"
 
 type Listener = (event: MessageEvent<string>) => void
 
@@ -277,6 +278,38 @@ describe("AppShell", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(input).toHaveValue("/")
     input.remove()
+  })
+
+  it("opens the shortcuts help with the question mark and honours the off setting", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const user = userEvent.setup()
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+    const trigger = await screen.findByRole("button", { name: /Поиск по Intentra/ })
+
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "?", shiftKey: true })
+    const dialog = await screen.findByRole("dialog", { name: "Сочетания клавиш" })
+    expect(within(dialog).getByText("Показать сочетания клавиш")).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+    expect(trigger).toHaveFocus()
+
+    setShortcutsEnabled(false)
+    await user.keyboard("/")
+    fireEvent.keyDown(trigger, { key: "?", shiftKey: true })
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    await user.keyboard("{Control>}k{/Control}")
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+
+    setShortcutsEnabled(true)
   })
 
   it("leaves the skip link first on the first paint of the real route graph", async () => {

@@ -17,6 +17,7 @@ export const en: typeof ru = {
     copied: "Copied",
   },
   nav: {
+    workspace: "Workspace",
     primary: "Primary navigation",
     work: "Work",
     projects: "Projects",
@@ -50,6 +51,9 @@ export const en: typeof ru = {
     intentAcceptance: "Acceptance",
     intentOffice: "Front Office",
     intentTask: "Task",
+    workspace: "Workspace",
+    invite: "Invitation",
+    cli: "CLI",
   },
   language: {
     label: "Interface language",
@@ -89,6 +93,73 @@ export const en: typeof ru = {
       UNKNOWN: "Sign-in failed. Please try again later.",
     },
   },
+  invite: {
+    title: "Invitation",
+    checking: "Checking the invitation…",
+    accepting: "Accepting the invitation…",
+    invalid: "The invitation link is damaged. Ask the workspace for a new one.",
+    failed: "The invitation could not be accepted. Try again.",
+    notFound: "The invitation is not valid. Ask the workspace for a new one.",
+    forbidden: "The invitation was issued for a different address.",
+    conflict: "You are already in this workspace.",
+  },
+  cli: {
+    eyebrow: "Terminal · the same product",
+    title: "CLI",
+    purpose: "Four jobs in the same words.",
+    blocks: {
+      work: {
+        title: "Work",
+        transcript:
+          "Workspace “Platform” · 4 projects\nNeeds you · 2 questions · INT-142 · backend+api+web\nQueued · 2 · api 1, web 1\n→ {{url}}",
+      },
+      open: {
+        title: "Open",
+        transcript: "INT-142 · Keep intents · awaiting an answer\nBrowser: /intents/INT-142",
+      },
+      answer: {
+        title: "Answer",
+        transcript:
+          "2 questions · one batch\nAnswers sent. The stage continues.\nNext: /intents/INT-142",
+      },
+      retry: {
+        title: "Retry",
+        transcript: "Check failed · api · lint · attempt 2 of 3\nRetry from the last step · position 2",
+      },
+      runners: {
+        title: "Runners",
+        transcript: "backend · macbook-antona is building · 1 of 2 · reserved 1\nweb · no runner connected",
+      },
+      memory: {
+        title: "Memory",
+        transcript: "Workspace “Platform” · project alpha\nFound: 2 claims · freshness 2 hours",
+      },
+      help: {
+        title: "Help",
+        transcript: "Commands, global options and first steps.\nTopic: intentra help exit-codes",
+      },
+      json: {
+        title: "Machine output --json",
+        transcript: "One JSON object on stdout.\nStable fields for scripts and agents.",
+      },
+      noColor: {
+        title: "No color --no-color",
+        transcript: "Color only on a terminal.\nNO_COLOR=1 has the same effect.",
+      },
+    },
+    exitCodes: {
+      title: "Exit codes",
+      success: "Success",
+      failure: "Operation failed",
+      usage: "Usage error",
+      config: "Configuration",
+      auth: "Sign-in or permission",
+      daemon: "Daemon is not running",
+      notFound: "Not found",
+      conflict: "State conflict",
+      validation: "Validation or server error",
+    },
+  },
   projects: {
     title: "Projects",
     subtitle: "Projects available to your account.",
@@ -96,6 +167,23 @@ export const en: typeof ru = {
     create: "Create project",
     createTitle: "New project",
     createSubmit: "Create",
+    search: {
+      label: "Search projects",
+      placeholder: "Name or key",
+    },
+    filters: {
+      label: "Project filters",
+      all: "All",
+      withRunner: "With a runner",
+      withoutRunner: "Without a runner",
+      openIntents: "Has open intents",
+      empty: "No projects match this filter.",
+      emptyHint: "Change the filter or the search query.",
+    },
+    access: {
+      inherited: "Access is inherited from the workspace.",
+      workspaceLink: "Workspace settings",
+    },
     key: "Project key",
     keyHint: "Lowercase Latin letters, digits and hyphens; 2 to 32 characters.",
     name: "Name",
@@ -256,6 +344,45 @@ export const en: typeof ru = {
       codex: "codex — UI prototypes",
       claude: "Claude — architecture and specs",
       deepseek: "DeepSeek — code and the default",
+    },
+    capacity: {
+      title: "Capacity",
+      emptyTitle: "No capacity available.",
+      emptyText: "Connect a runner to get slots.",
+      capacity: "Total slots",
+      active: "Active",
+      queued: "Queued",
+      free: "Free",
+      reserved: "Reserved for answers",
+      reservedShare: "Share reserved for answers",
+      reservedShareValue: "{{reserved}} of {{capacity}}",
+      legend: "batch · interactive · free",
+    },
+    queue: {
+      title: "Queue by project",
+      caption: "Queue of project {{project}}",
+      empty: "The queue is empty.",
+      loadError: "The queue could not be loaded.",
+      position: "Position",
+      reason: "Reason",
+      wait: "Wait",
+      lane: "Lane",
+      waitUnknown: "unknown",
+      waitRange: "{{min}} – {{max}}",
+      lanes: {
+        batch: "batch",
+        interactive: "interactive",
+      },
+    },
+    pause: {
+      pause: "Pause builds",
+      resume: "Resume builds",
+      legend: "builds paused · answers flow",
+    },
+    bindings: {
+      title: "Projects",
+      stale: "Stale bindings",
+      staleMark: "stale",
     },
     pagination: { firstPage: "Showing the first 50" },
   },
@@ -819,6 +946,11 @@ export const en: typeof ru = {
       source: "Source",
     },
     chooseProject: "Choose a project to search its memory.",
+    scope: {
+      label: "Memory scope",
+      workspace: "Workspace “{{name}}”",
+      empty: "This workspace has no projects yet.",
+    },
   },
 
   landing: {
@@ -1166,6 +1298,20 @@ export const en: typeof ru = {
       gateFailed: "Gate failed",
       runnerOffline: "Runner offline",
     },
+    active: {
+      empty: "No new notifications…",
+      kinds: {
+        escalation: "Escalation",
+        acceptance: "Acceptance",
+        gateFailed: "Gate failed",
+        runnerOffline: "Runner offline",
+      },
+      questions: {
+        one: "{{count}} question",
+        few: "{{count}} questions",
+        many: "{{count}} questions",
+      },
+    },
   },
   more: {
     title: "More",
@@ -1200,6 +1346,74 @@ export const en: typeof ru = {
         editor: "Editor",
         viewer: "Viewer",
       },
+      projects: {
+        one: "{{count}} project",
+        few: "{{count}} projects",
+        many: "{{count}} projects",
+      },
+    },
+    settings: {
+      eyebrow: "Workspace",
+      title: "Workspace “{{name}}”",
+      meta: "Key: {{key}} · Your role: {{role}}",
+      readOnly: "The workspace is available read-only.",
+      loadError: "The data could not be loaded. Try again.",
+      retry: "Retry",
+      fields: {
+        name: "Workspace name",
+        key: "Workspace key",
+        reservedShare: "Share reserved for interactive work, %",
+      },
+      errors: {
+        nameRequired: "Enter the workspace name.",
+        keyInvalid:
+          "The key must start with a letter and contain only lowercase Latin letters, digits and hyphens (2–32 characters).",
+        shareInvalid: "Enter a whole number from 0 to 100.",
+        saveFailed: "The change could not be saved. Try again.",
+      },
+      sections: {
+        settings: "Workspace settings",
+        members: "Members",
+        invitations: "Invitations",
+        projects: "Projects",
+      },
+      members: {
+        name: "Name",
+        email: "Email",
+        role: "Role",
+        empty: "The workspace has no members yet.",
+        changeRole: "Role of member {{name}}",
+        remove: "Remove",
+      },
+      invitations: {
+        email: "Email",
+        role: "Role",
+        status: "Status",
+        expiresAt: "Valid until",
+        empty: "There are no invitations yet.",
+        linkOnly: "Link",
+        statuses: {
+          pending: "Pending",
+          accepted: "Accepted",
+          expired: "Expired",
+        },
+      },
+      projects: {
+        empty: "The workspace has no projects yet.",
+        emptyHint: "Add a project or invite a member.",
+      },
+    },
+    invite: {
+      button: "Invite a member",
+      title: "Invite a member",
+      email: "Member email",
+      emailHint: "Optional. Without an email the invitation is issued as a link.",
+      emailInvalid: "Enter a valid email.",
+      role: "Role",
+      submit: "Invite",
+      success: "The invitation was created.",
+      expires: "The link is valid until {{date}}.",
+      link: "Invitation link",
     },
   },
   priority: {
@@ -1217,6 +1431,11 @@ export const en: typeof ru = {
     },
     menuLabel: "Priority: {{label}}. Press to change.",
     chipLabel: "Priority: {{label}}",
+  },
+  shortcuts: {
+    title: "Keyboard shortcuts",
+    palette: "Open search and commands",
+    help: "Show keyboard shortcuts",
   },
   work: {
     filter: {
@@ -1352,6 +1571,9 @@ export const en: typeof ru = {
     theme: "Theme",
     animation: "Animation",
     animationHint: "Turn off decorative effects if they get in the way.",
+    shortcutsCard: "Keyboard",
+    shortcuts: "Keyboard shortcuts",
+    shortcutsHint: "When off, / and ? do not open search and help. Cmd/Ctrl+K still works.",
     pocketId: "Pocket ID",
     usersTitle: "Users and roles",
     usersHint: "Accounts and the organization are managed by the Pocket ID provider. Project roles are assigned on the project members page.",
@@ -1361,6 +1583,8 @@ export const en: typeof ru = {
     timezone: "Time zone",
     timezoneHint: "Used for quiet hours and for displaying time.",
     timezoneError: "Could not save the time zone",
+    timezoneSearch: "Start typing a city or zone",
+    timezoneEmpty: "Nothing found. Try another name.",
   },
   channels: {
     title: "Notification settings",
@@ -1436,6 +1660,7 @@ export const en: typeof ru = {
     back: "Back to projects",
   },
   agents: {
+    eyebrow: "Catalogue · administrators only",
     subtitle: "The global catalogue of agents and their skills.",
     row: {
       expand: "Show details",
@@ -1448,6 +1673,8 @@ export const en: typeof ru = {
     refresh: "Refresh",
     retry: "Retry",
     forbidden: "Instance administrator rights are required.",
+    forbiddenHint:
+      "The agent and skill catalogue is available only to instance administrators.",
     firstPageHint: "Showing the first 50. Refresh to see new entries.",
     create: {
       agent: "Create agent",

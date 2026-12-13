@@ -11,7 +11,7 @@ import {
 } from './harness.js';
 import { notificationPreferences, notificationSettings, pushSubscriptions, users, vapidKeys } from '../src/db/schema.js';
 import { SESSION_COOKIE } from '../src/auth/session.js';
-import { renderNotification, type MessageSource } from '../src/channels/messages.js';
+import { renderDigest, renderNotification, type MessageSource } from '../src/channels/messages.js';
 
 const CLOCK = new Date('2026-11-28T12:00:00.000Z');
 const SECRET_ENV = {
@@ -349,5 +349,33 @@ describe('notification rendering', () => {
       expect(rendered.push.deepLink, name).toBe(target);
       expect(rendered.emailText, name).toContain(`https://intentra.example.com${target}`);
     }
+  });
+
+  it('tags a push by intent, then runner, then digest', () => {
+    const intentId = '00000000-0000-4000-8000-000000000101';
+    const runnerId = '00000000-0000-4000-8000-000000000301';
+    const render = (source: MessageSource) =>
+      renderNotification(source, 'ru', 'https://intentra.example.com').push;
+
+    expect(render(targetSource('escalation')).tag).toBe(`intent:${intentId}`);
+    expect(render(targetSource('acceptance')).tag).toBe(`intent:${intentId}`);
+    expect(render(targetSource('runner_offline', { intentId: null, runnerId })).tag).toBe(
+      `runner:${runnerId}`,
+    );
+    expect(render(targetSource('runner_offline', { intentId: null })).tag).toBe('digest');
+
+    const digest = renderDigest(
+      [{ kind: 'gate_failed', title: 'Alpha rollout', projectName: 'Alpha' }],
+      'ru',
+      'https://intentra.example.com',
+    );
+    expect(digest.push.tag).toBe('digest');
+
+    const huge = render(
+      targetSource('escalation', { title: 'x'.repeat(4_000), projectName: 'y'.repeat(600) }),
+    );
+    expect(huge.title.length).toBeLessThan(4_000);
+    expect(huge.tag).toBe(`intent:${intentId}`);
+    expect(JSON.stringify(huge).length).toBeLessThanOrEqual(2_048);
   });
 });

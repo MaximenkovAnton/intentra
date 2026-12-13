@@ -2,11 +2,10 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { and, desc, eq } from 'drizzle-orm';
-import { AddMemberInputSchema, ApiErrorSchema, MemberListSchema } from '@intentra/contracts';
+import { ApiErrorSchema, MemberListSchema } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
 import { currentProject } from '../auth/rbac.js';
-import { HttpError } from '../errors.js';
 import { toMemberDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
 import { projectMembers, users } from '../db/schema.js';
@@ -56,32 +55,4 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AppDeps, guards
     },
   );
 
-  typed.post(
-    '/api/projects/:key/members',
-    {
-      preHandler: [guards.requireUser, guards.projectAccess('owner')],
-      schema: {
-        params: z.object({ key: z.string() }),
-        body: AddMemberInputSchema,
-        response: { 400: ApiErrorSchema, 403: ApiErrorSchema, 404: ApiErrorSchema },
-      },
-    },
-    async () => {
-      throw new HttpError('FORBIDDEN', 'Forbidden');
-    },
-  );
-
-  typed.delete(
-    '/api/projects/:key/members/:userId',
-    {
-      preHandler: [guards.requireUser, guards.projectAccess('owner')],
-      schema: {
-        params: z.object({ key: z.string(), userId: z.string().uuid() }),
-        response: { 403: ApiErrorSchema, 404: ApiErrorSchema },
-      },
-    },
-    async () => {
-      throw new HttpError('FORBIDDEN', 'Forbidden');
-    },
-  );
 }

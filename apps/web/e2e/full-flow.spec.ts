@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import type { Page, Route } from "@playwright/test"
-import { platformWorkView, workflowList } from "./support/pulse"
+import { activeNotifications, emptyQueue, platformWorkView, workflowList } from "./support/pulse"
 
 const userId = "00000000-0000-4000-8000-000000000002"
 const projectId = "00000000-0000-4000-8000-000000000001"
@@ -38,11 +38,15 @@ const member = (role: "owner" | "editor" | "viewer") => ({
 
 const intent = {
   id: intentId,
+  workspaceId: "00000000-0000-4000-8000-000000000101",
+  workspaceKey: "platform",
   projectId,
+  projects: [{ id: projectId, key: "alpha", name: "Alpha" }],
   title: "Хранить интенты",
   statement: "Нужно хранить интенты и их историю.",
   status: "clarifying",
   priority: "normal",
+  workflowId: "delivery",
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   acceptedAt: null,
@@ -151,7 +155,9 @@ const emptyEvidence = {
     ],
     met: 1,
     total: 1,
+    projects: [],
   },
+  research: null,
 }
 
 const plan = {
@@ -313,7 +319,10 @@ const installApi = async (
   await page.route(/\/api\/intents\/[0-9a-f-]+\/overview$/, (route) =>
     json(route, {
       intent,
-      project: { key: "alpha", name: "Alpha" },
+      workspaceId: intent.workspaceId,
+      workspaceKey: intent.workspaceKey,
+      project: { id: projectId, key: "alpha", name: "Alpha" },
+      projects: intent.projects,
       stages: [],
       activeJob: null,
       lastEvent: null,
@@ -349,14 +358,14 @@ const installApi = async (
   await page.route("**/api/me/context*", (route) =>
     json(route, {
       user,
-      workspaces: [{ key: "platform", name: "Платформа", role }],
-      activeWorkspace: { key: "platform", name: "Платформа", role },
+      workspaces: [{ key: "platform", name: "Платформа", role, projectCount: 1 }],
+      activeWorkspace: { key: "platform", name: "Платформа", role, projectCount: 1 },
       activeProject: { key: "alpha", name: "Alpha", role },
       projects: [
         {
           ...project,
           role,
-          counts: { intents: 1, members: 1, runners: 0, openEscalations: 1 },
+          counts: { intents: 1, openIntents: 1, members: 1, runners: 0, openEscalations: 1 },
         },
       ],
     }),
@@ -398,6 +407,11 @@ const installApi = async (
       nextCursor: null,
     }),
   )
+  await page.route("**/api/workspaces/*/queue", (route) => json(route, emptyQueue))
+  await page.route("**/api/workspaces/*/notifications/active", (route) =>
+    json(route, activeNotifications),
+  )
+  await page.route("**/api/intents/*/runner-groups", (route) => json(route, { groups: [] }))
   return state
 }
 
@@ -410,7 +424,7 @@ const collectConsoleErrors = (page: Page): string[] => {
   return errors
 }
 
-test("signs in, creates an intent, answers the escalation, reads the four tabs and accepts on acceptance", async ({
+test("signs in, creates an intent, answers the batch and accepts on the acceptance panel", async ({
   page,
 }) => {
   const consoleErrors = collectConsoleErrors(page)
@@ -423,37 +437,21 @@ test("signs in, creates an intent, answers the escalation, reads the four tabs a
   await page.getByRole("button", { name: "Создать" }).click()
   await expect(page).toHaveURL(/\/intents\/[0-9a-f-]{36}$/)
 
-  await expect(page.getByRole("heading", { name: "Хранить интенты" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Хранить интенты", level: 1 })).toBeVisible()
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
   await expect(page.getByText("Рекомендация")).toBeVisible()
-  await page
-    .getByRole("article", { name: "Какую базу использовать?" })
-    .getByRole("button", { name: "Ответить" })
-    .click()
-  await page.getByRole("radio", { name: /SQLite/ }).check()
-  await page.getByRole("dialog").getByRole("button", { name: "Ответить" }).click()
+  await page.getByRole("radio", { name: /SQLite/ }).click()
+  await page.getByRole("button", { name: "Ответить все" }).click()
   await expect.poll(() => state.answerBody).not.toBeNull()
   expect(state.answerBody).toEqual({
     batchId: escalationId,
     answers: [{ escalationId, optionId: "sqlite" }],
   })
+  await expect(page.getByText("Ответы отправлены · этап продолжается")).toBeVisible()
 
-  await page.getByRole("tab", { name: "Обзор", exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}$`))
-  await expect(page.getByText("Что уже установлено")).toBeVisible()
-
-  await page.getByRole("tab", { name: "Контекст", exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/context$`))
-  const participants = page.getByRole("region", { name: "Участники" })
-  await expect(participants).toBeVisible()
-  await expect(participants.getByText("Владелец")).toBeVisible()
-
-  await page.getByRole("tab", { name: "Исполнение", exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/execution$`))
-  await expect(page.locator('.p-intent-row[data-depth="1"]', { hasText: "Web UI" })).toBeVisible()
-
-  await page.getByRole("tab", { name: "Приёмка", exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
+  await expect(page.getByRole("region", { name: "Участники" })).toBeVisible()
+  await page.getByRole("link", { name: "Открыть приёмку" }).click()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=acceptance$`))
   await expect(page.getByText("AC-1")).toBeVisible()
   await expect(page.getByText("src/intents.test.ts")).toBeVisible()
   await page.getByRole("button", { name: "Принять", exact: true }).click()
@@ -471,9 +469,10 @@ test("shows a viewer only read-only screens", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
 
   await page.goto(`/intents/${intentId}`)
-  await expect(page.getByRole("heading", { name: "Хранить интенты" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Хранить интенты", level: 1 })).toBeVisible()
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
-  expect(await page.getByRole("button", { name: "Ответить" }).count()).toBe(0)
+  await expect(page.getByText("Вы наблюдатель: можно смотреть, но не менять.")).toBeVisible()
+  expect(await page.getByRole("button", { name: "Ответить все" }).count()).toBe(0)
   expect(await page.getByLabel("Сообщение").count()).toBe(0)
   expect(await page.getByRole("button", { name: "Принять", exact: true }).count()).toBe(0)
   expect(await page.getByRole("button", { name: "Отменить интент" }).count()).toBe(0)

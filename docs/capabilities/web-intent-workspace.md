@@ -175,3 +175,12 @@ but none of the mutations; the API enforces the same editor rule. The header tak
 from `Intent.pausedAt`; a pause does not change `Intent.status`, so the state badge, the dots and the
 time in state keep describing the pipeline. The four terminal statuses (`accepted`, `rejected`,
 `cancelled`, `dropped`) hide the cancel action and the failure block and show the finished-time title.
+
+## Proof
+
+The one intent screen and its task view are rows S2 and S3 of the surface matrix, so AC-1 iterates
+them at 1440, 1024 and 390 px in both themes for the owner and the viewer. AC-4 runs the axe and
+AA evidence over the same screen. `apps/web/e2e/pulse-surfaces.spec.ts` proves the matrix and
+`apps/web/src/pages/screens.a11y.test.tsx` proves one `h1` and named controls on the screen. The
+delivery decision is
+[2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).

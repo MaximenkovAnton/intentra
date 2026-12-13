@@ -1,8 +1,8 @@
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { ProjectRole, WorkspaceRef } from '@intentra/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database, QueryExecutor } from '../db/client.js';
-import { workspaceInvitations, workspaceMembers, workspaces } from '../db/schema.js';
+import { projects, workspaceInvitations, workspaceMembers, workspaces } from '../db/schema.js';
 import { HttpError } from '../errors.js';
 import { insertWorkspaceMember } from '../services/workspace-members.js';
 
@@ -85,6 +85,15 @@ export async function acceptInvitation(
       .where(eq(workspaces.id, claimed.workspaceId))
       .limit(1);
     if (!workspace) throw new HttpError('NOT_FOUND', 'Workspace not found');
-    return { key: workspace.key, name: workspace.name, role: claimed.role };
+    const [counted] = await tx
+      .select({ value: sql<number>`count(*)::int` })
+      .from(projects)
+      .where(and(eq(projects.workspaceId, workspace.id), isNull(projects.archivedAt)));
+    return {
+      key: workspace.key,
+      name: workspace.name,
+      role: claimed.role,
+      projectCount: Number(counted?.value ?? 0),
+    };
   });
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import type { Page, Route } from "@playwright/test"
-import { platformWorkView } from "./support/pulse"
+import { activeNotifications, platformWorkView } from "./support/pulse"
 
 const user = {
   id: "00000000-0000-4000-8000-000000000002",
@@ -52,7 +52,7 @@ test("opens the public landing, returns to the protected path and logs out", asy
         {
           ...project,
           role: "owner",
-          counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+          counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
         },
       ],
     }),
@@ -154,7 +154,7 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
       projects: manyProjects.map((entry) => ({
         ...entry,
         role: "owner",
-        counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+        counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
       })),
     }),
   )
@@ -171,6 +171,9 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
   await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
+  await page.route("**/api/workspaces/*/notifications/active", (route) =>
+    json(route, activeNotifications),
   )
   await page.route("**/api/today*", (route) =>
     json(route, {

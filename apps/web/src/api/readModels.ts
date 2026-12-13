@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
 import type {
+  BatchPauseInput,
   QueueView,
   RunnerGroupList,
   SetActiveWorkspaceInput,
@@ -429,6 +430,23 @@ export const useRenameRunner = () => {
   })
 }
 
+export const useBatchPause = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ runnerId, input }: { runnerId: string; input: BatchPauseInput }) =>
+      unwrapResponse(
+        api.PUT("/api/runners/{id}/batch-pause", {
+          params: { path: { id: runnerId } },
+          body: input,
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: readModelKeys.runners })
+      void queryClient.invalidateQueries({ queryKey: ["workspaces", "queue"] })
+    },
+  })
+}
+
 export type NotificationFilters = {
   unread?: boolean
   status?: "unread" | "read" | "resolved" | "history"
@@ -478,6 +496,19 @@ export const useNotifications = (
         }),
       ),
     placeholderData: keepPreviousData,
+  })
+
+export const useActiveNotifications = (workspaceKey: string | null) =>
+  useQuery({
+    queryKey: ["notifications", "active", workspaceKey ?? "all"],
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/workspaces/{key}/notifications/active", {
+          params: { path: { key: workspaceKey ?? "" } },
+        }),
+      ),
+    enabled: workspaceKey !== null,
+    refetchInterval: 30_000,
   })
 
 export const useUnreadCount = (workspaceKey: string | null = null) =>

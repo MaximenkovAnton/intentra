@@ -12,6 +12,7 @@ export const WorkspaceRefSchema = z.object({
   key: WorkspaceKeySchema,
   name: z.string(),
   role: WorkspaceRoleSchema,
+  projectCount: z.number().int().min(0),
 });
 export type WorkspaceRef = z.infer<typeof WorkspaceRefSchema>;
 
