@@ -3,13 +3,21 @@ import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useRevokeRunner, useRotateRunnerToken } from "../api/queries"
-import { useMeContext, useRenameRunner, useRunnerList } from "../api/readModels"
+import {
+  useBatchPause,
+  useMeContext,
+  useQueue,
+  useRenameRunner,
+  useRunnerList,
+} from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
 import { ConnectRunnerDialog } from "../components/ConnectRunnerDialog"
 import { LiveStatusBanner, useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
 import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
 import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
+import { CapacityHero } from "../components/runners/CapacityHero"
+import { QueueTable } from "../components/runners/QueueTable"
 import { useShellStream } from "../components/shell/ShellStreamContext"
 import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
 
@@ -18,9 +26,16 @@ const SKELETON_CARDS = 3
 export const RunnersPage = () => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
-  const search = useSearch({ strict: false }) as { runner?: string }
+  const search = useSearch({ strict: false }) as {
+    runner?: string
+    workspace?: string
+    project?: string
+  }
   const runners = useRunnerList()
   const context = useMeContext()
+  const workspaceKey = search.workspace ?? context.data?.activeWorkspace?.key ?? null
+  const queue = useQueue(workspaceKey)
+  const batchPause = useBatchPause()
   const stream = useShellStream()
   const online = useOnline()
   const renameRunner = useRenameRunner()
@@ -33,7 +48,12 @@ export const RunnersPage = () => {
 
   const user = context.data?.user
   const projects = context.data?.projects ?? []
+  const projectNames = Object.fromEntries(projects.map((project) => [project.key, project.name]))
   const connectProjects = projects.filter((project) => project.role === "owner")
+  const workspaceRole =
+    context.data?.workspaces.find((workspace) => workspace.key === workspaceKey)?.role ??
+    context.data?.activeWorkspace?.role
+  const canConnect = workspaceRole === "owner"
   const items = runners.data?.items ?? []
   const highlightId =
     search.runner !== undefined && items.some((item) => item.id === search.runner)
@@ -98,6 +118,26 @@ export const RunnersPage = () => {
       {revokeRunner.isError ? (
         <Banner severity="actionError">{apiErrorMessage(revokeRunner.error)}</Banner>
       ) : null}
+      {batchPause.isError ? (
+        <Banner severity="actionError">{apiErrorMessage(batchPause.error)}</Banner>
+      ) : null}
+
+      {queue.status === "error" ? (
+        <p className="p-screen__meta">{t("runners.queue.loadError")}</p>
+      ) : null}
+      {queue.data === undefined ? null : (
+        <>
+          <CapacityHero view={queue.data} />
+          <QueueTable
+            view={queue.data}
+            project={search.project}
+            canConnect={canConnect}
+            onConnectProject={() => {
+              setConnectOpen(true)
+            }}
+          />
+        </>
+      )}
 
       <div className="p-screen__section">
         {runners.status === "pending" ? (
@@ -160,6 +200,9 @@ export const RunnersPage = () => {
                     <RunnerCard
                       runner={runner}
                       activeJob={runner.activeJob}
+                      projectKeys={runner.projectKeys}
+                      staleProjectKeys={runner.staleProjectKeys}
+                      projectNames={projectNames}
                       now={now}
                       locale={locale}
                       canManage={
@@ -170,6 +213,12 @@ export const RunnersPage = () => {
                       }}
                       onRename={(name) => {
                         renameRunner.mutate({ runnerId: runner.id, input: { name } })
+                      }}
+                      onPause={() => {
+                        batchPause.mutate({
+                          runnerId: runner.id,
+                          input: { paused: runner.batchPausedAt === null },
+                        })
                       }}
                       onRotate={() => {
                         rotateToken.mutate(runner.id)

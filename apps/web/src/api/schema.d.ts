@@ -590,12 +590,14 @@ export interface paths {
                                 name: string;
                                 /** @enum {string} */
                                 role: "owner" | "editor" | "viewer";
+                                projectCount: number;
                             }[];
                             activeWorkspace: {
                                 key: string;
                                 name: string;
                                 /** @enum {string} */
                                 role: "owner" | "editor" | "viewer";
+                                projectCount: number;
                             } | null;
                             activeProject: {
                                 /** Format: uuid */
@@ -614,6 +616,7 @@ export interface paths {
                                 role: "owner" | "editor" | "viewer";
                                 counts: {
                                     intents: number;
+                                    openIntents: number;
                                     members: number;
                                     runners: number;
                                     openEscalations: number;
@@ -687,12 +690,14 @@ export interface paths {
                                 name: string;
                                 /** @enum {string} */
                                 role: "owner" | "editor" | "viewer";
+                                projectCount: number;
                             }[];
                             activeWorkspace: {
                                 key: string;
                                 name: string;
                                 /** @enum {string} */
                                 role: "owner" | "editor" | "viewer";
+                                projectCount: number;
                             } | null;
                             activeProject: {
                                 /** Format: uuid */
@@ -711,6 +716,7 @@ export interface paths {
                                 role: "owner" | "editor" | "viewer";
                                 counts: {
                                     intents: number;
+                                    openIntents: number;
                                     members: number;
                                     runners: number;
                                     openEscalations: number;
@@ -794,6 +800,7 @@ export interface paths {
                                 name: string;
                                 /** @enum {string} */
                                 role: "owner" | "editor" | "viewer";
+                                projectCount: number;
                             }[];
                         };
                     };
@@ -1132,6 +1139,81 @@ export interface paths {
                                 /** Format: date-time */
                                 batchPausedAt: string | null;
                             }[];
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{key}/notifications/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active notifications grouped by intent or runner: one row per decision, the open-question count and the underlying ids */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Active notifications grouped */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                /** @enum {string} */
+                                kind: "escalation" | "acceptance" | "gate_failed" | "runner_offline";
+                                title: string;
+                                /** Format: uuid */
+                                intentId: string | null;
+                                /** Format: uuid */
+                                questionId: string | null;
+                                questionCount: number;
+                                taskId: string | null;
+                                /** Format: uuid */
+                                runnerId: string | null;
+                                projectKeys: string[];
+                                /** Format: date-time */
+                                createdAt: string;
+                                ageMs: number;
+                                notificationIds: string[];
+                            }[];
+                            total: number;
+                            /** Format: date-time */
+                            generatedAt: string;
                         };
                     };
                 };
@@ -1947,6 +2029,7 @@ export interface paths {
                             name: string;
                             /** @enum {string} */
                             role: "owner" | "editor" | "viewer";
+                            projectCount: number;
                         };
                     };
                 };
@@ -2971,156 +3054,8 @@ export interface paths {
             };
         };
         put?: never;
-        /** @deprecated */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    key: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        /** Format: email */
-                        email: string;
-                        /** @enum {string} */
-                        role: "owner" | "editor" | "viewer";
-                    };
-                };
-            };
-            responses: {
-                /** @description Member added */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** Format: uuid */
-                            userId: string;
-                            /** Format: email */
-                            email: string;
-                            name: string;
-                            /** @enum {string} */
-                            role: "owner" | "editor" | "viewer";
-                            /** Format: date-time */
-                            createdAt: string;
-                        };
-                    };
-                };
-                /** @description Validation failed */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
-                };
-                /** @description User not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{key}/members/{userId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
         post?: never;
-        /** @deprecated */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    key: string;
-                    userId: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Member removed */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
-                };
-                /** @description Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
-                };
-            };
-        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -11024,6 +10959,7 @@ export interface components {
             name: string;
             /** @enum {string} */
             role: "owner" | "editor" | "viewer";
+            projectCount: number;
         };
         Workspace: {
             /** Format: uuid */
@@ -11055,6 +10991,7 @@ export interface components {
                 name: string;
                 /** @enum {string} */
                 role: "owner" | "editor" | "viewer";
+                projectCount: number;
             }[];
         };
         CreateWorkspaceInput: {
@@ -11262,6 +11199,49 @@ export interface components {
             }[];
             nextCursor: string | null;
             unreadCount: number;
+        };
+        ActiveNotificationItem: {
+            id: string;
+            /** @enum {string} */
+            kind: "escalation" | "acceptance" | "gate_failed" | "runner_offline";
+            title: string;
+            /** Format: uuid */
+            intentId: string | null;
+            /** Format: uuid */
+            questionId: string | null;
+            questionCount: number;
+            taskId: string | null;
+            /** Format: uuid */
+            runnerId: string | null;
+            projectKeys: string[];
+            /** Format: date-time */
+            createdAt: string;
+            ageMs: number;
+            notificationIds: string[];
+        };
+        ActiveNotificationList: {
+            items: {
+                id: string;
+                /** @enum {string} */
+                kind: "escalation" | "acceptance" | "gate_failed" | "runner_offline";
+                title: string;
+                /** Format: uuid */
+                intentId: string | null;
+                /** Format: uuid */
+                questionId: string | null;
+                questionCount: number;
+                taskId: string | null;
+                /** Format: uuid */
+                runnerId: string | null;
+                projectKeys: string[];
+                /** Format: date-time */
+                createdAt: string;
+                ageMs: number;
+                notificationIds: string[];
+            }[];
+            total: number;
+            /** Format: date-time */
+            generatedAt: string;
         };
         NotificationUnreadCount: {
             count: number;
@@ -12583,6 +12563,7 @@ export interface components {
             role: "owner" | "editor" | "viewer";
             counts: {
                 intents: number;
+                openIntents: number;
                 members: number;
                 runners: number;
                 openEscalations: number;
@@ -12610,12 +12591,14 @@ export interface components {
                 name: string;
                 /** @enum {string} */
                 role: "owner" | "editor" | "viewer";
+                projectCount: number;
             }[];
             activeWorkspace: {
                 key: string;
                 name: string;
                 /** @enum {string} */
                 role: "owner" | "editor" | "viewer";
+                projectCount: number;
             } | null;
             activeProject: {
                 /** Format: uuid */
@@ -12634,6 +12617,7 @@ export interface components {
                 role: "owner" | "editor" | "viewer";
                 counts: {
                     intents: number;
+                    openIntents: number;
                     members: number;
                     runners: number;
                     openEscalations: number;

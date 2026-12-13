@@ -1,6 +1,8 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
+  type ActiveNotificationItem,
+  type ActiveNotificationList,
   type NotificationItem,
   type NotificationKind,
   type NotificationList,
@@ -326,4 +328,109 @@ export async function listNotificationPreferences(
     )
     .limit(1);
   return rows[0]?.inAppEnabled ?? true;
+}
+
+const ACTIVE_KIND_RANK: Record<NotificationKind, number> = {
+  escalation: 0,
+  acceptance: 1,
+  gate_failed: 2,
+  runner_offline: 3,
+};
+
+export interface ActiveNotificationFilter {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly accessibleProjectIds: readonly string[];
+  readonly now: Date;
+}
+
+interface ActiveNotificationRow {
+  readonly notification: NotificationRow;
+  readonly projectKey: string | null;
+}
+
+const groupIdOf = (row: NotificationRow): string => {
+  if (row.intentId !== null) return `intent:${row.intentId}`;
+  if (row.runnerId !== null) return `runner:${row.runnerId}`;
+  return `notification:${row.id}`;
+};
+
+export async function activeNotificationGroups(
+  db: Database,
+  filter: ActiveNotificationFilter,
+): Promise<ActiveNotificationList> {
+  const rows: ActiveNotificationRow[] = await db
+    .select({ notification: notifications, projectKey: projects.key })
+    .from(notifications)
+    .leftJoin(projects, eq(notifications.projectId, projects.id))
+    .where(
+      and(
+        visibility(filter.userId, filter.accessibleProjectIds, filter.now),
+        unreadOnly(),
+        inWorkspace(filter.workspaceId),
+      ) as SQL,
+    )
+    .orderBy(asc(notifications.createdAt), asc(notifications.id));
+  const intentIds = rows.flatMap((row) =>
+    row.notification.intentId === null ? [] : [row.notification.intentId],
+  );
+  const scopeKeys = await intentProjectKeys(db, intentIds);
+  const taskByJob = await taskByJobOf(db, rows);
+  const groups = new Map<string, ActiveNotificationRow[]>();
+  for (const row of rows) {
+    const id = groupIdOf(row.notification);
+    const members = groups.get(id);
+    if (members === undefined) groups.set(id, [row]);
+    else members.push(row);
+  }
+  const items: ActiveNotificationItem[] = [];
+  for (const [id, members] of groups) {
+    const first = members[0];
+    if (first === undefined) continue;
+    let kind = first.notification.kind;
+    let oldest = first;
+    let questionId: string | null = null;
+    let questionCount = 0;
+    const projectKeys = new Set<string>();
+    const notificationIds: string[] = [];
+    let taskId: string | null = null;
+    for (const member of members) {
+      const row = member.notification;
+      notificationIds.push(row.id);
+      if (row.createdAt < oldest.notification.createdAt) oldest = member;
+      if (ACTIVE_KIND_RANK[row.kind] < ACTIVE_KIND_RANK[kind]) kind = row.kind;
+      if (row.kind === 'escalation') {
+        questionCount += 1;
+        questionId ??= row.sourceId;
+      }
+      if (row.kind === 'gate_failed' && taskId === null) {
+        taskId = taskByJob.get(row.sourceId) ?? null;
+      }
+      if (row.intentId !== null) {
+        for (const key of scopeKeys.get(row.intentId) ?? []) projectKeys.add(key);
+      } else if (member.projectKey !== null) {
+        projectKeys.add(member.projectKey);
+      }
+    }
+    items.push({
+      id,
+      kind,
+      title: oldest.notification.title,
+      intentId: first.notification.intentId,
+      questionId,
+      questionCount,
+      taskId,
+      runnerId: first.notification.runnerId,
+      projectKeys: [...projectKeys].sort(),
+      createdAt: oldest.notification.createdAt.toISOString(),
+      ageMs: Math.max(0, filter.now.getTime() - oldest.notification.createdAt.getTime()),
+      notificationIds,
+    });
+  }
+  items.sort(
+    (left, right) =>
+      ACTIVE_KIND_RANK[left.kind] - ACTIVE_KIND_RANK[right.kind] ||
+      left.createdAt.localeCompare(right.createdAt),
+  );
+  return { items, total: items.length, generatedAt: filter.now.toISOString() };
 }

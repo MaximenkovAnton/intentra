@@ -340,6 +340,7 @@ export const AgentsPage = () => {
     <section className="p-screen" aria-labelledby="agents-title">
       <header className="p-screen__header">
         <div className="p-screen__heading">
+          <p className="p-screen__meta">{t("agents.eyebrow")}</p>
           <h1 id="agents-title">{t("titles.agents")}</h1>
           <p className="p-screen__meta">{t("agents.subtitle")}</p>
         </div>
@@ -359,7 +360,10 @@ export const AgentsPage = () => {
       </header>
 
       {!isAdmin ? (
-        <Banner severity="warning">{t("agents.forbidden")}</Banner>
+        <EmptyState
+          title={t("agents.forbidden")}
+          description={t("agents.forbiddenHint")}
+        />
       ) : (
         <>
           {actionError === undefined ? null : (

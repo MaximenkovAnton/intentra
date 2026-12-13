@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { ProgressBar } from "./ProgressBar"
 import { Skeleton } from "./Skeleton"
@@ -8,7 +8,7 @@ import { Skeleton } from "./Skeleton"
 const primitivesCss = readFileSync(resolve(process.cwd(), "src/styles/primitives.css"), "utf8")
 
 describe("Progress", () => {
-  it("exposes determinate and indeterminate progress and hides skeletons", () => {
+  it("exposes determinate and indeterminate progress and hides skeletons", async () => {
     for (const value of [0, 40, 100]) {
       const { unmount } = render(<ProgressBar value={value} label="Прогресс" />)
       const bar = screen.getByRole("progressbar", { name: "Прогресс" })
@@ -37,11 +37,13 @@ describe("Progress", () => {
     unmountIndeterminate()
 
     const { container } = render(<Skeleton lines={2} />)
+    await waitFor(() => {
+      expect(container.querySelectorAll(".p-skeleton")).toHaveLength(2)
+    })
     const skeleton = container.querySelector("[aria-busy='true']")
     expect(skeleton).not.toBeNull()
     expect(skeleton).toHaveAttribute("aria-busy", "true")
     const lines = container.querySelectorAll(".p-skeleton")
-    expect(lines).toHaveLength(2)
     for (const line of lines) {
       expect(line).toHaveAttribute("aria-hidden", "true")
     }

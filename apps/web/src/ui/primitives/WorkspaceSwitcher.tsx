@@ -8,6 +8,7 @@ export type WorkspaceSwitcherOption = {
   key: string
   name: string
   roleLabel: string
+  projectsLabel: string
 }
 
 export type WorkspaceSwitcherProps = {
@@ -173,6 +174,9 @@ export const WorkspaceSwitcher = ({
                       <span className="p-workspace-switcher__option-key">{workspace.key}</span>
                       <span className="p-workspace-switcher__option-role">
                         {workspace.roleLabel}
+                      </span>
+                      <span className="p-workspace-switcher__option-projects">
+                        {workspace.projectsLabel}
                       </span>
                     </span>
                   </span>

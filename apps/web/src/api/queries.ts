@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ReplaceRunnerGroupsInput, RunnerGroupList } from "@intentra/contracts"
 import { api, expectNoContent, unwrapResponse } from "./client"
+import type { components } from "./schema"
 import type {
   AnswerBatchInput,
   CreateIntentInput,
@@ -15,13 +16,19 @@ import type {
   UpdatePolicyInput,
   UpdateProjectInput,
 } from "./types"
-import type { ProjectAccess } from "../auth/permissions"
+import type { ProjectAccess, ProjectRole } from "../auth/permissions"
+
+type WorkspaceUpdateInput = components["schemas"]["UpdateWorkspaceInput"]
 
 export const queryKeys = {
   me: ["me"] as const,
   projects: ["projects"] as const,
   project: (key: string) => ["projects", "detail", key] as const,
   members: (key: string) => ["projects", "members", key] as const,
+  workspaces: ["workspaces"] as const,
+  workspace: (key: string) => ["workspaces", "detail", key] as const,
+  workspaceMembers: (key: string) => ["workspaces", "members", key] as const,
+  workspaceInvitations: (key: string) => ["workspaces", "invitations", key] as const,
   runners: ["runners"] as const,
   intents: ["intents"] as const,
   intent: (id: string) => ["intents", "detail", id] as const,
@@ -176,26 +183,127 @@ export const useDeleteProject = () => {
   })
 }
 
-export const useAddMember = () => {
+export const useWorkspace = (key: string) =>
+  useQuery({
+    queryKey: queryKeys.workspace(key),
+    queryFn: () =>
+      unwrapResponse(api.GET("/api/workspaces/{key}", { params: { path: { key } } })),
+    enabled: key.length > 0,
+  })
+
+export const useWorkspaceMembers = (key: string, enabled = true) =>
+  useQuery({
+    queryKey: queryKeys.workspaceMembers(key),
+    queryFn: () =>
+      unwrapResponse(api.GET("/api/workspaces/{key}/members", { params: { path: { key } } })),
+    enabled: enabled && key.length > 0,
+  })
+
+export const useWorkspaceInvitations = (key: string, enabled = true) =>
+  useQuery({
+    queryKey: queryKeys.workspaceInvitations(key),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/workspaces/{key}/invitations", { params: { path: { key } } }),
+      ),
+    enabled: enabled && key.length > 0,
+  })
+
+export const useUpdateWorkspace = () => {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ key, input }: { key: string; input: { email: string; role: "owner" | "editor" | "viewer" } }) =>
-      unwrapResponse(api.POST("/api/projects/{key}/members", { params: { path: { key } }, body: input })),
-    onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.members(variables.key) })
+    mutationFn: ({ key, input }: { key: string; input: WorkspaceUpdateInput }) =>
+      unwrapResponse(
+        api.PATCH("/api/workspaces/{key}", { params: { path: { key } }, body: input }),
+      ),
+    onSuccess: (workspace, variables) => {
+      queryClient.setQueryData(queryKeys.workspace(workspace.key), workspace)
+      if (workspace.key !== variables.key) {
+        queryClient.setQueryData(queryKeys.workspace(variables.key), workspace)
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces })
+      void queryClient.invalidateQueries({ queryKey: ["me", "context"] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
     },
   })
 }
 
-export const useRemoveMember = () => {
+export const useInviteMember = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      key,
+      input,
+    }: {
+      key: string
+      input: { email: string | null; role: ProjectRole }
+    }) =>
+      unwrapResponse(
+        api.POST("/api/workspaces/{key}/invitations", {
+          params: { path: { key } },
+          body: input,
+        }),
+      ),
+    onSuccess: (_created, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.workspaceInvitations(variables.key),
+      })
+    },
+  })
+}
+
+export const useUpdateWorkspaceMember = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      key,
+      userId,
+      input,
+    }: {
+      key: string
+      userId: string
+      input: { role: ProjectRole }
+    }) =>
+      unwrapResponse(
+        api.PATCH("/api/workspaces/{key}/members/{userId}", {
+          params: { path: { key, userId } },
+          body: input,
+        }),
+      ),
+    onSuccess: (_member, variables) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceMembers(variables.key) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspace(variables.key) })
+      void queryClient.invalidateQueries({ queryKey: ["me", "context"] })
+    },
+  })
+}
+
+export const useRemoveWorkspaceMember = () => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ key, userId }: { key: string; userId: string }) =>
       expectNoContent(
-        api.DELETE("/api/projects/{key}/members/{userId}", { params: { path: { key, userId } } }),
+        api.DELETE("/api/workspaces/{key}/members/{userId}", {
+          params: { path: { key, userId } },
+        }),
       ),
-    onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.members(variables.key) })
+    onSuccess: (_removed, variables) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceMembers(variables.key) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspace(variables.key) })
+      void queryClient.invalidateQueries({ queryKey: ["me", "context"] })
+    },
+  })
+}
+
+export const useAcceptInvitation = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (token: string) =>
+      unwrapResponse(api.POST("/api/invitations/accept", { body: { token } })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces })
+      void queryClient.invalidateQueries({ queryKey: ["me", "context"] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
     },
   })
 }

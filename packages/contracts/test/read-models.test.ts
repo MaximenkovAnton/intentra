@@ -51,8 +51,8 @@ const projectRef = { id: PROJECT_ID, key: 'alpha', name: 'Alpha' };
 
 const meContext = {
   user: me,
-  workspaces: [{ key: 'default', name: 'Пространство', role: 'owner' }],
-  activeWorkspace: { key: 'default', name: 'Пространство', role: 'owner' },
+  workspaces: [{ key: 'default', name: 'Пространство', role: 'owner', projectCount: 1 }],
+  activeWorkspace: { key: 'default', name: 'Пространство', role: 'owner', projectCount: 1 },
   activeProject: { id: PROJECT_ID, key: 'alpha', name: 'Alpha', role: 'owner' },
   projects: [
     {
@@ -60,7 +60,7 @@ const meContext = {
       key: 'alpha',
       name: 'Alpha',
       role: 'owner',
-      counts: { intents: 5, members: 2, runners: 3, openEscalations: 1 },
+      counts: { intents: 5, openIntents: 2, members: 2, runners: 3, openEscalations: 1 },
     },
   ],
 };

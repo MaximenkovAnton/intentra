@@ -196,6 +196,7 @@ describe("AgentsPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Команда агентов", level: 1 }),
     ).toBeInTheDocument()
+    expect(screen.getByText("Каталог · только администраторы")).toBeInTheDocument()
     expect(await screen.findByText("Java dev")).toBeInTheDocument()
     expect(document.querySelectorAll(".p-intent-row")).toHaveLength(1)
     expect(screen.getByRole("tab", { name: "Скиллы" })).toBeInTheDocument()
@@ -262,9 +263,29 @@ describe("AgentsPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Команда агентов", level: 1 }),
     ).toBeInTheDocument()
+    expect(screen.getByText("Каталог · только администраторы")).toBeInTheDocument()
     expect(screen.getByText("Нужны права администратора интентра.")).toBeInTheDocument()
+    expect(
+      screen.getByText("Каталог агентов и скиллов доступен только администраторам интентра."),
+    ).toBeInTheDocument()
     expect(requestsTo(fetchMock, "/api/admin/agents")).toHaveLength(0)
     expect(requestsTo(fetchMock, "/api/admin/skills")).toHaveLength(0)
+  })
+
+  it("shows the empty states of both catalogue tabs for an admin", async () => {
+    await i18n.changeLanguage("ru")
+    installAdminApi({ agents: [], skills: [] })
+    renderWithProviders(<AgentsPage />)
+    const user = userEvent.setup()
+
+    expect(await screen.findByText("Агентов пока нет")).toBeInTheDocument()
+    expect(screen.getByText("Создайте первого агента каталога.")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Создать агента" }).length).toBeGreaterThanOrEqual(2)
+
+    await user.click(screen.getByRole("tab", { name: "Скиллы" }))
+    expect(await screen.findByText("Скиллов пока нет")).toBeInTheDocument()
+    expect(screen.getByText("Создайте первый скилл каталога.")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Создать скилл" }).length).toBeGreaterThanOrEqual(2)
   })
 
   it("creates an agent and lists it", async () => {

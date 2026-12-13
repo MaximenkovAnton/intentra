@@ -66,6 +66,9 @@ export const UserMenu = ({
           onSwitch={() => onOpenChange(false)}
         />
         <nav className="p-usermenu__nav" aria-label={t("userMenu.label")}>
+          <Link className="p-usermenu__link" to="/workspace" onClick={() => onOpenChange(false)}>
+            {t("nav.workspace")}
+          </Link>
           <Link className="p-usermenu__link" to="/settings" onClick={() => onOpenChange(false)}>
             {t("userMenu.settings")}
           </Link>

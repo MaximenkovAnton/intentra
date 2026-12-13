@@ -4,6 +4,7 @@ import { useSetActiveWorkspace } from "../../api/readModels"
 import { WorkspaceSwitcher } from "../../ui/primitives/WorkspaceSwitcher"
 import type { WorkspaceSwitcherOption } from "../../ui/primitives/WorkspaceSwitcher"
 import { useRouteWorkspace } from "./useRouteWorkspace"
+import { pluralCategory } from "../../i18n/plural"
 
 export const WorkspaceSwitcherHost = () => {
   const { t } = useTranslation()
@@ -18,6 +19,9 @@ export const WorkspaceSwitcherHost = () => {
     key: workspace.key,
     name: workspace.name,
     roleLabel: t(`workspace.switcher.roles.${workspace.role}`),
+    projectsLabel: t(`workspace.switcher.projects.${pluralCategory(workspace.projectCount)}`, {
+      count: workspace.projectCount,
+    }),
   }))
 
   return (

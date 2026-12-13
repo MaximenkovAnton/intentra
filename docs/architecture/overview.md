@@ -67,8 +67,9 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `intents.workspace_id` is null between migrations 0016 and 0017, from the anchor project's
    workspace as a temporary fallback. `project_members` is a read-only derived view over `projects`
    and `workspace_members`, kept for one release: the database rejects every write to it. The
-   project member routes are deprecated: `GET` serves the members from that view, `POST` and
-   `DELETE` answer `403 FORBIDDEN` and change no membership until slice 10. The CLI
+   project member `GET` serves the inherited members from that view; the project member `POST` and
+   `DELETE` handlers are removed, so the workspace member routes are the only membership write
+   path. The CLI
    sends the same session as `Authorization: Bearer <token>`: `requireUser` resolves it to the
    same user, and the web cookie and CSRF behaviour are unchanged. The instance-admin flag
    (`users.is_admin`) is not a workspace role and grants no project or workspace access without
@@ -85,8 +86,15 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `GET /api/workspaces/{key}/work`. One response carries the workspace, its projects, the
    attention cards, the five segment counts, one page of intents, the queue and the system health,
    and the web composes nothing. `GET /api/today` is the CLI read model after this slice: the
-   released `intentra` CLI reads it and the web stops calling it. The decision is recorded in
-   [2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md).
+   released `intentra` CLI reads it and the web stops calling it. The bell reads a second read
+   model, `GET /api/workspaces/{key}/notifications/active`: `activeNotificationGroups` in
+   `apps/api/src/read-models/notifications.ts` groups the unresolved rows by intent
+   (`intent:<id>`), runner (`runner:<id>`) or loose row (`notification:<id>`), and its `total` is
+   the unseen decision count, so it may differ from the Work attention count. A notification push
+   carries a derived tag: `intent:<id>` for an intent row, `runner:<id>` for a runner row and
+   `digest` for a digest. The decision is recorded in
+   [2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md)
+   and [2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).
 5. Intent lifecycle: a new intent is stored as `draft` and enqueues nothing. Until the human starts
    it, each user message enqueues at most one stage-less `discuss` job; the job reads the last 20
    messages, answers in chat under the front-office prompt and has no stage row, and its reply

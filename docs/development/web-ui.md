@@ -20,13 +20,16 @@ writes `--visual-viewport-height` and `--keyboard-inset` on the document root.
 
 The router (`src/router.tsx`) has exactly two layout branches:
 
-- **public** (`PublicLayout`): `/`, `/login`, `/auth/error`, `/$` (public 404). `/` and `/login`
+- **public** (`PublicLayout`): `/`, `/register`, `/login`, `/auth/error`, `/invite`, `/cli`, `/$`
+  (public 404). `/` and `/login`
   redirect a signed-in visitor to `/work`; `/login` carries `?returnTo=` into the Pocket ID link.
 - **authenticated** (`AuthenticatedShell`, guarded by `beforeLoad` on `GET /api/auth/me`): every
   product route. A `401` becomes `/login?returnTo=<path+search+hash>`; a non-auth failure renders
   the boot error screen on the same path.
 
-Authenticated pages are lazy route components; the public pages stay eager. `staticData.titleKey`
+Authenticated pages are lazy route components. The landing, registration, login and callback error
+pages stay eager; `/invite`, `/cli` and the public 404 load on demand, and `/invite` and `/cli` are
+registered before the `/$` catch-all. `staticData.titleKey`
 feeds one `RouteMetadata` component that writes `«{Поверхность} — Intentra»`, moves focus to the
 surface `h1` (`tabindex="-1"`) and restores scroll (`scrollRestoration: true`).
 
@@ -40,6 +43,8 @@ These are the routes registered in `src/router.tsx`:
 | `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/work`) |
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
+| `/invite` (`#<token>`) | public invitation accept page, registered before `/$`: moves the token from the link fragment to `sessionStorage["intentra.invite.token"]`, clears the fragment with `history.replaceState`, redirects to `/login?returnTo=%2Finvite` when the session probe answers `401`, accepts, switches the workspace and opens `/work`; invalid, wrong-address and already-member answers render the matching message and no retry loop | `GET /api/auth/me`, `POST /api/invitations/accept`, `PATCH /api/me/context` |
+| `/cli` | public static CLI transcript page, registered before `/$`: the four jobs (`work`, `open`, `answer`, `retry`) plus `runners`, `memory`, `help`, `--json`, `--no-color`, the exit codes, one copy button per command and the exact web target; it imports no API module and makes no request | — |
 | `/$` | public not-found surface | — |
 | `/work` (`?workspace=`, `?project=`, `?segment=`) | workspace-scoped Work home: the header with the workspace context line, the status line and the create action; the composer («Что нужно сделать?», the optional title, the scope chip, the priority chip and «Создать»); the filter bar with five segments and their server counts (Все, Ждёт меня, В работе, В очереди, Завершённые), the project chip row and a title search of the loaded page; the attention rail of decision cards with exact targets; the intent list of `IntentSummary` rows with project chips, the priority glyph and the time; the queue strip with per-project counts, the slot line and «Открыть очередь» to `/runners`; and the system health block (latest results, checks in the last day, runners online, «Обновить»); loading, error, empty and offline states; `/work#create` and the header action focus the composer | one `GET /api/workspaces/{key}/work` (server counts, targets, queue and health), `POST /api/workspaces/{key}/intents`, `PATCH /api/intents/{id}` |
 | `/overview` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=` | — |
@@ -53,10 +58,11 @@ These are the routes registered in `src/router.tsx`:
 | `/projects/:key/runners` | project runners tab grouped by owner with a collapsed «Отозванные» section | `GET /api/projects/:key/runners`, registration-token mutation |
 | `/projects/:key/intents` | redirects to `/work?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
-| `/runners` (`?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; detail loads on demand from the card's «Детали»; `?runner=<id>` scrolls that runner row into view and highlights it, and does not open the sheet | `GET /api/runners` (summary with `ownerName` and telemetry), `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
-| `/notifications` | the Journal: only read or resolved rows, the filters «Все / Решённые / Прочитанные», date grouping, the final state on every row and the exact target, no action and no mark-read mutation; workspace from `?workspace=`; authenticated shell route, lazy chunk | `GET /api/notifications` with `status=history|resolved|read`, `workspace` and `limit=50`; the bell keeps `unread` and `sort=unread_first`; user-scoped SSE |
-| `/memory` (`?project=`) | memory entry: project rows through the shared `IntentRow`, then per-project search, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail | `GET /api/projects`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search` |
-| `/settings` | profile, the IANA time zone, language, theme, the animation preference and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
+| `/workspace` | workspace settings: the header, three `InlineEdit` forms for the name, the key and `reservedInteractiveShare`, the member table with role change and removal under the last-owner guard, the invitation list with status and expiry, the project list from `GET /api/projects` filtered by `workspaceKey`, and the invite button that opens `InviteMemberSheet`; member reads, owner edits | `GET /api/workspaces/{key}`, `GET /api/workspaces/{key}/members`, `GET /api/workspaces/{key}/invitations`, `GET /api/projects`, `PATCH /api/workspaces/{key}`, `POST /api/workspaces/{key}/invitations`, `PATCH/DELETE /api/workspaces/{key}/members/{userId}` |
+| `/runners` (`?workspace=`, `?project=`, `?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; the capacity hero from `QueueView.totals`, one queue table section per project with position, reason, wait or unknown and lane, the active `projectKeys` and the `staleProjectKeys` with a stale mark on each runner row, and the owner-only batch pause with the legend «сборки на паузе · ответы идут»; detail loads on demand from the card's «Детали»; `?runner=<id>` scrolls that runner row into view and highlights it, and does not open the sheet | `GET /api/runners` (summary with `ownerName`, `projectKeys` and `staleProjectKeys`, and telemetry), `GET /api/runners/:id`, `GET /api/workspaces/{key}/queue`, `PUT /api/runners/:id/batch-pause`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
+| `/notifications` | the Journal: only read or resolved rows, the filters «Все / Решённые / Прочитанные», date grouping, the final state on every row and the exact target, no action and no mark-read mutation; workspace from `?workspace=`; authenticated shell route, lazy chunk | `GET /api/notifications` with `status=history|resolved|read`, `workspace` and `limit=50`; the bell reads the grouped active route; user-scoped SSE |
+| `/memory` (`?workspace=`, `?project=`) | memory entry: the workspace and project scope row over the accessible project list, project rows through the shared `IntentRow`, then per-project search, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail; search and claim rows stay project-scoped | `GET /api/projects` filtered by `workspaceKey`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search` |
+| `/settings` | profile, the IANA time zone, language, theme, the animation preference, the «Клавиатура» card with the persisted «Сочетания клавиш» switch (`localStorage["intentra.shortcuts"]`; off disables `/` and `?`, `Cmd/Ctrl+K` stays) and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 | `/settings/notifications` | notification settings: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
 | `/agents` | instance-admin agent team catalogue: Agents/Skills tabs of shared `IntentRow` rows with an expandable detail (slug, stages, skills, description, goal or body) and a row enable switch, CRUD sheets and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
 
@@ -165,7 +171,8 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200; `?workspace=<key>` narrows all four groups and answers `403` for a non-member |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
 | `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |
-| `GET /api/notifications` | the caller's inbox, newest-first pages of 50 (max) with `nextCursor` and `unreadCount`; `?unread=true` filters, `sort=unread_first` serves the bell, `?workspace=<key>` scopes the list and answers `403` for a non-member |
+| `GET /api/workspaces/{key}/notifications/active` | the `ActiveNotificationList` for the bell: one item per intent, runner or loose row, with `id` `intent:<id>`, `runner:<id>` or `notification:<id>`, the leading kind in the order escalation, acceptance, gate_failed, runner_offline, the sorted union of `projectKeys`, the oldest `createdAt` and its `ageMs`, the first `questionId` with its `questionCount`, the first `taskId`, the `runnerId` and the underlying `notificationIds`; `total` is `items.length` and `generatedAt` is the read time, so the count is unseen decisions and not unread rows; the route requires `workspaceAccess('viewer')` |
+| `GET /api/notifications` | the caller's inbox, newest-first pages of 50 (max) with `nextCursor` and `unreadCount`; `?unread=true` filters, `sort=unread_first` keeps the unread-first order, `?workspace=<key>` scopes the list and answers `403` for a non-member; the bell reads the active route instead |
 | `GET /api/notifications/unread-count` | the caller's unread count for the badge; `?workspace=<key>` scopes it |
 | `PATCH /api/notifications/{id}/read` | mark one owned row read; idempotent, a non-owner or hidden row is `404` |
 | `POST /api/notifications/read-all` | mark every unread unresolved owned row read and return `updated` |
@@ -201,8 +208,8 @@ carrying the same sections and the switcher at its bottom, the bottom bar with f
 («Работа», «Проекты», «Runner’ы», «Память», «Ещё») and three permanent polite live regions. The
 workspace switcher is the primary context control: exactly one visible trigger per breakpoint (the
 bottom of the sidebar, the bottom of the rail and the phone top bar). It shows the workspace
-avatar, name and role from `GET /api/me/context` and no project count, because no read model
-exposes one; a choice is persisted with `PATCH /api/me/context` `{ workspaceKey }`, replaces the
+avatar, name, role and project count from `GET /api/me/context` (`WorkspaceRef.projectCount`); a
+choice is persisted with `PATCH /api/me/context` `{ workspaceKey }`, replaces the
 cached context, closes the layer and returns focus to the trigger. On `/work` the choice is written
 into `?workspace=`, and the Work home, the bell and the palette read the effective workspace through
 `useRouteWorkspace`. The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
@@ -235,8 +242,10 @@ queries over the SSE stream.
 
 ## Roles
 
-Roles come only from project membership (`GET /api/projects/:key/members` and the `projects` list
-of `GET /api/me/context`): `owner`, `editor`, `viewer`. The instance-admin flag in
+Roles come from workspace membership (`GET /api/me/context`, the workspace members route and the
+project members list as the inherited view over `project_members`): `owner`, `editor`, `viewer`.
+The project member `GET` reads the inherited list and no project-level member write exists after
+this change. The instance-admin flag in
 `GET /api/auth/me` (`isAdmin`) is not a project role and grants no project access; it labels the
 instance profile on the settings screen and unlocks the `/agents` agent team catalogue, whose
 `/api/admin/*` routes enforce the same rule with `requireAdmin` server-side. A non-admin who opens
@@ -283,10 +292,10 @@ action and calls no mark-read mutation; the empty state reads «Здесь пу�
 
 | Method/path | Returns / use |
 |---|---|
-| `GET /api/notifications?cursor&limit&unread&status&sort&workspace` | `NotificationList` (`items`, `nextCursor`, `unreadCount`), newest-first pages of 50 (max); the Journal sends `status=history`, `resolved` or `read` with `workspace` and `limit=50`; `?unread=true` filters, `sort=unread_first` serves the bell and never pages, `?workspace=<key>` scopes the list |
-| `GET /api/notifications/unread-count?workspace` | `{ count }` for the bell; `?workspace=<key>` scopes it |
-| `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; the bell calls it when a row opens, the Journal never does; idempotent (an already read row keeps its `readAt`), `404` for another user's row or a hidden project |
-| `POST /api/notifications/read-all` | `{ updated, unreadCount }`; the bell action, a repeated call is `updated: 0` |
+| `GET /api/notifications?cursor&limit&unread&status&sort&workspace` | `NotificationList` (`items`, `nextCursor`, `unreadCount`), newest-first pages of 50 (max); the Journal sends `status=history`, `resolved` or `read` with `workspace` and `limit=50`; `?unread=true` filters, `sort=unread_first` keeps the unread-first order and never pages, `?workspace=<key>` scopes the list; the web bell reads the active route instead |
+| `GET /api/notifications/unread-count?workspace` | `{ count }` for the unread rows; `?workspace=<key>` scopes it; the bell badge uses the active route total instead |
+| `PATCH /api/notifications/{id}/read` | `NotificationReadAck`; the bell calls it for every id of an opened active group, the Journal never does; idempotent (an already read row keeps its `readAt`), `404` for another user's row or a hidden project |
+| `POST /api/notifications/read-all` | `{ updated, unreadCount }`; the mark-all action, a repeated call is `updated: 0` |
 
 `NotificationItem` carries nullable `questionId` and `taskId`, and `notificationTargetPath` in
 `packages/contracts/src/notifications.ts` is the one target rule: an `escalation` opens
@@ -298,11 +307,19 @@ action and calls no mark-read mutation; the empty state reads «Здесь пу�
 
 All four require a session; there is no project role on an inbox row. Every read applies the
 recipient predicate and the 90-day window, so another user's row and an inaccessible project's row
-are both `404`, never `403`. The bell and the Journal send `workspace=<effective key>`, so the badge
-counts the unseen rows of the active workspace and a zero count hides it; a workspace the caller
-does not belong to answers `403 FORBIDDEN`. The parameter is additive and the CLI keeps the
-unscoped read. The Work attention count is the unresolved decisions and the bell badge is the
-unseen count, so the two may differ.
+are both `404`, never `403`. The Journal sends `workspace=<effective key>` to the list and the bell
+sends the key in the active route path, so both answer for the active workspace; a zero total hides
+the badge and a workspace the caller does not belong to answers `403 FORBIDDEN`. The parameter is
+additive and the CLI keeps the unscoped read. The Work attention count is the unresolved decisions
+and the bell badge is the number of unseen decision groups, so the two may differ by design
+([2026-12-09: Notifications and the Journal](../adr/2026-12-09-notifications-and-journal.md) A7).
+
+The bell reads `GET /api/workspaces/{key}/notifications/active`, not the unread-first list. The
+read model groups the unresolved rows by intent, runner or loose row, so one intent with three open
+questions is one `intent:<id>` row with `questionCount: 3`. `ActiveNotificationRow` renders the
+group with its kind, title, project chips, count and age, links through `notificationTargetPath`
+and marks every `notificationIds` entry read when it opens. The bell refetches the active route
+every 30 s beside the SSE invalidation.
 
 The two SSE types are `notification.created` and `notification.read`. Notification frames are
 recipient-addressed: they carry `recipientUserId` and `projectId: null` (the row may point at a
@@ -314,11 +331,12 @@ actually changed `readAt`, and resolving a row publishes no frame; the four stat
 `["notifications"]` instead.
 
 The shell owns the single `EventSource` for the whole tab. The top bar renders the bell at every
-breakpoint: badge `99+`, a 360 px popover of five `sort=unread_first` rows, «Отметить всё
-прочитанным», «Все уведомления →» and `Esc` returning focus; on the phone the «Ещё» sheet also
-lists the bell. Background events do not toast: a `notification.created` frame moves the bell and
-the badge only, and the toast stack serves user-initiated feedback alone (max 3, 4 s for a
-success or info message without an action).
+breakpoint: badge `99+`, a 360 px popover of up to five grouped unseen decisions from the active
+route, «Все уведомления →» and `Esc` returning focus; opening a row marks every underlying id read
+and closes the popover, and the popover has no mark-all action because the badge counts decisions.
+On the phone the «Ещё» sheet also lists the bell. Background events do not toast: a
+`notification.created` frame moves the bell and the badge only, and the toast stack serves
+user-initiated feedback alone (max 3, 4 s for a success or info message without an action).
 
 The Journal renders a skeleton while loading, «Здесь пусто. В журнал попадают решённые
 уведомления.» when empty, an inline error with «Повторить» on a cold failure, and the cached last
@@ -424,6 +442,7 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   intent deep links, titles and `h1` focus), `src/auth/returnTo.test.ts`,
   `src/components/{SignedInRedirect,SessionExpiryRedirect}.test.tsx`,
   `src/pages/{LandingPage,RegistrationPage,LoginPage,AuthErrorPage,SettingsPage,NotificationsPage}.test.tsx`,
+  `src/pages/{WorkspaceSettingsPage,InvitePage,CliPage}.test.tsx`,
   `src/pages/WorkHomePage.test.tsx`, `src/pages/workHome.test.ts`,
   `src/pages/workHome.boundary.test.ts`,
   `src/components/shell/{AppShell,TopBar,BottomBar,WorkspaceSwitcherHost,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
@@ -522,8 +541,11 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 | `e2e/pulse-a11y.spec.ts` | axe on the Work home and the intent screen at 390/768/1200 in both themes; reduced motion (the duration tokens collapse to `0.001ms` and the pending skeleton's shimmer computes to `animation-name: none`); WCAG text-spacing and 200 % zoom (640 CSS px) at 390/320 in RU and EN; skip link first with a 2 px ring, palette Tab trap, `Esc` returns focus, route change focuses the `h1`; three polite live regions with one connectivity announcement; forced-colors ring |
 | `e2e/pulse-work.spec.ts` | the Work home from the work read model: the header status, the composer creates an intent and opens `/intents/{id}`, and the attention card opens its exact question target; the project filter is proved in `src/pages/WorkHomePage.test.tsx` and `apps/api/test/work-home.test.ts`, the layout audit in `e2e/pulse-layout.spec.ts` |
 | `e2e/pulse-navigation.spec.ts` | `/overview`, `/today` and `/intents` → `/work` with the search preserved, `/projects/:key/intents` → `/work?project=key`, `/projects/:key/memory` → `/memory?project=key`, every legacy intent URL → the one screen with its panel, and the public 404 |
-| `e2e/pulse-states.spec.ts` | the empty Work home with the create action, the Work error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
+| `e2e/pulse-states.spec.ts` | the empty Work home with the create action, the Work error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails; the `120` ms gate is proved in `src/ui/primitives/Skeleton.test.tsx` |
 | `e2e/pulse-layout.spec.ts` | the layout audit on the Work home at 1440, 1280, 1024, 768, 390 and 720 px: no page-level horizontal scroll, no overlapping interactive elements and at least 8 px between neighbouring interactive elements |
+| `e2e/pulse-surfaces.spec.ts` | the surface proof matrix: every owned surface and overlay at 1440, 1024 and 390 px in both themes, the owner, editor and viewer controls, no page-level horizontal scroll, no overlapping interactive elements and at least 8 px between neighbouring interactive elements |
+| `e2e/pulse-invite.spec.ts` | the public `/invite` accept page: the fragment token moves to `sessionStorage` and leaves the URL, the `returnTo` login round-trip, the accept with the workspace switch, and the invalid-invitation message with no token in the page |
+| `e2e/pulse-cli.spec.ts` | the public `/cli` transcript: the four jobs, the extra commands and flags, the copy buttons and the exact web target, with no API request |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
 | `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/the one screen and its panels/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
@@ -542,10 +564,9 @@ or a pair ratio moves; it reruns on every token change. CI carries two jobs: `we
 contrast gate and `pnpm -w e2e` on Chromium and uploads `test-results`/`playwright-report`, and
 `web-pwa` builds `infra/compose/Dockerfile.web` and runs `pnpm -w e2e:pwa`.
 
-Known gaps, not claimed as passes: the 120 ms skeleton delay from `EXPERIENCE.md` is not
-implemented (the skeleton is asserted while the request is pending, not its threshold), SSE
-escalation throttling is covered by the shell unit tests rather than an e2e stream, and the
-iOS install remains the documented manual checklist.
+Known gaps, not claimed as passes: SSE escalation throttling is covered by the shell unit tests
+rather than an e2e stream, and the iOS install remains the documented manual checklist. The 120 ms
+skeleton gate is delivered, so the state matrix is a pass and not a gap.
 
 ## Shell contract (UX refresh)
 
@@ -565,7 +586,9 @@ x 72 under `grid-template-areas: "topbar topbar" "rail main"`. The phone bottom 
 badge only, with no toast. The composer follows the phone keyboard through
 `apps/web/src/hooks/useVisualViewport.ts`, which writes `--visual-viewport-height` and
 `--keyboard-inset`. The wide search trigger shows the `/` shortcut (Ctrl+K stays an alias and is
-not displayed; `/` never hijacks an input or textarea). The design foundation is recorded in
+not displayed; `/` never hijacks an input, textarea, select, contenteditable or an open menu or
+combobox). `?` opens the «Сочетания клавиш» dialog from the same guard, and the «Сочетания
+клавиш» switch on `/settings` turns both single-letter shortcuts off and survives a reload. The design foundation is recorded in
 [`docs/adr/2026-12-10-light-palette-and-token-inventory.md`](../adr/2026-12-10-light-palette-and-token-inventory.md),
 the toast removal in
 [`docs/adr/2026-12-10-arrival-toasts-removed.md`](../adr/2026-12-10-arrival-toasts-removed.md)

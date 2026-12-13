@@ -45,34 +45,31 @@ test("keeps the old link /projects/alpha/memory alive through its redirect", asy
 
   await page.goto("/projects/alpha/memory")
   await expect(page).toHaveURL(/\/memory\?project=alpha$/)
-  await expect(page.getByRole("heading", { name: "Alpha", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
 
   expectNoConsoleErrors(consoleErrors)
 })
 
-test("opens the deep-linked intent tabs and keeps the removed office parameter inert", async ({ page }) => {
+test("opens the deep-linked intent panels and keeps the removed office parameter inert", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
   await installPulseApi(page, { role: "owner", signedIn: true })
 
   await page.goto(`/intents/${intentId}/spec`)
-  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/execution$`))
-  await expect(page.locator('.p-intent-row[data-depth="1"]', { hasText: "Web UI" })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=spec$`))
+  await expect(page.getByRole("dialog", { name: "Спецификация" })).toBeVisible()
 
   await page.goto(`/intents/${intentId}/memory`)
-  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/context$`))
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=spec$`))
 
   await page.goto(`/intents/${intentId}/evidence`)
-  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}/acceptance$`))
-  await expect(page.getByText("AC-1")).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=acceptance$`))
+  await expect(page.getByRole("dialog").getByText("AC-1")).toBeVisible()
 
   await page.goto(`/intents/${intentId}?office=1`)
   await expect(page.getByRole("heading", { name: "Хранить интенты", level: 1 })).toBeVisible()
-  await expect(page.getByRole("tab", { name: "Обзор" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  )
   await expect(page.getByRole("dialog")).toHaveCount(0)
   expect(new URL(page.url()).pathname).toBe(`/intents/${intentId}`)
+  expect(new URL(page.url()).searchParams.get("office")).toBe("1")
 
   expectNoConsoleErrors(consoleErrors)
 })

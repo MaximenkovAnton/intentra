@@ -32,7 +32,7 @@ const workspace = {
   createdAt: CREATED_AT,
 };
 
-const workspaceRef = { key: 'default', name: 'Пространство', role: 'owner' };
+const workspaceRef = { key: 'default', name: 'Пространство', role: 'owner', projectCount: 1 };
 
 const me = {
   id: USER_ID,

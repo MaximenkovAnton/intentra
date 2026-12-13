@@ -390,7 +390,7 @@ export const alphaContextProject = {
   key: "alpha",
   name: "Alpha",
   role: "owner",
-  counts: { intents: 1, members: 2, runners: 3, openEscalations: 1 },
+  counts: { intents: 1, openIntents: 1, members: 2, runners: 3, openEscalations: 1 },
 }
 
 export const betaContextProject = {
@@ -398,7 +398,7 @@ export const betaContextProject = {
   key: "beta",
   name: "Beta",
   role: "editor",
-  counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+  counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
 }
 
 export const meContext = {

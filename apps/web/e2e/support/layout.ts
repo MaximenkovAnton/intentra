@@ -34,6 +34,11 @@ const gapBetween = (left: InteractiveBox, right: InteractiveBox): number => {
 export const collectInteractiveBoxes = async (page: Page): Promise<InteractiveBox[]> => {
   return page.evaluate((selector) => {
     const visible = (element: Element): boolean => {
+      const closedDetails = element.closest("details:not([open])")
+      if (closedDetails !== null) {
+        const summary = closedDetails.querySelector(":scope > summary")
+        if (summary === null || !summary.contains(element)) return false
+      }
       const rect = element.getBoundingClientRect()
       if (rect.width <= 0 || rect.height <= 0) return false
       const style = window.getComputedStyle(element)

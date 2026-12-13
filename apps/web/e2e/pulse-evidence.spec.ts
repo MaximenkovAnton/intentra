@@ -3,7 +3,7 @@ import { installPulseApi, intentId } from "./support/pulse"
 
 const specSha256 = "a".repeat(64)
 
-test("puts the duration first and the status last in every acceptance row", async ({ page }) => {
+test("puts the time or the AC id first and the status last in the acceptance rows", async ({ page }) => {
   await installPulseApi(page, { role: "owner", signedIn: true })
   await page.goto(`/intents/${intentId}/acceptance`)
 
@@ -18,7 +18,8 @@ test("puts the duration first and the status last in every acceptance row", asyn
   const dod = page.locator('section[aria-labelledby="acceptance-dod-title"] .p-acceptance__row')
   await expect(dod).toHaveCount(1)
   const dodCells = dod.first().locator("[data-cell]")
-  await expect(dodCells.nth(0)).toHaveText("—")
+  await expect(dodCells.nth(0)).toHaveText("AC-1")
+  await expect(dodCells.nth(1)).toHaveText("Интент создаётся и хранится.")
   await expect(dodCells.last().locator(".p-badge")).toHaveCount(1)
 })
 

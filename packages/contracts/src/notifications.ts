@@ -76,6 +76,29 @@ export const NotificationReadAckSchema = z.object({
 });
 export type NotificationReadAck = z.infer<typeof NotificationReadAckSchema>;
 
+export const ActiveNotificationItemSchema = z.object({
+  id: z.string().min(1).max(200),
+  kind: NotificationKindSchema,
+  title: z.string(),
+  intentId: IdSchema.nullable(),
+  questionId: IdSchema.nullable(),
+  questionCount: z.number().int().min(0),
+  taskId: z.string().min(1).max(64).nullable(),
+  runnerId: IdSchema.nullable(),
+  projectKeys: z.array(ProjectKeySchema),
+  createdAt: IsoDateSchema,
+  ageMs: z.number().int().min(0),
+  notificationIds: z.array(IdSchema).min(1),
+});
+export type ActiveNotificationItem = z.infer<typeof ActiveNotificationItemSchema>;
+
+export const ActiveNotificationListSchema = z.object({
+  items: z.array(ActiveNotificationItemSchema),
+  total: z.number().int().min(0),
+  generatedAt: IsoDateSchema,
+});
+export type ActiveNotificationList = z.infer<typeof ActiveNotificationListSchema>;
+
 export const NotificationReadAllSchema = z.object({
   updated: z.number().int().min(0),
   unreadCount: z.number().int().min(0),

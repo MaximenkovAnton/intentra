@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { configure, screen, waitFor } from "@testing-library/react"
+import { configure, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
@@ -36,6 +37,31 @@ import { renderApp } from "../test/render"
 
 configure({ asyncUtilTimeout: 5_000 })
 
+const workspaceDetail = {
+  id: "00000000-0000-4000-8000-0000000000a1",
+  key: "platform",
+  name: "Платформа",
+  reservedInteractiveShare: 50,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  role: "owner",
+  counts: { projects: 1, members: 1 },
+}
+
+const activeNotification = {
+  id: `intent:${intentId}`,
+  kind: "escalation",
+  title: "Какую базу использовать?",
+  intentId,
+  questionId: "00000000-0000-4000-8000-000000000004",
+  questionCount: 2,
+  taskId: null,
+  runnerId: null,
+  projectKeys: ["alpha"],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  ageMs: 120_000,
+  notificationIds: ["00000000-0000-4000-8000-000000000601"],
+}
+
 const appRoutes = {
   "GET /api/auth/me": () => jsonResponse(user),
   "GET /api/me/context": () =>
@@ -43,6 +69,17 @@ const appRoutes = {
       ...meContext,
       projects: [alphaContextProject, betaContextProject],
     }),
+  "GET /api/workspaces/platform": () => jsonResponse(workspaceDetail),
+  "GET /api/workspaces/platform/members": () =>
+    jsonResponse({ items: [member("owner")], nextCursor: null }),
+  "GET /api/workspaces/platform/invitations": () => jsonResponse({ items: [] }),
+  "GET /api/workspaces/platform/notifications/active": () =>
+    jsonResponse({
+      items: [activeNotification],
+      total: 1,
+      generatedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
   "GET /api/today": () => jsonResponse(today),
   "GET /api/workspaces/platform/work": () => jsonResponse(workView),
   "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
@@ -117,6 +154,7 @@ const routes: ReadonlyArray<{ path: string; heading: string; dialog?: string }> 
   { path: "/projects/alpha/settings", heading: "Alpha" },
   { path: "/projects/alpha/runners", heading: "Alpha" },
   { path: "/runners", heading: "Runner’ы" },
+  { path: "/workspace", heading: "Пространство «Платформа»" },
   { path: "/notifications", heading: "Журнал" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
   { path: `/intents/${intentId}?panel=plan`, heading: "Хранить интенты", dialog: "План" },
@@ -131,6 +169,8 @@ const routes: ReadonlyArray<{ path: string; heading: string; dialog?: string }> 
     dialog: "Приёмка",
   },
   { path: "/agents", heading: "Команда агентов" },
+  { path: "/invite", heading: "Приглашение" },
+  { path: "/cli", heading: "CLI" },
 ]
 
 describe("owned surfaces", () => {
@@ -156,6 +196,10 @@ describe("owned surfaces", () => {
         expect(rail).toHaveAttribute("aria-valuemax", "8")
       }
 
+      if (route.path === "/projects/alpha/members") {
+        await screen.findByText("Доступ наследуется от пространства.")
+      }
+
       const controls = [
         ...document.querySelectorAll("button, a[href], input, select, textarea"),
       ].filter((element) => element.getAttribute("aria-hidden") !== "true")
@@ -164,6 +208,33 @@ describe("owned surfaces", () => {
       }
       view.unmount()
     }
+  })
+
+  it("renders the grouped bell row with named controls", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(appRoutes)
+    const user = userEvent.setup()
+    const view = renderApp("/work")
+    await screen.findByRole("heading", { name: "Работа", level: 1 })
+
+    await user.click(screen.getByRole("button", { name: /Уведомления/ }))
+    const popover = await screen.findByRole("dialog", { name: /Уведомления/ })
+
+    const row = within(popover).getByRole("link", { name: /Какую базу использовать\?/ })
+    expect(row).toHaveAttribute("href", `/intents/${intentId}?q=${activeNotification.questionId}`)
+    expect(within(popover).getByText("2 вопроса")).toBeInTheDocument()
+    expect(within(popover).getByRole("link", { name: /^Все/ })).toHaveAttribute(
+      "href",
+      "/notifications",
+    )
+
+    const controls = [
+      ...popover.querySelectorAll("button, a[href], input, select, textarea"),
+    ].filter((element) => element.getAttribute("aria-hidden") !== "true")
+    for (const control of controls) {
+      expect(accessibleName(control), `unnamed ${control.tagName} in the bell`).not.toBe("")
+    }
+    view.unmount()
   })
 
   it("renders the admin catalogue with one h1 and named controls", async () => {

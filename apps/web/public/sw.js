@@ -158,6 +158,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
+      tag: payload.tag || "digest",
       data: { kind: payload.kind, url: payload.deepLink },
     }),
   )

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import {
+  ActiveNotificationListSchema,
   ApiErrorSchema,
   IdSchema,
   NotificationListSchema,
@@ -13,11 +14,12 @@ import {
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
-import { currentUser } from '../auth/rbac.js';
+import { currentUser, currentWorkspace } from '../auth/rbac.js';
 import type { AuthUser } from '../auth/session.js';
 import { HttpError } from '../errors.js';
 import { workspaceMemberships } from '../read-models/context.js';
 import {
+  activeNotificationGroups,
   countUnread,
   listNotifications,
   markAllNotificationsRead,
@@ -92,6 +94,28 @@ export function registerNotificationRoutes(
       return {
         count: await countUnread(deps.db, user.id, accessibleProjectIds, deps.now(), workspaceId),
       };
+    },
+  );
+
+  typed.get(
+    '/api/workspaces/:key/notifications/active',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('viewer')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        response: { 200: ActiveNotificationListSchema, 403: ApiErrorSchema },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      const workspace = currentWorkspace(request);
+      const accessibleProjectIds = await guards.allowedProjectIds(user);
+      return activeNotificationGroups(deps.db, {
+        userId: user.id,
+        workspaceId: workspace.id,
+        accessibleProjectIds,
+        now: deps.now(),
+      });
     },
   );
 

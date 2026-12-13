@@ -191,6 +191,50 @@ describe("capability map", () => {
 
     const pwaMarkdown = read("docs/capabilities/web-pwa.md")
     expect(pwaMarkdown).toContain("start_url=/work")
+    expect(pwaMarkdown).toContain("PushPayload.tag")
+    for (const literal of ["intent:<id>", "runner:<id>", "digest"]) {
+      expect(pwaMarkdown, `web-pwa.md must record the ${literal} tag`).toContain(literal)
+    }
+    for (const path of ["apps/api/test/channels.test.ts", "apps/web/src/channels/sw.test.ts"]) {
+      expect(pwaMarkdown, `web-pwa.md must name the test ${path}`).toContain(path)
+      expect(existsInRepo(path), `${path} must exist for web-pwa.md`).toBe(true)
+    }
+
+    const projects = read("docs/capabilities/web-projects.md")
+    for (const path of [
+      "apps/web/src/pages/WorkspaceSettingsPage.tsx",
+      "apps/web/src/components/workspace/InviteMemberSheet.tsx",
+      "apps/web/src/components/projects/CreateProjectSheet.tsx",
+    ]) {
+      expect(projects, `web-projects.md must name ${path}`).toContain(path)
+      expect(existsInRepo(path), `${path} must exist for web-projects.md`).toBe(true)
+    }
+    expect(projects).toContain("POST /api/workspaces/{key}/invitations")
+    expect(projects).toContain("AC-5")
+
+    const projectWorkspace = read("docs/capabilities/web-project-workspace.md")
+    expect(projectWorkspace).toContain("GET /api/projects/:key/members")
+    expect(projectWorkspace).toContain("imports no mutation hook")
+    expect(projectWorkspace).not.toContain("apps/web/src/components/AddMemberForm.tsx")
+
+    const memoryMarkdown = read("docs/capabilities/web-memory.md")
+    expect(memoryMarkdown).toContain("?workspace=")
+    expect(memoryMarkdown).toContain("AC-5")
+
+    const settingsMarkdown = read("docs/capabilities/web-settings.md")
+    expect(settingsMarkdown).toContain("Combobox")
+    expect(settingsMarkdown).toContain("AC-1")
+
+    const authEntry = read("docs/capabilities/web-auth-entry.md")
+    for (const path of [
+      "apps/web/src/pages/InvitePage.tsx",
+      "apps/web/src/pages/CliPage.tsx",
+      "apps/web/e2e/pulse-invite.spec.ts",
+      "apps/web/e2e/pulse-cli.spec.ts",
+    ]) {
+      expect(authEntry, `web-auth-entry.md must name ${path}`).toContain(path)
+      expect(existsInRepo(path), `${path} must exist for web-auth-entry.md`).toBe(true)
+    }
 
     const designSystem = rows.find((row) => row.id === "web-design-system")
     expect(designSystem?.status).toBe("status: delivered")
@@ -297,11 +341,14 @@ describe("capability map", () => {
       "apps/web/e2e/pulse-work.spec.ts",
       "apps/web/e2e/pulse-layout.spec.ts",
       "apps/web/e2e/pulse-a11y.spec.ts",
+      "apps/web/e2e/pulse-surfaces.spec.ts",
     ]) {
       expect(shell, `web-app-shell.md must name the test ${path}`).toContain(path)
       expect(existsInRepo(path), `${path} must exist for web-app-shell.md`).toBe(true)
     }
     expect(shell).toContain("AC-1")
+    expect(shell).toContain("projectCount")
+    expect(shell).toContain("«Пространство»")
   })
 
   it("names the one intent screen in the intent workspace capability", () => {
@@ -357,6 +404,7 @@ describe("capability map", () => {
       "apps/web/src/pages/NotificationsPage.tsx",
       "apps/web/src/components/shell/NotificationBell.tsx",
       "apps/web/src/components/shell/NotificationRow.tsx",
+      "apps/web/src/components/shell/ActiveNotificationRow.tsx",
       "apps/api/src/routes/notifications.ts",
       "apps/api/src/read-models/notifications.ts",
       "apps/api/src/notifications/service.ts",
@@ -364,14 +412,17 @@ describe("capability map", () => {
       "packages/contracts/src/notifications.ts",
       "apps/api/test/notifications.test.ts",
       "apps/api/test/notifications-sse.test.ts",
+      "apps/api/test/notifications-active.test.ts",
       "packages/contracts/test/notifications.test.ts",
       "apps/web/src/components/shell/NotificationBell.test.tsx",
       "apps/web/src/components/shell/NotificationRow.test.tsx",
+      "apps/web/src/components/shell/ActiveNotificationRow.test.tsx",
       "apps/web/src/pages/NotificationsPage.test.tsx",
       "apps/web/e2e/pulse-notifications.spec.ts",
     ]) {
       expect(markdown, `web-notifications.md must name ${path}`).toContain(path)
     }
+    expect(markdown).toContain("/notifications/active")
     expect(markdown).not.toContain("NotificationToasts")
     expect(markdown).not.toContain("arrival toast")
 
@@ -381,6 +432,24 @@ describe("capability map", () => {
 
     const runners = read("docs/capabilities/web-runners.md")
     expect(runners).toContain("/runners?runner=")
+    for (const path of [
+      "apps/web/src/components/runners/CapacityHero.tsx",
+      "apps/web/src/components/runners/QueueTable.tsx",
+      "apps/web/e2e/pulse-surfaces.spec.ts",
+    ]) {
+      expect(runners, `web-runners.md must name ${path}`).toContain(path)
+      expect(existsInRepo(path), `${path} must exist for web-runners.md`).toBe(true)
+    }
+    expect(runners).toContain("PUT /api/runners/{id}/batch-pause")
+    expect(runners).toContain("staleProjectKeys")
+
+    const agents = read("docs/capabilities/web-agent-team.md")
+    expect(agents).toContain("Каталог · только администраторы")
+
+    const design = read("docs/capabilities/web-design-system.md")
+    expect(design).toContain("120 ms")
+    expect(design).toContain("apps/web/src/ui/primitives/Skeleton.test.tsx")
+    expect(existsInRepo("apps/web/src/ui/primitives/Skeleton.test.tsx")).toBe(true)
   })
 
   it("keeps ten rows and names the channel entry points", () => {

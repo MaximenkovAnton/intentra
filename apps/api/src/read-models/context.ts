@@ -2,7 +2,12 @@ import { asc, eq, sql } from 'drizzle-orm';
 import type { ContextRole, MeContext, MeContextProject, WorkspaceRef } from '@intentra/contracts';
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { AuthUser } from '../auth/session.js';
-import { workspaceMembers, workspaces } from '../db/schema.js';
+import { projects, workspaceMembers, workspaces } from '../db/schema.js';
+import { INTENT_TRANSITIONS } from '../intents/state.js';
+
+const OPEN_INTENT_STATUSES = (
+  Object.keys(INTENT_TRANSITIONS) as (keyof typeof INTENT_TRANSITIONS)[]
+).filter((status) => INTENT_TRANSITIONS[status].length > 0);
 
 type ProjectContextRow = {
   readonly id: string;
@@ -10,6 +15,7 @@ type ProjectContextRow = {
   readonly name: string;
   readonly role: string;
   readonly intents: number;
+  readonly open_intents: number;
   readonly members: number;
   readonly runners: number;
   readonly open_escalations: number;
@@ -23,6 +29,7 @@ export interface WorkspaceMembership {
   readonly key: string;
   readonly name: string;
   readonly role: ContextRole;
+  readonly projectCount: number;
 }
 
 export async function workspaceMemberships(
@@ -35,6 +42,7 @@ export async function workspaceMemberships(
       key: workspaces.key,
       name: workspaces.name,
       role: workspaceMembers.role,
+      projectCount: sql<number>`(select count(*)::int from ${projects} p where p.workspace_id = ${workspaces.id} and p.archived_at is null)`,
     })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
@@ -45,6 +53,7 @@ export async function workspaceMemberships(
     key: row.key,
     name: row.name,
     role: roleOf(row.role),
+    projectCount: Number(row.projectCount),
   }));
 }
 
@@ -67,6 +76,13 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
       p.name,
       pm.role as role,
       (select count(*)::int from intents i where i.project_id = p.id) as intents,
+      (select count(*)::int
+         from intents i
+        where i.project_id = p.id
+          and i.status in (${sql.join(
+            OPEN_INTENT_STATUSES.map((status) => sql`${status}`),
+            sql`, `,
+          )})) as open_intents,
       (select count(*)::int from project_members m where m.project_id = p.id) as members,
       (select count(*)::int from project_runners pr where pr.project_id = p.id) as runners,
       (select count(*)::int
@@ -85,6 +101,7 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
     role: roleOf(row.role),
     counts: {
       intents: Number(row.intents),
+      openIntents: Number(row.open_intents),
       members: Number(row.members),
       runners: Number(row.runners),
       openEscalations: Number(row.open_escalations),
@@ -95,12 +112,18 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
     key: membership.key,
     name: membership.name,
     role: membership.role,
+    projectCount: membership.projectCount,
   }));
   const effective = effectiveWorkspace(memberships, user.activeWorkspace);
   const activeWorkspace: WorkspaceRef | null =
     effective === null
       ? null
-      : { key: effective.key, name: effective.name, role: effective.role };
+      : {
+          key: effective.key,
+          name: effective.name,
+          role: effective.role,
+          projectCount: effective.projectCount,
+        };
   const stored =
     user.activeProject === null
       ? null

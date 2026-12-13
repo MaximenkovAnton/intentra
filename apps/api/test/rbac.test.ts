@@ -199,15 +199,16 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
       url: `/api/projects/acme/members/${viewer.id}`,
       headers,
     });
-    expect(deprecatedRemove.statusCode).toBe(403);
-    expect(deprecatedRemove.json()).toMatchObject({ code: 'FORBIDDEN' });
+    expect(deprecatedRemove.statusCode).toBe(404);
+    expect(deprecatedRemove.json()).toMatchObject({ code: 'NOT_FOUND' });
     const deprecatedAdd = await harness.app.inject({
       method: 'POST',
       url: '/api/projects/acme/members',
       headers,
       payload: { email: 'invitee@example.com', role: 'editor' },
     });
-    expect(deprecatedAdd.statusCode).toBe(403);
+    expect(deprecatedAdd.statusCode).toBe(404);
+    expect(deprecatedAdd.json()).toMatchObject({ code: 'NOT_FOUND' });
     expect(
       await harness.db
         .select()
@@ -504,7 +505,7 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     expect(viewerWorkspaceRename.statusCode).toBe(403);
   });
 
-  it('adds a workspace member and keeps the project write deprecated', async () => {
+  it('adds a workspace member and keeps the project member write removed', async () => {
     const { owner, workspace } = await setupProject();
     const invitee = await seedUser(harness.db, { email: 'invitee@example.com', name: 'Invitee' });
     const headers = await headersFor(owner.id);
@@ -515,8 +516,8 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
       headers,
       payload: { email: invitee.email, role: 'editor' },
     });
-    expect(deprecated.statusCode).toBe(403);
-    expect(deprecated.json()).toMatchObject({ code: 'FORBIDDEN' });
+    expect(deprecated.statusCode).toBe(404);
+    expect(deprecated.json()).toMatchObject({ code: 'NOT_FOUND' });
     expect(
       await harness.db
         .select()

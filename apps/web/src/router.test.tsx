@@ -490,11 +490,10 @@ describe("authenticated routes", () => {
       expect(memoryView.router.state.location.pathname).toBe("/memory")
     })
     expect((memoryView.router.state.location.search as { project?: string }).project).toBe("alpha")
-    expect(await screen.findByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
     expect(
       within(screen.getByRole("navigation", { name: "Навигационная цепочка" })).getByText("Alpha"),
     ).toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: "Память" })).toBeNull()
   })
 
   it("redirects every legacy intent URL to the one screen", async () => {

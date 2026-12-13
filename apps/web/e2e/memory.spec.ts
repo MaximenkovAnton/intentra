@@ -12,6 +12,7 @@ const user = {
 
 const project = {
   id: "00000000-0000-4000-8000-000000000001",
+  workspaceKey: "platform",
   key: "alpha",
   name: "Alpha",
   description: null,
@@ -56,12 +57,14 @@ const installApi = async (page: Page): Promise<void> => {
   await page.route("**/api/me/context*", (route) =>
     json(route, {
       user,
+      workspaces: [{ key: "platform", name: "Платформа", role: "owner", projectCount: 1 }],
+      activeWorkspace: { key: "platform", name: "Платформа", role: "owner", projectCount: 1 },
       activeProject: { key: "alpha", name: "Alpha", role: "owner" },
       projects: [
         {
           ...project,
           role: "owner",
-          counts: { intents: 1, members: 1, runners: 0, openEscalations: 0 },
+          counts: { intents: 1, openIntents: 1, members: 1, runners: 0, openEscalations: 0 },
         },
       ],
     }),
@@ -69,6 +72,13 @@ const installApi = async (page: Page): Promise<void> => {
   await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
+  await page.route("**/api/workspaces/*/notifications/active", (route) =>
+    json(route, {
+      items: [],
+      total: 0,
+      generatedAt: "2026-01-05T10:00:00.000Z",
+    }),
   )
   await page.route("**/api/projects/alpha/members", (route) =>
     json(route, {
@@ -113,7 +123,9 @@ const collectConsoleErrors = (page: Page): string[] => {
 const assertPhoneLayout = async (page: Page, width: number, height: number): Promise<void> => {
   await page.setViewportSize({ width, height })
   await page.goto("/memory?project=alpha")
-  await expect(page.getByRole("heading", { name: "Alpha", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
+  const crumbs = page.getByRole("navigation", { name: "Навигационная цепочка" })
+  await expect(crumbs.getByText("Alpha")).toBeVisible()
   await expect(page.getByText("The embedding cache returns a hit")).toBeVisible()
 
   const overflow = await page.evaluate(
@@ -145,7 +157,7 @@ const assertProjectListLayout = async (
   await page.setViewportSize({ width, height })
   await page.goto("/memory")
   await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
-  await expect(page.getByRole("link", { name: "Alpha" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Alpha", exact: true })).toBeVisible()
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

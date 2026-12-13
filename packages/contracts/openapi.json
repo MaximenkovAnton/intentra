@@ -750,12 +750,17 @@
               "editor",
               "viewer"
             ]
+          },
+          "projectCount": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": [
           "key",
           "name",
-          "role"
+          "role",
+          "projectCount"
         ]
       },
       "Workspace": {
@@ -871,12 +876,17 @@
                     "editor",
                     "viewer"
                   ]
+                },
+                "projectCount": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               },
               "required": [
                 "key",
                 "name",
-                "role"
+                "role",
+                "projectCount"
               ]
             }
           }
@@ -1795,6 +1805,211 @@
           "items",
           "nextCursor",
           "unreadCount"
+        ]
+      },
+      "ActiveNotificationItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "escalation",
+              "acceptance",
+              "gate_failed",
+              "runner_offline"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "intentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "questionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "questionCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "runnerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "projectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ageMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "notificationIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "intentId",
+          "questionId",
+          "questionCount",
+          "taskId",
+          "runnerId",
+          "projectKeys",
+          "createdAt",
+          "ageMs",
+          "notificationIds"
+        ]
+      },
+      "ActiveNotificationList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "escalation",
+                    "acceptance",
+                    "gate_failed",
+                    "runner_offline"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "intentId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "questionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "questionCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "taskId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "runnerId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                  }
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ageMs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "notificationIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "title",
+                "intentId",
+                "questionId",
+                "questionCount",
+                "taskId",
+                "runnerId",
+                "projectKeys",
+                "createdAt",
+                "ageMs",
+                "notificationIds"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "generatedAt"
         ]
       },
       "NotificationUnreadCount": {
@@ -7498,6 +7713,10 @@
                 "type": "integer",
                 "minimum": 0
               },
+              "openIntents": {
+                "type": "integer",
+                "minimum": 0
+              },
               "members": {
                 "type": "integer",
                 "minimum": 0
@@ -7513,6 +7732,7 @@
             },
             "required": [
               "intents",
+              "openIntents",
               "members",
               "runners",
               "openEscalations"
@@ -7621,12 +7841,17 @@
                     "editor",
                     "viewer"
                   ]
+                },
+                "projectCount": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               },
               "required": [
                 "key",
                 "name",
-                "role"
+                "role",
+                "projectCount"
               ]
             }
           },
@@ -7650,12 +7875,17 @@
                   "editor",
                   "viewer"
                 ]
+              },
+              "projectCount": {
+                "type": "integer",
+                "minimum": 0
               }
             },
             "required": [
               "key",
               "name",
-              "role"
+              "role",
+              "projectCount"
             ]
           },
           "activeProject": {
@@ -7722,6 +7952,10 @@
                       "type": "integer",
                       "minimum": 0
                     },
+                    "openIntents": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "members": {
                       "type": "integer",
                       "minimum": 0
@@ -7737,6 +7971,7 @@
                   },
                   "required": [
                     "intents",
+                    "openIntents",
                     "members",
                     "runners",
                     "openEscalations"
@@ -15904,12 +16139,17 @@
                               "editor",
                               "viewer"
                             ]
+                          },
+                          "projectCount": {
+                            "type": "integer",
+                            "minimum": 0
                           }
                         },
                         "required": [
                           "key",
                           "name",
-                          "role"
+                          "role",
+                          "projectCount"
                         ]
                       }
                     },
@@ -15933,12 +16173,17 @@
                             "editor",
                             "viewer"
                           ]
+                        },
+                        "projectCount": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       },
                       "required": [
                         "key",
                         "name",
-                        "role"
+                        "role",
+                        "projectCount"
                       ]
                     },
                     "activeProject": {
@@ -16005,6 +16250,10 @@
                                 "type": "integer",
                                 "minimum": 0
                               },
+                              "openIntents": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
                               "members": {
                                 "type": "integer",
                                 "minimum": 0
@@ -16020,6 +16269,7 @@
                             },
                             "required": [
                               "intents",
+                              "openIntents",
                               "members",
                               "runners",
                               "openEscalations"
@@ -16215,12 +16465,17 @@
                               "editor",
                               "viewer"
                             ]
+                          },
+                          "projectCount": {
+                            "type": "integer",
+                            "minimum": 0
                           }
                         },
                         "required": [
                           "key",
                           "name",
-                          "role"
+                          "role",
+                          "projectCount"
                         ]
                       }
                     },
@@ -16244,12 +16499,17 @@
                             "editor",
                             "viewer"
                           ]
+                        },
+                        "projectCount": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       },
                       "required": [
                         "key",
                         "name",
-                        "role"
+                        "role",
+                        "projectCount"
                       ]
                     },
                     "activeProject": {
@@ -16316,6 +16576,10 @@
                                 "type": "integer",
                                 "minimum": 0
                               },
+                              "openIntents": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
                               "members": {
                                 "type": "integer",
                                 "minimum": 0
@@ -16331,6 +16595,7 @@
                             },
                             "required": [
                               "intents",
+                              "openIntents",
                               "members",
                               "runners",
                               "openEscalations"
@@ -16510,12 +16775,17 @@
                               "editor",
                               "viewer"
                             ]
+                          },
+                          "projectCount": {
+                            "type": "integer",
+                            "minimum": 0
                           }
                         },
                         "required": [
                           "key",
                           "name",
-                          "role"
+                          "role",
+                          "projectCount"
                         ]
                       }
                     }
@@ -17395,6 +17665,191 @@
                     "totals",
                     "projects",
                     "runners"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}/notifications/active": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Active notifications grouped by intent or runner: one row per decision, the open-question count and the underlying ids",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active notifications grouped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "escalation",
+                              "acceptance",
+                              "gate_failed",
+                              "runner_offline"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "intentId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "questionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "questionCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "taskId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "runnerId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ageMs": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "notificationIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "minItems": 1
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "title",
+                          "intentId",
+                          "questionId",
+                          "questionCount",
+                          "taskId",
+                          "runnerId",
+                          "projectKeys",
+                          "createdAt",
+                          "ageMs",
+                          "notificationIds"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "generatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "total",
+                    "generatedAt"
                   ]
                 }
               }
@@ -19810,12 +20265,17 @@
                         "editor",
                         "viewer"
                       ]
+                    },
+                    "projectCount": {
+                      "type": "integer",
+                      "minimum": 0
                     }
                   },
                   "required": [
                     "key",
                     "name",
-                    "role"
+                    "role",
+                    "projectCount"
                   ]
                 }
               }
@@ -22683,323 +23143,6 @@
                 }
               }
             }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "code": {
-                      "type": "string",
-                      "enum": [
-                        "AUTH_REQUIRED",
-                        "FORBIDDEN",
-                        "VALIDATION",
-                        "CONFLICT",
-                        "NOT_FOUND",
-                        "LIMIT",
-                        "RUNNER_OFFLINE",
-                        "ESCALATION_EXPIRED",
-                        "UPSTREAM_FAILED",
-                        "RELEASE_DISABLED",
-                        "INTERNAL"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "details": {}
-                  },
-                  "required": [
-                    "code",
-                    "message"
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "code": {
-                      "type": "string",
-                      "enum": [
-                        "AUTH_REQUIRED",
-                        "FORBIDDEN",
-                        "VALIDATION",
-                        "CONFLICT",
-                        "NOT_FOUND",
-                        "LIMIT",
-                        "RUNNER_OFFLINE",
-                        "ESCALATION_EXPIRED",
-                        "UPSTREAM_FAILED",
-                        "RELEASE_DISABLED",
-                        "INTERNAL"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "details": {}
-                  },
-                  "required": [
-                    "code",
-                    "message"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "members"
-        ],
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "bearerSession": []
-          }
-        ],
-        "deprecated": true,
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{1,31}$"
-            },
-            "required": true,
-            "name": "key",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email"
-                  },
-                  "role": {
-                    "type": "string",
-                    "enum": [
-                      "owner",
-                      "editor",
-                      "viewer"
-                    ]
-                  }
-                },
-                "required": [
-                  "email",
-                  "role"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Member added",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "userId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "email": {
-                      "type": "string",
-                      "format": "email"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "role": {
-                      "type": "string",
-                      "enum": [
-                        "owner",
-                        "editor",
-                        "viewer"
-                      ]
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  },
-                  "required": [
-                    "userId",
-                    "email",
-                    "name",
-                    "role",
-                    "createdAt"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "code": {
-                      "type": "string",
-                      "enum": [
-                        "AUTH_REQUIRED",
-                        "FORBIDDEN",
-                        "VALIDATION",
-                        "CONFLICT",
-                        "NOT_FOUND",
-                        "LIMIT",
-                        "RUNNER_OFFLINE",
-                        "ESCALATION_EXPIRED",
-                        "UPSTREAM_FAILED",
-                        "RELEASE_DISABLED",
-                        "INTERNAL"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "details": {}
-                  },
-                  "required": [
-                    "code",
-                    "message"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "code": {
-                      "type": "string",
-                      "enum": [
-                        "AUTH_REQUIRED",
-                        "FORBIDDEN",
-                        "VALIDATION",
-                        "CONFLICT",
-                        "NOT_FOUND",
-                        "LIMIT",
-                        "RUNNER_OFFLINE",
-                        "ESCALATION_EXPIRED",
-                        "UPSTREAM_FAILED",
-                        "RELEASE_DISABLED",
-                        "INTERNAL"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "details": {}
-                  },
-                  "required": [
-                    "code",
-                    "message"
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "User not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "code": {
-                      "type": "string",
-                      "enum": [
-                        "AUTH_REQUIRED",
-                        "FORBIDDEN",
-                        "VALIDATION",
-                        "CONFLICT",
-                        "NOT_FOUND",
-                        "LIMIT",
-                        "RUNNER_OFFLINE",
-                        "ESCALATION_EXPIRED",
-                        "UPSTREAM_FAILED",
-                        "RELEASE_DISABLED",
-                        "INTERNAL"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "details": {}
-                  },
-                  "required": [
-                    "code",
-                    "message"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/projects/{key}/members/{userId}": {
-      "delete": {
-        "tags": [
-          "members"
-        ],
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "bearerSession": []
-          }
-        ],
-        "deprecated": true,
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{1,31}$"
-            },
-            "required": true,
-            "name": "key",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "userId",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Member removed"
           },
           "403": {
             "description": "Forbidden",
