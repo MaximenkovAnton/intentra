@@ -12,7 +12,7 @@ use tokio::sync::watch;
 
 use crate::adapter::{
     AdapterCapabilities, AdapterError, AdapterFuture, AdapterHost, AgentAdapter, AgentEvent,
-    AgentResult, DetectResult, JobSpec, Usage,
+    AgentResult, DetectResult, JobSpec, NoHost, Usage,
 };
 use crate::config::{OutputMode, PromptMode, RuntimeConfig};
 use crate::protocol::{AdapterInfo, JobResultStatus};
@@ -82,8 +82,13 @@ impl CliAdapter {
     }
 
     async fn execute(&self, spec: &JobSpec) -> Result<AgentResult, AdapterError> {
+        let host: &dyn AdapterHost = if spec.interactive {
+            self.host.as_ref()
+        } else {
+            &NoHost
+        };
         let at = now_iso();
-        self.host.event(
+        host.event(
             &spec.id,
             AgentEvent::Status {
                 state: "running".to_string(),
@@ -187,7 +192,7 @@ impl CliAdapter {
             Some(JobResultStatus::Cancelled) => JobResultStatus::Cancelled,
             _ => JobResultStatus::Succeeded,
         };
-        self.host.event(
+        host.event(
             &spec.id,
             AgentEvent::Status {
                 state: "idle".to_string(),
@@ -465,6 +470,7 @@ mod tests {
             model: None,
             permission: Permission::WorkspaceWrite,
             env: BTreeMap::new(),
+            interactive: true,
         }
     }
 

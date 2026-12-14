@@ -93,15 +93,20 @@ impl AgentAdapter for MockAdapter {
 
     fn run<'a>(&'a self, spec: JobSpec) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
         Box::pin(async move {
+            let host: &dyn AdapterHost = if spec.interactive {
+                self.host.as_ref()
+            } else {
+                &NoHost
+            };
             let at = now_iso();
-            self.host.event(
+            host.event(
                 &spec.id,
                 AgentEvent::Status {
                     state: "running".to_string(),
                     at: at.clone(),
                 },
             );
-            self.host.event(
+            host.event(
                 &spec.id,
                 AgentEvent::Tool {
                     name: "mock".to_string(),
@@ -110,7 +115,7 @@ impl AgentAdapter for MockAdapter {
                 },
             );
             let question = question_batch(&spec);
-            let answer = self.host.ask(&spec.id, question.clone()).await;
+            let answer = host.ask(&spec.id, question.clone()).await;
             let mut marker = format!(
                 "intentra mock agent\nintentId: {}\nstage: {}\n",
                 spec.intent_id, spec.stage
@@ -121,7 +126,7 @@ impl AgentAdapter for MockAdapter {
             tokio::fs::write(spec.cwd.join("agent-output.txt"), marker)
                 .await
                 .map_err(|error| AdapterError::new(ID, error.to_string()))?;
-            self.host.event(
+            host.event(
                 &spec.id,
                 AgentEvent::Tool {
                     name: "mock".to_string(),
@@ -129,7 +134,7 @@ impl AgentAdapter for MockAdapter {
                     at: at.clone(),
                 },
             );
-            self.host.event(
+            host.event(
                 &spec.id,
                 AgentEvent::Usage {
                     input_tokens: Some(1),
@@ -137,7 +142,7 @@ impl AgentAdapter for MockAdapter {
                     at: at.clone(),
                 },
             );
-            self.host.event(
+            host.event(
                 &spec.id,
                 AgentEvent::Status {
                     state: "idle".to_string(),
@@ -207,6 +212,7 @@ mod tests {
             model: None,
             permission: Permission::WorkspaceWrite,
             env: BTreeMap::new(),
+            interactive: true,
         }
     }
 

@@ -35,6 +35,26 @@ offer is declined when the workspace has uncommitted changes to tracked files
 (modified, deleted or added). Untracked files do not block the offer: the job
 worktree is created from `HEAD`, so those files never reach the agent.
 
+## Merge conflict resolution
+
+When a finished task branch conflicts with the intent branch, the runner does not abort the merge
+immediately. `Repo::integrate_begin` leaves the conflicted merge in the temporary worktree, and the
+job manager runs a second, non-interactive session with the job's adapter and model in that
+worktree. The resolver prompt names the task branch, the intent branch and the conflicted files,
+keeps both sides' behaviour, and forbids `git commit`, `git merge --abort` and other history
+commands; the runner stages the resolved files, commits the merge and removes the worktree.
+
+`JobSpec.interactive` is false for this helper session. The DSH, CLI and mock adapters then use
+`NoHost`, so events and questions cannot reach the centre for a job id the centre does not own. The
+runner registers a temporary MCP job id for the resolver tools and removes it, with its evidence
+directory, after the session. A generic CLI in `jsonl` mode still has to print its final JSON
+because its adapter validates it; the resolver prompt states the accepted shape.
+
+A resolver that returns an error or leaves a conflict marker, a binary conflict, or a merge that
+did not produce a commit aborts the merge, removes the worktree, leaves both branches untouched and
+fails the job with the conflicted files in the error. The centre then reworks the task on its
+branch as for any failed verify. The resolver timeout is 600 seconds.
+
 ## The adapters in this tree
 
 | id | file | notes |
