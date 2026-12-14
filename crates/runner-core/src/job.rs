@@ -937,13 +937,8 @@ mod tests {
                     .lock()
                     .unwrap()
                     .push((spec.stage.clone(), spec.interactive));
-                if spec.stage == "merge" {
-                    if self.resolve {
-                        std::fs::write(spec.cwd.join("README.md"), "task\nsibling\n")
-                            .map_err(|error| AdapterError::new("resolver", error.to_string()))?;
-                    }
-                } else {
-                    std::fs::write(spec.cwd.join("README.md"), "task\n")
+                if spec.stage == "merge" && self.resolve {
+                    std::fs::write(spec.cwd.join("README.md"), "task\nsibling\n")
                         .map_err(|error| AdapterError::new("resolver", error.to_string()))?;
                 }
                 Ok(AgentResult {
