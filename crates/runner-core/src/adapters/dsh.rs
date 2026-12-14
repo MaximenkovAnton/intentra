@@ -753,7 +753,12 @@ impl DshAdapter {
             spec.permission,
         );
         let outcome = {
-            let session = rpc.session(spec, &self.config, self.host.as_ref());
+            let host: &dyn AdapterHost = if spec.interactive {
+                self.host.as_ref()
+            } else {
+                &NoHost
+            };
+            let session = rpc.session(spec, &self.config, host);
             tokio::pin!(session);
             tokio::select! {
                 result = &mut session => result,
@@ -916,6 +921,7 @@ mod tests {
             model: None,
             permission: Permission::WorkspaceWrite,
             env: BTreeMap::new(),
+            interactive: true,
         }
     }
 

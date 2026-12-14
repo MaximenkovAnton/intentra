@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Automatic merge conflict resolution: when a finished task branch conflicts with the intent
+  branch, the runner keeps the conflicted merge worktree and runs a non-interactive resolver
+  session with the job's runtime and model in it. The resolver keeps both sides' behaviour and
+  removes the markers; the runner stages the conflicted and tracked files, commits the merge,
+  pushes the intent branch and records the conflict files in the job result. A resolver error,
+  a remaining marker or a binary conflict aborts the merge, leaves both branches untouched and
+  fails the job with the conflicted files in the error. Decisions:
+  [2026-12-14-automatic-merge-conflict-resolution.md](docs/adr/2026-12-14-automatic-merge-conflict-resolution.md).
+
 ## [0.8.0] - 2026-12-13
 
 ### Added

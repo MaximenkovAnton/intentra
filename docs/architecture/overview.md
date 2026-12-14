@@ -141,9 +141,9 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    report with no failing gate, no contradicted claim and no failed DoD row closes the job
    `succeeded` and the task run `succeeded`; a report with any of them closes the job `failed`,
    keeps the report in `jobs.result`, marks the task run `failed` and passes the report to the
-   rework build as its verify context. A verify job that fails without a report (an agent error or
-   a merge conflict) still fails the job and the task run, and reworks the task with the error as
-   the note. The rework budget counts the verify rounds of one task inside the current build stage:
+   rework build as its verify context. A verify job that fails without a report (an agent error,
+   or a merge conflict the runner could not resolve) still fails the job and the task run, and
+   reworks the task with the error as the note. The rework budget counts the verify rounds of one task inside the current build stage:
    a task is reworked until that stage has seen three failed verifies of it, and a human retry
    starts a fresh build stage with a fresh budget, so a verify of an earlier stage never counts. The review stage runs one job per task and reviewer lens (`reviewers`, with
    `reviewLens` as the single-lens fallback) with the code, document or test review variant of its
@@ -186,9 +186,17 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    time. A task pipeline merges only at its last stage: the earlier jobs run with
    `mergeOnSuccess: false`, keep their branch and hand it to the next job, which reattaches it
    with `worktreeMode: "resume"` and uses the merge-base with the intent branch as its diff base.
-   A verify that fails to merge (or a merge conflict) reworks that task on its branch. A runner
-   that does not advertise `parallelJobs` keeps working on the intent branch directly and still
-   gets one job at a time.
+   A merge conflict is resolved automatically before it fails the job: the runner keeps the
+   conflicted merge worktree and runs a non-interactive resolver session with the job's runtime and
+   model in that worktree. The resolver edits the conflicted files, keeps the intent of both
+   branches and removes every conflict marker; the runner then stages the conflicted and tracked
+   files, commits the merge in the temporary worktree and pushes the intent branch. The job result
+   records the conflict files and that the conflict was resolved. A resolver error, a remaining
+   marker or a binary conflict aborts the merge, removes the worktree, leaves both branches
+   untouched and fails the job; that failure reworks the task on its branch. Merges of one intent
+   are serialized while a resolver works, so two merges cannot check out the intent branch in two
+   worktrees at once. A runner that does not advertise `parallelJobs` keeps working on the intent
+   branch directly and still gets one job at a time.
    Intent status stays coarse and follows the artifact that moved it: the intake card sets
    `clarifying`, the spec `specified`, the critic `critiqued`, the plan `planned`, the build
    `building`, verify `verifying` (kept for an intent whose old workflow still carried the
