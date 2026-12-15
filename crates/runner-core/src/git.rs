@@ -927,7 +927,9 @@ mod tests {
                 "{name}: a dirty main checkout must not block a job"
             );
             assert_eq!(
-                std::fs::read_to_string(worktree.path.join("README.md")).unwrap(),
+                std::fs::read_to_string(worktree.path.join("README.md"))
+                    .unwrap()
+                    .replace("\r\n", "\n"),
                 "hello\n",
                 "{name}: the job worktree must be cut from HEAD"
             );
