@@ -185,7 +185,14 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    prompt. A matching agent
    section is prepended to the stage prompt and the agent's skill catalogue goes into the payload;
    the runner exposes the catalogue through the MCP tools `skills_list` and `skill_load`, and the
-   agent loads the skills the task needs. Dev agents verify their change with the linters and the
+   agent loads the skills the task needs. A research stage returns a study result: the agent calls
+   the MCP tool `submit_study` with a summary, source-linked claims and the paths it could not
+   read, or a generic CLI puts the same object in the final JSON `study` field. The runner checks
+   the object against the centre's `StudyResultSchema` limits (summary, claim, probe, `codeRef`
+   and `missingPaths`) and the relative-path rule for `missingPaths`, and requires every
+   `codeRef.path` to be a relative existing file inside the job worktree; a study with no claims
+   needs a non-empty reason. `finish_job` puts the adapter's study, or the one the report stored,
+   in `job.result.study`. Dev agents verify their change with the linters and the
    unit/integration tests it touches; the full unit/integration suite, e2e and architecture tests
    run once at the `verify` stage of a task.
    A `draft` intent whose intake

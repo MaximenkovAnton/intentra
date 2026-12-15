@@ -562,6 +562,7 @@ impl JobManager {
                         summary: Some(error.to_string()),
                         findings: None,
                         verdict: None,
+                        study: None,
                         usage: crate::adapter::Usage::default(),
                         links: Vec::new(),
                     }),
@@ -574,6 +575,7 @@ impl JobManager {
                     summary: Some(format!("job timed out after {}s", accepted.timeout_seconds)),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: crate::adapter::Usage::default(),
                     links: Vec::new(),
                 }),
@@ -700,6 +702,9 @@ impl JobManager {
             "verdict": agent.verdict.or(report.verdict),
             "workspace": accepted.workspace.display().to_string(),
         });
+        if let Some(study) = agent.study.or(report.study) {
+            result["study"] = study;
+        }
         if let Some(card) = report.card {
             result["card"] = card;
         }
@@ -723,6 +728,13 @@ mod tests {
     use crate::protocol::JobOffer;
 
     async fn manager(max_concurrent_jobs: u32) -> (tempfile::TempDir, Arc<JobManager>) {
+        manager_with(max_concurrent_jobs, vec![Arc::new(MockAdapter::default())]).await
+    }
+
+    async fn manager_with(
+        max_concurrent_jobs: u32,
+        adapters: Vec<Arc<dyn AgentAdapter>>,
+    ) -> (tempfile::TempDir, Arc<JobManager>) {
         let dir = tempfile::tempdir().unwrap();
         crate::git::tests_support::init_repo(dir.path());
         let root = dir.path().canonicalize().unwrap();
@@ -736,12 +748,7 @@ mod tests {
         };
         (
             dir,
-            JobManager::new(
-                config,
-                AdapterRegistry::new(vec![Arc::new(MockAdapter::default())]),
-                mcp,
-                host,
-            ),
+            JobManager::new(config, AdapterRegistry::new(adapters), mcp, host),
         )
     }
 
@@ -1636,6 +1643,102 @@ mod tests {
         }
     }
 
+    fn study_result() -> Value {
+        json!({
+            "summary": "Read the README.",
+            "claims": [{
+                "key": "readme-exists",
+                "statement": "The repository has a README.",
+                "probe": {"type": "file-exists", "spec": "README.md"},
+                "expected": "README.md exists",
+                "codeRef": {"path": "README.md", "blobSha": "0123456789abcdef"}
+            }],
+            "missingPaths": []
+        })
+    }
+
+    #[tokio::test]
+    async fn a_job_result_carries_the_study_the_report_stored() {
+        let (_dir, jobs) = manager(2).await;
+        let offer = offer(
+            "job-1",
+            "mock",
+            json!({"projectKey": "p", "task": "demo"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        let study = study_result();
+        jobs.mcp
+            .registry
+            .update_report("job-1", |report| report.study = Some(study.clone()));
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["study"], study);
+    }
+
+    struct StudyAdapter;
+
+    impl AgentAdapter for StudyAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "study".to_string(),
+                label: "Study".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                tokio::fs::write(spec.cwd.join("study-output.txt"), "claims\n")
+                    .await
+                    .map_err(|error| AdapterError::new("study", error.to_string()))?;
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("study agent completed".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: Some(study_result()),
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn the_adapter_study_wins_over_the_report_study() {
+        let (_dir, jobs) = manager_with(2, vec![Arc::new(StudyAdapter)]).await;
+        let offer = offer(
+            "job-1",
+            "study",
+            json!({"projectKey": "p", "task": "demo"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        jobs.mcp.registry.update_report("job-1", |report| {
+            report.study = Some(json!({"summary": "report study"}));
+        });
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["study"], study_result());
+    }
+
     struct CatalogueAdapter {
         registry: Arc<Registry>,
         spec: Mutex<Option<JobSpec>>,
@@ -1671,6 +1774,7 @@ mod tests {
                     summary: Some("catalogue captured".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                 })

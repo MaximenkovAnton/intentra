@@ -102,6 +102,7 @@ impl AgentAdapter for MockAdapter {
                 summary: Some("mock agent completed".to_string()),
                 findings: None,
                 verdict: None,
+                study: None,
                 usage: Usage {
                     input_tokens: Some(1),
                     output_tokens: Some(1),
