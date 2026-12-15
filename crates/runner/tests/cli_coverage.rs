@@ -124,11 +124,11 @@ fn covers_or_excludes_every_session_authenticated_api_operation() {
     );
     assert_eq!(
         audited.len(),
-        93,
+        94,
         "the session-authenticated operation count changed; map the new operation in COVERAGE or EXCLUDED"
     );
     assert_eq!(COVERAGE.len(), 78, "the user-contour mapping changed");
-    assert_eq!(EXCLUDED.len(), 15, "the exclusion list changed");
+    assert_eq!(EXCLUDED.len(), 16, "the exclusion list changed");
 
     for (operation, commands) in COVERAGE {
         assert!(

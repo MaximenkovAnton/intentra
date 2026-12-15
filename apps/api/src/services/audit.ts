@@ -59,6 +59,7 @@ export type AuditAction =
   | 'agent.delete'
   | 'skill.create'
   | 'skill.update'
+  | 'skill.refresh'
   | 'skill.delete';
 
 export interface AuditEntry {

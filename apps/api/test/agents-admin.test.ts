@@ -35,6 +35,8 @@ interface SkillFixture {
   readonly description?: string;
   readonly body?: string;
   readonly builtin?: boolean;
+  readonly sourceUrl?: string | null;
+  readonly sourceUpdatedAt?: Date | null;
 }
 
 interface AgentFixture {
@@ -102,6 +104,8 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
         description: fixture.description ?? '',
         body: fixture.body ?? '',
         builtin: fixture.builtin ?? false,
+        sourceUrl: fixture.sourceUrl ?? null,
+        sourceUpdatedAt: fixture.sourceUpdatedAt ?? null,
       })
       .returning();
     if (!row) throw new Error('skill insert returned no row');
@@ -264,6 +268,8 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
       'description',
       'id',
       'slug',
+      'sourceUpdatedAt',
+      'sourceUrl',
       'title',
       'updatedAt',
     ]);
@@ -302,6 +308,58 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
       target: 'spring-boot',
     });
     expect(deletedAudits[0]?.meta).toEqual({ id: skill.id });
+  });
+
+  it('stores and updates a skill source URL', async () => {
+    const source = 'https://raw.githubusercontent.com/example/skill/main/SKILL.md';
+    const created = await inject('POST', '/api/admin/skills', {
+      slug: 'modern-web-guidance',
+      title: 'Modern web guidance',
+      body: 'Use the guide.',
+      sourceUrl: source,
+    });
+    expect(created.statusCode).toBe(201);
+    const skill = SkillSchema.parse(created.json());
+    expect(skill.sourceUrl).toBe(source);
+    expect(skill.sourceUpdatedAt).toBeNull();
+
+    const patched = await inject('PATCH', `/api/admin/skills/${skill.id}`, { body: 'Use the new guide.' });
+    expect(patched.statusCode).toBe(200);
+    expect(SkillSchema.parse(patched.json()).sourceUrl).toBe(source);
+
+    const cleared = await inject('PATCH', `/api/admin/skills/${skill.id}`, { sourceUrl: null });
+    expect(cleared.statusCode).toBe(200);
+    expect(SkillSchema.parse(cleared.json()).sourceUrl).toBeNull();
+
+    const invalid = await inject('POST', '/api/admin/skills', {
+      slug: 'bad-source',
+      title: 'Bad source',
+      body: 'Body',
+      sourceUrl: 'http://example.com/SKILL.md',
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({ code: 'VALIDATION' });
+  });
+
+  it('clears the source timestamp when the body or source changes', async () => {
+    const sourced = await insertSkill({
+      slug: 'sourced-skill',
+      sourceUrl: 'https://example.com/SKILL.md',
+      sourceUpdatedAt: new Date('2026-12-15T12:00:00.000Z'),
+    });
+    const bodyPatch = await inject('PATCH', `/api/admin/skills/${sourced.id}`, { body: 'Edited body' });
+    expect(bodyPatch.statusCode).toBe(200);
+    expect(SkillSchema.parse(bodyPatch.json()).sourceUpdatedAt).toBeNull();
+
+    await harness.db
+      .update(skills)
+      .set({ sourceUpdatedAt: new Date('2026-12-15T12:00:00.000Z') })
+      .where(eq(skills.id, sourced.id));
+    const urlPatch = await inject('PATCH', `/api/admin/skills/${sourced.id}`, {
+      sourceUrl: 'https://example.com/other.md',
+    });
+    expect(urlPatch.statusCode).toBe(200);
+    expect(SkillSchema.parse(urlPatch.json()).sourceUpdatedAt).toBeNull();
   });
 
   it('duplicate slug is rejected', async () => {

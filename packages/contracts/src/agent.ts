@@ -72,6 +72,26 @@ export const UpdateAgentInputSchema = z
   .refine((value) => Object.keys(value).length > 0, 'at least one field is required');
 export type UpdateAgentInput = z.infer<typeof UpdateAgentInputSchema>;
 
+export const SkillSourceUrlSchema = z
+  .string()
+  .url()
+  .max(1000)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' &&
+        url.hostname !== '' &&
+        url.username === '' &&
+        url.password === '' &&
+        url.port === ''
+      );
+    } catch {
+      return false;
+    }
+  }, 'source URL must use https on the default port without credentials');
+export type SkillSourceUrl = z.infer<typeof SkillSourceUrlSchema>;
+
 export const SkillSchema = z.object({
   id: IdSchema,
   slug: CatalogSlugSchema,
@@ -79,6 +99,8 @@ export const SkillSchema = z.object({
   description: z.string().max(200),
   body: z.string().max(8192),
   builtin: z.boolean(),
+  sourceUrl: SkillSourceUrlSchema.nullable(),
+  sourceUpdatedAt: IsoDateSchema.nullable(),
   createdAt: IsoDateSchema,
   updatedAt: IsoDateSchema,
 });
@@ -90,6 +112,7 @@ export const CreateSkillInputSchema = z
     title: z.string().min(1).max(200),
     description: z.string().max(200).default(''),
     body: z.string().max(8192),
+    sourceUrl: SkillSourceUrlSchema.nullable().optional(),
   })
   .strict();
 export type CreateSkillInput = z.infer<typeof CreateSkillInputSchema>;
@@ -99,6 +122,7 @@ export const UpdateSkillInputSchema = z
     title: z.string().min(1).max(200).optional(),
     description: z.string().max(200).optional(),
     body: z.string().max(8192).optional(),
+    sourceUrl: SkillSourceUrlSchema.nullable().optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, 'at least one field is required');

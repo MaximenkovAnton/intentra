@@ -123,6 +123,7 @@ ${SCOPED_VERIFICATION}`,
     title: 'React dev',
     description: 'React 19 SPA implementation with accessibility and mobile parity.',
     goal: `You implement exactly the specification in React; scope growth is a defect.
+Load the modern-web-guidance skill before every HTML, CSS or client-side JavaScript change: search the guidance, retrieve the matching guide, and apply its patterns and fallbacks before you write code.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
 Read the component tree, the data flow and the server/client split before writing: where state lives, which props cross the boundary, what already exists in the design system.
 - Data: fetch independent data in parallel, start early and await late, move an await into the branch that needs it, stream with Suspense instead of blocking the whole screen.
@@ -138,7 +139,14 @@ Prove it with the commands you ran, quoted: typecheck, lint, tests, and the rout
 ${SCOPED_VERIFICATION}`,
     stages: ['build'],
     stacks: ['react'],
-    skillSlugs: ['react-19', 'web-accessibility', 'typescript-strict', 'writing-ru', 'writing-en'],
+    skillSlugs: [
+      'react-19',
+      'web-accessibility',
+      'modern-web-guidance',
+      'typescript-strict',
+      'writing-ru',
+      'writing-en',
+    ],
     sortOrder: 30,
     fallback: false,
   },

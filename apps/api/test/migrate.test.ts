@@ -477,6 +477,8 @@ describe.skipIf(!hasDatabase)('migration client', () => {
           'builtin bool NO false',
           'created_at timestamptz NO now()',
           'updated_at timestamptz NO now()',
+          'source_url text YES ∅',
+          'source_updated_at timestamptz YES ∅',
         ],
         agent_skills: ['agent_id uuid NO ∅', 'skill_id uuid NO ∅'],
       };
@@ -2650,6 +2652,77 @@ describe.skipIf(!hasDatabase)('invitation revocation migration', () => {
       await applyInvitationRevocation(db, pool);
       expect(await columnExists(pool, 'workspace_invitations', 'revoked_at')).toBe(true);
       expect(await columnExists(pool, 'workspace_invitations', 'revoked_by')).toBe(true);
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+const skillSourceTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0021_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0021_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const skillSourceUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${skillSourceTag()}.sql`), 'utf8');
+
+const skillSourceDownSql = (): string =>
+  readFileSync(join(drizzleDir, 'rollback', '0021_skill_source_down.sql'), 'utf8');
+
+const skillSourceJournalEntry = (): JournalEntry => {
+  const entry = journalEntries().find((candidate) => candidate.tag === '0021_skill_source');
+  if (entry === undefined) throw new Error('the journal has no 0021_skill_source entry');
+  return entry;
+};
+
+describe.skipIf(!hasDatabase)('skill source migration', () => {
+  it('applies and rolls back 0021 skill source', async () => {
+    const upSql = skillSourceUpSql();
+    const up = upStatements(upSql);
+    const down = downStatements(skillSourceDownSql());
+    const entry = skillSourceJournalEntry();
+
+    expect(skillSourceTag()).toBe('0021_skill_source');
+    expect(up[0]).toBe("SET lock_timeout = '10s';");
+    expect(upSql).toContain('ADD COLUMN IF NOT EXISTS "source_url" text');
+    expect(upSql).toContain('ADD COLUMN IF NOT EXISTS "source_updated_at" timestamp with time zone');
+    expect(down[0]).toBe("SET lock_timeout = '10s';");
+    expect(down.join('\n')).toContain('DROP COLUMN IF EXISTS "source_url"');
+    expect(down.join('\n')).toContain('DROP COLUMN IF EXISTS "source_updated_at"');
+    expect(entry.idx).toBe(21);
+    const entries = journalEntries();
+    const previous = entries[entries.findIndex((candidate) => candidate.idx === entry.idx) - 1];
+    expect(previous).toBeDefined();
+    expect(entry.when).toBeGreaterThan(previous?.when ?? 0);
+    expect(entry.when).toBeLessThanOrEqual(Date.now());
+    expect(existsSync(join(drizzleDir, 'meta', '0021_snapshot.json'))).toBe(true);
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      for (const statement of down) await pool.query(statement);
+      expect(await columnExists(pool, 'skills', 'source_url')).toBe(false);
+      expect(await columnExists(pool, 'skills', 'source_updated_at')).toBe(false);
+
+      await pool.query('delete from drizzle.__drizzle_migrations where created_at >= $1', [entry.when]);
+      await runMigrations(db);
+
+      expect(await columnExists(pool, 'skills', 'source_url')).toBe(true);
+      expect(await columnExists(pool, 'skills', 'source_updated_at')).toBe(true);
+
+      const inserted = await pool.query<{ source_url: string | null }>(
+        `insert into skills (slug, title, body, source_url)
+         values ('skill-source-migration', 'Source migration', 'Body', 'https://example.com/SKILL.md')
+         returning source_url`,
+      );
+      expect(inserted.rows[0]?.source_url).toBe('https://example.com/SKILL.md');
+      await pool.query(`delete from skills where slug = 'skill-source-migration'`);
+
+      for (const statement of up) await pool.query(statement);
+      expect(await columnExists(pool, 'skills', 'source_url')).toBe(true);
     } finally {
       await pool.end();
     }

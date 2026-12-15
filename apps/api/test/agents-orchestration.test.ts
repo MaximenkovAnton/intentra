@@ -180,6 +180,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     expect(job.payload.kind).toBe('build');
     expect(agentOf(job)).toEqual({ slug: 'react-dev', title: 'React dev' });
     expect(skillsOf(job).map((skill) => skill.slug).sort()).toEqual([
+      'modern-web-guidance',
       'react-19',
       'typescript-strict',
       'web-accessibility',
@@ -431,6 +432,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     if (item === undefined) throw new Error('job list is empty');
     expect(AgentRefSchema.parse(item.payload.agent).slug).toBe('react-dev');
     expect(SkillCatalogueSchema.parse(item.payload.skills).map((skill) => skill.slug).sort()).toEqual([
+      'modern-web-guidance',
       'react-19',
       'typescript-strict',
       'web-accessibility',

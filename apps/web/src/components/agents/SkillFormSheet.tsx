@@ -8,6 +8,7 @@ const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 const TITLE_MAX = 200
 const DESCRIPTION_MAX = 200
 const BODY_MAX = 8192
+const SOURCE_URL_MAX = 1000
 
 type SkillFormSheetProps = {
   open: boolean
@@ -24,6 +25,7 @@ type Errors = {
   title?: string
   description?: string
   body?: string
+  sourceUrl?: string
 }
 
 export const SkillFormSheet = ({
@@ -40,6 +42,7 @@ export const SkillFormSheet = ({
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [body, setBody] = useState("")
+  const [sourceUrl, setSourceUrl] = useState("")
   const [errors, setErrors] = useState<Errors>({})
   const wasOpen = useRef(false)
 
@@ -52,6 +55,7 @@ export const SkillFormSheet = ({
     setTitle(skill?.title ?? "")
     setDescription(skill?.description ?? "")
     setBody(skill?.body ?? "")
+    setSourceUrl(skill?.sourceUrl ?? "")
     setErrors({})
     wasOpen.current = open
   }, [open, skill])
@@ -72,6 +76,24 @@ export const SkillFormSheet = ({
       next.description = t("agents.skills.descriptionTooLong")
     }
     if (body.length > BODY_MAX) next.body = t("agents.skills.bodyTooLong")
+    const trimmedSource = sourceUrl.trim()
+    if (trimmedSource.length > SOURCE_URL_MAX) {
+      next.sourceUrl = t("agents.skills.sourceUrlTooLong")
+    } else if (trimmedSource !== "") {
+      let valid = false
+      try {
+        const parsed = new URL(trimmedSource)
+        valid =
+          parsed.protocol === "https:" &&
+          parsed.hostname !== "" &&
+          parsed.username === "" &&
+          parsed.password === "" &&
+          parsed.port === ""
+      } catch {
+        valid = false
+      }
+      if (!valid) next.sourceUrl = t("agents.skills.sourceUrlInvalid")
+    }
     setErrors(next)
     return Object.values(next).every((value) => value === undefined)
   }
@@ -79,6 +101,8 @@ export const SkillFormSheet = ({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!validate()) return
+    const trimmedSource = sourceUrl.trim()
+    const nextSourceUrl = trimmedSource === "" ? null : trimmedSource
     try {
       if (skill === undefined) {
         await onCreate({
@@ -86,12 +110,14 @@ export const SkillFormSheet = ({
           title: title.trim(),
           description: description.trim(),
           body,
+          sourceUrl: nextSourceUrl,
         })
       } else {
         await onUpdate({
           title: title.trim(),
           description: description.trim(),
           body,
+          sourceUrl: nextSourceUrl,
         })
       }
       onOpenChange(false)
@@ -146,6 +172,18 @@ export const SkillFormSheet = ({
             clearError("description")
           }}
           error={errors.description}
+        />
+        <Input
+          label={t("agents.skills.sourceUrl")}
+          value={sourceUrl}
+          onChange={(event) => {
+            setSourceUrl(event.target.value)
+            clearError("sourceUrl")
+          }}
+          error={errors.sourceUrl}
+          hint={t("agents.skills.sourceUrlHint")}
+          type="url"
+          autoComplete="off"
         />
         <Textarea
           label={t("agents.skills.body")}

@@ -34,6 +34,8 @@ export function toSkillDto(skill: SkillRow): Skill {
     description: skill.description,
     body: skill.body,
     builtin: skill.builtin,
+    sourceUrl: skill.sourceUrl,
+    sourceUpdatedAt: skill.sourceUpdatedAt === null ? null : iso(skill.sourceUpdatedAt),
     createdAt: iso(skill.createdAt),
     updatedAt: iso(skill.updatedAt),
   };

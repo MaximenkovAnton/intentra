@@ -19,7 +19,16 @@ export async function seedAgentCatalog(db: Database): Promise<SeedResult> {
 
     const skillRows = await tx
       .insert(skills)
-      .values(SEED_SKILLS.map((skill) => ({ ...skill, builtin: true })))
+      .values(
+        SEED_SKILLS.map((skill) => ({
+          slug: skill.slug,
+          title: skill.title,
+          description: skill.description,
+          body: skill.body,
+          sourceUrl: skill.sourceUrl ?? null,
+          builtin: true,
+        })),
+      )
       .returning({ id: skills.id, slug: skills.slug });
     const skillIdBySlug = new Map(skillRows.map((row) => [row.slug, row.id]));
 

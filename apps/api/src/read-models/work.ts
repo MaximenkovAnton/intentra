@@ -263,7 +263,8 @@ export async function buildWorkView(db: Database, input: WorkViewInput): Promise
               inArray(intentProjects.intentId, [...attentionIntentIds]),
               isNull(projects.archivedAt),
             ),
-          );
+          )
+          .orderBy(intentProjects.position);
   const scopeKeys = new Map<string, string[]>();
   for (const row of scopeRows) {
     const keys = scopeKeys.get(row.intentId) ?? [];
