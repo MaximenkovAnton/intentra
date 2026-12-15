@@ -35,7 +35,10 @@ export interface StudySeed {
 
 const studyCard = (project: StudyProject): IntentCard => ({
   kind: 'research',
-  purpose: `Seed project memory for ${project.name} from its repository so the next intent starts with context.`,
+  purpose:
+    project.repoUrl === null
+      ? `Seed project memory for ${project.name} so the next intent starts with context.`
+      : `Seed project memory for ${project.name} from its repository so the next intent starts with context.`,
   expectedOutcome: `Source-linked claims about ${project.name}, each pointing at a file in the source set.`,
   alternatives: [
     'write the first claims by hand',

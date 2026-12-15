@@ -227,6 +227,7 @@ describe('prompt templates', () => {
       'acme',
       'https://example.com/acme.git',
       '## Source set\n- docs\n- src',
+      '## Existing claims (key: codeRef path)',
       '- study-catalog: src/workflows/catalog.ts',
       'README',
       'AGENTS.md',

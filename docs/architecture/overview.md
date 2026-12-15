@@ -106,7 +106,8 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    in `clarifying` status with a prefilled `research` card (`openQuestions: []`) and no
    escalation. When the project has a repository, the seed inserts one `pending` research stage
    and one queued `research` job whose prompt names the resolved source set and the existing
-   claims by key and codeRef path; the job works on the shared worktree and tells the agent to
+   claims by key and codeRef path, with the resolved research agent payload when one exists; the
+   job works on the shared worktree and tells the agent to
    read the repository structure, README, AGENTS.md, the documentation directory and the key
    source files, to write and verify source-linked claims, to change no file, and to return the
    study result through `submit_study` or a `study` result field. A project without a repository

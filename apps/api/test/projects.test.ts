@@ -3,11 +3,13 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { IntentCardSchema, JobPayloadSchema } from '@intentra/contracts';
 import { authCookie, createHarness, hasDatabase, resetDatabase, seedSession, seedUser, type Harness } from './harness.js';
 import {
+  agents,
   artifacts,
   auditLog,
   escalations,
   intents,
   jobs,
+  memoryClaims,
   projectMembers,
   projects,
   stages,
@@ -72,6 +74,8 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     });
     unsubscribe();
 
+    const allIntents = await harness.db.select().from(intents).where(eq(intents.projectId, project.id));
+    expect(allIntents).toHaveLength(1);
     const study = await studyOf(project.id);
     expect(study.status).toBe('clarifying');
     expect(study.createdBy).toBe(user.id);
@@ -102,6 +106,7 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
       .from(escalations)
       .where(eq(escalations.intentId, study.id));
     expect(studyEscalations).toEqual([]);
+    expect(await harness.db.select().from(memoryClaims)).toEqual([]);
     const [audit] = await harness.db.select().from(auditLog).where(eq(auditLog.action, 'study.create'));
     expect(audit).toMatchObject({ actorId: user.id, target: 'intentra' });
     expect(audit?.meta).toMatchObject({ intentId: study.id });
@@ -128,6 +133,28 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     expect(started.statusCode).toBe(200);
     const handMadeStages = await harness.db.select().from(stages).where(eq(stages.intentId, handMadeId));
     expect(handMadeStages.map((row) => row.kind)).toEqual(['intake']);
+  });
+
+  it('attaches the resolved research agent to the study job', async () => {
+    const { cookie } = await sessionFor();
+    await harness.db.insert(agents).values({
+      slug: 'study-agent',
+      title: 'Study Agent',
+      goal: 'Record source-linked claims.',
+      stages: ['research'],
+    });
+    const project = await createProject(cookie, {
+      key: 'intentra',
+      name: 'Intentra',
+      repoUrl: 'https://example.com/intentra.git',
+    });
+    const study = await studyOf(project.id);
+    const [job] = await harness.db.select().from(jobs).where(eq(jobs.intentId, study.id));
+    if (!job) throw new Error('study job missing');
+    const payload = JobPayloadSchema.parse(job.payload);
+    expect(payload.agent).toEqual({ slug: 'study-agent', title: 'Study Agent' });
+    expect(payload.prompt).toContain('You are Study Agent (study-agent)');
+    expect(payload.prompt).toContain('Record source-linked claims.');
   });
 
   it('prefills the study card with kind research and no open questions', async () => {
