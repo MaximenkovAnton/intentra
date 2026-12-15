@@ -1302,10 +1302,10 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     security: sessionAuth,
     summary: 'Retry the latest failed stage of an intent',
     description:
-      'Restarts the latest stage of the same kind when it failed and no job is active. A blocked stage is resumed instead, and a terminal intent cannot be retried.',
+      'Restarts the latest failed stage of the same kind when no job is active. A failed build stage continues each task at its latest task run: a task whose verify succeeded is skipped, a failed verify sends the task back to build, and a crashed or cancelled task stage resumes on its branch. A blocked stage is resumed instead, and a terminal intent cannot be retried.',
     request: { params: IntentParams },
     responses: {
-      200: { description: 'Intent with a new stage of the same kind and its queued job(s)', content: { 'application/json': { schema: IntentSchema } } },
+      200: { description: 'Intent with the new stage and its queued job(s)', content: { 'application/json': { schema: IntentSchema } } },
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
       409: errorResponse('The latest stage is not failed, is blocked, or a job or stage is active'),
