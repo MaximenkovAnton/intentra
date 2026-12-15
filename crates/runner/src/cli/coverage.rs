@@ -173,6 +173,10 @@ pub const EXCLUDED: &[(&str, &str)] = &[
         "administrator-only catalogue, kept in the web",
     ),
     (
+        "POST /api/admin/skills/{id}/refresh-source",
+        "administrator-only catalogue, kept in the web",
+    ),
+    (
         "DELETE /api/admin/skills/{id}",
         "administrator-only catalogue, kept in the web",
     ),

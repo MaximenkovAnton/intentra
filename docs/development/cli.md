@@ -452,6 +452,7 @@ mapping cannot drift apart.
 | `GET /api/admin/skills` | administrator-only catalogue, kept in the web |
 | `POST /api/admin/skills` | administrator-only catalogue, kept in the web |
 | `PATCH /api/admin/skills/{id}` | administrator-only catalogue, kept in the web |
+| `POST /api/admin/skills/{id}/refresh-source` | administrator-only catalogue, kept in the web |
 | `DELETE /api/admin/skills/{id}` | administrator-only catalogue, kept in the web |
 | `GET /api/channels` | browser and account delivery settings, kept in the web |
 | `PATCH /api/channels` | browser and account delivery settings, kept in the web |
