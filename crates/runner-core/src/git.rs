@@ -33,8 +33,6 @@ pub enum GitError {
     NotARepository(PathBuf),
     #[error("{0} is outside the allowlist roots")]
     OutsideAllowlist(PathBuf),
-    #[error("worktree is dirty: {0}")]
-    Dirty(String),
     #[error("branch {0} already exists")]
     BranchExists(String),
     #[error("invalid job id for a worktree path: {0}")]
@@ -186,14 +184,6 @@ impl Repo {
             .to_string())
     }
 
-    pub fn ensure_clean(&self) -> Result<(), GitError> {
-        let entries = tracked_status_entries(&self.root)?;
-        if entries.is_empty() {
-            return Ok(());
-        }
-        Err(GitError::Dirty(tail(&entries.join("\n"), 512)))
-    }
-
     pub fn branch_exists(&self, branch: &str) -> Result<bool, GitError> {
         git_succeeds(
             &self.root,
@@ -223,7 +213,6 @@ impl Repo {
         if !validate_job_id(job_id) {
             return Err(GitError::InvalidJobId(job_id.to_string()));
         }
-        self.ensure_clean()?;
         let base_commit = resolve_base(&self.root, base)?;
         let branch_exists = self.branch_exists(branch)?;
         let worktrees = self.root.join(INTENTRA_DIR).join("worktrees");
@@ -757,18 +746,6 @@ fn status_entries(dir: &Path) -> Result<Vec<String>, GitError> {
     status_lines(dir, &["--no-optional-locks", "status", "--porcelain"])
 }
 
-fn tracked_status_entries(dir: &Path) -> Result<Vec<String>, GitError> {
-    status_lines(
-        dir,
-        &[
-            "--no-optional-locks",
-            "status",
-            "--porcelain",
-            "--untracked-files=no",
-        ],
-    )
-}
-
 fn status_lines(dir: &Path, args: &[&str]) -> Result<Vec<String>, GitError> {
     let output = git_ok(dir, args)?;
     Ok(output
@@ -881,7 +858,6 @@ mod tests {
         let repo = init_repo(dir.path());
         let roots = vec![dir.path().to_path_buf()];
         let repo = Repo::open(&repo.root, &roots).unwrap();
-        repo.ensure_clean().unwrap();
         let worktree = repo
             .worktree_add(
                 "job-1",
@@ -918,7 +894,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = init_repo(dir.path());
         std::fs::write(dir.path().join("scratch.txt"), "notes\n").unwrap();
-        repo.ensure_clean().unwrap();
         let worktree = repo
             .worktree_add(
                 "job-1",
@@ -931,7 +906,7 @@ mod tests {
     }
 
     #[test]
-    fn uncommitted_tracked_changes_block_a_new_job() {
+    fn uncommitted_tracked_changes_do_not_block_a_new_job() {
         for (name, contents) in [("modified", Some("changed\n")), ("deleted", None)] {
             let dir = tempfile::tempdir().unwrap();
             let repo = init_repo(dir.path());
@@ -939,26 +914,34 @@ mod tests {
                 Some(contents) => std::fs::write(repo.root.join("README.md"), contents).unwrap(),
                 None => std::fs::remove_file(repo.root.join("README.md")).unwrap(),
             }
-            let error = repo.ensure_clean().unwrap_err();
-            assert!(matches!(error, GitError::Dirty(_)), "{name}: {error}");
-            let error = repo
+            let worktree = repo
                 .worktree_add(
                     "job-1",
                     "intentra/intent-one-add-thing",
                     "HEAD",
                     WorktreeMode::Keep,
                 )
-                .unwrap_err();
-            assert!(matches!(error, GitError::Dirty(_)), "{name}: {error}");
+                .unwrap();
             assert!(
-                !repo
-                    .root
-                    .join(INTENTRA_DIR)
-                    .join("worktrees")
-                    .join("job-1")
-                    .exists(),
-                "{name}: a dirty tree still got a worktree"
+                worktree.path.is_dir(),
+                "{name}: a dirty main checkout must not block a job"
             );
+            assert_eq!(
+                std::fs::read_to_string(worktree.path.join("README.md")).unwrap(),
+                "hello\n",
+                "{name}: the job worktree must be cut from HEAD"
+            );
+            match contents {
+                Some(contents) => assert_eq!(
+                    std::fs::read_to_string(repo.root.join("README.md")).unwrap(),
+                    contents,
+                    "{name}: the main checkout must stay untouched"
+                ),
+                None => assert!(
+                    !repo.root.join("README.md").exists(),
+                    "{name}: the main checkout must stay untouched"
+                ),
+            }
         }
     }
 

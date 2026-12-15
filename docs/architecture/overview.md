@@ -180,7 +180,9 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    recomputed on every read, so `queue.updated` SSE events are invalidation signals, not state.
    Every stage job is isolated: the runner checks out the intent branch `intentra/<intent>-task`,
    creates a job branch `intentra/<intent>-task--<task or stage>` from it in its own worktree, and
-   when the job succeeds merges that branch back into the intent branch and pushes it. The merge
+   when the job succeeds merges that branch back into the intent branch and pushes it. A job
+   worktree is cut from a commit, not from a working tree, so uncommitted changes in the workspace
+   checkout neither block a job nor reach it, and the job leaves them untouched. The merge
    commit is the job's commit, and a dependent task starts from the intent branch tip that already
    contains the merges of its dependencies, so independent tasks of one build run at the same
    time. A task pipeline merges only at its last stage: the earlier jobs run with

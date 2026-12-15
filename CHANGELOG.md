@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The runner accepts a job when the workspace checkout has uncommitted changes to tracked files.
+  The job worktree is created from a commit and the checkout's changes stay untouched, so a
+  dirty checkout no longer fails an intent stage with `worktree is dirty`.
+
 ## [0.9.0] - 2026-12-14
 
 ### Added
