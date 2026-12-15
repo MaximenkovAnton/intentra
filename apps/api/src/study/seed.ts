@@ -1,8 +1,7 @@
-import { JobPayloadSchema, type IntentCard, type ProjectSources } from '@intentra/contracts';
+import type { IntentCard, ProjectSources } from '@intentra/contracts';
 import type { QueryExecutor } from '../db/client.js';
 import {
   intents,
-  jobs,
   stages,
   type IntentRow,
   type JobRow,
@@ -12,6 +11,7 @@ import {
 import { writeArtifact } from '../intents/artifacts.js';
 import { INTENT_CARD_ARTIFACT, type Actor } from '../intents/service.js';
 import { resolveAgentContext, withJobAgent } from '../orchestrator/agent-context.js';
+import { insertJob } from '../orchestrator/jobs.js';
 import { studyPrompt, type StudyClaimRef } from '../orchestrator/prompts.js';
 import { recordAudit } from '../services/audit.js';
 
@@ -130,19 +130,7 @@ export async function createStudyIntent(
       },
       agent,
     );
-    const [created] = await executor
-      .insert(jobs)
-      .values({
-        intentId: intent.id,
-        stageId: stage.id,
-        runtime: 'auto',
-        status: 'queued',
-        payload: JobPayloadSchema.parse(payload),
-        nextAttemptAt: now,
-      })
-      .returning();
-    if (!created) throw new Error('study job insert returned no row');
-    job = created;
+    job = await insertJob(executor, intent, stage, payload, now);
   }
 
   await recordAudit(executor, {
