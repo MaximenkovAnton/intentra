@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
 ### Added
 
 - Modern web guidance in the seeded catalogue: the `react-dev` agent carries the `modern-web-guidance`
