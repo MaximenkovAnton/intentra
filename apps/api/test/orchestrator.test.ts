@@ -561,7 +561,9 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       attempt,
       status: stageKind === 'build' ? 'succeeded' : 'failed',
       jobId: job.id,
-      createdAt: new Date(Date.now() - 120_000 + attempt * 2_000),
+      createdAt: new Date(
+        Date.now() - 120_000 + (attempt * 2 + (stageKind === 'verify' ? 1 : 0)) * 1_000,
+      ),
     });
     await harness.db.insert(taskRuns).values([
       run('build', 0),
@@ -5379,6 +5381,87 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       logger: createLogger('silent'),
     });
 
+    const seedStoppedBuildPass = async (
+      intent: IntentRow,
+      entries: readonly {
+        readonly taskId: string;
+        readonly kind: 'build' | 'verify';
+        readonly status: 'succeeded' | 'failed' | 'cancelled';
+        readonly report?: Record<string, unknown>;
+      }[],
+      ageSeconds = 120,
+    ): Promise<StageRow> => {
+      const stamp = Date.now() - ageSeconds * 1_000;
+      const [stage] = await harness.db
+        .insert(stages)
+        .values({
+          intentId: intent.id,
+          kind: 'build',
+          status: 'failed',
+          startedAt: new Date(stamp),
+          finishedAt: new Date(stamp + 1_000),
+          error: 'the build was interrupted',
+        })
+        .returning();
+      if (stage === undefined) throw new Error('stage insert returned no row');
+      for (const [index, entry] of entries.entries()) {
+        const [job] = await harness.db
+          .insert(jobs)
+          .values({
+            intentId: intent.id,
+            stageId: stage.id,
+            runtime: 'test',
+            status: entry.status,
+            attempt: 1,
+            payload: {
+              kind: entry.kind,
+              prompt: 'seed',
+              context: '',
+              limits: { timeoutSeconds: 3600 },
+              taskId: entry.taskId,
+              taskLabel: entry.taskId,
+              dependsOn: [],
+              gateCriteria: [],
+              worktreeMode: entry.kind === 'build' ? 'fresh' : 'resume',
+              mergeOnSuccess: entry.kind === 'verify',
+            },
+            ...(entry.report === undefined ? {} : { result: { report: entry.report } }),
+            createdAt: new Date(stamp + index),
+            finishedAt: new Date(stamp + 1_000),
+          })
+          .returning();
+        if (job === undefined) throw new Error('job insert returned no row');
+        await harness.db.insert(taskRuns).values({
+          intentId: intent.id,
+          taskId: entry.taskId,
+          workflowId: 'feature-delivery',
+          stageKind: entry.kind,
+          ordinal: entry.kind === 'build' ? 0 : 1,
+          attempt: 0,
+          status: entry.status,
+          jobId: job.id,
+          createdAt: new Date(stamp + index),
+        });
+      }
+      return stage;
+    };
+
+    const reviewedTaskIds = async (intentId: string): Promise<string[]> => {
+      const reviewRows = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'review')));
+      const review = reviewRows[0];
+      if (reviewRows.length !== 1 || review === undefined) return [];
+      const rows = await harness.db.select().from(jobs).where(eq(jobs.stageId, review.id));
+      return rows
+        .flatMap((job) => {
+          const taskId = jobPayloadOf(job).taskId;
+          return taskId === undefined ? [] : [taskId];
+        })
+        .sort();
+    };
+
     it('offers no queued job of a paused intent and claims none, then offers it after continue', async () => {
       const { owner, project, cookie } = await setupProject();
       const runner = await registerRunner(cookie, 'dsh-claim');
@@ -5635,7 +5718,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         stageKind: 'build',
         ordinal: 0,
         attempt: 1,
-        status: 'succeeded',
+        status: 'failed',
       });
 
       const response = await harness.app.inject({
@@ -5655,6 +5738,278 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         .sort((left, right) => left - right);
       // The new pass takes the next free number instead of reusing attempt 1.
       expect(buildAttempts).toEqual([1, 2]);
+    }, 20_000);
+
+    it('continues a failed build pass at the next stage of each task and skips a landed task', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const [jobsTask, flowTask] = PLAN_TWO.tasks;
+      if (jobsTask === undefined || flowTask === undefined) throw new Error('PLAN_TWO is incomplete');
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      await seedStoppedBuildPass(intent, [
+        { taskId: jobsTask.id, kind: 'verify', status: 'succeeded' },
+        { taskId: flowTask.id, kind: 'build', status: 'succeeded' },
+      ]);
+      const mock = await connectRunner(cookie);
+
+      const retried = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(retried.statusCode).toBe(200);
+
+      const [running] = await harness.db
+        .select()
+        .from(stages)
+        .where(
+          and(
+            eq(stages.intentId, intent.id),
+            eq(stages.kind, 'build'),
+            eq(stages.status, 'running'),
+          ),
+        );
+      if (running === undefined) throw new Error('the continued build stage is missing');
+      const stageJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, running.id));
+      expect(stageJobs).toHaveLength(1);
+      const stageJob = stageJobs[0];
+      if (stageJob === undefined) throw new Error('the continued job is missing');
+      expect(jobPayloadOf(stageJob)).toMatchObject({
+        kind: 'verify',
+        taskId: flowTask.id,
+        worktreeMode: 'resume',
+        mergeOnSuccess: true,
+      });
+
+      // The task whose verify already succeeded in the failed pass gets a fresh run only at the
+      // review that follows, not another build or verify job.
+      const landedRuns = await harness.db
+        .select()
+        .from(taskRuns)
+        .where(and(eq(taskRuns.intentId, intent.id), eq(taskRuns.taskId, jobsTask.id)));
+      expect(landedRuns).toHaveLength(1);
+
+      const verifyJob = await offerFor(mock, 'verify');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: verifyJob,
+        status: 'succeeded',
+        result: {
+          report: {
+            gates: [{ criterion: 'tests', status: 'pass', durationMs: 5 }],
+            claims: [],
+            dodRows: [],
+          },
+        },
+      });
+
+      await expect.poll(async () => reviewedTaskIds(intent.id)).toEqual([jobsTask.id, flowTask.id].sort());
+
+      const flowRuns = await harness.db
+        .select()
+        .from(taskRuns)
+        .where(and(eq(taskRuns.intentId, intent.id), eq(taskRuns.taskId, flowTask.id)));
+      const continued = flowRuns.find((run) => run.jobId === verifyJob);
+      expect(continued).toMatchObject({ stageKind: 'verify', status: 'succeeded' });
+      expect(continued?.attempt).toBeGreaterThan(0);
+    }, 40_000);
+
+    it('reviews every task of a failed pass after several retries', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const [jobsTask, flowTask] = PLAN_TWO.tasks;
+      if (jobsTask === undefined || flowTask === undefined) throw new Error('PLAN_TWO is incomplete');
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      // The first pass failed after landing one task and building the other; a retry of that pass
+      // failed before the verify of the second task ran. Another retry continues only that verify.
+      await seedStoppedBuildPass(
+        intent,
+        [
+          { taskId: jobsTask.id, kind: 'verify', status: 'succeeded' },
+          { taskId: flowTask.id, kind: 'build', status: 'succeeded' },
+        ],
+        240,
+      );
+      await seedStoppedBuildPass(intent, [{ taskId: flowTask.id, kind: 'verify', status: 'cancelled' }], 120);
+      const mock = await connectRunner(cookie);
+
+      const retried = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(retried.statusCode).toBe(200);
+
+      const [running] = await harness.db
+        .select()
+        .from(stages)
+        .where(
+          and(
+            eq(stages.intentId, intent.id),
+            eq(stages.kind, 'build'),
+            eq(stages.status, 'running'),
+          ),
+        );
+      if (running === undefined) throw new Error('the continued build stage is missing');
+      const stageJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, running.id));
+      expect(stageJobs).toHaveLength(1);
+      const stageJob = stageJobs[0];
+      if (stageJob === undefined) throw new Error('the continued job is missing');
+      expect(jobPayloadOf(stageJob)).toMatchObject({
+        kind: 'verify',
+        taskId: flowTask.id,
+      });
+
+      const verifyJob = await offerFor(mock, 'verify');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: verifyJob,
+        status: 'succeeded',
+        result: {
+          report: {
+            gates: [{ criterion: 'tests', status: 'pass', durationMs: 5 }],
+            claims: [],
+            dodRows: [],
+          },
+        },
+      });
+
+      await expect.poll(async () => reviewedTaskIds(intent.id)).toEqual([jobsTask.id, flowTask.id].sort());
+    }, 40_000);
+
+    it('reworks only the task whose verify failed in a continued build pass', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const [jobsTask, flowTask] = PLAN_TWO.tasks;
+      if (jobsTask === undefined || flowTask === undefined) throw new Error('PLAN_TWO is incomplete');
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      await seedStoppedBuildPass(intent, [
+        { taskId: jobsTask.id, kind: 'verify', status: 'succeeded' },
+        {
+          taskId: flowTask.id,
+          kind: 'verify',
+          status: 'failed',
+          report: {
+            gates: [{ criterion: 'tests', status: 'fail', durationMs: 5 }],
+            claims: [],
+            dodRows: [],
+          },
+        },
+      ]);
+
+      const retried = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(retried.statusCode).toBe(200);
+
+      const [running] = await harness.db
+        .select()
+        .from(stages)
+        .where(
+          and(
+            eq(stages.intentId, intent.id),
+            eq(stages.kind, 'build'),
+            eq(stages.status, 'running'),
+          ),
+        );
+      if (running === undefined) throw new Error('the continued build stage is missing');
+      const stageJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, running.id));
+      expect(stageJobs).toHaveLength(1);
+      const stageJob = stageJobs[0];
+      if (stageJob === undefined) throw new Error('the continued job is missing');
+      const rework = jobPayloadOf(stageJob);
+      expect(rework).toMatchObject({
+        kind: 'build',
+        taskId: flowTask.id,
+        worktreeMode: 'resume',
+        mergeOnSuccess: false,
+      });
+      expect(rework.prompt).toContain('gate tests: fail');
+
+      const newRuns = await harness.db
+        .select()
+        .from(taskRuns)
+        .where(and(eq(taskRuns.intentId, intent.id), eq(taskRuns.taskId, flowTask.id)));
+      const reworkRun = newRuns.find((run) => run.jobId === stageJob.id);
+      expect(reworkRun).toMatchObject({ stageKind: 'build', ordinal: 0, status: 'running' });
+    }, 20_000);
+
+    it('moves a failed build pass whose tasks all landed straight to review', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const [jobsTask, flowTask] = PLAN_TWO.tasks;
+      if (jobsTask === undefined || flowTask === undefined) throw new Error('PLAN_TWO is incomplete');
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      await seedStoppedBuildPass(intent, [
+        { taskId: jobsTask.id, kind: 'verify', status: 'succeeded' },
+        { taskId: flowTask.id, kind: 'verify', status: 'succeeded' },
+      ]);
+
+      const retried = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(retried.statusCode).toBe(200);
+      expect(retried.json<{ status: string }>().status).toBe('building');
+
+      const buildStages = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+      expect(buildStages.filter((row) => row.status === 'running')).toHaveLength(0);
+      const [reviewStage] = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'review')));
+      if (reviewStage === undefined) throw new Error('the review stage is missing');
+      expect(reviewStage.status).toBe('running');
+      const reviewJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, reviewStage.id));
+      const reviewed = reviewJobs.map((job) => jobPayloadOf(job).taskId).sort();
+      expect(reviewed).toEqual([jobsTask.id, flowTask.id].sort());
+    }, 20_000);
+
+    it('resumes a crashed or cancelled task stage on the same task branch', async () => {
+      const { owner, project, cookie } = await setupProject();
+      const [jobsTask, flowTask] = PLAN_TWO.tasks;
+      if (jobsTask === undefined || flowTask === undefined) throw new Error('PLAN_TWO is incomplete');
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      await seedStoppedBuildPass(intent, [
+        { taskId: jobsTask.id, kind: 'verify', status: 'cancelled' },
+        { taskId: flowTask.id, kind: 'build', status: 'failed' },
+      ]);
+
+      const retried = await harness.app.inject({
+        method: 'POST',
+        url: `/api/intents/${intent.id}/retry`,
+        headers: cookie,
+      });
+      expect(retried.statusCode).toBe(200);
+
+      const [running] = await harness.db
+        .select()
+        .from(stages)
+        .where(
+          and(
+            eq(stages.intentId, intent.id),
+            eq(stages.kind, 'build'),
+            eq(stages.status, 'running'),
+          ),
+        );
+      if (running === undefined) throw new Error('the continued build stage is missing');
+      const stageJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, running.id));
+      const byTask = new Map(stageJobs.map((job) => [jobPayloadOf(job).taskId, jobPayloadOf(job)]));
+      expect(byTask.size).toBe(2);
+      expect(byTask.get(jobsTask.id)).toMatchObject({
+        kind: 'verify',
+        worktreeMode: 'resume',
+        mergeOnSuccess: true,
+      });
+      expect(byTask.get(flowTask.id)).toMatchObject({
+        kind: 'build',
+        worktreeMode: 'resume',
+        mergeOnSuccess: false,
+      });
     }, 20_000);
 
     it('writes no retry audit when a failed build stage cannot restart', async () => {
