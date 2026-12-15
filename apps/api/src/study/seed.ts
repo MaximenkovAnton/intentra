@@ -1,4 +1,4 @@
-import { JobPayloadSchema, type IntentCard, type JobPayload, type ProjectSources } from '@intentra/contracts';
+import { JobPayloadSchema, type IntentCard, type ProjectSources } from '@intentra/contracts';
 import type { QueryExecutor } from '../db/client.js';
 import {
   intents,
@@ -11,7 +11,7 @@ import {
 } from '../db/schema.js';
 import { writeArtifact } from '../intents/artifacts.js';
 import { INTENT_CARD_ARTIFACT, type Actor } from '../intents/service.js';
-import { resolveAgentContext } from '../orchestrator/agent-context.js';
+import { resolveAgentContext, withJobAgent } from '../orchestrator/agent-context.js';
 import { studyPrompt, type StudyClaimRef } from '../orchestrator/prompts.js';
 import { recordAudit } from '../services/audit.js';
 
@@ -112,22 +112,24 @@ export async function createStudyIntent(
   let job: JobRow | null = null;
   if (repository !== null) {
     const agent = await resolveAgentContext(executor, { stage: 'research' });
-    const payload: JobPayload = {
-      kind: 'research',
-      prompt: studyPrompt({
-        project,
-        repository,
-        sources,
-        existingClaims,
-        agentSection: agent.agentSection,
-      }),
-      context: '',
-      limits: { timeoutSeconds: 3600 },
-      isolation: 'shared',
-      dependsOn: [],
-      gateCriteria: [],
-      ...agent.payload,
-    };
+    const payload = withJobAgent(
+      {
+        kind: 'research',
+        prompt: studyPrompt({
+          project,
+          repository,
+          sources,
+          existingClaims,
+          agentSection: agent.agentSection,
+        }),
+        context: '',
+        limits: { timeoutSeconds: 3600 },
+        isolation: 'shared',
+        dependsOn: [],
+        gateCriteria: [],
+      },
+      agent,
+    );
     const [created] = await executor
       .insert(jobs)
       .values({
