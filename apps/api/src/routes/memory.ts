@@ -19,8 +19,6 @@ import {
   MemorySearchQuerySchema,
   MemorySearchResultSchema,
   ProjectSourcesSchema,
-  StudyOverviewSchema,
-  StudyRefreshResultSchema,
   UpdateProjectSourcesInputSchema,
   ValidateClaimInputSchema,
 } from '@intentra/contracts';
@@ -32,11 +30,7 @@ import { projects } from '../db/schema.js';
 import { postgresGraphSnapshot, toMemoryGraphEdge, toMemoryGraphNode } from '../memory/graph.js';
 import { MemoryUnavailableError } from '../memory/types.js';
 import { recentDecisions } from '../read-models/memory.js';
-import { toIntentDto } from '../dto.js';
-import { publishJob, publishStage } from '../orchestrator/jobs.js';
 import { recordAudit } from '../services/audit.js';
-import { buildStudyOverview } from '../study/overview.js';
-import { createStudyIntent } from '../study/seed.js';
 import { normalizeSourcePaths, resolveProjectSources } from '../study/sources.js';
 
 const ClaimListQuerySchema = z.object({
@@ -221,71 +215,6 @@ export function registerMemoryRoutes(app: FastifyInstance, deps: AppDeps, guards
         meta: { mode: sources.mode },
       });
       return sources;
-    },
-  );
-
-  typed.get(
-    '/api/projects/:key/memory/study',
-    {
-      preHandler: [guards.requireUser, guards.projectAccess('viewer')],
-      schema: {
-        params: z.object({ key: z.string() }),
-        response: {
-          200: StudyOverviewSchema,
-          401: ApiErrorSchema,
-          403: ApiErrorSchema,
-          404: ApiErrorSchema,
-        },
-      },
-    },
-    async (request) => buildStudyOverview({ db: deps.db, project: currentProject(request) }),
-  );
-
-  typed.post(
-    '/api/projects/:key/memory/study/refresh',
-    {
-      preHandler: [guards.requireUser, guards.projectAccess('editor')],
-      schema: {
-        params: z.object({ key: z.string() }),
-        response: {
-          201: StudyRefreshResultSchema,
-          401: ApiErrorSchema,
-          403: ApiErrorSchema,
-          404: ApiErrorSchema,
-          409: ApiErrorSchema,
-        },
-      },
-    },
-    async (request, reply) => {
-      const project = currentProject(request);
-      const user = currentUser(request);
-      const before = await buildStudyOverview({ db: deps.db, project });
-      if (before.refreshBlockedBy.length > 0) {
-        throw new HttpError('CONFLICT', 'The study cannot start now', {
-          blockers: before.refreshBlockedBy,
-        });
-      }
-      const existingClaims = (await deps.memory.claims.list(project.id, { limit: 50 })).flatMap(
-        (claim) =>
-          claim.codeRef === null ? [] : [{ key: claim.key, path: claim.codeRef.path }],
-      );
-      const created = await createStudyIntent(deps.db, {
-        project,
-        actor: { kind: 'user', id: user.id },
-        sources: before.sources,
-        existingClaims,
-        now: deps.now(),
-      });
-      deps.events.publish({
-        type: 'intent.updated',
-        projectId: project.id,
-        data: { id: created.intent.id, status: created.intent.status },
-      });
-      publishStage(deps, created.intent, created.stage);
-      if (created.job !== null) publishJob(deps, created.intent, created.job);
-      const overview = await buildStudyOverview({ db: deps.db, project });
-      reply.status(201);
-      return { intent: toIntentDto(created.intent), overview };
     },
   );
 

@@ -81,7 +81,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
 
   const guards = createGuards(deps.db, deps.config, deps.now);
   app.decorate('channels', deps.channels);
-  app.decorate('orchestrator', createOrchestrator(deps, app));
+  app.decorate('orchestrator', createOrchestrator(deps));
   app.addHook('onClose', async () => {
     app.channels.stop();
     app.orchestrator.close();

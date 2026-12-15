@@ -1,7 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { WebSocket } from 'ws';
@@ -27,7 +24,6 @@ import {
   intentMessages,
   intents,
   jobs,
-  memoryClaims,
   notifications,
   projectMembers,
   projects,
@@ -45,7 +41,6 @@ import {
 } from '../src/db/schema.js';
 import { writeArtifact } from '../src/intents/artifacts.js';
 import { resolveDecision } from '../src/intents/decisions.js';
-import { ClaimService } from '../src/memory/claims.js';
 import { type DecisionRecord, type EpisodeRecord } from '../src/memory/episodes.js';
 import type { MemoryApi } from '../src/memory/index.js';
 import { notifyRunnerOffline } from '../src/notifications/service.js';
@@ -255,13 +250,6 @@ const memorySpy: { episodes: EpisodeRecord[]; decisions: DecisionRecord[] } = {
   decisions: [],
 };
 
-const INTERNAL_MEMORY_TOKEN = 'test-internal-token-0123456789';
-let claimService: ClaimService | null = null;
-const requireClaims = (): ClaimService => {
-  if (claimService === null) throw new Error('claim service is not ready');
-  return claimService;
-};
-
 const fakeMemory = (): MemoryApi => ({
   degraded: {
     snapshot: () => ({
@@ -275,11 +263,15 @@ const fakeMemory = (): MemoryApi => ({
   },
   graph: { snapshot: async () => ({ nodes: [], edges: [] }) },
   claims: {
-    create: (input) => requireClaims().create(input),
-    validate: (projectId, claimId, input) => requireClaims().validate(projectId, claimId, input),
-    get: (projectId, claimId) => requireClaims().get(projectId, claimId),
-    list: (projectId, filter) => requireClaims().list(projectId, filter),
-    contradictedIds: (projectId) => requireClaims().contradictedIds(projectId),
+    create: async () => {
+      throw new Error('claims are not exercised here');
+    },
+    validate: async () => {
+      throw new Error('claims are not exercised here');
+    },
+    get: async () => null,
+    list: async () => [],
+    contradictedIds: async () => new Set<string>(),
   },
   search: { search: async () => ({ items: [], degraded: false }) },
   buildContextPack: async () => ({ text: '', bytes: 0, degraded: false, version: 1 }),
@@ -297,15 +289,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
   const mocks: MockRunner[] = [];
 
   beforeAll(async () => {
-    harness = await createHarness(
-      { MEMORY_INTERNAL_TOKEN: INTERNAL_MEMORY_TOKEN },
-      { memory: fakeMemory() },
-    );
-    claimService = new ClaimService({
-      db: harness.db,
-      repository: { upsertClaim: async () => '' },
-      now: harness.now,
-    });
+    harness = await createHarness({}, { memory: fakeMemory() });
     await harness.app.listen({ host: '127.0.0.1', port: 0 });
     const address = harness.app.server.address();
     if (typeof address !== 'object' || address === null) throw new Error('app is not listening');
@@ -4533,100 +4517,6 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(prompt).toContain('## Previous investigation');
     expect(prompt).toContain('The project has no lint gate');
   }, 20_000);
-
-  it('writes study claims with repository file references', async () => {
-    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-'));
-    try {
-      await mkdir(join(repo, 'docs'));
-      await writeFile(join(repo, 'README.md'), '# Acme\n');
-      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
-
-      const owner = await seedUser(harness.db, { isAdmin: true, name: 'Owner' });
-      const cookie = authCookie(await seedSession(harness.db, owner.id));
-      const created = await harness.app.inject({
-        method: 'POST',
-        url: '/api/projects',
-        headers: cookie,
-        payload: { key: 'acme', name: 'Acme', repoUrl: repo },
-      });
-      expect(created.statusCode).toBe(201);
-      const projectId = created.json<{ id: string }>().id;
-      const [project] = await harness.db
-        .select()
-        .from(projects)
-        .where(eq(projects.id, projectId));
-      if (project === undefined) throw new Error('project is missing');
-
-      const mock = await connectRunner(cookie, 'study-runner');
-      const jobId = await offerFor(mock, 'research');
-      mock.send({
-        type: 'job.result',
-        seq: 1,
-        jobId,
-        status: 'succeeded',
-        result: {
-          summary: 'The repository has a README and a guide.',
-          study: {
-            summary: 'Read the README and docs/guide.md.',
-            claims: [
-              {
-                key: 'readme-exists',
-                statement: 'The repository has a README.',
-                probe: { type: 'file-exists', spec: 'README.md' },
-                expected: 'README.md exists',
-                codeRef: { path: 'README.md', blobSha: 'sha-readme' },
-              },
-              {
-                key: 'guide-exists',
-                statement: 'The docs directory contains a guide.',
-                probe: { type: 'file-exists', spec: 'docs/guide.md' },
-                expected: 'docs/guide.md exists',
-                codeRef: { path: 'docs/guide.md', blobSha: 'sha-guide' },
-              },
-            ],
-            missingPaths: [],
-          },
-        },
-      });
-
-      await expect
-        .poll(
-          async () =>
-            (
-              await harness.db
-                .select({ id: memoryClaims.id })
-                .from(memoryClaims)
-                .where(eq(memoryClaims.projectId, project.id))
-            ).length,
-          { timeout: 10_000 },
-        )
-        .toBeGreaterThanOrEqual(1);
-      const claims = await harness.db
-        .select()
-        .from(memoryClaims)
-        .where(eq(memoryClaims.projectId, project.id));
-      expect(claims.map((claim) => claim.key).sort()).toEqual(['guide-exists', 'readme-exists']);
-      for (const claim of claims) {
-        expect(claim.codeRef).not.toBeNull();
-        const path = claim.codeRef?.path ?? '';
-        const content = await readFile(join(repo, path), 'utf8');
-        expect(content.length).toBeGreaterThan(0);
-      }
-      expect(
-        claims.some((claim) => {
-          const path = claim.codeRef?.path;
-          return (
-            path === 'README.md' ||
-            path === 'AGENTS.md' ||
-            path === 'CLAUDE.md' ||
-            (path !== undefined && path.startsWith('docs/'))
-          );
-        }),
-      ).toBe(true);
-    } finally {
-      await rm(repo, { recursive: true, force: true });
-    }
-  }, 30_000);
 
   it('retries a research result without a dated report and blocks the stage at the attempt cap', async () => {
     const { cookie } = await setupProject();

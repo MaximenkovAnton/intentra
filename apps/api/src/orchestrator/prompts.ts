@@ -653,33 +653,3 @@ export function documentReviewPrompt(
   );
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
-
-export function studyReviewPrompt(
-  card: IntentCard,
-  summary: string,
-  options: DocumentReviewPromptOptions = {},
-): string {
-  const lines = [
-    'You are the reviewer for a study run. Review the study result against the intent card.',
-    'The study records source-linked claims about the repository and changes no file.',
-    'Report blocking findings through job.findings, then a verdict through job.verdict.',
-    'A changes verdict sends the study back to research. Approve only when the study answers the intent and every previous blocking finding.',
-    '',
-    `## Study summary\n${summary}`,
-  ];
-  if ((options.findings ?? []).length > 0) {
-    lines.push(
-      '',
-      `## Previous review findings\n${findingLines(options.findings ?? [])}`,
-      '',
-      'Re-check each previous finding against the study result. Do not report a finding that is fixed; report the ones that remain and any new blocking defect.',
-    );
-  }
-  lines.push(
-    '',
-    `## Intent card\n${cardLines(card)}`,
-    '',
-    'The verdict is bound to the study research artifact.',
-  );
-  return withAgentSection(lines.join('\n'), options.agentSection ?? '');
-}

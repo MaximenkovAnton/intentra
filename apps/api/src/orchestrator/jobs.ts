@@ -11,7 +11,6 @@ import {
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
-import type { StudyClaimsClient } from '../study/result.js';
 import {
   findings,
   intents,
@@ -38,8 +37,6 @@ export interface OrchestratorDeps {
    * the next offer.
    */
   readonly cancelJob?: (runnerId: string, jobId: string, reason: string) => void;
-  /** Writes and reads study claims through the internal memory API with its token. */
-  readonly studyClaims?: StudyClaimsClient;
 }
 
 export const MAX_JOB_ATTEMPTS = 3;

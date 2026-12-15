@@ -114,14 +114,7 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    repository` and no job. The route publishes `intent.updated`, `stage.updated` and, when the
    job exists, `job.updated` after the transaction commits, and the seed writes a `study.create`
    audit row with the project key and intent id. `apps/api/src/study/seed.ts` exposes
-   `createStudyIntent` for the refresh run to reuse. A successful study research job applies
-   `job.result.study` through the internal claims API with `MEMORY_INTERNAL_TOKEN`: claims outside
-   the saved source set fail the stage, an empty source set or an empty claim list fails the stage
-   with the reported reason, a protected claim is left unchanged, and a claim whose source path is
-   missing or outside the set becomes stale. The study then runs its review stage and stops at
-   `awaiting_acceptance`. `GET /api/projects/{key}/memory/study` returns the latest study state,
-   source set and refresh blockers, and `POST /api/projects/{key}/memory/study/refresh` creates a
-   new study intent over the saved source set.
+   `createStudyIntent` for the refresh run to reuse.
    A project source set is stored in `projects.source_paths` and edited on the project memory
    page through `GET` and `PUT /api/projects/{key}/memory/sources`. A project without a
    repository resolves to an empty set, a project with a repository and no stored set resolves

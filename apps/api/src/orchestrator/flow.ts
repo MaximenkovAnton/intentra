@@ -3,7 +3,6 @@ import {
   IntentCardSchema,
   PlanSchema,
   ResearchReportPathSchema,
-  StudyResultSchema,
   VerifyReportSchema,
   type IntentStatus,
   type JobPayload,
@@ -70,7 +69,6 @@ import {
   reproducePrompt,
   researchPrompt,
   reviewPrompt,
-  studyReviewPrompt,
   taskReproducePrompt,
   taskResearchPrompt,
   taskReviewers,
@@ -128,7 +126,6 @@ import {
   type OrchestratorDeps,
 } from './jobs.js';
 import { escalationAnswers, loadCard, onDiscussResult } from './discussion.js';
-import { applyStudyResult, StudyResultError } from '../study/result.js';
 
 const ORCHESTRATOR: Actor = { kind: 'system', id: 'orchestrator' };
 // A card with open questions sends the intake job back to the user instead of the spec stage.
@@ -1139,23 +1136,6 @@ const reviewPayloads = async (
     openFindings(deps, intent.id, REVIEW_ROLE),
     buildLinks(deps, intent.id),
   ]);
-  if (workflow.id === 'study') {
-    const card = await loadCard(deps, intent.id);
-    if (card === null) throw new HttpError('CONFLICT', 'The intent card is required before the document review');
-    const meta = await readArtifactMeta(deps.db, intent.id, 'research');
-    const summary = typeof meta?.summary === 'string' ? meta.summary : '';
-    const agent = await resolveJobAgent(deps, { stage: 'review' });
-    return [
-      payloadOf(
-        'review',
-        studyReviewPrompt(card, summary, {
-          agentSection: agent.agentSection,
-          findings: previousFindings,
-        }),
-        agent.payload,
-      ),
-    ];
-  }
   if (!hasStage(workflow, 'build')) {
     const card = await loadCard(deps, intent.id);
     if (card === null) throw new HttpError('CONFLICT', 'The intent card is required before the document review');
@@ -2149,78 +2129,6 @@ const retryOrBlockStage = async (
   await finishStageRow(deps, intent, stage, 'blocked', reason);
 };
 
-async function failStudyStage(
-  deps: OrchestratorDeps,
-  job: JobRow,
-  stage: StageRow,
-  intent: IntentRow,
-  reason: string,
-  result: Record<string, unknown> | undefined,
-): Promise<void> {
-  await finishJob(deps, job, 'failed', result);
-  await finishStageRow(deps, intent, stage, 'failed', reason);
-  await cancelStageJobs(deps, intent, stage.id);
-}
-
-async function onStudyResult(
-  deps: OrchestratorDeps,
-  job: JobRow,
-  stage: StageRow,
-  intent: IntentRow,
-  result: Record<string, unknown> | undefined,
-): Promise<void> {
-  const parsed = StudyResultSchema.safeParse(result?.study);
-  if (!parsed.success) {
-    await failStudyStage(deps, job, stage, intent, 'the study result has no valid study object', result);
-    return;
-  }
-  const claims = deps.studyClaims;
-  if (claims === undefined) {
-    await failStudyStage(
-      deps,
-      job,
-      stage,
-      intent,
-      'the study claim writer is not configured',
-      result,
-    );
-    return;
-  }
-  try {
-    await applyStudyResult({
-      db: deps.db,
-      intentId: intent.id,
-      projectId: intent.projectId,
-      result: parsed.data,
-      claims,
-      commit: stringOrNull(result?.commit),
-    });
-  } catch (error: unknown) {
-    const reason =
-      error instanceof StudyResultError || error instanceof Error
-        ? error.message
-        : 'the study result could not be written';
-    await failStudyStage(deps, job, stage, intent, reason, result);
-    return;
-  }
-  await writeArtifact(deps.db, {
-    intentId: intent.id,
-    kind: 'research',
-    jobId: job.id,
-    meta: {
-      summary: parsed.data.summary,
-      study: true,
-      files: [],
-      branch: stringOrNull(result?.branch),
-      commit: stringOrNull(result?.commit),
-      prUrl: stringOrNull(result?.link),
-    },
-  });
-  if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
-  if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-  await startNext(deps, intent.id, 'research', job.id);
-}
-
 async function onResearchResult(
   deps: OrchestratorDeps,
   job: JobRow,
@@ -2228,10 +2136,6 @@ async function onResearchResult(
   intent: IntentRow,
   result: Record<string, unknown> | undefined,
 ): Promise<void> {
-  if (intent.workflowId === 'study') {
-    await onStudyResult(deps, job, stage, intent, result);
-    return;
-  }
   const summary = result?.summary;
   const files = await diffSummaryOf(deps, job);
   const reportPath =

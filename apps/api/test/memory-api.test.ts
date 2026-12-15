@@ -1,8 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
 import type { MemoryStage } from '@intentra/contracts';
 import {
   authCookie,
@@ -13,31 +9,13 @@ import {
   seedUser,
   type Harness,
 } from './harness.js';
-import {
-  decisions,
-  intents,
-  jobs,
-  memoryClaims,
-  outbox,
-  projectMembers,
-  projectRunners,
-  projects,
-  requirements,
-  runners,
-  specs,
-  stages,
-  verdicts,
-} from '../src/db/schema.js';
+import { decisions, intents, outbox, projectMembers, projects, requirements, specs } from '../src/db/schema.js';
 import { buildContextPack } from '../src/memory/context-pack.js';
 import { DegradedRegistry } from '../src/memory/degraded.js';
 import { memoryId } from '../src/memory/id.js';
 import { DbOutboxStore, OutboxWorker } from '../src/memory/outbox.js';
 import type { GraphNodeView, GraphWriter } from '../src/memory/types.js';
 import { createLogger } from '../src/logger.js';
-import { onJobResult } from '../src/orchestrator/flow.js';
-import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
-import { createInternalStudyClaims } from '../src/orchestrator/study-client.js';
-import { resolveProjectSources, sourceContains } from '../src/study/sources.js';
 
 const PROJECT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const INTENT_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -470,192 +448,6 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     expect(pack.text).toContain('Qdrant payloads never carry source code');
     expect(pack.text).toMatchSnapshot();
   });
-
-  it('runs the saved source set and stops the refresh intent at acceptance', async () => {
-    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-source-'));
-    try {
-      await mkdir(join(repo, 'docs'));
-      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
-      await mkdir(join(repo, 'src'));
-      await writeFile(join(repo, 'src', 'app.ts'), 'export const app = true;\n');
-
-      const user = await seedUser(harness.db, { name: 'Study Owner' });
-      const studyCookie = authCookie(await seedSession(harness.db, user.id));
-      const created = await harness.app.inject({
-        method: 'POST',
-        url: '/api/projects',
-        headers: studyCookie,
-        payload: { key: 'study-repo', name: 'Study Repo', repoUrl: repo },
-      });
-      expect(created.statusCode).toBe(201);
-      const projectId = created.json<{ id: string }>().id;
-      const [initial] = await harness.db
-        .select()
-        .from(intents)
-        .where(and(eq(intents.projectId, projectId), eq(intents.workflowId, 'study')));
-      if (initial === undefined) throw new Error('initial study intent missing');
-      await harness.db
-        .update(intents)
-        .set({ status: 'accepted', acceptedAt: harness.now() })
-        .where(eq(intents.id, initial.id));
-      await harness.db
-        .update(jobs)
-        .set({ status: 'succeeded', finishedAt: harness.now() })
-        .where(eq(jobs.intentId, initial.id));
-      await harness.db
-        .update(stages)
-        .set({ status: 'succeeded', startedAt: harness.now(), finishedAt: harness.now() })
-        .where(eq(stages.intentId, initial.id));
-
-      const [runner] = await harness.db
-        .insert(runners)
-        .values({
-          name: 'study-runner',
-          ownerUserId: user.id,
-          tokenHash: 'study-runner-token-hash',
-          os: 'linux',
-          arch: 'x86_64',
-          version: '0.1.0',
-          capabilities: ['dsh'],
-          status: 'online',
-        })
-        .returning();
-      if (runner === undefined) throw new Error('runner insert returned no row');
-      await harness.db
-        .insert(projectRunners)
-        .values({ projectId, runnerId: runner.id });
-
-      const saved = await harness.app.inject({
-        method: 'PUT',
-        url: '/api/projects/study-repo/memory/sources',
-        headers: studyCookie,
-        payload: { paths: ['docs'] },
-      });
-      expect(saved.statusCode).toBe(200);
-      expect(saved.json()).toEqual({ mode: 'paths', paths: ['docs'] });
-
-      const refreshed = await harness.app.inject({
-        method: 'POST',
-        url: '/api/projects/study-repo/memory/study/refresh',
-        headers: studyCookie,
-      });
-      expect(refreshed.statusCode).toBe(201);
-      const body = refreshed.json<{
-        intent: { id: string; workflowId: string; status: string };
-      }>();
-      expect(body.intent.id).not.toBe(initial.id);
-      expect(body.intent.workflowId).toBe('study');
-      expect(body.intent.status).toBe('clarifying');
-
-      const [researchJob] = await harness.db
-        .select()
-        .from(jobs)
-        .where(eq(jobs.intentId, body.intent.id));
-      if (researchJob === undefined) throw new Error('refresh study job missing');
-      const prompt = (researchJob.payload as { prompt?: string }).prompt ?? '';
-      expect(prompt).toContain('- docs');
-
-      await harness.db
-        .update(jobs)
-        .set({
-          status: 'running',
-          runnerId: runner.id,
-          attempt: 1,
-          startedAt: harness.now(),
-        })
-        .where(eq(jobs.id, researchJob.id));
-      const [runningResearch] = await harness.db
-        .select()
-        .from(jobs)
-        .where(eq(jobs.id, researchJob.id));
-      if (runningResearch === undefined) throw new Error('refreshed research job missing');
-      const deps: OrchestratorDeps = {
-        db: harness.db,
-        events: harness.events,
-        memory: harness.memory,
-        now: harness.now,
-        logger,
-        studyClaims: createInternalStudyClaims(harness.app, INTERNAL_TOKEN),
-      };
-      await onJobResult(deps, runningResearch, 'succeeded', {
-        summary: 'Read docs/guide.md.',
-        study: {
-          summary: 'Read docs/guide.md.',
-          claims: [
-            {
-              key: 'guide-exists',
-              statement: 'The documentation has a guide.',
-              probe: { type: 'file-exists', spec: 'docs/guide.md' },
-              expected: 'docs/guide.md exists',
-              codeRef: { path: 'docs/guide.md', blobSha: 'sha-guide' },
-            },
-          ],
-          missingPaths: [],
-        },
-      });
-
-      const [project] = await harness.db
-        .select()
-        .from(projects)
-        .where(eq(projects.id, projectId));
-      if (project === undefined) throw new Error('study project missing');
-      const sources = resolveProjectSources(project);
-      expect(sources).toEqual({ mode: 'paths', paths: ['docs'] });
-      const claims = await harness.db
-        .select()
-        .from(memoryClaims)
-        .where(eq(memoryClaims.projectId, projectId));
-      expect(claims).toHaveLength(1);
-      expect(claims[0]?.key).toBe('guide-exists');
-      for (const claim of claims) {
-        expect(claim.codeRef).not.toBeNull();
-        expect(sourceContains(sources, claim.codeRef?.path ?? '')).toBe(true);
-      }
-
-      const [reviewJob] = await harness.db
-        .select()
-        .from(jobs)
-        .where(and(eq(jobs.intentId, body.intent.id), eq(jobs.status, 'queued')));
-      if (reviewJob === undefined) throw new Error('review job missing');
-      await harness.db
-        .update(jobs)
-        .set({
-          status: 'running',
-          runnerId: runner.id,
-          attempt: 1,
-          startedAt: harness.now(),
-        })
-        .where(eq(jobs.id, reviewJob.id));
-      await harness.db.insert(verdicts).values({
-        jobId: reviewJob.id,
-        role: 'review',
-        decision: 'approve',
-        artifactSha256: 'sha-study',
-        round: 1,
-      });
-      const [runningReview] = await harness.db
-        .select()
-        .from(jobs)
-        .where(eq(jobs.id, reviewJob.id));
-      if (runningReview === undefined) throw new Error('refreshed review job missing');
-      await onJobResult(deps, runningReview, 'succeeded', undefined);
-
-      const [after] = await harness.db
-        .select()
-        .from(intents)
-        .where(eq(intents.id, body.intent.id));
-      expect(after?.status).toBe('awaiting_acceptance');
-      expect(after?.acceptedAt).toBeNull();
-      const stageRows = await harness.db
-        .select()
-        .from(stages)
-        .where(eq(stages.intentId, body.intent.id));
-      expect(stageRows.map((row) => row.kind).sort()).toEqual(['research', 'review']);
-      expect(stageRows.every((row) => row.status === 'succeeded')).toBe(true);
-    } finally {
-      await rm(repo, { recursive: true, force: true });
-    }
-  }, 30_000);
 
   it('selects the ACs of the spec current at the requested stage', async () => {
     const user = await seed();
