@@ -9,6 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Retrying a failed build stage continues each task at its latest task run instead of starting
+  every task at its first stage. A task whose verify succeeded is skipped because it already
+  merged, a task whose next stage never ran resumes that stage on its branch, a failed verify
+  sends the task back to build with the failed report, and a crashed work stage resumes on its
+  branch. The review after the continued pass covers every task of the failed pass.
 - The runner accepts a job when the workspace checkout has uncommitted changes to tracked files.
   The job worktree is created from a commit and the checkout's changes stay untouched, so a
   dirty checkout no longer fails an intent stage with `worktree is dirty`.

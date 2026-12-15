@@ -6550,7 +6550,7 @@ export interface paths {
         put?: never;
         /**
          * Retry the latest failed stage of an intent
-         * @description Restarts the latest stage of the same kind when it failed and no job is active. A blocked stage is resumed instead, and a terminal intent cannot be retried.
+         * @description Restarts the latest failed stage of the same kind when no job is active. A failed build stage continues each task at its latest task run: a task whose verify succeeded is skipped, a failed verify sends the task back to build, and a crashed or cancelled task stage resumes on its branch. A blocked stage is resumed instead, and a terminal intent cannot be retried.
          */
         post: {
             parameters: {
@@ -6563,7 +6563,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Intent with a new stage of the same kind and its queued job(s) */
+                /** @description Intent with the new stage and its queued job(s) */
                 200: {
                     headers: {
                         [name: string]: unknown;

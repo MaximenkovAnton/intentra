@@ -145,7 +145,17 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    or a merge conflict the runner could not resolve) still fails the job and the task run, and
    reworks the task with the error as the note. The rework budget counts the verify rounds of one task inside the current build stage:
    a task is reworked until that stage has seen three failed verifies of it, and a human retry
-   starts a fresh build stage with a fresh budget, so a verify of an earlier stage never counts. The review stage runs one job per task and reviewer lens (`reviewers`, with
+   starts a fresh build stage with a fresh budget, so a verify of an earlier stage never counts.
+   The retry of a failed build stage continues the pass instead of restarting every task: it
+   reads the latest task run of each task and gives an unfinished task one job at its resume
+   point. A task whose latest run succeeded continues with the next stage of its workflow; a
+   task whose latest run succeeded at the last stage of its workflow (verify for a code task)
+   already merged and gets no job; a failed verify sends the task back to build on its branch
+   with the failed report; a cancelled stage and a failed work stage resume the same stage on
+   the task branch; a task with no journal starts at its first stage. The new build stage has
+   its own attempt number and a fresh verify budget, and the review that follows covers every
+   task of the failed pass, not only the tasks the retry ran.
+   The review stage runs one job per task and reviewer lens (`reviewers`, with
    `reviewLens` as the single-lens fallback) with the code, document or test review variant of its
    workflow; a task passes only when every lens approves, and a changes pass carries its findings,
    reopens the task workflow of every task whose acceptance covers them and re-reviews only those
@@ -240,9 +250,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    unit/integration tests it touches; the full unit/integration suite, e2e and architecture tests
    run once at the `verify` stage of a task.
    A failed stage has no automated exit: `POST /api/intents/{id}/retry` restarts the latest stage
-   when its status is `failed`, creating a new stage of the same kind and its job(s) under the
-   intent row lock, and a `draft` intent with no stage at all is retried into its intake stage. A
-   `blocked` stage is not retried — the failure block resumes it. The retry writes an `intent.retry`
+   when its status is `failed`, creating a new stage of the same kind under the intent row lock,
+   and a `draft` intent with no stage at all is retried into its intake stage. A failed build
+   stage continues each task at its latest task run instead of starting every task again: a task
+   whose verify succeeded is skipped, a failed verify sends the task back to build with the
+   report, and a crashed or cancelled task stage resumes on its branch. The other stages create
+   their full job set again. A `blocked` stage is not retried — the failure block resumes it. The retry writes an `intent.retry`
    audit entry, which resets the round budget of the stage kinds that count rounds (`spec_critic`,
    `review`) exactly like a human resume. A job carries a 90 s lease that the runner renews with
    its heartbeat; the centre renews the lease while the runner's live connection still claims the
