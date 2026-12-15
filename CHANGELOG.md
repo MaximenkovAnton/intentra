@@ -14,6 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   merged, a task whose next stage never ran resumes that stage on its branch, a failed verify
   sends the task back to build with the failed report, and a crashed work stage resumes on its
   branch. The review after the continued pass covers every task of the failed pass.
+- The runner accepts a job when the workspace checkout has uncommitted changes to tracked files.
+  The job worktree is created from a commit and the checkout's changes stay untouched, so a
+  dirty checkout no longer fails an intent stage with `worktree is dirty`.
 
 ## [0.9.0] - 2026-12-14
 

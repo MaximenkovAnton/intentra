@@ -337,7 +337,6 @@ impl JobManager {
             .ok_or_else(|| "offer names no workspace".to_string())?;
         let repo = Repo::open(&PathBuf::from(&workspace), &self.config.roots)
             .map_err(|error| error.to_string())?;
-        repo.ensure_clean().map_err(|error| error.to_string())?;
         let task = payload
             .get("task")
             .and_then(Value::as_str)
@@ -988,18 +987,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_dirty_tree_is_declined() {
+    async fn a_dirty_tree_does_not_block_a_job() {
         let (dir, jobs) = manager(2).await;
-        std::fs::write(dir.path().join("README.md"), "changed\n").unwrap();
-        let error = jobs
-            .accept(&offer(
-                "job-1",
-                "mock",
-                json!({"projectKey": "p"}),
-                &lease(),
-            ))
-            .unwrap_err();
-        assert!(error.contains("dirty"), "{error}");
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("README.md"), "local change\n").unwrap();
+        let offer = offer("job-1", "mock", json!({"projectKey": "p"}), &lease());
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("README.md")).unwrap(),
+            "local change\n",
+            "the main checkout's change must stay untouched"
+        );
+        assert_eq!(
+            git_output(&root, &["show", "intentra/intent-1-task:README.md"]),
+            "hello\n",
+            "the job branch must be cut from HEAD, not from the main checkout"
+        );
     }
 
     #[tokio::test]

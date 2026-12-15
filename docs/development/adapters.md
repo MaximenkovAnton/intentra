@@ -30,10 +30,12 @@ the centre itself and never receives the runner token.
 
 ## Accepting a job
 
-`JobManager::accept` opens the workspace repository before the adapter runs. An
-offer is declined when the workspace has uncommitted changes to tracked files
-(modified, deleted or added). Untracked files do not block the offer: the job
-worktree is created from `HEAD`, so those files never reach the agent.
+`JobManager::accept` opens the workspace repository before the adapter runs. Uncommitted
+changes in the workspace checkout, to tracked or untracked files, do not block an offer: the job
+worktree is created from a commit (`HEAD` for a shared job, the intent branch tip for an isolated
+job), so the agent sees only committed content and the checkout's changes stay where they are. A
+running job works in its own worktree under `.intentra/worktrees/` and never modifies the
+checkout.
 
 ## Merge conflict resolution
 
