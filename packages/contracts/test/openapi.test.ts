@@ -241,6 +241,7 @@ describe('OpenAPI 3.1 document', () => {
     '/api/admin/agents/{id}/skills/{slug}': ['delete'],
     '/api/admin/skills': ['get', 'post'],
     '/api/admin/skills/{id}': ['patch', 'delete'],
+    '/api/admin/skills/{id}/refresh-source': ['post'],
   } as const;
 
   type AgentMethod = 'get' | 'post' | 'patch' | 'delete';
@@ -332,6 +333,9 @@ describe('OpenAPI 3.1 document', () => {
     expect(responseSchema('/api/admin/skills', 'post', '201')).toEqual(document.components?.schemas?.Skill);
     expect(responseSchema('/api/admin/agents/{id}', 'patch', '200')).toEqual(document.components?.schemas?.Agent);
     expect(responseSchema('/api/admin/skills/{id}', 'patch', '200')).toEqual(document.components?.schemas?.Skill);
+    expect(responseSchema('/api/admin/skills/{id}/refresh-source', 'post', '200')).toEqual(
+      document.components?.schemas?.Skill,
+    );
 
     for (const [path, method] of [
       ['/api/admin/agents/{id}', 'delete'],
@@ -352,6 +356,7 @@ describe('OpenAPI 3.1 document', () => {
       ['/api/admin/skills', 'get', ['200', '400', '401', '403']],
       ['/api/admin/skills', 'post', ['201', '400', '401', '403', '409']],
       ['/api/admin/skills/{id}', 'patch', ['200', '400', '401', '403', '404']],
+      ['/api/admin/skills/{id}/refresh-source', 'post', ['200', '400', '401', '403', '404', '502']],
       ['/api/admin/skills/{id}', 'delete', ['204', '401', '403', '404']],
     ] as const) {
       expect(Object.keys(agentOperation(path, method)?.responses ?? {}).sort()).toEqual([...statuses].sort());
@@ -427,7 +432,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(93);
+    expect(sessionOperations).toHaveLength(94);
     expect(document.paths?.['/api/intents/{id}/answers']?.post).toBeDefined();
     expect(document.paths?.['/api/intents/{id}/answer']?.post?.deprecated).toBe(true);
     expect(document.components?.schemas?.AnswerBatchInput).toBeDefined();

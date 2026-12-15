@@ -12,7 +12,7 @@ import { seedAgentCatalog } from '../src/agents/seed/index.js';
 import { baseEnv, hasDatabase, resetDatabase, TEST_DATABASE_URL } from './harness.js';
 
 const CATALOGUE_AGENTS = 23;
-const CATALOGUE_SKILLS = 15;
+const CATALOGUE_SKILLS = 16;
 const SERVER_START_TIMEOUT_MS = 15_000;
 const MAX_SKILL_BODY_BYTES = 8 * 1024;
 const MIN_SKILL_BODY_BYTES = 1024;
@@ -131,6 +131,8 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
         description: row.description,
         body: row.body,
         builtin: row.builtin,
+        sourceUrl: row.sourceUrl,
+        sourceUpdatedAt: row.sourceUpdatedAt === null ? null : row.sourceUpdatedAt.toISOString(),
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       });
@@ -292,6 +294,21 @@ it('seeds the date-based ADR naming rule', () => {
   expect(architect.goal).not.toContain('supersedes <id>');
   expect(analyst.goal).toContain('the ADR file names');
   expect(analyst.goal).not.toContain('the ADR ids');
+});
+
+it('attaches the modern web guidance skill to the web agent', () => {
+  const reactDev = SEED_AGENTS.find((agent) => agent.slug === 'react-dev');
+  if (reactDev === undefined) throw new Error('missing seed agent react-dev');
+  expect(reactDev.skillSlugs).toContain('modern-web-guidance');
+  expect(reactDev.goal).toContain(
+    'Load the modern-web-guidance skill before every HTML, CSS or client-side JavaScript change',
+  );
+  const skill = SEED_SKILLS.find((candidate) => candidate.slug === 'modern-web-guidance');
+  if (skill === undefined) throw new Error('missing seed skill modern-web-guidance');
+  expect(skill.body).toContain('npx -y modern-web-guidance@latest search');
+  expect(skill.sourceUrl).toBe(
+    'https://raw.githubusercontent.com/GoogleChrome/modern-web-guidance/main/skills/modern-web-guidance/SKILL.md',
+  );
 });
 
 it('catalogue goals demand the project expectations', () => {

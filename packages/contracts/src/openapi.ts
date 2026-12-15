@@ -1921,6 +1921,25 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
   registry.registerPath({
+    method: 'post',
+    path: '/api/admin/skills/{id}/refresh-source',
+    tags: ['agents'],
+    security: sessionAuth,
+    summary: 'Fetch the skill body from its source URL and keep the name and description',
+    request: { params: SkillParams },
+    responses: {
+      200: {
+        description: 'Skill body updated from its source',
+        content: { 'application/json': { schema: SkillSchema } },
+      },
+      400: errorResponse('The skill has no source URL or the source URL is not allowed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      502: errorResponse('The source is unavailable or returned invalid content'),
+    },
+  });
+  registry.registerPath({
     method: 'delete',
     path: '/api/admin/skills/{id}',
     tags: ['agents'],

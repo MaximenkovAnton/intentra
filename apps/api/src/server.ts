@@ -5,6 +5,7 @@ import { createLogger } from './logger.js';
 import { createDatabase } from './db/client.js';
 import { buildApp } from './app.js';
 import { seedAgentCatalog } from './agents/seed/index.js';
+import { createSkillSourceFetcher } from './agents/skill-source.js';
 import { EventBus } from './events/bus.js';
 import { createOidcService } from './auth/oidc.js';
 import { createMemory } from './memory/index.js';
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
     memory,
     releases,
     releaseArtifacts,
+    skillSource: createSkillSourceFetcher(),
     now,
   });
 

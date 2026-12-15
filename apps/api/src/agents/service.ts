@@ -19,6 +19,7 @@ import { HttpError, isPgUniqueViolation } from '../errors.js';
 import { pageOf } from '../pagination.js';
 import { recordAudit } from '../services/audit.js';
 import { toAgentDto, toSkillDto, toSkillMaterial } from './dto.js';
+import { parseSkillSourceDocument, type SkillSourceFetcher } from './skill-source.js';
 
 interface AgentCursor {
   readonly sortOrder: number;
@@ -312,7 +313,13 @@ export async function createSkill(db: Database, actorId: string, input: CreateSk
   try {
     const [row] = await db
       .insert(skills)
-      .values({ slug: input.slug, title: input.title, description: input.description, body: input.body })
+      .values({
+        slug: input.slug,
+        title: input.title,
+        description: input.description,
+        body: input.body,
+        sourceUrl: input.sourceUrl ?? null,
+      })
       .returning();
     if (!row) throw new HttpError('INTERNAL', 'Skill insert returned no row');
     await recordAudit(db, { actorKind: 'user', actorId, action: 'skill.create', target: row.slug });
@@ -329,14 +336,18 @@ export async function updateSkill(
   id: string,
   input: UpdateSkillInput,
 ): Promise<Skill> {
-  await loadSkill(db, id);
+  const current = await loadSkill(db, id);
   if (input.body !== undefined) await assertBoundCatalogues(db, id, input.body);
+  const bodyChanged = input.body !== undefined && input.body !== current.body;
+  const sourceChanged = input.sourceUrl !== undefined && input.sourceUrl !== current.sourceUrl;
   const [row] = await db
     .update(skills)
     .set({
       ...(input.title === undefined ? {} : { title: input.title }),
       ...(input.description === undefined ? {} : { description: input.description }),
       ...(input.body === undefined ? {} : { body: input.body }),
+      ...(input.sourceUrl === undefined ? {} : { sourceUrl: input.sourceUrl }),
+      ...(bodyChanged || sourceChanged ? { sourceUpdatedAt: null } : {}),
       updatedAt: sql`now()`,
     })
     .where(eq(skills.id, id))
@@ -348,6 +359,39 @@ export async function updateSkill(
     action: 'skill.update',
     target: row.slug,
     meta: { fields: Object.keys(input).sort() },
+  });
+  return toSkillDto(row);
+}
+
+export async function refreshSkillSource(
+  db: Database,
+  actorId: string,
+  id: string,
+  source: SkillSourceFetcher,
+): Promise<Skill> {
+  const current = await loadSkill(db, id);
+  if (current.sourceUrl === null) throw new HttpError('VALIDATION', 'Skill has no source URL');
+  let raw: string;
+  try {
+    raw = await source.fetch(current.sourceUrl);
+  } catch (error: unknown) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError('UPSTREAM_FAILED', 'Skill source request failed');
+  }
+  const body = parseSkillSourceDocument(raw);
+  await assertBoundCatalogues(db, id, body);
+  const [row] = await db
+    .update(skills)
+    .set({ body, sourceUpdatedAt: sql`now()`, updatedAt: sql`now()` })
+    .where(eq(skills.id, id))
+    .returning();
+  if (!row) throw new HttpError('NOT_FOUND', 'Skill not found');
+  await recordAudit(db, {
+    actorKind: 'user',
+    actorId,
+    action: 'skill.refresh',
+    target: row.slug,
+    meta: { sourceUrl: current.sourceUrl },
   });
   return toSkillDto(row);
 }

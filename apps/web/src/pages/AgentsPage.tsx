@@ -2,6 +2,7 @@ import { useState } from "react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
+import { formatDateTime } from "../i18n/format"
 import {
   useAgents,
   useCreateAgent,
@@ -10,6 +11,7 @@ import {
   useDeleteSkill,
   useDetachAgentSkill,
   useMeContext,
+  useRefreshSkillSource,
   useSetAgentEnabled,
   useSkills,
   useUpdateAgent,
@@ -37,7 +39,7 @@ type SkillFormState = { mode: "create" } | { mode: "edit"; skill: Skill }
 type DeleteTarget = { kind: "agent"; agent: Agent } | { kind: "skill"; skill: Skill }
 
 export const AgentsPage = () => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const apiErrorMessage = useApiErrorMessage()
   const context = useMeContext()
   const isAdmin = context.data?.user.isAdmin === true
@@ -50,6 +52,7 @@ export const AgentsPage = () => {
   const detachAgentSkill = useDetachAgentSkill()
   const createSkill = useCreateSkill()
   const updateSkill = useUpdateSkill()
+  const refreshSkill = useRefreshSkillSource()
   const deleteSkill = useDeleteSkill()
   const [tab, setTab] = useState<TabValue>("agents")
   const [agentForm, setAgentForm] = useState<AgentFormState | null>(null)
@@ -136,7 +139,9 @@ export const AgentsPage = () => {
         ? deleteAgent.error
         : deleteSkill.isError
           ? deleteSkill.error
-          : undefined
+          : refreshSkill.isError
+            ? refreshSkill.error
+            : undefined
 
   const agentFormError =
     agentForm === null
@@ -252,10 +257,36 @@ export const AgentsPage = () => {
                 <dd>{skill.slug}</dd>
                 <dt>{t("agents.skills.description")}</dt>
                 <dd>{skill.description === "" ? "—" : skill.description}</dd>
+                <dt>{t("agents.skills.sourceUrl")}</dt>
+                <dd>
+                  {skill.sourceUrl === null ? (
+                    "—"
+                  ) : (
+                    <a href={skill.sourceUrl} target="_blank" rel="noreferrer">
+                      {skill.sourceUrl}
+                    </a>
+                  )}
+                </dd>
+                <dt>{t("agents.skills.sourceUpdatedAt")}</dt>
+                <dd>
+                  {skill.sourceUpdatedAt === null
+                    ? "—"
+                    : formatDateTime(skill.sourceUpdatedAt, i18n.language)}
+                </dd>
                 <dt>{t("agents.skills.body")}</dt>
                 <dd className="p-row-detail__body">{skill.body === "" ? "—" : skill.body}</dd>
               </dl>
               <div className="p-screen__actions">
+                {skill.sourceUrl === null ? null : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={refreshSkill.isPending && refreshSkill.variables === skill.id}
+                    onClick={() => refreshSkill.mutate(skill.id)}
+                  >
+                    {t("agents.skills.refreshSource")}
+                  </Button>
+                )}
                 <Button variant="secondary" size="sm" onClick={() => openEditSkill(skill)}>
                   {t("agents.action.edit")}
                 </Button>

@@ -394,6 +394,15 @@ export const useUpdateSkill = () => {
   })
 }
 
+export const useRefreshSkillSource = () => {
+  const { invalidate } = useCatalogueInvalidation()
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrapResponse(api.POST("/api/admin/skills/{id}/refresh-source", { params: { path: { id } } })),
+    onSuccess: invalidate,
+  })
+}
+
 export const useDeleteSkill = () => {
   const { invalidate } = useCatalogueInvalidation()
   return useMutation({

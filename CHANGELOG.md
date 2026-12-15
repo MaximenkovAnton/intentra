@@ -7,6 +7,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Modern web guidance in the seeded catalogue: the `react-dev` agent carries the `modern-web-guidance`
+  skill, which searches and retrieves GoogleChrome guidance for HTML, CSS, client-side JavaScript,
+  accessibility, performance, security and PWA work with the `npx modern-web-guidance@latest`
+  command, and its goal requires loading the skill before every HTML, CSS or client-side JavaScript
+  change. Source: [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance).
+  The built-in catalogue now holds 16 skills.
+- External skill sources: a skill carries an optional HTTPS `sourceUrl` and a `sourceUpdatedAt`
+  timestamp, shown in the agent team screen; `POST /api/admin/skills/{id}/refresh-source` fetches
+  the source on the server, strips its front matter, replaces only the body and records a
+  `skill.refresh` audit entry. The fetch is admin-only, uses HTTPS without redirects, blocks
+  private DNS results, and caps time and response size. Decisions:
+  [2026-12-15-skill-source-refresh.md](docs/adr/2026-12-15-skill-source-refresh.md).
+
 ### Fixed
 
 - Retrying a failed build stage continues each task at its latest task run instead of starting

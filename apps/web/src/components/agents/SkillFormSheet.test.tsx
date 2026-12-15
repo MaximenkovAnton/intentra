@@ -66,6 +66,33 @@ describe("SkillFormSheet", () => {
       title: "React 19",
       description: "React rules",
       body: "Use hooks.",
+      sourceUrl: null,
+    })
+  })
+
+  it("validates and sends an https source URL", async () => {
+    await i18n.changeLanguage("ru")
+    const { onCreate, user } = setup()
+    const sheet = screen.getByRole("dialog")
+
+    await user.type(within(sheet).getByLabelText("Slug"), "react-19")
+    await user.type(within(sheet).getByLabelText("Название"), "React 19")
+    await user.type(within(sheet).getByLabelText("Тело"), "Use hooks.")
+    const source = within(sheet).getByLabelText("URL источника")
+    await user.type(source, "http://example.com/SKILL.md")
+    await user.click(within(sheet).getByRole("button", { name: "Сохранить" }))
+    expect(screen.getByText("Укажите HTTPS-адрес.")).toBeInTheDocument()
+    expect(onCreate).not.toHaveBeenCalled()
+
+    await user.clear(source)
+    await user.type(source, "https://example.com/SKILL.md")
+    await user.click(within(sheet).getByRole("button", { name: "Сохранить" }))
+    expect(onCreate).toHaveBeenCalledWith({
+      slug: "react-19",
+      title: "React 19",
+      description: "",
+      body: "Use hooks.",
+      sourceUrl: "https://example.com/SKILL.md",
     })
   })
 
@@ -83,6 +110,7 @@ describe("SkillFormSheet", () => {
       title: "React 19 rules",
       description: "Spring rules",
       body: "Use beans.",
+      sourceUrl: null,
     })
     const payload = onUpdate.mock.calls[0]?.[0]
     expect(payload).not.toHaveProperty("slug")

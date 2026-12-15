@@ -246,9 +246,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    prompt. A matching agent
    section is prepended to the stage prompt and the agent's skill catalogue goes into the payload;
    the runner exposes the catalogue through the MCP tools `skills_list` and `skill_load`, and the
-   agent loads the skills the task needs. Dev agents verify their change with the linters and the
-   unit/integration tests it touches; the full unit/integration suite, e2e and architecture tests
-   run once at the `verify` stage of a task.
+   agent loads the skills the task needs. A skill may declare an HTTPS `sourceUrl`; an administrator
+   refreshes its body from that source through `POST /api/admin/skills/{id}/refresh-source`, which
+   fetches on the server with private-address, size and time guards and keeps the name and
+   description. Dev agents verify their change with the linters and the unit/integration tests it
+   touches; the full unit/integration suite, e2e and architecture tests run once at the `verify`
+   stage of a task.
    A failed stage has no automated exit: `POST /api/intents/{id}/retry` restarts the latest stage
    when its status is `failed`, creating a new stage of the same kind under the intent row lock,
    and a `draft` intent with no stage at all is retried into its intake stage. A failed build

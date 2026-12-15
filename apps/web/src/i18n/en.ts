@@ -1701,6 +1701,13 @@ export const en: typeof ru = {
       title: "Name",
       description: "Description",
       body: "Body",
+      sourceUrl: "Source URL",
+      sourceUrlHint:
+        "HTTPS URL of the upstream SKILL.md file. Refresh replaces the body with the content after the front matter; the name and description stay as set here.",
+      sourceUrlInvalid: "Enter an HTTPS URL.",
+      sourceUrlTooLong: "The source URL is at most 1000 characters.",
+      sourceUpdatedAt: "Source updated",
+      refreshSource: "Update from source",
       save: "Save",
       titleRequired: "Enter the skill name.",
       titleTooLong: "The name is at most 200 characters.",

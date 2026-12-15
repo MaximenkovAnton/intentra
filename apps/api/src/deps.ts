@@ -8,6 +8,7 @@ import type { MemoryApi } from './memory/index.js';
 import type { Channels } from './channels/service.js';
 import type { ReleaseService } from './services/releases.js';
 import type { ReleaseArtifacts } from './services/release-artifacts.js';
+import type { SkillSourceFetcher } from './agents/skill-source.js';
 
 export interface BaseDeps {
   readonly config: AppConfig;
@@ -19,6 +20,7 @@ export interface BaseDeps {
   readonly memory: MemoryApi;
   readonly releases: ReleaseService;
   readonly releaseArtifacts: ReleaseArtifacts;
+  readonly skillSource: SkillSourceFetcher;
   readonly now: () => Date;
   readonly sseHeartbeatMs?: number;
 }

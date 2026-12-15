@@ -949,6 +949,8 @@ export const skills = pgTable(
     description: text('description').notNull().default(''),
     body: text('body').notNull(),
     builtin: boolean('builtin').notNull().default(false),
+    sourceUrl: text('source_url'),
+    sourceUpdatedAt: timestamp('source_updated_at', { withTimezone: true, mode: 'date' }),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },

@@ -17,7 +17,11 @@ immutable after creation. Both lists are read with `limit=50`; when `nextCursor`
 page says that the first 50 entries are shown and offers «Обновить» (shortcut S-1). API errors
 surface through the shared `useApiErrorMessage` banner and form validation stays inline. The header
 carries the eyebrow «Каталог · только администраторы», the forbidden and empty states render in
-place, and the surface is proved on the phone and tablet widths beside the desktop layout.
+place, and the surface is proved on the phone and tablet widths beside the desktop layout. A
+skill can carry an HTTPS source URL and shows its last source update time; «Обновить из
+источника» fetches the skill body on the server, keeps the name and description, and records a
+`skill.refresh` audit entry. The fetch rejects non-HTTPS URLs, private addresses, redirects and
+oversized responses.
 
 ## Entry points
 

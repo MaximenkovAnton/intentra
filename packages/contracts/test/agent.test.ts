@@ -40,6 +40,8 @@ const skill = {
   description: 'strict mode',
   body: 'always on',
   builtin: false,
+  sourceUrl: null,
+  sourceUpdatedAt: null,
   createdAt: '2026-11-29T10:00:00.000Z',
   updatedAt: '2026-11-29T10:00:00.000Z',
 };
@@ -73,6 +75,23 @@ describe('agent catalogue contracts', () => {
     expect(
       CreateSkillInputSchema.parse({ slug: 'typescript-strict', title: 'TypeScript strict', body: 'always on' }),
     ).toMatchObject({ description: '' });
+
+    expect(
+      CreateSkillInputSchema.parse({
+        slug: 'modern-web-guidance',
+        title: 'Modern web guidance',
+        body: 'Use the guide',
+        sourceUrl: 'https://raw.githubusercontent.com/GoogleChrome/modern-web-guidance/main/skills/modern-web-guidance/SKILL.md',
+      }).sourceUrl,
+    ).toContain('raw.githubusercontent.com');
+    expect(SkillSchema.safeParse({ ...skill, sourceUrl: 'http://example.com/SKILL.md' }).success).toBe(false);
+    expect(
+      SkillSchema.safeParse({ ...skill, sourceUrl: 'https://user:pass@example.com/SKILL.md' }).success,
+    ).toBe(false);
+    expect(
+      SkillSchema.safeParse({ ...skill, sourceUrl: 'https://example.com:444/SKILL.md' }).success,
+    ).toBe(false);
+    expect(SkillSchema.safeParse({ ...skill, sourceUrl: 'x'.repeat(1001) }).success).toBe(false);
 
     expect(AgentListSchema.parse({ items: [agent], nextCursor: null }).nextCursor).toBeNull();
     expect(SkillListSchema.parse({ items: [skill], nextCursor: null }).nextCursor).toBeNull();
@@ -154,6 +173,9 @@ describe('agent catalogue contracts', () => {
       expect(UpdateSkillInputSchema.safeParse(input).success).toBe(false);
     }
     expect(UpdateSkillInputSchema.safeParse({ title: 'TypeScript strict' }).success).toBe(true);
+    expect(UpdateSkillInputSchema.safeParse({ sourceUrl: null }).success).toBe(true);
+    expect(UpdateSkillInputSchema.safeParse({ sourceUrl: 'https://example.com/SKILL.md' }).success).toBe(true);
+    expect(UpdateSkillInputSchema.safeParse({ sourceUrl: 'http://example.com/SKILL.md' }).success).toBe(false);
   });
 });
 

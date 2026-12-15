@@ -10395,6 +10395,10 @@ export interface paths {
                                 description: string;
                                 body: string;
                                 builtin: boolean;
+                                /** Format: uri */
+                                sourceUrl: string | null;
+                                /** Format: date-time */
+                                sourceUpdatedAt: string | null;
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
@@ -10465,6 +10469,8 @@ export interface paths {
                         /** @default  */
                         description?: string;
                         body: string;
+                        /** Format: uri */
+                        sourceUrl?: string | null;
                     };
                 };
             };
@@ -10483,6 +10489,10 @@ export interface paths {
                             description: string;
                             body: string;
                             builtin: boolean;
+                            /** Format: uri */
+                            sourceUrl: string | null;
+                            /** Format: date-time */
+                            sourceUpdatedAt: string | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10645,6 +10655,8 @@ export interface paths {
                         title?: string;
                         description?: string;
                         body?: string;
+                        /** Format: uri */
+                        sourceUrl?: string | null;
                     };
                 };
             };
@@ -10663,6 +10675,10 @@ export interface paths {
                             description: string;
                             body: string;
                             builtin: boolean;
+                            /** Format: uri */
+                            sourceUrl: string | null;
+                            /** Format: date-time */
+                            sourceUpdatedAt: string | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10728,6 +10744,130 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/admin/skills/{id}/refresh-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch the skill body from its source URL and keep the name and description */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Skill body updated from its source */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            slug: string;
+                            title: string;
+                            description: string;
+                            body: string;
+                            builtin: boolean;
+                            /** Format: uri */
+                            sourceUrl: string | null;
+                            /** Format: date-time */
+                            sourceUpdatedAt: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description The skill has no source URL or the source URL is not allowed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description The source is unavailable or returned invalid content */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/workflows": {
@@ -14134,6 +14274,10 @@ export interface components {
             description: string;
             body: string;
             builtin: boolean;
+            /** Format: uri */
+            sourceUrl: string | null;
+            /** Format: date-time */
+            sourceUpdatedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -14148,6 +14292,10 @@ export interface components {
                 description: string;
                 body: string;
                 builtin: boolean;
+                /** Format: uri */
+                sourceUrl: string | null;
+                /** Format: date-time */
+                sourceUpdatedAt: string | null;
                 /** Format: date-time */
                 createdAt: string;
                 /** Format: date-time */
@@ -14161,11 +14309,15 @@ export interface components {
             /** @default  */
             description: string;
             body: string;
+            /** Format: uri */
+            sourceUrl?: string | null;
         };
         UpdateSkillInput: {
             title?: string;
             description?: string;
             body?: string;
+            /** Format: uri */
+            sourceUrl?: string | null;
         };
     };
     responses: never;

@@ -1701,6 +1701,13 @@ const resource = {
       title: "Название",
       description: "Описание",
       body: "Тело",
+      sourceUrl: "URL источника",
+      sourceUrlHint:
+        "HTTPS-адрес файла SKILL.md в источнике. Обновление заменяет тело содержимым после front matter, название и описание остаются заданными здесь.",
+      sourceUrlInvalid: "Укажите HTTPS-адрес.",
+      sourceUrlTooLong: "Адрес источника не длиннее 1000 символов.",
+      sourceUpdatedAt: "Обновлено из источника",
+      refreshSource: "Обновить из источника",
       save: "Сохранить",
       titleRequired: "Укажите название скилла.",
       titleTooLong: "Название не длиннее 200 символов.",

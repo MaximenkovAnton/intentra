@@ -524,6 +524,8 @@ export const agentSkill = {
   description: "Spring rules",
   body: "Use beans.",
   builtin: false,
+  sourceUrl: null,
+  sourceUpdatedAt: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 }

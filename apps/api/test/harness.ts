@@ -18,6 +18,7 @@ import type { ChannelTransportOverrides } from '../src/channels/transports.js';
 import { createOidcService, type OidcService } from '../src/auth/oidc.js';
 import { createSession, SESSION_COOKIE } from '../src/auth/session.js';
 import { provisionUser } from '../src/auth/provisioning.js';
+import { createSkillSourceFetcher, type SkillSourceFetcher } from '../src/agents/skill-source.js';
 import type { ProjectRole } from '@intentra/contracts';
 import {
   projects,
@@ -80,6 +81,7 @@ export interface HarnessOptions {
   readonly releaseFetchTimeoutMs?: number;
   readonly queryLog?: (query: string) => void;
   readonly logger?: Logger;
+  readonly skillSource?: SkillSourceFetcher;
 }
 
 export async function createHarness(
@@ -124,6 +126,7 @@ export async function createHarness(
     memory,
     releases,
     releaseArtifacts,
+    skillSource: options.skillSource ?? createSkillSourceFetcher(),
     now,
     sseHeartbeatMs: options.sseHeartbeatMs,
   };

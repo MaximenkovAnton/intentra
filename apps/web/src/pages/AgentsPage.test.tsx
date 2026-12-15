@@ -145,6 +145,19 @@ const installAdminApi = (
       state.skills = state.skills.map((entry) => (entry.id === skillId ? updated : entry))
       return jsonResponse(updated)
     }),
+    [`POST /api/admin/skills/${skillId}/refresh-source`]: handle(() => {
+      const current = state.skills.find((entry) => entry.id === skillId)
+      if (current === undefined) {
+        return jsonResponse({ code: "NOT_FOUND", message: "missing" }, 404)
+      }
+      const updated = {
+        ...current,
+        body: "Use beans from the source.",
+        sourceUpdatedAt: "2026-12-15T12:00:00.000Z",
+      }
+      state.skills = state.skills.map((entry) => (entry.id === skillId ? updated : entry))
+      return jsonResponse(updated)
+    }),
     [`DELETE /api/admin/skills/${skillId}`]: handle(() => {
       state.skills = state.skills.filter((entry) => entry.id !== skillId)
       return new Response(null, { status: 204 })
@@ -480,8 +493,38 @@ describe("AgentsPage", () => {
       title: "React 19",
       description: "React rules",
       body: "Use hooks.",
+      sourceUrl: null,
     })
     expect(await screen.findByText("React 19")).toBeInTheDocument()
+  })
+
+  it("shows the skill source and refreshes the body from it", async () => {
+    await i18n.changeLanguage("ru")
+    const sourcedSkill = {
+      ...skill,
+      sourceUrl: "https://example.com/SKILL.md",
+      sourceUpdatedAt: null,
+    }
+    const { fetchMock } = installAdminApi({ agents: [agent], skills: [sourcedSkill] })
+    renderWithProviders(<AgentsPage />)
+    const user = userEvent.setup()
+
+    await openSkillsTab(user)
+    const row = await rowGroup("Spring Boot")
+    await expandRow(user, row)
+    expect(within(row).getByRole("link", { name: "https://example.com/SKILL.md" })).toHaveAttribute(
+      "href",
+      "https://example.com/SKILL.md",
+    )
+    const detail = row.querySelector(".p-row-detail") as HTMLElement
+    expect(within(detail).getAllByText("—").length).toBeGreaterThanOrEqual(1)
+
+    await user.click(within(row).getByRole("button", { name: "Обновить из источника" }))
+
+    await waitFor(() => {
+      expect(requestsTo(fetchMock, `/api/admin/skills/${skillId}/refresh-source`)).toHaveLength(1)
+    })
+    expect(await within(row).findByText("Use beans from the source.")).toBeInTheDocument()
   })
 
   it("deletes a skill after confirmation", async () => {
@@ -529,6 +572,7 @@ describe("AgentsPage", () => {
       title: "Spring Boot rules",
       description: "Spring rules",
       body: "Use beans.",
+      sourceUrl: null,
     })
     expect(await screen.findByText("Spring Boot rules")).toBeInTheDocument()
   })
