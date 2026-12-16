@@ -1,0 +1,514 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import type { IntentStatus, StageKind, StageStatus, WorkflowId } from '@intentra/contracts';
+import {
+  authCookie,
+  createHarness,
+  hasDatabase,
+  resetDatabase,
+  seedSession,
+  seedUser,
+  type Harness,
+} from './harness.js';
+import {
+  auditLog,
+  intents,
+  jobs,
+  projectMembers,
+  projectRunners,
+  projects,
+  runners,
+  stages,
+} from '../src/db/schema.js';
+
+describe.skipIf(!hasDatabase)('project study state and source set API', () => {
+  let harness: Harness;
+
+  beforeAll(async () => {
+    harness = await createHarness();
+  });
+  afterAll(async () => {
+    await harness.close();
+  });
+  beforeEach(async () => {
+    await resetDatabase(harness.db);
+  });
+
+  const seedProjectWith = async (options: {
+    key?: string;
+    repoUrl?: string | null;
+    sourcePaths?: string[] | null;
+  } = {}) => {
+    const user = await seedUser(harness.db, { name: 'Study Owner' });
+    const [project] = await harness.db
+      .insert(projects)
+      .values({
+        key: options.key ?? 'acme',
+        name: 'Acme',
+        repoUrl: options.repoUrl === undefined ? 'https://example.com/acme.git' : options.repoUrl,
+        ...(options.sourcePaths === undefined ? {} : { sourcePaths: options.sourcePaths }),
+        defaultBranch: 'main',
+        createdBy: user.id,
+      })
+      .returning();
+    if (!project) throw new Error('project insert returned no row');
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: project.id, userId: user.id, role: 'owner' });
+    const headers = authCookie(await seedSession(harness.db, user.id));
+    return { user, project, headers };
+  };
+
+  const seedStudy = async (
+    projectId: string,
+    userId: string,
+    options: {
+      id?: string;
+      status?: IntentStatus;
+      workflowId?: WorkflowId | null;
+      createdAt?: Date;
+    } = {},
+  ) => {
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        ...(options.id === undefined ? {} : { id: options.id }),
+        projectId,
+        title: 'Study Acme',
+        statement: 'Study the repository',
+        status: options.status ?? 'clarifying',
+        workflowId: options.workflowId === undefined ? 'study' : options.workflowId,
+        createdBy: userId,
+        ...(options.createdAt === undefined ? {} : { createdAt: options.createdAt }),
+      })
+      .returning();
+    if (!intent) throw new Error('intent insert returned no row');
+    return intent;
+  };
+
+  const seedStage = async (
+    intentId: string,
+    kind: StageKind,
+    status: StageStatus,
+    options: { error?: string | null; startedAt?: Date | null } = {},
+  ) => {
+    const startedAt =
+      options.startedAt !== undefined
+        ? options.startedAt
+        : status === 'pending'
+          ? null
+          : new Date('2026-01-01T00:00:00.000Z');
+    const [stage] = await harness.db
+      .insert(stages)
+      .values({
+        intentId,
+        kind,
+        status,
+        error: options.error ?? null,
+        startedAt,
+      })
+      .returning();
+    if (!stage) throw new Error('stage insert returned no row');
+    return stage;
+  };
+
+  const seedRunner = async (ownerUserId: string, status: 'online' | 'offline' | 'revoked') => {
+    const suffix = Math.random().toString(36).slice(2, 10);
+    const [runner] = await harness.db
+      .insert(runners)
+      .values({
+        name: `runner-${suffix}`,
+        ownerUserId,
+        tokenHash: `token-hash-${suffix}`,
+        os: 'linux',
+        arch: 'x86_64',
+        version: '0.1.0',
+        capabilities: ['dsh'],
+        status,
+      })
+      .returning();
+    if (!runner) throw new Error('runner insert returned no row');
+    return runner;
+  };
+
+  it('resolves an older project without a stored source set to the whole repository', async () => {
+    const { project, headers } = await seedProjectWith();
+    const [stored] = await harness.db.select().from(projects).where(eq(projects.id, project.id));
+    expect(stored?.sourcePaths).toBeNull();
+
+    const response = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/sources',
+      headers,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ mode: 'whole', paths: [] });
+  });
+
+  it('resolves a project without a repository to an empty source set', async () => {
+    const { headers } = await seedProjectWith({ repoUrl: null });
+    const response = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/sources',
+      headers,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ mode: 'empty', paths: [] });
+  });
+
+  it('saves selected paths, reloads them and resets with an empty array and null', async () => {
+    const { user, headers } = await seedProjectWith();
+
+    const saved = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/sources',
+      headers,
+      payload: { paths: ['docs/', 'README.md', 'docs'] },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ mode: 'paths', paths: ['README.md', 'docs'] });
+
+    const reloaded = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/sources',
+      headers,
+    });
+    expect(reloaded.statusCode).toBe(200);
+    expect(reloaded.json()).toEqual(saved.json());
+
+    const [row] = await harness.db.select().from(projects).where(eq(projects.key, 'acme'));
+    expect(row?.sourcePaths).toEqual(['README.md', 'docs']);
+    const [savedAudit] = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'project.sources.update'), eq(auditLog.actorId, user.id)));
+    expect(savedAudit).toMatchObject({
+      actorKind: 'user',
+      target: 'acme',
+      meta: { mode: 'paths', count: 2 },
+    });
+
+    const empty = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/sources',
+      headers,
+      payload: { paths: [] },
+    });
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual({ mode: 'empty', paths: [] });
+    const [emptyRow] = await harness.db.select().from(projects).where(eq(projects.key, 'acme'));
+    expect(emptyRow?.sourcePaths).toEqual([]);
+
+    const whole = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/sources',
+      headers,
+      payload: { paths: null },
+    });
+    expect(whole.statusCode).toBe(200);
+    expect(whole.json()).toEqual({ mode: 'whole', paths: [] });
+    const [wholeRow] = await harness.db.select().from(projects).where(eq(projects.key, 'acme'));
+    expect(wholeRow?.sourcePaths).toBeNull();
+
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'project.sources.update'));
+    expect(audits.map((audit) => audit.meta)).toEqual(
+      expect.arrayContaining([
+        { mode: 'paths', count: 2 },
+        { mode: 'empty', count: 0 },
+        { mode: 'whole', count: 0 },
+      ]),
+    );
+  });
+
+  it('rejects an invalid source path with 400', async () => {
+    const { headers } = await seedProjectWith();
+    const response = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/sources',
+      headers,
+      payload: { paths: ['../secret'] },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'VALIDATION' });
+  });
+
+  it('maps the latest study intent and stage to the run state', async () => {
+    const cases: ReadonlyArray<{
+      name: string;
+      intentStatus?: IntentStatus;
+      stage?: { kind: StageKind; status: StageStatus; error?: string };
+      online?: boolean;
+      state: string;
+      reason?: string | null;
+    }> = [
+      { name: 'no study', state: 'none' },
+      {
+        name: 'pending research without an online runner',
+        stage: { kind: 'research', status: 'pending' },
+        state: 'waiting_runner',
+      },
+      {
+        name: 'pending research with an online runner',
+        stage: { kind: 'research', status: 'pending' },
+        online: true,
+        state: 'researching',
+      },
+      {
+        name: 'running research',
+        intentStatus: 'building',
+        stage: { kind: 'research', status: 'running' },
+        state: 'researching',
+      },
+      {
+        name: 'pending review',
+        intentStatus: 'building',
+        stage: { kind: 'review', status: 'pending' },
+        online: true,
+        state: 'reviewing',
+      },
+      {
+        name: 'running review',
+        intentStatus: 'building',
+        stage: { kind: 'review', status: 'running' },
+        online: true,
+        state: 'reviewing',
+      },
+      {
+        name: 'awaiting acceptance',
+        intentStatus: 'awaiting_acceptance',
+        stage: { kind: 'review', status: 'succeeded' },
+        online: true,
+        state: 'awaiting_acceptance',
+      },
+      {
+        name: 'failed stage with a reason',
+        intentStatus: 'building',
+        stage: { kind: 'research', status: 'failed', error: 'the project has no repository' },
+        online: true,
+        state: 'failed',
+        reason: 'the project has no repository',
+      },
+      {
+        name: 'blocked stage with a reason',
+        intentStatus: 'building',
+        stage: { kind: 'review', status: 'blocked', error: 'review reached its round limit' },
+        online: true,
+        state: 'failed',
+        reason: 'review reached its round limit',
+      },
+      {
+        name: 'accepted study',
+        intentStatus: 'accepted',
+        stage: { kind: 'review', status: 'succeeded' },
+        online: true,
+        state: 'accepted',
+      },
+      {
+        name: 'rejected study',
+        intentStatus: 'rejected',
+        stage: { kind: 'review', status: 'succeeded' },
+        online: true,
+        state: 'rejected',
+      },
+      {
+        name: 'dropped study',
+        intentStatus: 'dropped',
+        stage: { kind: 'review', status: 'succeeded' },
+        online: true,
+        state: 'rejected',
+      },
+      {
+        name: 'cancelled study',
+        intentStatus: 'cancelled',
+        stage: { kind: 'review', status: 'succeeded' },
+        online: true,
+        state: 'rejected',
+      },
+      {
+        name: 'idle study with a succeeded stage',
+        intentStatus: 'clarifying',
+        stage: { kind: 'research', status: 'succeeded' },
+        online: true,
+        state: 'none',
+      },
+    ];
+
+    let index = 0;
+    for (const testCase of cases) {
+      index += 1;
+      const key = `state-${index}`;
+      const { user, project, headers } = await seedProjectWith({ key });
+      if (testCase.online === true) {
+        const runner = await seedRunner(user.id, 'online');
+        await harness.db.insert(projectRunners).values({ projectId: project.id, runnerId: runner.id });
+      }
+      if (testCase.intentStatus !== undefined || testCase.stage !== undefined) {
+        const intent = await seedStudy(project.id, user.id, {
+          status: testCase.intentStatus ?? 'clarifying',
+        });
+        if (testCase.stage !== undefined) {
+          await seedStage(intent.id, testCase.stage.kind, testCase.stage.status, {
+            error: testCase.stage.error ?? null,
+          });
+        }
+      }
+
+      const response = await harness.app.inject({
+        method: 'GET',
+        url: `/api/projects/${key}/study`,
+        headers,
+      });
+      expect(response.statusCode, testCase.name).toBe(200);
+      const body = response.json<{
+        run: {
+          state: string;
+          reason: string | null;
+          stage: { kind: string; status: string } | null;
+        };
+        runnerOnline: boolean;
+      }>();
+      expect(body.run.state, testCase.name).toBe(testCase.state);
+      expect(body.run.reason, testCase.name).toBe(testCase.reason ?? null);
+      expect(body.runnerOnline, testCase.name).toBe(testCase.online === true);
+      expect(body.run.stage, testCase.name).toEqual(
+        testCase.stage === undefined
+          ? null
+          : { kind: testCase.stage.kind, status: testCase.stage.status },
+      );
+    }
+  });
+
+  it('lists every refresh blocker in order for every combination', async () => {
+    const cases: {
+      noRunner: boolean;
+      noSource: boolean;
+      studyRunning: boolean;
+    }[] = [];
+    for (const noRunner of [false, true]) {
+      for (const noSource of [false, true]) {
+        for (const studyRunning of [false, true]) {
+          cases.push({ noRunner, noSource, studyRunning });
+        }
+      }
+    }
+
+    let index = 0;
+    for (const testCase of cases) {
+      index += 1;
+      const key = `blockers-${index}`;
+      const { user, project, headers } = await seedProjectWith({
+        key,
+        repoUrl: testCase.noSource ? null : 'https://example.com/acme.git',
+      });
+      const runner = await seedRunner(user.id, testCase.noRunner ? 'offline' : 'online');
+      await harness.db.insert(projectRunners).values({ projectId: project.id, runnerId: runner.id });
+      if (testCase.studyRunning) {
+        const intent = await seedStudy(project.id, user.id);
+        await seedStage(intent.id, 'research', 'pending');
+      }
+      const expected: string[] = [];
+      if (testCase.noRunner) expected.push('no_runner');
+      if (testCase.noSource) expected.push('no_source');
+      if (testCase.studyRunning) expected.push('study_running');
+
+      const response = await harness.app.inject({
+        method: 'GET',
+        url: `/api/projects/${key}/study`,
+        headers,
+      });
+      expect(response.statusCode).toBe(200);
+      const body = response.json<{
+        runnerOnline: boolean;
+        refreshBlockedBy: string[];
+        canRefresh: boolean;
+      }>();
+      expect(body.runnerOnline).toBe(!testCase.noRunner);
+      expect(body.refreshBlockedBy).toEqual(expected);
+      expect(body.canRefresh).toBe(expected.length === 0);
+    }
+  });
+
+  it('blocks a refresh while any study intent of the project has an active job or stage', async () => {
+    const { user, project, headers } = await seedProjectWith();
+    const runner = await seedRunner(user.id, 'online');
+    await harness.db.insert(projectRunners).values({ projectId: project.id, runnerId: runner.id });
+    const older = await seedStudy(project.id, user.id, {
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    await seedStage(older.id, 'research', 'succeeded');
+    await harness.db.insert(jobs).values({ intentId: older.id, runtime: 'dsh', status: 'queued' });
+    await seedStudy(project.id, user.id, {
+      createdAt: new Date('2026-01-02T00:00:00.000Z'),
+      status: 'accepted',
+    });
+
+    const withJob = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/study',
+      headers,
+    });
+    expect(withJob.json()).toMatchObject({ refreshBlockedBy: ['study_running'], canRefresh: false });
+
+    await harness.db
+      .update(jobs)
+      .set({ status: 'succeeded' })
+      .where(eq(jobs.intentId, older.id));
+    await seedStage(older.id, 'review', 'running');
+    const withStage = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/study',
+      headers,
+    });
+    expect(withStage.json()).toMatchObject({ refreshBlockedBy: ['study_running'], canRefresh: false });
+  });
+
+  it('picks the latest study intent by createdAt then id and ignores other workflows', async () => {
+    const { user, project, headers } = await seedProjectWith();
+    const older = await seedStudy(project.id, user.id, {
+      id: '00000000-0000-4000-8000-0000000000aa',
+      status: 'accepted',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    const newer = await seedStudy(project.id, user.id, {
+      id: '00000000-0000-4000-8000-0000000000bb',
+      status: 'rejected',
+      createdAt: new Date('2026-01-02T00:00:00.000Z'),
+    });
+    await seedStudy(project.id, user.id, {
+      id: '00000000-0000-4000-8000-0000000000cc',
+      status: 'clarifying',
+      workflowId: 'research',
+      createdAt: new Date('2026-01-03T00:00:00.000Z'),
+    });
+
+    const byDate = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/study',
+      headers,
+    });
+    expect(byDate.json()).toMatchObject({
+      run: { intentId: newer.id, state: 'rejected' },
+    });
+
+    await harness.db
+      .update(intents)
+      .set({ createdAt: new Date('2026-01-02T00:00:00.000Z') })
+      .where(eq(intents.id, older.id));
+    const sameTime = await seedStudy(project.id, user.id, {
+      id: '00000000-0000-4000-8000-0000000000dd',
+      status: 'accepted',
+      createdAt: new Date('2026-01-02T00:00:00.000Z'),
+    });
+    const byId = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/study',
+      headers,
+    });
+    expect(byId.json()).toMatchObject({
+      run: { intentId: sameTime.id, state: 'accepted' },
+    });
+  });
+});

@@ -12,7 +12,7 @@ import {
   type Harness,
 } from './harness.js';
 import { bindRunner, seedRunner } from './release-helpers.js';
-import { projectMembers, projectRunners, runners, users } from '../src/db/schema.js';
+import { projectMembers, projectRunners, projects, runners, users } from '../src/db/schema.js';
 
 describe.skipIf(!hasDatabase)('RBAC', () => {
   let harness: Harness;
@@ -73,6 +73,56 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     });
     expect(write.statusCode).toBe(403);
     expect(write.json()).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('lets a viewer read sources and study state and lets an editor update sources', async () => {
+    const { viewer, editor, project } = await setupProject();
+    await harness.db
+      .update(projects)
+      .set({ repoUrl: 'https://example.com/acme.git' })
+      .where(eq(projects.id, project.id));
+    const viewerHeaders = authCookie(await seedSession(harness.db, viewer.id));
+
+    const sources = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/sources',
+      headers: viewerHeaders,
+    });
+    expect(sources.statusCode).toBe(200);
+    expect(sources.json()).toEqual({ mode: 'whole', paths: [] });
+
+    const study = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/study',
+      headers: viewerHeaders,
+    });
+    expect(study.statusCode).toBe(200);
+    expect(study.json()).toMatchObject({
+      run: { state: 'none' },
+      sources: { mode: 'whole', paths: [] },
+      runnerOnline: false,
+      canRefresh: false,
+      refreshBlockedBy: ['no_runner'],
+    });
+
+    const denied = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/sources',
+      headers: viewerHeaders,
+      payload: { paths: ['docs'] },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toMatchObject({ code: 'FORBIDDEN' });
+
+    const editorHeaders = authCookie(await seedSession(harness.db, editor.id));
+    const saved = await harness.app.inject({
+      method: 'PUT',
+      url: '/api/projects/acme/sources',
+      headers: editorHeaders,
+      payload: { paths: ['docs'] },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ mode: 'paths', paths: ['docs'] });
   });
 
   it('requires owner for settings and editor for nothing in this increment', async () => {
