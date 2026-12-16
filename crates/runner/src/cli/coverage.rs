@@ -204,4 +204,20 @@ pub const EXCLUDED: &[(&str, &str)] = &[
         "DELETE /api/channels/telegram/link",
         "browser and account delivery settings, kept in the web",
     ),
+    (
+        "POST /api/workspaces/{key}/leave",
+        "workspace leave is the web danger zone; the CLI manages membership but does not leave",
+    ),
+    (
+        "DELETE /api/workspaces/{key}",
+        "workspace deletion is the web danger zone; the CLI does not delete workspaces",
+    ),
+    (
+        "GET /api/workspaces/{key}/memory",
+        "the workspace memory view is a web composition; the CLI reads project memory",
+    ),
+    (
+        "GET /api/workspaces/{key}/memory/search",
+        "the workspace memory view is a web composition; the CLI reads project memory",
+    ),
 ];

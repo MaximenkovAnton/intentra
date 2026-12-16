@@ -8,6 +8,8 @@ export const MemoryNodeKindSchema = z.enum([
   'spec',
   'ac',
   'decision',
+  'rule',
+  'fact',
   'escalation',
   'episode',
   'finding',
@@ -27,6 +29,7 @@ export type MemorySearchQuery = z.infer<typeof MemorySearchQuerySchema>;
 export const MemoryHitSchema = z.object({
   id: z.string(),
   kind: z.string(),
+  projectId: IdSchema.optional(),
   text: z.string(),
   score: z.number(),
   meta: z.record(z.string(), z.unknown()).optional(),

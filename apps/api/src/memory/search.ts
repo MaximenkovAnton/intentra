@@ -28,6 +28,12 @@ export interface MemorySearchOptions {
   readonly logger: FastifyBaseLogger;
 }
 
+const storedSearchKind = (kind: MemoryNodeKind | undefined): MemoryNodeKind | undefined =>
+  kind === 'fact' ? 'claim' : kind === 'rule' ? 'trap' : kind;
+
+const contractSearchKind = (kind: string): string =>
+  kind === 'claim' ? 'fact' : kind === 'trap' ? 'rule' : kind;
+
 interface FallbackRow extends Record<string, unknown> {
   readonly id: string;
   readonly kind: string;
@@ -58,6 +64,8 @@ export class MemorySearch {
   }
 
   async search(input: SearchInput): Promise<SearchResult> {
+    const kind = storedSearchKind(input.kind);
+    const lookup: SearchInput = kind === undefined ? input : { ...input, kind };
     const vector = await this.queryVector(input.q);
     if (vector !== null) {
       try {
@@ -65,15 +73,25 @@ export class MemorySearch {
           projectId: input.projectId,
           text: input.q,
           vector,
-          ...(input.kind === undefined ? {} : { kind: input.kind }),
+          ...(kind === undefined ? {} : { kind }),
           limit: input.limit,
         });
-        return { items: await this.hydrate(hits), degraded: this.options.degraded.snapshot().degraded };
+        return {
+          items: (await this.hydrate(hits)).map((hit) => this.contractHit(hit, input.projectId)),
+          degraded: this.options.degraded.snapshot().degraded,
+        };
       } catch (error: unknown) {
         if (!(error instanceof MemoryUnavailableError)) throw error;
       }
     }
-    return { items: await this.fallback(input), degraded: true };
+    return {
+      items: (await this.fallback(lookup)).map((hit) => this.contractHit(hit, input.projectId)),
+      degraded: true,
+    };
+  }
+
+  private contractHit(hit: MemoryHit, projectId: string): MemoryHit {
+    return { ...hit, kind: contractSearchKind(hit.kind), projectId };
   }
 
   private async queryVector(text: string): Promise<readonly number[] | null> {

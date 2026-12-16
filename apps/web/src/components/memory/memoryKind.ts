@@ -6,9 +6,11 @@ const KIND_KEYS: Readonly<Record<string, string>> = {
   escalation: "memory.kind.escalation",
   episode: "memory.kind.episode",
   finding: "memory.kind.finding",
-  trap: "memory.kind.trap",
+  rule: "memory.kind.rule",
+  fact: "memory.kind.fact",
   capability: "memory.kind.capability",
-  claim: "memory.kind.claim",
+  trap: "memory.kind.rule",
+  claim: "memory.kind.fact",
 }
 
 export const memoryKindKey = (kind: string): string => KIND_KEYS[kind] ?? "memory.kind.other"

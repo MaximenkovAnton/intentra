@@ -40,7 +40,7 @@ describe("MemorySearch", () => {
     fireEvent.change(input, {
       target: { value: "bubblewrap" },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Утверждения" }))
+    fireEvent.click(screen.getByRole("button", { name: "Факты" }))
 
     await act(async () => {
       vi.advanceTimersByTime(249)
@@ -53,7 +53,7 @@ describe("MemorySearch", () => {
     })
     expect(searchCalls(fetchMock)).toHaveLength(1)
     expect(searchCalls(fetchMock)[0]).toContain("q=bubblewrap")
-    expect(searchCalls(fetchMock)[0]).toContain("kind=claim")
+    expect(searchCalls(fetchMock)[0]).toContain("kind=fact")
 
     fireEvent.change(input, {
       target: { value: "   " },
@@ -65,26 +65,25 @@ describe("MemorySearch", () => {
     expect(searchCalls(fetchMock)).toHaveLength(1)
   })
 
-  it("searches every project in workspace scope and labels the results", async () => {
+  it("searches workspace memory once and labels hits by project", async () => {
+    const alphaId = "00000000-0000-4000-8000-000000000011"
+    const betaId = "00000000-0000-4000-8000-000000000012"
     const fetchMock = installApiMock({
-      "GET /api/projects/alpha/memory/search": () =>
+      "GET /api/workspaces/platform/memory/search": () =>
         jsonResponse({
           items: [
             {
               id: "hit-alpha",
-              kind: "claim",
+              kind: "fact",
+              projectId: alphaId,
               text: "Alpha hit",
               score: 0.9,
               meta: { status: "fresh", createdAt: "2026-11-26T10:00:00.000Z" },
             },
-          ],
-        }),
-      "GET /api/projects/beta/memory/search": () =>
-        jsonResponse({
-          items: [
             {
               id: "hit-beta",
-              kind: "claim",
+              kind: "fact",
+              projectId: betaId,
               text: "Beta hit",
               score: 0.8,
               meta: { status: "fresh", createdAt: "2026-11-26T10:00:00.000Z" },
@@ -96,9 +95,10 @@ describe("MemorySearch", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <MemorySearch
+          workspaceKey="platform"
           projects={[
-            { key: "alpha", name: "Alpha" },
-            { key: "beta", name: "Beta" },
+            { id: alphaId, name: "Alpha" },
+            { id: betaId, name: "Beta" },
           ]}
         />
       </QueryClientProvider>,
@@ -108,8 +108,9 @@ describe("MemorySearch", () => {
       target: { value: "hit" },
     })
     await waitFor(() => {
-      expect(searchCalls(fetchMock)).toHaveLength(2)
+      expect(searchCalls(fetchMock)).toHaveLength(1)
     })
+    expect(searchCalls(fetchMock)[0]).toContain("/api/workspaces/platform/memory/search")
     expect(await screen.findByText("Alpha hit")).toBeInTheDocument()
     expect(await screen.findByText("Beta hit")).toBeInTheDocument()
     expect(screen.getByText("Alpha")).toBeInTheDocument()

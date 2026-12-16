@@ -53,6 +53,7 @@ const SCENARIOS: readonly Scenario[] = [
   }),
   ...surfaceMatrix("workspace", "/workspace"),
   ...surfaceMatrix("projects", "/projects"),
+  ...surfaceMatrix("project", "/projects/alpha"),
   ...surfaceMatrix("settings", "/settings"),
   {
     name: "work-empty-1440-dark",
@@ -97,6 +98,16 @@ const SCENARIOS: readonly Scenario[] = [
       await page.getByRole("button", { name: "Принять", exact: true }).first().click()
       await expect(
         page.getByRole("dialog", { name: "Принять результат?" }),
+      ).toBeVisible()
+    },
+  },
+  {
+    name: "workspace-danger-1440-dark",
+    path: "/workspace",
+    interact: async (page) => {
+      await page.getByRole("button", { name: "Удалить пространство" }).click()
+      await expect(
+        page.getByRole("dialog", { name: "Удалить пространство «Платформа»?" }),
       ).toBeVisible()
     },
   },

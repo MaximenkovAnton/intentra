@@ -60,6 +60,8 @@ const baseRoutes = (
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
   "GET /api/projects/alpha/memory/graph": () =>
     jsonResponse({ nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
+  "GET /api/workspaces/platform/memory": () => jsonResponse({ claims: [], decisions: [] }),
+  "GET /api/workspaces/platform/memory/search": () => jsonResponse({ items: [], degraded: false }),
   "GET /api/memory/health": () => jsonResponse(healthy),
 })
 
@@ -107,17 +109,13 @@ describe("MemorySurfacePage", () => {
     )
   })
 
-  it("fans out the workspace claim list across projects and labels each row", async () => {
+  it("loads the workspace claim list from one workspace read and labels each row", async () => {
     const fetchMock = installApiMock({
       ...baseRoutes("owner", [alphaProject, betaProject]),
-      "GET /api/projects/alpha/memory/bundle": () =>
-        jsonResponse({
-          claims: [claim({ id: "alpha-claim", statement: "Alpha claim" })],
-          decisions: [],
-        }),
-      "GET /api/projects/beta/memory/bundle": () =>
+      "GET /api/workspaces/platform/memory": () =>
         jsonResponse({
           claims: [
+            claim({ id: "alpha-claim", statement: "Alpha claim" }),
             claim({
               id: "beta-claim",
               projectId: betaProject.id,
@@ -154,14 +152,16 @@ describe("MemorySurfacePage", () => {
       const paths = fetchMock.mock.calls.map(([input]) =>
         new URL(String(input.url), "http://localhost").pathname,
       )
-      expect(paths.filter((path) => path.endsWith("/memory/bundle"))).toHaveLength(2)
+      expect(paths).toContain("/api/workspaces/platform/memory")
+      expect(paths).not.toContain("/api/projects/alpha/memory/bundle")
+      expect(paths).not.toContain("/api/projects/beta/memory/bundle")
     })
   })
 
   it("scopes the workspace memory list to the requested workspace", async () => {
     const fetchMock = installApiMock({
       ...baseRoutes("owner", [alphaProject, designProject]),
-      "GET /api/projects/beta/memory/bundle": () =>
+      "GET /api/workspaces/design/memory": () =>
         jsonResponse({ claims: [], decisions: [] }),
     })
     renderApp("/memory?workspace=design")
@@ -174,8 +174,8 @@ describe("MemorySurfacePage", () => {
       const paths = fetchMock.mock.calls.map(([input]) =>
         new URL(String(input.url), "http://localhost").pathname,
       )
-      expect(paths).toContain("/api/projects/beta/memory/bundle")
-      expect(paths).not.toContain("/api/projects/alpha/memory/bundle")
+      expect(paths).toContain("/api/workspaces/design/memory")
+      expect(paths).not.toContain("/api/workspaces/platform/memory")
     })
   })
 
@@ -186,7 +186,7 @@ describe("MemorySurfacePage", () => {
         ...baseRoutes("owner", [alphaProject, designProject]),
         "GET /api/me/context": () =>
           jsonResponse({ ...meContext, activeWorkspace: designWorkspace }),
-        "GET /api/projects/beta/memory/bundle": () =>
+        "GET /api/workspaces/design/memory": () =>
           jsonResponse({
             claims: [
               claim({
@@ -220,7 +220,8 @@ describe("MemorySurfacePage", () => {
         const paths = fetchMock.mock.calls.map(([input]) =>
           new URL(String(input.url), "http://localhost").pathname,
         )
-        expect(paths).toContain("/api/projects/beta/memory/bundle")
+        expect(paths).toContain("/api/workspaces/design/memory")
+        expect(paths).not.toContain("/api/workspaces/platform/memory")
         expect(paths).not.toContain("/api/projects/alpha/memory/bundle")
         expect(paths).not.toContain("/api/projects/alpha")
       })
@@ -387,7 +388,8 @@ describe("MemorySurfacePage", () => {
     let fail = false
     installApiMock({
       ...baseRoutes(),
-      ...bundleRoutes([claim({})]),
+      "GET /api/workspaces/platform/memory": () =>
+        jsonResponse({ claims: [claim({})], decisions: [] }),
       "GET /api/projects": () =>
         fail
           ? Promise.reject(new Error("offline"))

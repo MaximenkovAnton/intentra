@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { meContext, platformWorkspace, project, runnerList } from "../test/fixtures"
+import { meContext, platformWorkspace, project } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
 const requestsTo = (
@@ -24,11 +24,10 @@ const baseRoutes = () => ({
       items: [{ ...project, repoUrl: "https://github.com/acme/alpha" }],
       nextCursor: null,
     }),
-  "GET /api/runners": () => jsonResponse(runnerList),
 })
 
 describe("ProjectsPage", () => {
-  it("lists projects with repository fields, role and runner health", async () => {
+  it("lists projects with repository fields, role, last activity and read-model health", async () => {
     await i18n.changeLanguage("ru")
     const fetchMock = installApiMock(baseRoutes())
     renderApp("/projects")
@@ -46,7 +45,8 @@ describe("ProjectsPage", () => {
     expect(within(row).getByText("main")).toBeInTheDocument()
     expect(within(row).getByText("3 раннера")).toBeInTheDocument()
     expect(within(row).getByText("Владелец")).toBeInTheDocument()
-    expect(within(row).getByText("Раннер онлайн")).toBeInTheDocument()
+    expect(within(row).getByText("Идёт сборка")).toBeInTheDocument()
+    expect(row.querySelector("time")).toHaveAttribute("datetime", project.lastActivityAt)
     expect(within(row).getByRole("link", { name: "Alpha" })).toHaveAttribute(
       "href",
       "/projects/alpha",
@@ -54,7 +54,7 @@ describe("ProjectsPage", () => {
     expect(within(main).getByLabelText("Поиск проектов")).toHaveAttribute("data-surface-search")
     expect(requestsTo(fetchMock, "GET", "/api/me/context")).toHaveLength(1)
     expect(requestsTo(fetchMock, "GET", "/api/projects")).toHaveLength(1)
-    expect(requestsTo(fetchMock, "GET", "/api/runners")).toHaveLength(1)
+    expect(requestsTo(fetchMock, "GET", "/api/runners")).toHaveLength(0)
   })
 
   it("strips scheme, host and .git from repoUrl and falls back to the missing label", async () => {
@@ -101,7 +101,7 @@ describe("ProjectsPage", () => {
     await waitFor(() => {
       expect(requestsTo(fetchMock, "GET", "/api/me/context")).toHaveLength(2)
       expect(requestsTo(fetchMock, "GET", "/api/projects")).toHaveLength(2)
-      expect(requestsTo(fetchMock, "GET", "/api/runners")).toHaveLength(2)
+      expect(requestsTo(fetchMock, "GET", "/api/runners")).toHaveLength(0)
     })
   })
 
@@ -219,6 +219,14 @@ describe("ProjectsPage", () => {
       name: "Gamma",
       role: "viewer" as const,
       counts: { intents: 2, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
+      lastActivityAt: "2026-01-01T00:00:00.000Z",
+      health: {
+        state: "missing_runner" as const,
+        onlineRunners: 0,
+        totalRunners: 0,
+        activeJobs: 0,
+        failedChecks: 0,
+      },
     }
     installApiMock({
       ...baseRoutes(),

@@ -24,6 +24,7 @@ export const user = {
   locale: "ru",
   isAdmin: false,
   theme: "dark",
+  density: "comfortable",
   timezone: "Europe/Berlin",
   activeProject: "alpha",
 }
@@ -40,6 +41,14 @@ export const project = {
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
+  lastActivityAt: "2026-01-01T00:00:00.000Z",
+  health: {
+    state: "ready",
+    onlineRunners: 1,
+    totalRunners: 1,
+    activeJobs: 0,
+    failedChecks: 0,
+  },
 }
 
 export const member = (role: Role) => ({
@@ -49,6 +58,24 @@ export const member = (role: Role) => ({
   role,
   createdAt: "2026-01-01T00:00:00.000Z",
 })
+
+export const memoryClaim = {
+  id: "00000000-0000-4000-8000-0000000000c1",
+  projectId,
+  intentId: null,
+  key: "embedding-cache",
+  statement: "The embedding cache returns a hit",
+  probe: { type: "test", spec: "test/memory-read.test.ts" },
+  expected: "the probe passes",
+  status: "fresh",
+  codeRef: { path: "apps/api/src/memory/search.ts", symbol: "search", blobSha: "sha-fresh" },
+  verifiedBy: "runner-1",
+  verifiedAt: "2026-11-26T10:00:00.000Z",
+  commit: "commit-a",
+  blobSha: "sha-fresh",
+  createdAt: "2026-11-26T10:00:00.000Z",
+  updatedAt: "2026-11-26T10:00:00.000Z",
+}
 
 export const workspaceRef = (role: Role = "owner") => ({
   key: "platform",
@@ -500,6 +527,7 @@ export const agent = {
   id: "00000000-0000-4000-8000-000000000030",
   slug: "java-dev",
   title: "Java dev",
+  role: "Implementer",
   description: "Java service developer",
   goal: "Write Java services",
   stages: ["build"],
@@ -508,6 +536,7 @@ export const agent = {
   enabled: true,
   builtin: false,
   fallback: false,
+  runs: 3,
   sortOrder: 0,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
@@ -518,6 +547,8 @@ export const fallbackAgent = {
   id: "00000000-0000-4000-8000-000000000032",
   slug: "fallback",
   title: "Fallback",
+  role: "Generalist",
+  runs: 0,
   builtin: true,
   fallback: true,
 }
@@ -1115,6 +1146,24 @@ export const installPulseApi = async (
     }),
   )
   await page.route("**/api/projects/alpha/memory/search*", (route) => json(route, { items: [] }))
+  await page.route("**/api/workspaces/platform/memory", (route) =>
+    json(route, { claims: [memoryClaim], decisions: [] }),
+  )
+  await page.route("**/api/workspaces/platform/memory/search*", (route) =>
+    json(route, {
+      items: [
+        {
+          id: memoryClaim.id,
+          kind: "fact",
+          projectId,
+          text: memoryClaim.statement,
+          score: 0.9,
+          meta: { status: "fresh", createdAt: memoryClaim.createdAt },
+        },
+      ],
+      degraded: false,
+    }),
+  )
   if (isAdmin) {
     await page.route("**/api/admin/agents*", (route) =>
       json(route, { items: [agent, fallbackAgent], nextCursor: null }),

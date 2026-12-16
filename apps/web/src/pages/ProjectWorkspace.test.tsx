@@ -84,7 +84,7 @@ describe("ProjectWorkspace", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Alpha" })).toBeInTheDocument()
     expect(await screen.findByText("Репозиторий: alpha")).toBeInTheDocument()
     expect(screen.getByText("Ветка: main")).toBeInTheDocument()
-    expect(screen.getByText("Раннер онлайн")).toBeInTheDocument()
+    expect(screen.getByText("Идёт сборка")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Открыть раннер" })).toHaveAttribute(
       "href",
       "/projects/alpha/runners",

@@ -30,7 +30,7 @@ export function registerReadModelRoutes(app: FastifyInstance, deps: AppDeps, gua
         response: { 200: MeContextSchema, 401: ApiErrorSchema },
       },
     },
-    async (request) => meContext(deps.db, currentUser(request)),
+    async (request) => meContext(deps.db, currentUser(request), deps.now()),
   );
 
   typed.patch(
@@ -53,7 +53,7 @@ export function registerReadModelRoutes(app: FastifyInstance, deps: AppDeps, gua
       const selected = memberships.find((membership) => membership.key === request.body.workspaceKey);
       if (!selected) throw new HttpError('FORBIDDEN', 'Forbidden');
       await deps.db.update(users).set({ activeWorkspaceId: selected.id }).where(eq(users.id, user.id));
-      return meContext(deps.db, { ...user, activeWorkspace: selected.key });
+      return meContext(deps.db, { ...user, activeWorkspace: selected.key }, deps.now());
     },
   );
 

@@ -31,6 +31,8 @@ export type AcceptanceRow = {
   status: AcceptanceRowStatus
   testRef: string | null
   probe: string | null
+  projectIds: readonly string[]
+  projectKeys: readonly string[]
 }
 
 export type AcceptanceView = {
@@ -90,6 +92,8 @@ const verifiedRows = (acceptance: Acceptance): AcceptanceRow[] =>
       ),
       testRef: dod?.testRef ?? null,
       probe: dod?.probe ?? null,
+      projectIds: requirement.projectIds,
+      projectKeys: requirement.projectKeys,
     }
   })
 
@@ -101,6 +105,8 @@ const specRows = (bundle: SpecBundle): AcceptanceRow[] =>
     status: "not-verified",
     testRef: null,
     probe: null,
+    projectIds: requirement.projectIds,
+    projectKeys: requirement.projectKeys,
   }))
 
 export const acceptanceView = (
@@ -273,6 +279,12 @@ export const jobGates = (job: Job): readonly GateStatus[] => {
         durationMs,
         ...(typeof raw.exitCode === "number" ? { exitCode: raw.exitCode } : {}),
         ...(typeof raw.outputSha256 === "string" ? { outputSha256: raw.outputSha256 } : {}),
+        ...(typeof raw.projectId === "string" && raw.projectId !== ""
+          ? { projectId: raw.projectId }
+          : {}),
+        ...(typeof raw.projectKey === "string" && raw.projectKey !== ""
+          ? { projectKey: raw.projectKey }
+          : {}),
       },
     ]
   })
@@ -280,6 +292,7 @@ export const jobGates = (job: Job): readonly GateStatus[] => {
 
 export type GateGroup = {
   projectId: string
+  projectKey: string | null
   gates: GateStatus[]
 }
 
@@ -301,41 +314,78 @@ export const groupedGates = (
 ): GroupedGates => {
   const groups = new Map<string, GateGroup>()
   const fallback: GateStatus[] = []
-  const seen = new Map<string, number>()
-  const note = (gate: GateStatus) => {
-    const key = gateSignature(gate)
-    seen.set(key, (seen.get(key) ?? 0) + 1)
+  const push = (gate: GateStatus, projectId: string | null, projectKey: string | null) => {
+    if (projectId === null) {
+      fallback.push(gate)
+      return
+    }
+    const bucket = groups.get(projectId)
+    if (bucket === undefined) {
+      groups.set(projectId, { projectId, projectKey, gates: [gate] })
+      return
+    }
+    bucket.gates.push(gate)
+    if (bucket.projectKey === null && projectKey !== null) bucket.projectKey = projectKey
   }
-  const projectOfJob = (job: Job): string | null => {
+  const projectOfJob = (
+    job: Job,
+  ): { projectId: string; projectKey: string | null } | null => {
     const payloadProjectId = job.payload.projectId
-    if (typeof payloadProjectId === "string" && payloadProjectId !== "") return payloadProjectId
+    if (typeof payloadProjectId === "string" && payloadProjectId !== "") {
+      return { projectId: payloadProjectId, projectKey: null }
+    }
     const taskId = readJobTaskId(job.payload)
     if (taskId === null) return null
     const task = tasks.find((entry) => entry.id === taskId)
     if (task === undefined) return null
-    return task.projectId ?? anchorProjectId ?? null
+    const projectId = task.projectId ?? anchorProjectId ?? null
+    return projectId === null ? null : { projectId, projectKey: null }
   }
+  // The API puts projectId/projectKey on every gate it can attribute. The job-derived project is
+  // only a fallback for gates (or fixtures) without those fields.
+  const jobProjectBySignature = new Map<string, { projectId: string; projectKey: string | null }>()
+  const jobGatesWithProject: {
+    gate: GateStatus
+    projectId: string | null
+    projectKey: string | null
+  }[] = []
   for (const job of jobs) {
     const gates = jobGates(job)
     if (gates.length === 0) continue
-    for (const gate of gates) note(gate)
-    const projectId = projectOfJob(job)
-    if (projectId === null) {
-      fallback.push(...gates)
-      continue
+    const project = projectOfJob(job)
+    for (const gate of gates) {
+      if (project !== null) jobProjectBySignature.set(gateSignature(gate), project)
+      jobGatesWithProject.push({
+        gate,
+        projectId: project?.projectId ?? null,
+        projectKey: project?.projectKey ?? null,
+      })
     }
-    const bucket = groups.get(projectId)
-    if (bucket === undefined) groups.set(projectId, { projectId, gates: [...gates] })
-    else bucket.gates.push(...gates)
   }
-  for (const gate of evidenceGates) {
-    const key = gateSignature(gate)
-    const count = seen.get(key) ?? 0
-    if (count > 0) {
-      seen.set(key, count - 1)
-      continue
+  if (evidenceGates.length > 0) {
+    const remaining = new Map<string, number>()
+    for (const gate of evidenceGates) {
+      const signature = gateSignature(gate)
+      remaining.set(signature, (remaining.get(signature) ?? 0) + 1)
+      const fallbackProject =
+        gate.projectId === undefined ? jobProjectBySignature.get(signature) : undefined
+      const projectId = gate.projectId ?? fallbackProject?.projectId ?? null
+      const projectKey = gate.projectKey ?? fallbackProject?.projectKey ?? null
+      push(gate, projectId, projectKey)
     }
-    fallback.push(gate)
+    for (const entry of jobGatesWithProject) {
+      const signature = gateSignature(entry.gate)
+      const count = remaining.get(signature) ?? 0
+      if (count > 0) {
+        remaining.set(signature, count - 1)
+        continue
+      }
+      push(entry.gate, entry.projectId, entry.projectKey)
+    }
+    return { groups: [...groups.values()], fallback }
+  }
+  for (const entry of jobGatesWithProject) {
+    push(entry.gate, entry.projectId, entry.projectKey)
   }
   return { groups: [...groups.values()], fallback }
 }

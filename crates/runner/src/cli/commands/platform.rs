@@ -18,6 +18,8 @@ const MEMORY_KINDS: &[&str] = &[
     "spec",
     "ac",
     "decision",
+    "rule",
+    "fact",
     "escalation",
     "episode",
     "finding",
@@ -869,7 +871,8 @@ ids behind it. The table shows id, kind, title, intentId and createdAt."#,
         path: "memory search",
         summary: "Search the memory of the active project.",
         description: r#"Calls GET /api/projects/<key>/memory/search with the query text. --kind
-restricts the hits to one node kind and --limit caps them: 1 to 50. JSON prints the
+restricts the hits to one node kind and --limit caps them: 1 to 50. The contract kinds rule and
+fact map to the stored trap and claim rows; the stored kinds remain accepted. JSON prints the
 MemorySearchResult unchanged; the table lists id, kind, score and text. The response says when
 the memory service is degraded."#,
         options: &[
@@ -883,7 +886,7 @@ the memory service is degraded."#,
         ],
         examples: &[
             "intentra memory search \"deploy\"",
-            "intentra memory search root cause --kind trap --limit 5",
+            "intentra memory search root cause --kind rule --limit 5",
         ],
         output: "stdout: the MemorySearchResult object, or the hits",
         plain: "id",

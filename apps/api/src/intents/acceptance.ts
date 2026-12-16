@@ -29,6 +29,7 @@ import {
 import { toRequirementDto } from '../dto.js';
 import { taskWorkflowStages } from '../workflows/catalog.js';
 import { readArtifactMeta } from './artifacts.js';
+import { requirementProjectFields, requirementProjectFieldsOf } from './project-fields.js';
 
 const currentSpec = async (db: QueryExecutor, intentId: string): Promise<SpecRow | null> => {
   const [spec] = await db
@@ -205,21 +206,33 @@ export async function acceptanceOf(db: Database, intentId: string): Promise<Acce
   if (spec === null) return null;
   const requirementRows = await specRequirements(db, spec.id);
   const requirementById = new Map(requirementRows.map((requirement) => [requirement.id, requirement]));
-  const dodRowRows = await requirementDodRows(db, requirementRows);
+  const [dodRowRows, fields, projects] = await Promise.all([
+    requirementDodRows(db, requirementRows),
+    requirementProjectFields(db, intentId),
+    projectChecksOf(db, intentId),
+  ]);
   return {
     spec: { id: spec.id, version: spec.version },
-    requirements: requirementRows.map(toRequirementDto),
-    dodRows: dodRowRows.map((row) => ({
-      id: row.id,
-      requirementId: row.requirementId,
-      acId: requirementById.get(row.requirementId)?.acId ?? '',
-      testRef: row.testRef,
-      probe: row.probe,
-      status: row.status,
-    })),
+    requirements: requirementRows.map((row) =>
+      toRequirementDto(row, requirementProjectFieldsOf(row.acId, fields)),
+    ),
+    dodRows: dodRowRows.map((row) => {
+      const acId = requirementById.get(row.requirementId)?.acId ?? '';
+      const projectFields = requirementProjectFieldsOf(acId, fields);
+      return {
+        id: row.id,
+        requirementId: row.requirementId,
+        acId,
+        testRef: row.testRef,
+        probe: row.probe,
+        status: row.status,
+        projectIds: [...projectFields.projectIds],
+        projectKeys: [...projectFields.projectKeys],
+      };
+    }),
     met: requirementRows.filter((requirement) => requirement.status === 'met').length,
     total: requirementRows.length,
-    projects: [...(await projectChecksOf(db, intentId))],
+    projects: [...projects],
   };
 }
 

@@ -11,6 +11,14 @@ const user = {
   isAdmin: false,
 }
 
+const projectHealth = {
+  state: "missing_runner" as const,
+  onlineRunners: 0,
+  totalRunners: 0,
+  activeJobs: 0,
+  failedChecks: 0,
+}
+
 const project = {
   id: "00000000-0000-4000-8000-000000000001",
   key: "alpha",
@@ -21,6 +29,8 @@ const project = {
   createdBy: "00000000-0000-4000-8000-000000000002",
   createdAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
+  lastActivityAt: "2026-01-01T00:00:00.000Z",
+  health: projectHealth,
 }
 
 const json = (route: Route, body: unknown, status = 200) =>

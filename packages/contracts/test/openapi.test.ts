@@ -132,6 +132,8 @@ describe('OpenAPI 3.1 document', () => {
   it('registers the memory read paths and the committed contract matches', () => {
     for (const path of [
       '/api/projects/{key}/memory/bundle',
+      '/api/workspaces/{key}/memory',
+      '/api/workspaces/{key}/memory/search',
       '/api/intents/{id}/memory',
       '/api/memory/health',
     ]) {
@@ -143,6 +145,8 @@ describe('OpenAPI 3.1 document', () => {
     const committed = JSON.parse(read('packages/contracts/openapi.json')) as typeof document;
     expect(Object.keys(committed.paths ?? {})).toEqual(expect.arrayContaining([
       '/api/projects/{key}/memory/bundle',
+      '/api/workspaces/{key}/memory',
+      '/api/workspaces/{key}/memory/search',
       '/api/intents/{id}/memory',
       '/api/memory/health',
     ]));
@@ -152,6 +156,8 @@ describe('OpenAPI 3.1 document', () => {
 
     const webTypes = read('apps/web/src/api/schema.d.ts');
     expect(webTypes).toContain('"/api/projects/{key}/memory/bundle"');
+    expect(webTypes).toContain('"/api/workspaces/{key}/memory"');
+    expect(webTypes).toContain('"/api/workspaces/{key}/memory/search"');
     expect(webTypes).toContain('"/api/intents/{id}/memory"');
     expect(webTypes).toContain('"/api/memory/health"');
     expect(webTypes).toContain('MemoryBundle: {');
@@ -432,7 +438,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(94);
+    expect(sessionOperations).toHaveLength(98);
     expect(document.paths?.['/api/intents/{id}/answers']?.post).toBeDefined();
     expect(document.paths?.['/api/intents/{id}/answer']?.post?.deprecated).toBe(true);
     expect(document.components?.schemas?.AnswerBatchInput).toBeDefined();

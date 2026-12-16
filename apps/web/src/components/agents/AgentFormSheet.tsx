@@ -14,6 +14,7 @@ import { Banner, Button, Checkbox, Input, Sheet, Switch, Textarea } from "../../
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 const TITLE_MAX = 120
+const ROLE_MAX = 120
 const DESCRIPTION_MAX = 500
 const GOAL_MAX = 8000
 const SKILLS_MAX = 20
@@ -34,6 +35,7 @@ type AgentFormSheetProps = {
 type Errors = {
   slug?: string
   title?: string
+  role?: string
   description?: string
   goal?: string
   skills?: string
@@ -55,6 +57,7 @@ export const AgentFormSheet = ({
   const { t } = useTranslation()
   const [slug, setSlug] = useState("")
   const [title, setTitle] = useState("")
+  const [role, setRole] = useState("")
   const [description, setDescription] = useState("")
   const [goal, setGoal] = useState("")
   const [stages, setStages] = useState<StageKindValue[]>([])
@@ -71,6 +74,7 @@ export const AgentFormSheet = ({
     }
     setSlug(agent?.slug ?? "")
     setTitle(agent?.title ?? "")
+    setRole(agent?.role ?? "")
     setDescription(agent?.description ?? "")
     setGoal(agent?.goal ?? "")
     setStages(agent?.stages ?? [])
@@ -102,6 +106,9 @@ export const AgentFormSheet = ({
     const trimmedTitle = title.trim()
     if (trimmedTitle === "") next.title = t("agents.form.titleRequired")
     else if (trimmedTitle.length > TITLE_MAX) next.title = t("agents.form.titleTooLong")
+    const trimmedRole = role.trim()
+    if (trimmedRole === "") next.role = t("agents.form.roleRequired")
+    else if (trimmedRole.length > ROLE_MAX) next.role = t("agents.form.roleTooLong")
     if (description.trim().length > DESCRIPTION_MAX) {
       next.description = t("agents.form.descriptionTooLong")
     }
@@ -123,6 +130,7 @@ export const AgentFormSheet = ({
     event.preventDefault()
     if (!validate()) return
     const trimmedTitle = title.trim()
+    const trimmedRole = role.trim()
     const trimmedDescription = description.trim()
     const trimmedGoal = goal.trim()
     try {
@@ -130,6 +138,7 @@ export const AgentFormSheet = ({
         await onCreate({
           slug: slug.trim(),
           title: trimmedTitle,
+          role: trimmedRole,
           description: trimmedDescription,
           goal: trimmedGoal,
           stages: orderedStages,
@@ -147,6 +156,7 @@ export const AgentFormSheet = ({
         await onUpdate({
           body: {
             title: trimmedTitle,
+            role: trimmedRole,
             description: trimmedDescription,
             goal: trimmedGoal,
             stages: orderedStages,
@@ -200,6 +210,15 @@ export const AgentFormSheet = ({
             clearError("title")
           }}
           error={errors.title}
+        />
+        <Input
+          label={t("agents.form.role")}
+          value={role}
+          onChange={(event) => {
+            setRole(event.target.value)
+            clearError("role")
+          }}
+          error={errors.role}
         />
         <Textarea
           label={t("agents.form.description")}

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt } from 'drizzle-orm';
 import type { CookieSerializeOptions } from '@fastify/cookie';
-import type { Theme } from '@intentra/contracts';
+import type { Density, Theme } from '@intentra/contracts';
 import type { AppConfig } from '../config.js';
 import type { Database } from '../db/client.js';
 import { projects, sessions, users, workspaces, type SessionRow, type UserRow } from '../db/schema.js';
@@ -19,6 +19,7 @@ export interface AuthUser {
   readonly locale: 'ru' | 'en';
   readonly isAdmin: boolean;
   readonly theme: Theme;
+  readonly density: Density;
   readonly timezone: string | null;
   readonly activeProject: string | null;
   readonly activeWorkspace: string | null;
@@ -50,6 +51,7 @@ export function toAuthUser(
     locale: row.locale,
     isAdmin: row.isAdmin,
     theme: row.theme,
+    density: row.density,
     timezone: row.timezone,
     activeProject: activeProjectKey,
     activeWorkspace: activeWorkspaceKey,

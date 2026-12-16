@@ -2,9 +2,11 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useProjects } from "../api/queries"
-import { useMeContext, useRunnerList } from "../api/readModels"
-import type { MeContextProject, Project, RunnerSummary } from "../api/types"
+import { useMeContext } from "../api/readModels"
+import type { MeContextProject, Project } from "../api/types"
 import { canManage } from "../auth/permissions"
+import { formatDateTime } from "../i18n/format"
+import { formatRelativeTime } from "../i18n/time"
 import { CreateProjectSheet } from "../components/projects/CreateProjectSheet"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
 import type { Tone } from "../ui/status"
@@ -21,7 +23,6 @@ import {
 } from "../ui/primitives"
 
 type ProjectFilter = "all" | "withRunner" | "withoutRunner" | "openIntents"
-type HealthState = "online" | "offline" | "none" | "unknown"
 
 const FILTERS: readonly ProjectFilter[] = [
   "all",
@@ -39,22 +40,17 @@ const roleTone = (role: MeContextProject["role"]): Tone => {
   }
 }
 
-const healthTone = (state: HealthState): Tone => {
-  if (state === "online") return "success"
-  if (state === "offline") return "warning"
-  return "neutral"
-}
-
-const healthStateOf = (
-  project: MeContextProject,
-  runners: readonly RunnerSummary[] | undefined,
-): HealthState => {
-  if (runners === undefined) return project.counts.runners === 0 ? "none" : "unknown"
-  const bound = runners.filter(
-    (runner) => runner.revokedAt === null && runner.projectKeys.includes(project.key),
-  )
-  if (bound.length === 0) return "none"
-  return bound.some((runner) => runner.status === "online") ? "online" : "offline"
+const healthTone = (state: MeContextProject["health"]["state"]): Tone => {
+  switch (state) {
+    case "ready":
+      return "success"
+    case "building":
+      return "info"
+    case "attention":
+    case "runner_offline":
+    case "missing_runner":
+      return "warning"
+  }
 }
 
 const repositoryLabel = (repoUrl: string | null | undefined): string | null => {
@@ -90,12 +86,12 @@ const matchesFilter = (filter: ProjectFilter, project: MeContextProject): boolea
 }
 
 export const ProjectsPage = () => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const context = useMeContext()
   const projectsQuery = useProjects()
-  const runnersQuery = useRunnerList()
   const navigate = useNavigate()
   const online = useOnline()
+  const now = new Date()
   const [isCreating, setIsCreating] = useState(false)
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<ProjectFilter>("all")
@@ -118,7 +114,6 @@ export const ProjectsPage = () => {
   const refresh = () => {
     void context.refetch()
     void projectsQuery.refetch()
-    void runnersQuery.refetch()
   }
 
   const openCreatedProject = (created: Project) => {
@@ -235,12 +230,13 @@ export const ProjectsPage = () => {
               { key: "branch", label: t("projects.columns.branch") },
               { key: "runner", label: t("projects.columns.runner") },
               { key: "openIntents", label: t("projects.columns.openIntents") },
+              { key: "lastActivity", label: t("projects.columns.lastActivity") },
               { key: "role", label: t("projects.columns.role") },
               { key: "health", label: t("projects.columns.health") },
             ]}
             rows={visibleProjects.map((project) => {
               const detail = projectDetails.get(project.key)
-              const health = healthStateOf(project, runnersQuery.data?.items)
+              const health = project.health.state
               return {
                 id: project.id,
                 project: (
@@ -258,6 +254,11 @@ export const ProjectsPage = () => {
                     ? t("projects.runnerNone")
                     : t("projects.runnerCount", { count: project.counts.runners }),
                 openIntents: project.counts.openIntents,
+                lastActivity: (
+                  <time dateTime={project.lastActivityAt} title={formatDateTime(project.lastActivityAt, i18n.language)}>
+                    {formatRelativeTime(project.lastActivityAt, now, i18n.language)}
+                  </time>
+                ),
                 role: (
                   <Badge tone={roleTone(project.role)}>
                     {t(`projects.members.roles.${project.role}`)}

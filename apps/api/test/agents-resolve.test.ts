@@ -33,6 +33,7 @@ describe.skipIf(!hasDatabase)('Agent resolution', () => {
       .values({
         slug: fixture.slug,
         title: fixture.slug,
+        role: 'Implementer',
         goal: 'goal',
         stages: [...(fixture.stages ?? [])],
         stacks: [...(fixture.stacks ?? [])],

@@ -13,6 +13,7 @@ import {
   platformWorkspace,
   project,
   user,
+  workView,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
@@ -74,7 +75,15 @@ const foreignProject = {
   workspaceKey: "design",
 }
 
+const workRoutes = {
+  "GET /api/workspaces/platform/work": () => jsonResponse(workView),
+  "GET /api/notifications": () =>
+    jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+  "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+}
+
 const ownerRoutes = (overrides: Record<string, RouteHandler> = {}) => ({
+  ...workRoutes,
   "GET /api/auth/me": () => jsonResponse(user),
   "GET /api/me/context": () => jsonResponse(meContext),
   "GET /api/workspaces/platform": () => jsonResponse(workspaceDetail),
@@ -169,6 +178,12 @@ describe("WorkspaceSettingsPage", () => {
       within(main).queryByRole("group", { name: "Роль участника Grace Hopper" }),
     ).not.toBeInTheDocument()
     expect(within(main).queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument()
+    expect(
+      within(main).getByRole("button", { name: "Покинуть пространство" }),
+    ).toBeInTheDocument()
+    expect(
+      within(main).queryByRole("button", { name: "Удалить пространство" }),
+    ).not.toBeInTheDocument()
     expect(callsTo(fetchMock, "GET", "/api/workspaces/platform/invitations")).toHaveLength(0)
   })
 
@@ -385,4 +400,95 @@ describe("WorkspaceSettingsPage", () => {
       await screen.findByText("Данные уже существуют или конфликтуют с текущим состоянием."),
     ).toBeInTheDocument()
   })
+
+  it("lets a member leave with a named consequence and returns to work", async () => {
+    await i18n.changeLanguage("ru")
+    const fetchMock = installApiMock(
+      ownerRoutes({
+        "POST /api/workspaces/platform/leave": () => new Response(null, { status: 204 }),
+      }),
+    )
+    const user = userEvent.setup()
+    const view = renderApp("/workspace")
+
+    await screen.findByRole("heading", { level: 1, name: "Пространство «Платформа»" })
+    await user.click(screen.getByRole("button", { name: "Покинуть пространство" }))
+    const confirm = await screen.findByRole("dialog", { name: "Покинуть пространство «Платформа»?" })
+    expect(within(confirm).getByText(/Раннеры останутся в аккаунте/)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(confirm).getByRole("button", { name: "Остаться" })).toHaveFocus()
+    })
+    await user.click(within(confirm).getByRole("button", { name: "Покинуть пространство" }))
+
+    await waitFor(() => {
+      expect(callsTo(fetchMock, "POST", "/api/workspaces/platform/leave")).toHaveLength(1)
+    })
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/work")
+    })
+    expect(callsTo(fetchMock, "GET", "/api/me/context").length).toBeGreaterThanOrEqual(2)
+  })
+
+  it("requires the workspace key before deleting and returns to work", async () => {
+    await i18n.changeLanguage("ru")
+    const fetchMock = installApiMock(
+      ownerRoutes({
+        "DELETE /api/workspaces/platform": () => new Response(null, { status: 204 }),
+      }),
+    )
+    const user = userEvent.setup()
+    const view = renderApp("/workspace")
+
+    await screen.findByRole("heading", { level: 1, name: "Пространство «Платформа»" })
+    await user.click(screen.getByRole("button", { name: "Удалить пространство" }))
+    const dialog = await screen.findByRole("dialog", { name: "Удалить пространство «Платформа»?" })
+    expect(within(dialog).getByText(/без возможности восстановления/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Раннеры останутся в аккаунтах владельцев/)).toBeInTheDocument()
+    const confirm = within(dialog).getByRole("button", { name: "Удалить пространство" })
+    expect(confirm).toBeDisabled()
+    expect(callsTo(fetchMock, "DELETE", "/api/workspaces/platform")).toHaveLength(0)
+
+    const key = within(dialog).getByLabelText(
+      "Введите ключ пространства platform для подтверждения",
+    )
+    await user.type(key, "wrong")
+    expect(confirm).toBeDisabled()
+    await user.clear(key)
+    await user.type(key, "platform")
+    expect(confirm).toBeEnabled()
+    await user.click(confirm)
+
+    await waitFor(() => {
+      expect(callsTo(fetchMock, "DELETE", "/api/workspaces/platform")).toHaveLength(1)
+    })
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/work")
+    })
+    expect(callsTo(fetchMock, "GET", "/api/me/context").length).toBeGreaterThanOrEqual(2)
+  })
+
+  it("keeps the last-owner leave error in the dialog", async () => {
+    await i18n.changeLanguage("ru")
+    const fetchMock = installApiMock(
+      ownerRoutes({
+        "POST /api/workspaces/platform/leave": () =>
+          jsonResponse({ code: "CONFLICT", message: "Cannot remove the last workspace owner" }, 409),
+      }),
+    )
+    const user = userEvent.setup()
+    const view = renderApp("/workspace")
+
+    await screen.findByRole("heading", { level: 1, name: "Пространство «Платформа»" })
+    await user.click(screen.getByRole("button", { name: "Покинуть пространство" }))
+    const confirm = await screen.findByRole("dialog", { name: "Покинуть пространство «Платформа»?" })
+    await user.click(within(confirm).getByRole("button", { name: "Покинуть пространство" }))
+
+    expect(
+      await within(confirm).findByText(
+        "Вы последний владелец пространства. Назначьте другого владельца, прежде чем покидать пространство.",
+      ),
+    ).toBeInTheDocument()
+    expect(callsTo(fetchMock, "POST", "/api/workspaces/platform/leave")).toHaveLength(1)
+    expect(view.router.state.location.pathname).toBe("/workspace")
+  });
 })

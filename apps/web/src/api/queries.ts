@@ -40,6 +40,10 @@ export const queryKeys = {
   memorySearch: (key: string, q: string, kind: string) =>
     ["memory", "search", key, q, kind] as const,
   memoryBundle: (key: string, status: string) => ["memory", "bundle", key, status] as const,
+  workspaceMemoryBundle: (key: string, status: string) =>
+    ["memory", "workspace", key, "bundle", status] as const,
+  workspaceMemorySearch: (key: string, q: string, kind: string) =>
+    ["memory", "workspace", key, "search", q, kind] as const,
   memoryGraph: (key: string) => ["memory", "graph", key] as const,
   memoryHealth: ["memory", "health"] as const,
   intentMemory: (id: string) => ["memory", "intent", id] as const,
@@ -308,6 +312,41 @@ export const useRemoveWorkspaceMember = () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceMembers(variables.key) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspace(variables.key) })
       void queryClient.invalidateQueries({ queryKey: ["me", "context"] })
+    },
+  })
+}
+
+const invalidateWorkspaceRemoval = (
+  queryClient: ReturnType<typeof useQueryClient>,
+  key: string,
+): void => {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces })
+  void queryClient.invalidateQueries({ queryKey: ["me", "context"] })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.runners })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.workspace(key) })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceMembers(key) })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceInvitations(key) })
+}
+
+export const useLeaveWorkspace = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (key: string) =>
+      expectNoContent(api.POST("/api/workspaces/{key}/leave", { params: { path: { key } } })),
+    onSuccess: (_result, key) => {
+      invalidateWorkspaceRemoval(queryClient, key)
+    },
+  })
+}
+
+export const useDeleteWorkspace = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (key: string) =>
+      expectNoContent(api.DELETE("/api/workspaces/{key}", { params: { path: { key } } })),
+    onSuccess: (_result, key) => {
+      invalidateWorkspaceRemoval(queryClient, key)
     },
   })
 }

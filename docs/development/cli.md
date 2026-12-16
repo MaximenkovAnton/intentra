@@ -264,7 +264,7 @@ intent changed between the read and the write; read it again before answering.
 | `notifications read NOTIFICATION_ID` | Mark one notification read. |
 | `notifications read-all` | Mark every notification read. |
 | `notifications active [--workspace KEY]` | List the grouped active notifications of the workspace with their kind, title and notification ids. |
-| `memory search QUERY [--project KEY] [--kind KIND] [--limit N]` | Search the project memory. The limit is 1 to 50. |
+| `memory search QUERY [--project KEY] [--kind KIND] [--limit N]` | Search the project memory. The limit is 1 to 50. `--kind` accepts the contract kinds; `rule` and `fact` map to the stored `trap` and `claim` rows. |
 | `memory graph [--project KEY]` | Print the memory graph nodes, edges, updatedAt and degraded state. |
 | `memory bundle [--project KEY]` | Print the freshness claims and recent decisions of the project. |
 | `memory health` | Print whether the memory layer is degraded and the state of FalkorDB, Qdrant and Ollama. |

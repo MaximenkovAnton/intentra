@@ -8,7 +8,8 @@ import { setShortcutsEnabled, useShortcutsEnabled } from "../components/shell/sh
 import { useMotion } from "../motion/MotionProvider"
 import { updateManager } from "../pwa/updateManager"
 import type { UpdateManager } from "../pwa/updateManager"
-import { isDensity, setDensity, useDensity } from "../store/density"
+import { useDensityPreference } from "../components/shell/useDensityAccount"
+import { isDensity } from "../store/density"
 import { Banner, Button, Card, Combobox, Segmented, Sheet, Switch } from "../ui/primitives"
 import { ChevronDownIcon } from "../ui/icons"
 
@@ -178,7 +179,7 @@ export const SettingsPage = () => {
   const updateTimezone = useUpdateTimezone()
   const { preference, setPreference } = useMotion()
   const shortcutsOn = useShortcutsEnabled()
-  const density = useDensity()
+  const { density, changeDensity } = useDensityPreference()
   const [timezoneFailed, setTimezoneFailed] = useState(false)
 
   const zones = useMemo(supportedTimeZones, [])
@@ -266,7 +267,7 @@ export const SettingsPage = () => {
           label={t("settings.density")}
           value={density}
           onChange={(next) => {
-            if (isDensity(next)) setDensity(next)
+            if (isDensity(next)) changeDensity(next)
           }}
           options={[
             { value: "comfortable", label: t("settings.densityOptions.comfortable") },

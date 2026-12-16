@@ -23,6 +23,7 @@ import {
 } from '../db/schema.js';
 import { toDecisionDto, toFindingDto, toJobDto, toStageDto, toVerdictDto } from '../dto.js';
 import { acceptanceOf } from '../intents/acceptance.js';
+import { intentProjectIdentities, readPlanTasks } from '../intents/project-fields.js';
 import { humanWaitMs } from './verify.js';
 
 const FINDING_CLASSES: readonly FindingClass[] = [
@@ -36,16 +37,38 @@ const FINDING_CLASSES: readonly FindingClass[] = [
 
 const numberValue = (value: unknown): number => (typeof value === 'number' ? value : 0);
 
-const gatesOf = (result: Record<string, unknown> | null): readonly GateStatus[] => {
+const gatesOf = (
+  result: Record<string, unknown> | null,
+  project: { readonly projectId: string; readonly projectKey?: string } | null,
+): readonly GateStatus[] => {
   if (result === null) return [];
   const candidate = result.report ?? result;
   const parsed = VerifyReportSchema.safeParse(candidate);
-  return parsed.success ? parsed.data.gates : [];
+  if (!parsed.success) return [];
+  return parsed.data.gates.map((gate) => {
+    const projectId = gate.projectId ?? project?.projectId;
+    const projectKey = gate.projectKey ?? project?.projectKey;
+    return {
+      ...gate,
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(projectKey === undefined ? {} : { projectKey }),
+    };
+  });
 };
 
 export async function buildEvidence(db: Database, intent: IntentRow, now: Date): Promise<Evidence> {
-  const [decisionRows, findingRows, verdictRows, stageRows, jobRows, wait, acceptance, researchRow] =
-    await Promise.all([
+  const [
+    decisionRows,
+    findingRows,
+    verdictRows,
+    stageRows,
+    jobRows,
+    wait,
+    acceptance,
+    researchRow,
+    planTasks,
+    projectIdentities,
+  ] = await Promise.all([
       db
         .select()
         .from(decisions)
@@ -65,13 +88,33 @@ export async function buildEvidence(db: Database, intent: IntentRow, now: Date):
         .from(artifacts)
         .where(and(eq(artifacts.intentId, intent.id), eq(artifacts.kind, 'research')))
         .limit(1),
+      readPlanTasks(db, intent.id),
+      intentProjectIdentities(db, intent.id),
     ]);
 
   const parsedResearch =
     researchRow[0] === undefined ? null : ResearchAcceptanceSchema.safeParse(researchRow[0].meta);
   const scopeKeys = await intentProjectKeys(db, [intent.id]);
-
-  const gates = jobRows.flatMap((job) => gatesOf(job.result));
+  const projectOfJob = (
+    job: (typeof jobRows)[number],
+  ): { readonly projectId: string; readonly projectKey?: string } | null => {
+    const payloadProjectId =
+      typeof job.payload.projectId === 'string' && job.payload.projectId !== ''
+        ? job.payload.projectId
+        : null;
+    let projectId = payloadProjectId;
+    if (projectId === null) {
+      const taskId = typeof job.payload.taskId === 'string' ? job.payload.taskId : null;
+      if (taskId !== null) {
+        const task = planTasks.find((entry) => entry.id === taskId);
+        if (task !== undefined) projectId = task.projectId ?? projectIdentities.anchorProjectId;
+      }
+    }
+    if (projectId === null) return null;
+    const projectKey = projectIdentities.byId.get(projectId)?.key;
+    return projectKey === undefined ? { projectId } : { projectId, projectKey };
+  };
+  const gates = jobRows.flatMap((job) => gatesOf(job.result, projectOfJob(job)));
   const findingsByClass = Object.fromEntries(
     FINDING_CLASSES.map((findingClass) => [
       findingClass,

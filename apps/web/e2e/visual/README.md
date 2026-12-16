@@ -17,15 +17,16 @@ process is required.
 
 ## Coverage
 
-The suite has 51 baselines:
+The suite has 56 baselines:
 
 - Shell screens at 1440x1000, 1024x1000 and 390x844 in dark: Work, Intent with an open question,
-  Runners, Workspace, Projects and Settings. The same screens at 1440x1000 in light.
+  Runners, Workspace, Projects, Project detail and Settings. The same screens at 1440x1000 in light.
 - Work empty and error states; Intent building and accepted states.
 - Spec, plan, execution, checks and acceptance panels; the spec panel at phone width.
 - Accept confirmation dialog, priority menu and the phone priority sheet, command palette at
-  desktop and the full-screen phone palette, connect-runner sheet with a registration token and
-  command, runner detail sheet, invite sheet, project create sheet and the phone More sheet.
+  desktop and the full-screen phone palette, workspace delete confirmation, connect-runner sheet
+  with a registration token and command, runner detail sheet, invite sheet, project create sheet
+  and the phone More sheet.
 - Landing at desktop dark, phone dark and desktop light; CLI; Agents admin in light; Memory in
   workspace scope at desktop and phone.
 

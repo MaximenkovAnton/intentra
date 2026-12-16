@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useQueries } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import { api, unwrapResponse } from "../../api/client"
 import { queryKeys, useMemoryHealth } from "../../api/queries"
@@ -15,29 +15,29 @@ const STATUS_FILTERS = ["fresh", "stale", "contradicted", "unverified"] as const
 const SERVICES = ["falkordb", "qdrant", "ollama"] as const
 
 export type WorkspaceMemoryProps = {
+  workspaceKey: string
   projects: readonly Project[]
   readOnly?: boolean
 }
 
-export const WorkspaceMemory = ({ projects, readOnly = false }: WorkspaceMemoryProps) => {
+export const WorkspaceMemory = ({ workspaceKey, projects, readOnly = false }: WorkspaceMemoryProps) => {
   const { t } = useTranslation()
   const online = useOnline()
   const [status, setStatus] = useState("")
   const health = useMemoryHealth()
-  const bundles = useQueries({
-    queries: projects.map((project) => ({
-      queryKey: queryKeys.memoryBundle(project.key, status),
-      networkMode: "always" as const,
-      queryFn: () =>
-        unwrapResponse(
-          api.GET("/api/projects/{key}/memory/bundle", {
-            params: {
-              path: { key: project.key },
-              query: status === "" ? {} : { status: status as never },
-            },
-          }),
-        ),
-    })),
+  const bundle = useQuery({
+    queryKey: queryKeys.workspaceMemoryBundle(workspaceKey, status),
+    networkMode: "always",
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/workspaces/{key}/memory", {
+          params: {
+            path: { key: workspaceKey },
+            query: status === "" ? {} : { status: status as never },
+          },
+        }),
+      ),
+    enabled: projects.length > 0,
   })
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export const WorkspaceMemory = ({ projects, readOnly = false }: WorkspaceMemoryP
   }, [online, t])
 
   const refresh = (): void => {
-    for (const bundle of bundles) void bundle.refetch()
+    void bundle.refetch()
     void health.refetch()
   }
 
@@ -56,13 +56,11 @@ export const WorkspaceMemory = ({ projects, readOnly = false }: WorkspaceMemoryP
       : SERVICES.filter(
           (service) => !(healthData.services.find((item) => item.service === service)?.ok ?? true),
         )
-  const pending = bundles.some((bundle) => bundle.isPending)
-  const failed = bundles.some((bundle) => bundle.isError)
-  const hasData = bundles.some((bundle) => bundle.data !== undefined)
-  const claims = bundles
-    .flatMap((bundle) => bundle.data?.claims ?? [])
-    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
-  const decisions = bundles.flatMap((bundle) => bundle.data?.decisions ?? [])
+  const pending = bundle.isPending
+  const failed = bundle.isError
+  const hasData = bundle.data !== undefined
+  const claims = bundle.data?.claims ?? []
+  const decisions = bundle.data?.decisions ?? []
   const projectNames = Object.fromEntries(projects.map((project) => [project.id, project.name]))
 
   return (
@@ -94,7 +92,8 @@ export const WorkspaceMemory = ({ projects, readOnly = false }: WorkspaceMemoryP
         <div className="p-memory__layout">
           <div className="p-memory__main">
             <MemorySearch
-              projects={projects.map((project) => ({ key: project.key, name: project.name }))}
+              workspaceKey={workspaceKey}
+              projects={projects.map((project) => ({ id: project.id, name: project.name }))}
             />
 
             <section className="p-memory-claims-section" aria-labelledby="memory-claims-title">

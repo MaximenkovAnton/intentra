@@ -43,6 +43,10 @@ export const RequirementSchema = z.object({
   text: z.string(),
   kind: RequirementKindSchema,
   status: z.enum(['open', 'met', 'waived']),
+  // A criterion can be referenced by plan tasks in several projects, so it carries every
+  // project the plan assigns to it. The arrays are empty until a plan names the criterion.
+  projectIds: z.array(IdSchema).default([]),
+  projectKeys: z.array(z.string().min(1)).default([]),
 });
 export type Requirement = z.infer<typeof RequirementSchema>;
 
@@ -52,6 +56,8 @@ export const DodRowSchema = z.object({
   testRef: z.string().nullable(),
   probe: z.string().nullable(),
   status: z.enum(['pending', 'pass', 'fail']),
+  projectIds: z.array(IdSchema).default([]),
+  projectKeys: z.array(z.string().min(1)).default([]),
 });
 export type DodRow = z.infer<typeof DodRowSchema>;
 

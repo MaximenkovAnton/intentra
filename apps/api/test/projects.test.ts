@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { desc, eq, sql } from 'drizzle-orm';
-import { CreateProjectInputSchema, type ProjectRole } from '@intentra/contracts';
+import { CreateProjectInputSchema, type Project, type ProjectRole } from '@intentra/contracts';
 import {
   addWorkspaceMember,
   authCookie,
@@ -12,7 +12,7 @@ import {
   seedWorkspace,
   type Harness,
 } from './harness.js';
-import { auditLog, projects, users } from '../src/db/schema.js';
+import { auditLog, intents, jobs, projectRunners, projects, runners, users } from '../src/db/schema.js';
 import { encodeCursor } from '../src/pagination.js';
 
 describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
@@ -256,5 +256,130 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     await addWorkspaceMember(harness.db, workspaceId, admin.id, 'viewer');
     const memberList = await harness.app.inject({ method: 'GET', url: '/api/projects', headers: adminCookie });
     expect(memberList.json<{ items: { key: string }[] }>().items.map((item) => item.key)).toEqual(['acme']);
+  });
+
+  it('exposes real project last activity and health in list, context and detail read models', async () => {
+    const { user, cookie } = await sessionFor();
+    const createdResponse = await createProject(cookie, { key: 'health', name: 'Health' });
+    expect(createdResponse.statusCode).toBe(201);
+    const created = createdResponse.json<Project>();
+    expect(created.health).toEqual({
+      state: 'missing_runner',
+      onlineRunners: 0,
+      totalRunners: 0,
+      activeJobs: 0,
+      failedChecks: 0,
+    });
+    expect(created.lastActivityAt).toBe(created.createdAt);
+
+    const runner = await harness.db
+      .insert(runners)
+      .values({
+        name: 'health-runner',
+        ownerUserId: user.id,
+        tokenHash: 'token-health-runner',
+        os: 'linux',
+        arch: 'x86_64',
+        version: '0.1.0',
+        status: 'online',
+        lastSeenAt: new Date(Date.now() - 10 * 60_000),
+      })
+      .returning();
+    const runnerRow = runner[0];
+    if (runnerRow === undefined) throw new Error('runner insert returned no row');
+    await harness.db
+      .insert(projectRunners)
+      .values({ projectId: created.id, runnerId: runnerRow.id });
+
+    const offline = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/health',
+      headers: cookie,
+    });
+    expect(offline.json<Project>().health).toMatchObject({
+      state: 'runner_offline',
+      onlineRunners: 0,
+      totalRunners: 1,
+    });
+
+    await harness.db
+      .update(runners)
+      .set({ lastSeenAt: new Date() })
+      .where(eq(runners.id, runnerRow.id));
+    const ready = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/health',
+      headers: cookie,
+    });
+    expect(ready.json<Project>().health).toMatchObject({
+      state: 'ready',
+      onlineRunners: 1,
+      totalRunners: 1,
+      activeJobs: 0,
+      failedChecks: 0,
+    });
+
+    const activityAt = new Date(Date.now() + 60_000);
+    const failedAt = new Date(activityAt.getTime() + 60_000);
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({
+        workspaceId: created.workspaceId,
+        projectId: created.id,
+        title: 'Health intent',
+        statement: 'Exercise the project run state',
+        status: 'building',
+        createdBy: user.id,
+        createdAt: activityAt,
+      })
+      .returning();
+    if (intent === undefined) throw new Error('intent insert returned no row');
+    const [job] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        runnerId: runnerRow.id,
+        runtime: 'test',
+        status: 'running',
+        payload: { kind: 'build' },
+        startedAt: activityAt,
+      })
+      .returning();
+    if (job === undefined) throw new Error('job insert returned no row');
+
+    const [list, context, detail] = await Promise.all([
+      harness.app.inject({ method: 'GET', url: '/api/projects', headers: cookie }),
+      harness.app.inject({ method: 'GET', url: '/api/me/context', headers: cookie }),
+      harness.app.inject({ method: 'GET', url: '/api/projects/health', headers: cookie }),
+    ]);
+    const listed = list.json<{ items: Project[] }>().items.find((entry) => entry.key === 'health');
+    expect(listed?.health).toMatchObject({ state: 'building', activeJobs: 1 });
+    expect(listed?.lastActivityAt).toBe(activityAt.toISOString());
+    const contextual = context.json<{ projects: { key: string; health: { state: string; activeJobs: number }; lastActivityAt: string }[] }>()
+      .projects.find((entry) => entry.key === 'health');
+    expect(contextual?.health).toMatchObject({ state: 'building', activeJobs: 1 });
+    expect(contextual?.lastActivityAt).toBe(activityAt.toISOString());
+    expect(detail.json<Project>().health).toMatchObject({ state: 'building', activeJobs: 1 });
+    expect(detail.json<Project>().lastActivityAt).toBe(activityAt.toISOString());
+
+    await harness.db
+      .update(jobs)
+      .set({
+        status: 'failed',
+        payload: { kind: 'verify' },
+        finishedAt: failedAt,
+      })
+      .where(eq(jobs.id, job.id));
+    const attention = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/health',
+      headers: cookie,
+    });
+    expect(attention.json<Project>().health).toMatchObject({
+      state: 'attention',
+      activeJobs: 0,
+      failedChecks: 1,
+    });
+    expect(attention.json<Project>().lastActivityAt).toBe(failedAt.toISOString());
   });
 });

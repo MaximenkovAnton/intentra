@@ -90,6 +90,7 @@ const installAdminApi = (
         id: agentId,
         builtin: false,
         fallback: false,
+        runs: 0,
         sortOrder: 0,
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -245,8 +246,10 @@ describe("AgentsPage", () => {
     renderWithProviders(<AgentsPage />)
 
     const row = await rowGroup("Java dev")
+    expect(within(row).getByText("Implementer")).toBeInTheDocument()
     expect(within(row).getByText("Java service developer")).toBeInTheDocument()
     expect(within(row).getByText("Spring Boot")).toBeInTheDocument()
+    expect(within(row).getByText("3 запуска")).toBeInTheDocument()
     expect(within(row).getByRole("button", { name: "Изменить" })).toBeInTheDocument()
     expect(within(row).getByRole("switch")).toBeInTheDocument()
     expect(row.querySelector("time")).not.toBeNull()
@@ -323,6 +326,7 @@ describe("AgentsPage", () => {
     const sheet = await openAgentForm(user)
     await user.type(within(sheet).getByLabelText("Slug"), "java-dev")
     await user.type(within(sheet).getByLabelText("Название"), "Java dev")
+    await user.type(within(sheet).getByLabelText("Роль"), "Implementer")
     await user.type(within(sheet).getByLabelText("Описание"), "Java service developer")
     await user.type(within(sheet).getByLabelText("Цель"), "Write Java services")
     await user.click(within(sheet).getByRole("checkbox", { name: "Сборка" }))
@@ -335,6 +339,7 @@ describe("AgentsPage", () => {
     expect(posts[0]?.body).toEqual({
       slug: "java-dev",
       title: "Java dev",
+      role: "Implementer",
       description: "Java service developer",
       goal: "Write Java services",
       stages: ["build"],
@@ -358,6 +363,9 @@ describe("AgentsPage", () => {
     const title = within(sheet).getByLabelText("Название")
     await user.clear(title)
     await user.type(title, "Java developer")
+    const role = within(sheet).getByLabelText("Роль")
+    await user.clear(role)
+    await user.type(role, "Planner")
     await user.click(within(sheet).getByRole("checkbox", { name: "Ревью" }))
     await user.click(within(sheet).getByRole("checkbox", { name: "Spring Boot" }))
     await user.click(within(sheet).getByRole("checkbox", { name: "React 19" }))
@@ -367,6 +375,7 @@ describe("AgentsPage", () => {
     expect(patches).toHaveLength(1)
     expect(patches[0]?.body).toEqual({
       title: "Java developer",
+      role: "Planner",
       description: "Java service developer",
       goal: "Write Java services",
       stages: ["build", "review"],
@@ -605,6 +614,7 @@ describe("AgentsPage", () => {
     const sheet = await openAgentForm(user)
     await user.type(within(sheet).getByLabelText("Slug"), "java-dev")
     await user.type(within(sheet).getByLabelText("Название"), "Java dev")
+    await user.type(within(sheet).getByLabelText("Роль"), "Implementer")
     await user.type(within(sheet).getByLabelText("Цель"), "Write Java services")
     await user.click(within(sheet).getByRole("button", { name: "Сохранить" }))
 

@@ -15,7 +15,7 @@ export type MemoryResultProps = {
 export const MemoryResult = ({ hit, projectName }: MemoryResultProps) => {
   const { t, i18n } = useTranslation()
   const meta = readMemoryHitMeta(hit)
-  const freshness = hit.kind === "claim" ? meta.status : null
+  const freshness = hit.kind === "claim" || hit.kind === "fact" ? meta.status : null
   const [open, setOpen] = useState(false)
 
   return (

@@ -136,13 +136,24 @@ export const jobProjectId = (
   return anchorProjectId
 }
 
-export type CriteriaGroup<Row> = { projectId: string | null; rows: Row[] }
+export type CriteriaGroup<Row> = {
+  projectId: string | null
+  projectKey: string | null
+  rows: Row[]
+}
 
-export const criteriaGroups = <Row extends { acId: string }>(
+type ProjectTaggedRow = {
+  acId: string
+  projectIds?: readonly string[]
+  projectKeys?: readonly string[]
+}
+
+export const criteriaGroups = <Row extends ProjectTaggedRow>(
   rows: readonly Row[],
   tasks: readonly PlanTask[],
   anchorProjectId: string | null,
 ): CriteriaGroup<Row>[] => {
+  // Fallback for payloads without API project fields: map the criterion through plan tasks.
   const projectByAcId = new Map<string, string | null>()
   for (const task of tasks) {
     const projectId = projectIdOfTask(task, anchorProjectId)
@@ -150,23 +161,43 @@ export const criteriaGroups = <Row extends { acId: string }>(
       if (!projectByAcId.has(acId)) projectByAcId.set(acId, projectId)
     }
   }
-  const buckets = new Map<string, Row[]>()
+  const buckets = new Map<string, { projectKey: string | null; rows: Row[] }>()
   const unassigned: Row[] = []
+  const push = (projectId: string, projectKey: string | null, row: Row) => {
+    const bucket = buckets.get(projectId)
+    if (bucket === undefined) {
+      buckets.set(projectId, { projectKey, rows: [row] })
+      return
+    }
+    bucket.rows.push(row)
+    if (bucket.projectKey === null && projectKey !== null) bucket.projectKey = projectKey
+  }
   for (const row of rows) {
+    const apiIds = row.projectIds ?? []
+    if (apiIds.length > 0) {
+      const keys = row.projectKeys ?? []
+      const seen = new Set<string>()
+      for (let index = 0; index < apiIds.length; index += 1) {
+        const projectId = apiIds[index]
+        if (projectId === undefined || seen.has(projectId)) continue
+        seen.add(projectId)
+        push(projectId, keys[index] ?? null, row)
+      }
+      continue
+    }
     const projectId = projectByAcId.get(row.acId) ?? null
     if (projectId === null) {
       unassigned.push(row)
       continue
     }
-    const bucket = buckets.get(projectId)
-    if (bucket === undefined) buckets.set(projectId, [row])
-    else bucket.push(row)
+    push(projectId, null, row)
   }
-  const groups: CriteriaGroup<Row>[] = [...buckets].map(([projectId, items]) => ({
+  const groups: CriteriaGroup<Row>[] = [...buckets].map(([projectId, entry]) => ({
     projectId,
-    rows: items,
+    projectKey: entry.projectKey,
+    rows: entry.rows,
   }))
-  if (unassigned.length > 0) groups.push({ projectId: null, rows: unassigned })
+  if (unassigned.length > 0) groups.push({ projectId: null, projectKey: null, rows: unassigned })
   return groups
 }
 

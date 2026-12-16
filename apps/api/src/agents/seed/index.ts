@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { agentSkills, agents, skills } from '../../db/schema.js';
 import { SEED_AGENTS } from './agents.js';
@@ -15,7 +15,19 @@ const alreadySeeded: SeedResult = { seeded: false, agents: 0, skills: 0 };
 export async function seedAgentCatalog(db: Database): Promise<SeedResult> {
   return db.transaction(async (tx) => {
     const [existing] = await tx.select({ count: sql<number>`count(*)::int` }).from(agents);
-    if ((existing?.count ?? 0) > 0) return alreadySeeded;
+    if ((existing?.count ?? 0) > 0) {
+      const withoutRole = await tx
+        .select({ id: agents.id, slug: agents.slug, title: agents.title })
+        .from(agents)
+        .where(eq(agents.role, ''));
+      const seedRoles = new Map(SEED_AGENTS.map((agent) => [agent.slug, agent.role]));
+      for (const row of withoutRole) {
+        const role = seedRoles.get(row.slug) ?? row.title.trim();
+        if (role === '') continue;
+        await tx.update(agents).set({ role }).where(eq(agents.id, row.id));
+      }
+      return alreadySeeded;
+    }
 
     const skillRows = await tx
       .insert(skills)
@@ -38,6 +50,7 @@ export async function seedAgentCatalog(db: Database): Promise<SeedResult> {
         SEED_AGENTS.map((agent) => ({
           slug: agent.slug,
           title: agent.title,
+          role: agent.role,
           description: agent.description,
           goal: agent.goal,
           stages: [...agent.stages],

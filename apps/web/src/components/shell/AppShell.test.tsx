@@ -522,6 +522,54 @@ describe("AppShell", () => {
     expect(within(sidebar).getByRole("link", { name: "Проекты" })).toBeInTheDocument()
   })
 
+  it("loads the account density and migrates a local preference to the default account", async () => {
+    await i18n.changeLanguage("ru")
+    window.localStorage.setItem("intentra.density", "compact")
+    const bodies: unknown[] = []
+    const context = { ...meContext, user: { ...meContext.user, density: "comfortable" as const } }
+    installApiMock({
+      "GET /api/me/context": () => jsonResponse(context),
+      "GET /api/auth/me": () => jsonResponse(context.user),
+      "GET /api/today": () => jsonResponse(today),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+      "PATCH /api/auth/me": async (request) => {
+        const body = (await request.json()) as { density: "comfortable" | "compact" }
+        bodies.push(body)
+        return jsonResponse({ ...context.user, density: body.density })
+      },
+    })
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    await waitFor(() => {
+      expect(bodies).toEqual([{ density: "compact" }])
+    })
+    expect(document.documentElement.dataset.density).toBe("compact")
+    expect(window.localStorage.getItem("intentra.density")).toBe("compact")
+  })
+
+  it("loads a non-default account density into the store and localStorage", async () => {
+    await i18n.changeLanguage("ru")
+    const context = { ...meContext, user: { ...meContext.user, density: "compact" as const } }
+    installApiMock({
+      "GET /api/me/context": () => jsonResponse(context),
+      "GET /api/auth/me": () => jsonResponse(context.user),
+      "GET /api/today": () => jsonResponse(today),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+    })
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.density).toBe("compact")
+    })
+    expect(window.localStorage.getItem("intentra.density")).toBe("compact")
+  })
+
   it("hides the phone bottom bar on detail routes and returns through the top-bar back arrow", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()

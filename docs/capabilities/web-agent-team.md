@@ -12,12 +12,17 @@ sidebar, the compact rail, the phone «Ещё» sheet and the command palette on
 request. The page header carries the title «Агенты», the eyebrow «Каталог · только администраторы»
 and the purpose «Кто выполняет работу и какие навыки включены.». An instance admin lists, creates,
 edits, enables and deletes agents and skills through the already-merged admin API. An agent carries
-its slug, title, description, goal, stage set, stack set and up to 20 skills. The catalogue row
-shows the available row data: name, description, stages, skill titles, the enabled switch, the
-updated time and the «Изменить» action. The fallback and built-in badges appear beside the name.
-`AgentSchema` has no role or run-count field, so the row shows neither; stages are the available
-workflow data. Deleting an agent or skill asks for confirmation, the fallback agent is protected on
-the client (disabled switch and delete) as well as by the server `409`, and `slug` is immutable
+its slug, title, role, description, goal, stage set, stack set and up to 20 skills. The catalogue
+row shows the name, role, description, stages, skill titles, run count, the enabled switch, the
+updated time and the «Изменить» action, with the fallback and built-in badges beside the name. The
+create and edit sheets carry a required role of 1–120 characters; the role is required by
+`CreateAgentInput` and optional by `UpdateAgentInput`. `AgentSchema` exposes `role` and `runs`;
+`runs` is read-only and counts the jobs whose payload records the agent slug, including queued,
+running and finished jobs. A disabled agent keeps its run count, a new agent starts at zero, and
+the run count does not change when another field is edited. The database column is
+`agents.role` (`text`, not null, default empty); at startup an agent with an empty role takes its
+seeded role or, for a custom agent, its title. Deleting an agent or skill asks for confirmation, the fallback agent is protected
+on the client (disabled switch and delete) as well as by the server `409`, and `slug` is immutable
 after creation. Both lists are read with `limit=50`; when `nextCursor` is not null the page says
 that the first 50 entries are shown and offers «Обновить» (shortcut S-1). API errors surface through
 the shared `useApiErrorMessage` banner and form validation stays inline. The forbidden and empty
@@ -36,8 +41,15 @@ entry points:
 - `apps/web/src/components/shell/navigation.ts`
 - `apps/web/src/api/readModels.ts`
 - `apps/api/src/routes/agents.ts`
+- `apps/api/src/agents/service.ts`
+- `apps/api/src/agents/dto.ts`
+- `apps/api/src/agents/seed/agents.ts`
+- `apps/api/src/read-models/agents.ts`
 
 tests:
+- `apps/api/test/agents-admin.test.ts`
+- `apps/api/test/agents-resolve.test.ts`
+- `apps/api/test/agents-seed.test.ts`
 - `apps/web/src/pages/AgentsPage.test.tsx`
 - `apps/web/src/components/agents/AgentFormSheet.test.tsx`
 - `apps/web/src/components/agents/SkillFormSheet.test.tsx`

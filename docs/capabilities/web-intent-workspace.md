@@ -131,10 +131,13 @@ delete. The API enforces the same roles.
 Project summary text: `passed` reads "проверки пройдены"; `waiting` with `no_runner` reads "Нужен
 раннер проекта {key}"; `waiting` with `verify_pending` reads "Проверка идёт"; `failed` with
 `verify_failed` reads "Проверка не прошла". Plan tasks group by `projectId` with the anchor as the
-fallback, and an intent without an anchor falls back to the workspace role for `projectRole`. Criteria
-and changed files are grouped by project through `plan.tasks[].projectId`, `plan.tasks[].acceptance`
-and `job.payload.projectId`/`taskId`; criteria no plan task names fall under "Без проекта". The Now
-card derives "what is happening" from status, the active job, the active task and the workflow rail.
+fallback, and an intent without an anchor falls back to the workspace role for `projectRole`.
+Criteria and DoD rows carry the API `projectIds`/`projectKeys` derived from
+`plan.tasks[].projectId` and `plan.tasks[].acceptance`; a criterion shared by tasks in several
+projects lists every one of them. The panels use those fields first and fall back to the plan-task
+mapping when a row has none; criteria no plan task names fall under "Без проекта". Changed files
+group by `job.payload.projectId`/`taskId`. The Now card derives "what is happening" from status,
+the active job, the active task and the workflow rail.
 The reply banner uses the warning `Banner`, an icon and plural keys for the question count.
 
 The batch wire is recorded in
@@ -149,12 +152,17 @@ pipelines behind the rail, the task steps and the start and drop actions are rec
 
 ## Shortcuts
 
-- `Requirement` and the DoD rows have no `projectId`; criteria grouping in the spec and acceptance
-  panels is derived from `plan.tasks[].acceptance` and `plan.tasks[].projectId`. Upgrade: a typed
-  project field on requirements and DoD rows.
-- Gates are grouped from `job.result.report.gates` (or `job.result.gates`) and mapped through the
-  job payload's `projectId` or `taskId`; gates from jobs without that mapping and evidence-level
-  gates fall under "Общие проверки". Upgrade: a direct `projectId` on a gate read model.
+- `Requirement` and DoD rows carry `projectIds`/`projectKeys`, which the API computes from
+  `plan.tasks[].acceptance` and `plan.tasks[].projectId`; there is no stored project column on
+  `requirements` or `dod_rows`. A shared criterion lists every project that names it. Upgrade:
+  persist the mapping if the plan stops being the source of truth.
+- `GateStatus` carries optional `projectId`/`projectKey`, filled by the evidence read model from
+  the job payload's `projectId`/`taskId` and the plan's task project with the anchor fallback.
+  Runner reports stay project-agnostic and send no project field. Gates from jobs without that
+  mapping and evidence-level gates fall under "Общие проверки". Upgrade: a runner-level project
+  when a verify job can span projects.
+- No database schema column was added for either mapping; both are read from the plan artifact and
+  the job payload.
 - `GET /api/intents/:id/messages` returns the newest page with a `nextCursor` and no total; the
   collapsed conversation counts the loaded messages and adds "+" when older pages exist. Upgrade: a
   total count in the message list read model.

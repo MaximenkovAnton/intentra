@@ -166,6 +166,7 @@ test("administrator creates, updates and deletes an agent through the catalogue"
   const sheet = page.getByRole("dialog", { name: "Новый агент" })
   await sheet.getByLabel("Slug").fill("ts-dev")
   await sheet.getByLabel("Название").fill("TS dev")
+  await sheet.getByLabel("Роль").fill("Implementer")
   await sheet.getByLabel("Описание").fill("TypeScript service developer")
   await sheet.getByLabel("Цель").fill("Write TypeScript services")
   await sheet.getByRole("checkbox", { name: "Сборка" }).check()
@@ -177,6 +178,7 @@ test("administrator creates, updates and deletes an agent through the catalogue"
   expect(calls.find((call) => call.method === "POST")?.body).toEqual({
     slug: "ts-dev",
     title: "TS dev",
+    role: "Implementer",
     description: "TypeScript service developer",
     goal: "Write TypeScript services",
     stages: ["build"],

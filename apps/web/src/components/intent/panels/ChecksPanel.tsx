@@ -117,7 +117,7 @@ export const ChecksPanel = ({ intentId, projects, anchorProjectId }: ChecksPanel
         <GateGroups
           groups={grouped.groups.map((group) => ({
             projectId: group.projectId,
-            label: projectLabel(group.projectId),
+            label: group.projectKey ?? projectLabel(group.projectId),
             gates: group.gates,
           }))}
           fallback={grouped.fallback}

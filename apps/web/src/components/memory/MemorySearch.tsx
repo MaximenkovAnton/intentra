@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useQueries } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import { api, unwrapResponse } from "../../api/client"
 import { queryKeys } from "../../api/queries"
@@ -11,21 +11,23 @@ const DEBOUNCE_MS = 250
 const KIND_FILTERS = [
   { value: "", labelKey: "memory.allKinds" },
   { value: "decision", labelKey: "memory.kinds.decision" },
-  { value: "claim", labelKey: "memory.kinds.claim" },
+  { value: "rule", labelKey: "memory.kinds.rule" },
+  { value: "fact", labelKey: "memory.kinds.fact" },
   { value: "episode", labelKey: "memory.kinds.episode" },
 ] as const
 
 export type MemorySearchProject = {
-  key: string
+  id: string
   name: string
 }
 
 export type MemorySearchProps = {
   projectKey?: string
+  workspaceKey?: string
   projects?: readonly MemorySearchProject[]
 }
 
-export const MemorySearch = ({ projectKey, projects }: MemorySearchProps) => {
+export const MemorySearch = ({ projectKey, workspaceKey, projects }: MemorySearchProps) => {
   const { t } = useTranslation()
   const [draft, setDraft] = useState("")
   const [kind, setKind] = useState("")
@@ -40,16 +42,24 @@ export const MemorySearch = ({ projectKey, projects }: MemorySearchProps) => {
     return () => window.clearTimeout(timer)
   }, [draft, kind])
 
-  const scopes =
+  const scope =
     projectKey !== undefined
-      ? [{ key: projectKey, name: undefined as string | undefined }]
-      : (projects ?? []).map((project) => ({ key: project.key, name: project.name }))
+      ? ({ kind: "project", key: projectKey } as const)
+      : workspaceKey !== undefined
+        ? ({ kind: "workspace", key: workspaceKey } as const)
+        : null
 
-  const results = useQueries({
-    queries: scopes.map((scope) => ({
-      queryKey: queryKeys.memorySearch(scope.key, query, debouncedKind),
-      queryFn: () =>
-        unwrapResponse(
+  const result = useQuery({
+    queryKey:
+      scope === null
+        ? (["memory", "search", "idle"] as const)
+        : scope.kind === "project"
+          ? queryKeys.memorySearch(scope.key, query, debouncedKind)
+          : queryKeys.workspaceMemorySearch(scope.key, query, debouncedKind),
+    queryFn: () => {
+      if (scope === null) return Promise.resolve({ items: [], degraded: false })
+      if (scope.kind === "project") {
+        return unwrapResponse(
           api.GET("/api/projects/{key}/memory/search", {
             params: {
               path: { key: scope.key },
@@ -59,28 +69,37 @@ export const MemorySearch = ({ projectKey, projects }: MemorySearchProps) => {
               },
             },
           }),
-        ),
-      enabled: query.length > 0,
-    })),
+        )
+      }
+      return unwrapResponse(
+        api.GET("/api/workspaces/{key}/memory/search", {
+          params: {
+            path: { key: scope.key },
+            query: {
+              q: query,
+              ...(debouncedKind === "" ? {} : { kind: debouncedKind as never }),
+            },
+          },
+        }),
+      )
+    },
+    enabled: query.length > 0 && scope !== null,
   })
 
   const searching = query.length > 0
-  const pending = searching && results.some((result) => result.isPending)
-  const error = searching && results.some((result) => result.isError)
-  const items = results
-    .flatMap((result, index) => {
-      const scope = scopes[index]
-      if (scope === undefined || result.data === undefined) return []
-      return result.data.items.map((hit) => ({
-        hit,
-        projectName: scope.name,
-      }))
-    })
+  const pending = searching && result.isPending
+  const error = searching && result.isError
+  const projectNames = new Map((projects ?? []).map((entry) => [entry.id, entry.name]))
+  const items = (result.data?.items ?? [])
+    .map((hit) => ({
+      hit,
+      projectName: hit.projectId === undefined ? undefined : projectNames.get(hit.projectId),
+    }))
     .sort((left, right) => right.hit.score - left.hit.score)
     .slice(0, 12)
 
   const refetch = () => {
-    for (const result of results) void result.refetch()
+    void result.refetch()
   }
 
   return (
@@ -135,7 +154,7 @@ export const MemorySearch = ({ projectKey, projects }: MemorySearchProps) => {
               <ul className="p-memory-results">
                 {items.map(({ hit, projectName }) => (
                   <MemoryResult
-                    key={`${projectName ?? ""}:${hit.kind}:${hit.id}`}
+                    key={`${hit.projectId ?? projectName ?? ""}:${hit.kind}:${hit.id}`}
                     hit={hit}
                     projectName={projectName}
                   />

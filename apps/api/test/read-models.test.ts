@@ -1142,9 +1142,13 @@ describe.skipIf(!hasDatabase)('read models', () => {
     const patch = (payload: Record<string, unknown>) =>
       harness.app.inject({ method: 'PATCH', url: '/api/auth/me', headers: memberHeaders, payload });
 
+    const initial = (await get(memberHeaders, '/api/auth/me')).json<Me>();
+    expect(initial.density).toBe('comfortable');
+
     const updated = await patch({
       locale: 'en',
       theme: 'system',
+      density: 'compact',
       timezone: 'Europe/Berlin',
       activeProject: 'beta',
     });
@@ -1152,14 +1156,18 @@ describe.skipIf(!hasDatabase)('read models', () => {
     const me = updated.json<Me>();
     expect(me.locale).toBe('en');
     expect(me.theme).toBe('system');
+    expect(me.density).toBe('compact');
     expect(me.timezone).toBe('Europe/Berlin');
     expect(me.activeProject).toBe('beta');
 
     const reloaded = (await get(memberHeaders, '/api/auth/me')).json<Me>();
     expect(reloaded.locale).toBe('en');
     expect(reloaded.theme).toBe('system');
+    expect(reloaded.density).toBe('compact');
     expect(reloaded.timezone).toBe('Europe/Berlin');
     expect(reloaded.activeProject).toBe('beta');
+    const context = (await get(memberHeaders, '/api/me/context')).json<MeContext>();
+    expect(context.user.density).toBe('compact');
 
     const audit = await harness.db
       .select()
@@ -1167,6 +1175,8 @@ describe.skipIf(!hasDatabase)('read models', () => {
       .where(eq(auditLog.action, 'user.profile.update'));
     expect(audit.length).toBeGreaterThan(0);
 
+    const invalidDensity = await patch({ density: 'wide' });
+    expect(invalidDensity.statusCode).toBe(400);
     const invalidTheme = await patch({ theme: 'neon' });
     expect(invalidTheme.statusCode).toBe(400);
     const invalidTimezone = await patch({ timezone: 'Mars/Phobos' });

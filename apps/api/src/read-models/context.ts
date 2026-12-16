@@ -4,6 +4,7 @@ import type { Database, QueryExecutor } from '../db/client.js';
 import type { AuthUser } from '../auth/session.js';
 import { projects, workspaceMembers, workspaces } from '../db/schema.js';
 import { INTENT_TRANSITIONS } from '../intents/state.js';
+import { projectHealthFromCounts, projectSummaryExpressions } from './projects.js';
 
 const OPEN_INTENT_STATUSES = (
   Object.keys(INTENT_TRANSITIONS) as (keyof typeof INTENT_TRANSITIONS)[]
@@ -19,6 +20,12 @@ type ProjectContextRow = {
   readonly members: number;
   readonly runners: number;
   readonly open_escalations: number;
+  readonly created_at: Date | string;
+  readonly last_activity_at: Date | string | null;
+  readonly total_runners: number;
+  readonly online_runners: number;
+  readonly active_jobs: number;
+  readonly failed_checks: number;
 };
 
 const roleOf = (value: unknown): ContextRole =>
@@ -68,12 +75,19 @@ export const effectiveWorkspace = (
   return stored ?? memberships.at(0) ?? null;
 };
 
-export async function meContext(db: Database, user: AuthUser): Promise<MeContext> {
+export async function meContext(db: Database, user: AuthUser, now: Date): Promise<MeContext> {
+  const expressions = projectSummaryExpressions(sql`p.id`, now);
   const result = await db.execute<ProjectContextRow>(sql`
     select
       p.id,
       p.key,
       p.name,
+      p.created_at,
+      ${expressions.lastActivityAt} as last_activity_at,
+      ${expressions.totalRunners} as total_runners,
+      ${expressions.onlineRunners} as online_runners,
+      ${expressions.activeJobs} as active_jobs,
+      ${expressions.failedChecks} as failed_checks,
       pm.role as role,
       (select count(*)::int from intents i where i.project_id = p.id) as intents,
       (select count(*)::int
@@ -94,19 +108,29 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
     where p.archived_at is null
     order by p.key asc
   `);
-  const projects: MeContextProject[] = result.rows.map((row) => ({
-    id: row.id,
-    key: row.key,
-    name: row.name,
-    role: roleOf(row.role),
-    counts: {
-      intents: Number(row.intents),
-      openIntents: Number(row.open_intents),
-      members: Number(row.members),
-      runners: Number(row.runners),
-      openEscalations: Number(row.open_escalations),
-    },
-  }));
+  const projects: MeContextProject[] = result.rows.map((row) => {
+    const lastActivityAt = row.last_activity_at ?? row.created_at;
+    return {
+      id: row.id,
+      key: row.key,
+      name: row.name,
+      role: roleOf(row.role),
+      counts: {
+        intents: Number(row.intents),
+        openIntents: Number(row.open_intents),
+        members: Number(row.members),
+        runners: Number(row.runners),
+        openEscalations: Number(row.open_escalations),
+      },
+      lastActivityAt: new Date(lastActivityAt).toISOString(),
+      health: projectHealthFromCounts({
+        totalRunners: Number(row.total_runners),
+        onlineRunners: Number(row.online_runners),
+        activeJobs: Number(row.active_jobs),
+        failedChecks: Number(row.failed_checks),
+      }),
+    };
+  });
   const memberships = await workspaceMemberships(db, user.id);
   const workspaceRefs: WorkspaceRef[] = memberships.map((membership) => ({
     key: membership.key,
@@ -139,6 +163,7 @@ export async function meContext(db: Database, user: AuthUser): Promise<MeContext
       locale: user.locale,
       isAdmin: user.isAdmin,
       theme: user.theme,
+      density: user.density,
       timezone: user.timezone,
       activeProject,
       activeWorkspace: user.activeWorkspace,
@@ -171,8 +196,8 @@ export async function allowedProjects(db: Database, user: AuthUser): Promise<rea
       p.id,
       p.key,
       p.name,
-      pm.role as role,
-      p.created_at
+      p.created_at,
+      pm.role as role
     from projects p
     join project_members pm on pm.project_id = p.id and pm.user_id = ${user.id}
     where p.archived_at is null

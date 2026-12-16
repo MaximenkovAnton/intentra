@@ -24,6 +24,7 @@ import { Sidebar } from "./Sidebar"
 import { TopBar } from "./TopBar"
 import { detailBackTarget, isDetailRoute } from "./navigation"
 import { useNavCounts } from "./useNavCounts"
+import { useDensityAccountSync } from "./useDensityAccount"
 
 type ShellPwaDeps = {
   revokePush: () => Promise<void>
@@ -61,6 +62,7 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const previousHrefRef = useRef<string | null>(null)
   const shortcutsOn = useShortcutsEnabled()
   const density = useDensity()
+  useDensityAccountSync(context.data?.user.density)
   const detail = isDetailRoute(location.pathname)
   const routeKey = location.pathname
   const navCounts = useNavCounts()

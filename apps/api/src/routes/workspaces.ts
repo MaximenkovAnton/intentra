@@ -43,9 +43,11 @@ import { workspaceQueue } from '../read-models/queue.js';
 import { recordAudit } from '../services/audit.js';
 import {
   changeWorkspaceMemberRole,
+  leaveWorkspace,
   removeWorkspaceMember,
   upsertWorkspaceMember,
 } from '../services/workspace-members.js';
+import { deleteWorkspace } from '../services/workspaces.js';
 import { acceptInvitation, createInvitation, invitationLink, revokeInvitation } from '../workspaces/invitations.js';
 
 const toWorkspaceDto = (workspace: WorkspaceRow): Workspace => ({
@@ -283,6 +285,53 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
         meta: { fields: Object.keys(body) },
       });
       return workspaceDetail(deps.db, updated, currentWorkspaceRole(request));
+    },
+  );
+
+  typed.post(
+    '/api/workspaces/:key/leave',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('viewer')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        response: {
+          204: z.void(),
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = currentUser(request);
+      const workspace = currentWorkspace(request);
+      await leaveWorkspace(deps.db, {
+        workspaceId: workspace.id,
+        userId: user.id,
+        workspaceKey: workspace.key,
+      });
+      return reply.status(204).send();
+    },
+  );
+
+  typed.delete(
+    '/api/workspaces/:key',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('owner')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        response: {
+          204: z.void(),
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = currentUser(request);
+      const workspace = currentWorkspace(request);
+      await deleteWorkspace(deps.db, { workspaceId: workspace.id, actorId: user.id });
+      return reply.status(204).send();
     },
   );
 

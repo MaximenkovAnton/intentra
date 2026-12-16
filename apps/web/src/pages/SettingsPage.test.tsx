@@ -133,9 +133,17 @@ describe("SettingsPage", () => {
     expect(window.localStorage.getItem("intentra.shortcuts")).toBe("on")
   })
 
-  it("persists and applies the density preference", async () => {
+  it("persists and applies the density preference through the account", async () => {
     await i18n.changeLanguage("ru")
-    installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
+    const bodies: unknown[] = []
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "PATCH /api/auth/me": async (request: Request) => {
+        const body = (await request.json()) as { density: string }
+        bodies.push(body)
+        return jsonResponse({ ...user, density: body.density })
+      },
+    })
     const events = userEvent.setup()
     renderSettings()
 
@@ -147,9 +155,34 @@ describe("SettingsPage", () => {
     await events.click(within(group).getByRole("button", { name: "Компактная" }))
     expect(window.localStorage.getItem("intentra.density")).toBe("compact")
     expect(document.documentElement.dataset.density).toBe("compact")
+    await waitFor(() => {
+      expect(bodies).toEqual([{ density: "compact" }])
+    })
     await events.click(within(group).getByRole("button", { name: "Комфортная" }))
     expect(window.localStorage.getItem("intentra.density")).toBe("comfortable")
     expect(document.documentElement.dataset.density).toBe("comfortable")
+    await waitFor(() => {
+      expect(bodies).toEqual([{ density: "compact" }, { density: "comfortable" }])
+    })
+  })
+
+  it("keeps the local density fallback when the account save fails", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      "GET /api/auth/me": () => jsonResponse(user),
+      "PATCH /api/auth/me": () => jsonResponse({ code: "INTERNAL", message: "boom" }, 500),
+    })
+    const events = userEvent.setup()
+    renderSettings()
+
+    const group = await screen.findByRole("group", { name: "Плотность" })
+    await events.click(within(group).getByRole("button", { name: "Компактная" }))
+    expect(window.localStorage.getItem("intentra.density")).toBe("compact")
+    expect(document.documentElement.dataset.density).toBe("compact")
+    expect(within(group).getByRole("button", { name: "Компактная" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    )
   })
 
   it("renders the time zone from the profile", async () => {

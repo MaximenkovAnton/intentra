@@ -11,6 +11,8 @@ export type AuditAction =
   | 'project.archive'
   | 'workspace.create'
   | 'workspace.update'
+  | 'workspace.leave'
+  | 'workspace.delete'
   | 'workspace.invite.create'
   | 'workspace.invite.accept'
   | 'workspace.invite.revoke'

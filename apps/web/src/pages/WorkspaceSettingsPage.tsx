@@ -1,8 +1,11 @@
-import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
+import { ApiRequestError } from "../api/errors"
 import {
+  useDeleteWorkspace,
+  useLeaveWorkspace,
   useProjects,
   useRemoveWorkspaceMember,
   useRevokeInvitation,
@@ -25,8 +28,10 @@ import {
   Card,
   ConfirmDialog,
   DataTable,
+  Dialog,
   EmptyState,
   InlineEdit,
+  Input,
   Segmented,
   Skeleton,
 } from "../ui/primitives"
@@ -59,6 +64,9 @@ export const WorkspaceSettingsPage = () => {
   const updateMember = useUpdateWorkspaceMember()
   const removeMember = useRemoveWorkspaceMember()
   const revokeInvitation = useRevokeInvitation()
+  const leaveWorkspace = useLeaveWorkspace()
+  const deleteWorkspace = useDeleteWorkspace()
+  const navigate = useNavigate()
   const apiErrorMessage = useApiErrorMessage()
   const [inviteOpen, setInviteOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | undefined>(undefined)
@@ -67,6 +75,10 @@ export const WorkspaceSettingsPage = () => {
     name: string
   } | null>(null)
   const [invitationToRevoke, setInvitationToRevoke] = useState<{ id: string } | null>(null)
+  const [leaveOpen, setLeaveOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteKey, setDeleteKey] = useState("")
+  const deleteCancelRef = useRef<HTMLButtonElement>(null)
 
   const role = workspace.data?.role ?? null
   const roleLabel = role === null ? t("common.notAvailable") : t(`workspace.switcher.roles.${role}`)
@@ -151,6 +163,54 @@ export const WorkspaceSettingsPage = () => {
       },
     )
   }
+
+  const closeLeave = () => {
+    setLeaveOpen(false)
+    leaveWorkspace.reset()
+  }
+
+  const confirmLeave = async () => {
+    try {
+      await leaveWorkspace.mutateAsync(workspaceKey)
+    } catch {
+      // The mutation error stays visible in the confirmation dialog.
+      return
+    }
+    setLeaveOpen(false)
+    await context.refetch().catch(() => undefined)
+    void navigate({ to: "/work" })
+  }
+
+  const closeDelete = () => {
+    setDeleteOpen(false)
+    setDeleteKey("")
+    deleteWorkspace.reset()
+  }
+
+  const confirmDelete = async () => {
+    if (workspace.data === undefined || deleteKey.trim() !== workspace.data.key) return
+    try {
+      await deleteWorkspace.mutateAsync(workspaceKey)
+    } catch {
+      // The mutation error stays visible in the confirmation dialog.
+      return
+    }
+    setDeleteOpen(false)
+    setDeleteKey("")
+    await context.refetch().catch(() => undefined)
+    void navigate({ to: "/work" })
+  }
+
+  const leaveError =
+    leaveWorkspace.isError
+      ? leaveWorkspace.error instanceof ApiRequestError &&
+        leaveWorkspace.error.code === "CONFLICT"
+        ? t("workspace.settings.danger.leaveConfirm.lastOwner")
+        : apiErrorMessage(leaveWorkspace.error)
+      : undefined
+  const deleteError = deleteWorkspace.isError
+    ? apiErrorMessage(deleteWorkspace.error)
+    : undefined
 
   return (
     <section className="p-screen" aria-labelledby="workspace-title">
@@ -456,6 +516,123 @@ export const WorkspaceSettingsPage = () => {
               )
             ) : null}
           </Card>
+
+          <Card title={t("workspace.settings.danger.title")}>
+            <div className="p-screen__rows">
+              <div>
+                <p>{t("workspace.settings.danger.leaveHint")}</p>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    leaveWorkspace.reset()
+                    setLeaveOpen(true)
+                  }}
+                >
+                  {t("workspace.settings.danger.leave")}
+                </Button>
+              </div>
+              {owner ? (
+                <div>
+                  <p>{t("workspace.settings.danger.deleteHint")}</p>
+                  <Button
+                    variant="danger"
+                    onClick={() => {
+                      deleteWorkspace.reset()
+                      setDeleteKey("")
+                      setDeleteOpen(true)
+                    }}
+                  >
+                    {t("workspace.settings.danger.delete")}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </Card>
+
+          {leaveOpen ? (
+            <ConfirmDialog
+              open
+              onOpenChange={(next) => {
+                if (!next) closeLeave()
+              }}
+              title={t("workspace.settings.danger.leaveConfirm.title", {
+                name: workspace.data.name,
+              })}
+              closeLabel={t("common.close")}
+              confirmLabel={t("workspace.settings.danger.leaveConfirm.confirm")}
+              cancelLabel={t("workspace.settings.danger.leaveConfirm.cancel")}
+              onConfirm={() => {
+                void confirmLeave()
+              }}
+              confirmVariant="danger"
+              pending={leaveWorkspace.isPending}
+              error={leaveError}
+            >
+              <p>{t("workspace.settings.danger.leaveConfirm.consequence")}</p>
+            </ConfirmDialog>
+          ) : null}
+
+          {deleteOpen ? (
+            <Dialog
+              open
+              onOpenChange={(next) => {
+                if (!next) closeDelete()
+              }}
+              title={t("workspace.settings.danger.deleteConfirm.title", {
+                name: workspace.data.name,
+              })}
+              closeLabel={t("common.close")}
+              size="md"
+              initialFocusRef={deleteCancelRef}
+              footer={
+                <>
+                  <Button
+                    ref={deleteCancelRef}
+                    variant="secondary"
+                    disabled={deleteWorkspace.isPending}
+                    onClick={closeDelete}
+                  >
+                    {t("workspace.settings.danger.deleteConfirm.cancel")}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    loading={deleteWorkspace.isPending}
+                    disabled={
+                      deleteKey.trim() !== workspace.data.key || deleteWorkspace.isPending
+                    }
+                    onClick={() => {
+                      void confirmDelete()
+                    }}
+                  >
+                    {t("workspace.settings.danger.deleteConfirm.confirm")}
+                  </Button>
+                </>
+              }
+            >
+              <p>
+                {t("workspace.settings.danger.deleteConfirm.consequence", {
+                  name: workspace.data.name,
+                  projects: workspace.data.counts.projects,
+                })}
+              </p>
+              <Input
+                label={t("workspace.settings.danger.deleteConfirm.inputLabel", {
+                  key: workspace.data.key,
+                })}
+                placeholder={t("workspace.settings.danger.deleteConfirm.inputPlaceholder", {
+                  key: workspace.data.key,
+                })}
+                value={deleteKey}
+                onChange={(event) => setDeleteKey(event.target.value)}
+                autoComplete="off"
+              />
+              {deleteError === undefined ? null : (
+                <p className="field__error" role="alert">
+                  {deleteError}
+                </p>
+              )}
+            </Dialog>
+          ) : null}
 
           {memberToRemove === null ? null : (
             <ConfirmDialog

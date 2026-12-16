@@ -10,13 +10,40 @@ const listeners = new Set<() => void>()
 export const isDensity = (value: unknown): value is Density =>
   value === "comfortable" || value === "compact"
 
-export const readStoredDensity = (): Density => {
+export const readLocalDensity = (): Density | null => {
   try {
     const stored = window.localStorage.getItem(DENSITY_STORAGE_KEY)
-    return isDensity(stored) ? stored : DEFAULT_DENSITY
+    return isDensity(stored) ? stored : null
   } catch {
-    return DEFAULT_DENSITY
+    return null
   }
+}
+
+export const readStoredDensity = (): Density => readLocalDensity() ?? DEFAULT_DENSITY
+
+export type DensityResolution = {
+  readonly density: Density
+  readonly migrate: boolean
+}
+
+/**
+ * The account is the source of truth once it carries a non-default density. A
+ * non-default local value migrates to the default account on the first load;
+ * an explicit account value wins over a stale local fallback.
+ */
+export const reconcileDensity = (
+  account: Density,
+  local: Density | null,
+): DensityResolution => {
+  if (
+    local !== null &&
+    local !== account &&
+    account === DEFAULT_DENSITY &&
+    local !== DEFAULT_DENSITY
+  ) {
+    return { density: local, migrate: true }
+  }
+  return { density: account, migrate: false }
 }
 
 export const applyDensity = (density: Density): void => {

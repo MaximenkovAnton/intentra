@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { formatDateTime } from "../i18n/format"
+import { pluralCategory } from "../i18n/plural"
 import { formatRelativeTime } from "../i18n/time"
 import {
   useAgents,
@@ -186,6 +187,7 @@ export const AgentsPage = () => {
             <span className="badge-row">
               {agent.fallback ? <Badge tone="warning">{t("agents.badge.fallback")}</Badge> : null}
               {agent.builtin ? <Badge tone="neutral">{t("agents.badge.builtin")}</Badge> : null}
+              <span>{agent.role === "" ? "—" : agent.role}</span>
               <span>{agent.description === "" ? "—" : agent.description}</span>
               <span>{stageLabels(agent)}</span>
               {agent.skillSlugs.map((slug) => (
@@ -193,6 +195,7 @@ export const AgentsPage = () => {
                   {skillTitles.get(slug) ?? slug}
                 </Badge>
               ))}
+              <span>{t(`agents.row.runs.${pluralCategory(agent.runs)}`, { count: agent.runs })}</span>
             </span>
           }
           actions={
@@ -223,6 +226,10 @@ export const AgentsPage = () => {
               <dl className="p-row-detail">
                 <dt>{t("agents.columns.slug")}</dt>
                 <dd>{agent.slug}</dd>
+                <dt>{t("agents.columns.role")}</dt>
+                <dd>{agent.role === "" ? "—" : agent.role}</dd>
+                <dt>{t("agents.columns.runs")}</dt>
+                <dd>{agent.runs}</dd>
                 <dt>{t("agents.columns.stages")}</dt>
                 <dd>{stageLabels(agent)}</dd>
                 <dt>{t("agents.columns.skills")}</dt>

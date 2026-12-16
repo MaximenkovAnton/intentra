@@ -55,6 +55,7 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
   let memberId: string;
   let memberCookie: { cookie: string; origin: string };
   let strangerCookie: { cookie: string; origin: string };
+  let alphaWorkspaceId: string;
   let projectId: string;
   let otherProjectId: string;
   let intentAId: string;
@@ -83,6 +84,7 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
     memberId = member.id;
     const alphaWorkspace = await seedWorkspace(harness.db, 'memory', 'Memory');
     const betaWorkspace = await seedWorkspace(harness.db, 'other', 'Other');
+    alphaWorkspaceId = alphaWorkspace.id;
     const [alpha] = await harness.db
       .insert(projects)
       .values({ key: 'memory', name: 'Memory', createdBy: member.id, workspaceId: alphaWorkspace.id })
@@ -126,6 +128,7 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
         statement: 'The cache returns a hit',
         status: 'fresh',
         updatedAt: '2026-11-26T10:00:00.000Z',
+        createdAt: '2026-11-26T09:50:00.000Z',
       }),
       claimRow({
         projectId,
@@ -173,6 +176,17 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
         authorId: member.id,
         createdAt: new Date('2026-11-26T09:30:00.000Z'),
       },
+      {
+        workspaceId: betaWorkspace.id,
+        projectId: otherProjectId,
+        intentId: otherIntentId,
+        question: 'Foreign choice',
+        answer: 'Other cache',
+        status: 'accepted',
+        authorKind: 'human',
+        authorId: member.id,
+        createdAt: new Date('2026-11-26T10:03:00.000Z'),
+      },
     ]);
   });
 
@@ -200,6 +214,46 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
     expect(all.claims.map((claim) => claim.key)).not.toContain('foreign-claim');
 
     expect((await get(undefined, `/api/projects/memory/memory/bundle`)).statusCode).toBe(401);
+  });
+
+  it('bundles claims and recent decisions for the workspace projects only', async () => {
+    const [second] = await harness.db
+      .insert(projects)
+      .values({ key: 'second', name: 'Second', createdBy: memberId, workspaceId: alphaWorkspaceId })
+      .returning();
+    if (!second) throw new Error('seed second project failed');
+    await harness.db.insert(memoryClaims).values(
+      claimRow({
+        projectId: second.id,
+        key: 'second-project-claim',
+        statement: 'The second project names bubblewrap',
+        status: 'fresh',
+        updatedAt: '2026-11-26T10:07:00.000Z',
+      }),
+    );
+
+    const response = await get(memberCookie, `/api/workspaces/memory/memory`);
+    expect(response.statusCode).toBe(200);
+    const bundle = response.json<MemoryBundle>();
+    expect(bundle.claims.map((claim) => claim.key)).toContain('second-project-claim');
+    expect(bundle.claims.map((claim) => claim.key)).toContain('bundle-newer');
+    expect(bundle.claims.map((claim) => claim.key)).not.toContain('foreign-claim');
+    expect(bundle.claims[0]?.key).toBe('second-project-claim');
+    expect(bundle.decisions).toHaveLength(2);
+    expect(bundle.decisions.map((decision) => decision.question)).not.toContain('Foreign choice');
+
+    const fresh = (
+      await get(memberCookie, `/api/workspaces/memory/memory?status=fresh`)
+    ).json<MemoryBundle>();
+    expect(fresh.claims.map((claim) => claim.key)).toEqual([
+      'second-project-claim',
+      'bundle-newer',
+      'bundle-older',
+    ]);
+    expect(fresh.claims.every((claim) => claim.status === 'fresh')).toBe(true);
+
+    expect((await get(strangerCookie, `/api/workspaces/memory/memory`)).statusCode).toBe(403);
+    expect((await get(undefined, `/api/workspaces/memory/memory`)).statusCode).toBe(401);
   });
 
   it('breaks claim order ties by id desc', async () => {
@@ -303,6 +357,37 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
     expect((await get(undefined, `/api/memory/health`)).statusCode).toBe(401);
   });
 
+  it('searches workspace claims as facts and labels their project', async () => {
+    const response = await get(
+      memberCookie,
+      `/api/workspaces/memory/memory/search?q=bubblewrap&kind=fact`,
+    );
+    expect(response.statusCode).toBe(200);
+    const result = response.json<MemorySearchResult>();
+    const fact = result.items.find((item) => item.text.includes('bubblewrap'));
+    expect(fact).toMatchObject({ kind: 'fact', projectId });
+    expect(fact?.meta?.source).toBe('trigram');
+
+    const rule = (
+      await get(memberCookie, `/api/workspaces/memory/memory/search?q=bubblewrap&kind=rule`)
+    ).json<MemorySearchResult>();
+    expect(rule.items).toHaveLength(0);
+
+    const foreign = (
+      await get(memberCookie, `/api/workspaces/memory/memory/search?q=foreign`)
+    ).json<MemorySearchResult>();
+    expect(foreign.items.some((item) => item.text.includes('Foreign project claim'))).toBe(false);
+
+    expect(
+      (
+        await get(
+          strangerCookie,
+          `/api/workspaces/memory/memory/search?q=bubblewrap`,
+        )
+      ).statusCode,
+    ).toBe(403);
+  });
+
   it('publishes memory.updated on claim create and validate', async () => {
     const events: { type: string; projectId: string | null; data?: Record<string, unknown> }[] = [];
     const unsubscribe = harness.events.subscribe((event) => {
@@ -352,7 +437,7 @@ describe.skipIf(!hasDatabase)('memory read API', () => {
     expect(response.statusCode).toBe(200);
     const hit = response
       .json<MemorySearchResult>()
-      .items.find((item) => item.kind === 'claim' && item.text.includes('bubblewrap'));
+      .items.find((item) => item.kind === 'fact' && item.text.includes('bubblewrap'));
     expect(hit).toBeDefined();
     expect(hit?.meta?.source).toBe('trigram');
     expect(hit?.meta?.createdAt).toBe('2026-11-26T10:00:00.000Z');

@@ -369,3 +369,10 @@
     grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
   }
 }
+
+@media (min-width: 768px) {
+  .p-memory-search__controls .p-segmented {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}

@@ -54,20 +54,20 @@ These are the routes registered in `src/router.tsx`:
 | `/today` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=` | — |
 | `/intents` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=`; the old `?q=`, `?status=`, `?stage=` and `?author=` are dropped | — |
 | `/intents/:id` (`?panel=`, `?task=`, `?q=`) | one intent screen: the header with the workspace breadcrumb, static scope text, the priority chip, compact participants and the lifecycle actions; the statement card carrying the statement, author and creation date; the warning reply banner with a plural count while questions are open; the timeline (the batch question card, the collapsible conversation, the plan summary grouped by project, the progress card, the checks summary, the acceptance summary with the changed files, and the composer last); the «Сейчас» aside with the stage (falling back to the workflow rail), the active project and task, what is happening, the next step, the time in state, the queue position and reason, the interactive-lane promise, the primary action and panel links; and the «Детали» sheet with the six panel links, the applicable lifecycle and cancel/drop actions, and the advanced runner groups. `?panel=` takes `spec`, `plan`, `execution`, `checks`, `files` or `acceptance`; `?task=<id>` renders one task inside the execution panel; `?q=<id>` scrolls to one question. Opening a panel from the screen pushes history, so Back closes it; the close button replaces the URL without `panel` and `task`; a viewer gets disabled question options, read-only runner groups and «Вы наблюдатель: можно смотреть, но не менять.» with no mutation | intent detail, `GET /api/intents/:id/overview`, `/messages`, `/spec`, `/findings`, `/plan`, `/evidence`, `/memory`, `/runner-groups`, `/me/context`, `GET /api/workflows`, `GET /api/workspaces/{key}/queue`; the answer, start, pause, resume, retry, accept, rework and drop mutations; `PUT /api/intents/:id/runner-groups` |
-| `/projects` | project list and creation from the shared context, with role and counts | `GET /api/me/context`, `POST /api/projects` |
-| `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
+| `/projects` | project list and creation from the shared context: role, counts, last activity and read-model health per project, with repository path and branch from the project list | `GET /api/me/context`, `GET /api/projects`, `POST /api/projects` |
+| `/projects/:key` | project shell with the last activity and read-model health in the header, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
 | `/projects/:key/settings` | project settings tab | `GET/PATCH /api/projects/:key` |
 | `/projects/:key/runners` | project runners tab grouped by owner with a collapsed «Отозванные» section | `GET /api/projects/:key/runners`, registration-token mutation |
 | `/projects/:key/intents` | redirects to `/work?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
-| `/workspace` | workspace settings: the header, three `InlineEdit` forms for the name, the key and `reservedInteractiveShare`, the member table with role change and removal under the last-owner guard, the invitation list with status, expiry and the owner's revoke action on pending rows, the project list from `GET /api/projects` filtered by `workspaceKey`, and the invite button that opens `InviteMemberSheet`; member reads, owner edits | `GET /api/workspaces/{key}`, `GET /api/workspaces/{key}/members`, `GET /api/workspaces/{key}/invitations`, `GET /api/projects`, `PATCH /api/workspaces/{key}`, `POST /api/workspaces/{key}/invitations`, `DELETE /api/workspaces/{key}/invitations/{id}`, `PATCH/DELETE /api/workspaces/{key}/members/{userId}` |
+| `/workspace` | workspace settings: the header, three `InlineEdit` forms for the name, the key and `reservedInteractiveShare`, the member table with role change and removal under the last-owner guard, the invitation list with status, expiry and the owner's revoke action on pending rows, the project list from `GET /api/projects` filtered by `workspaceKey`, the invite button that opens `InviteMemberSheet`, and the danger zone: any member can leave after naming the loss of access, an owner can delete after typing the workspace key and reading the full consequence; the last-owner leave answers `409` in the dialog and both actions return to `/work` | `GET /api/workspaces/{key}`, `GET /api/workspaces/{key}/members`, `GET /api/workspaces/{key}/invitations`, `GET /api/projects`, `PATCH /api/workspaces/{key}`, `POST /api/workspaces/{key}/invitations`, `DELETE /api/workspaces/{key}/invitations/{id}`, `PATCH/DELETE /api/workspaces/{key}/members/{userId}`, `POST /api/workspaces/{key}/leave`, `DELETE /api/workspaces/{key}` |
 | `/runners` (`?workspace=`, `?project=`, `?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; the capacity hero from `QueueView.totals`, one queue table section per project with position, reason, wait or unknown and lane, the active `projectKeys` and the `staleProjectKeys` with a stale mark on each runner row, and the owner-only batch pause with the legend «сборки на паузе · ответы идут»; detail loads on demand from the card's «Детали»; `?runner=<id>` scrolls that runner row into view and highlights it, and does not open the sheet | `GET /api/runners` (summary with `ownerName`, `projectKeys` and `staleProjectKeys`, and telemetry), `GET /api/runners/:id`, `GET /api/workspaces/{key}/queue`, `PUT /api/runners/:id/batch-pause`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | the Journal: only read or resolved rows, the filters «Все / Решённые / Прочитанные», date grouping, the final state on every row and the exact target, no action and no mark-read mutation; workspace from `?workspace=`; authenticated shell route, lazy chunk | `GET /api/notifications` with `status=history|resolved|read`, `workspace` and `limit=50`; the bell reads the grouped active route; user-scoped SSE |
-| `/memory` (`?workspace=`, `?project=`) | workspace memory by default: the workspace eyebrow, the project chip row with «Все» and each accessible project, workspace claims and decisions fanning out the project bundles, claim dates, freshness, conflict and source link, the freshness legend and a «Почему так» detail sheet; `?project=` shows the project view with the breadcrumb «Память › проект», the project claim list, search and the graph. Search fans out across the scoped projects and shows at most 12 hits with project labels; the search input carries `data-surface-search` | `GET /api/projects` filtered by `workspaceKey`, `GET /api/projects/:key/memory/bundle`, `GET /api/projects/:key/memory/search`, `GET /api/projects/:key/memory/graph` on the project view, `GET /api/memory/health` |
-| `/settings` | settings header with «Профиль из Pocket ID», the shared «Общие / Уведомления» navigation, profile, the IANA time zone, language, theme, the animation preference, the persisted density preference (`localStorage["intentra.density"]`, `data-density`), the «Клавиатура» card with the persisted «Сочетания клавиш» switch (`localStorage["intentra.shortcuts"]`; off disables `/` and `?`, `Cmd/Ctrl+K` stays) and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
+| `/memory` (`?workspace=`, `?project=`) | workspace memory by default: the workspace eyebrow, the project chip row with «Все» and each accessible project, workspace claims and decisions from the workspace reads, claim dates, freshness, conflict and source link, the freshness legend and a «Почему так» detail sheet; the type filter offers «Все типы / Решения / Правила / Факты / Эпизоды»; `?project=` shows the project view with the breadcrumb «Память › проект», the project claim list, search and the graph. Search shows at most 12 hits with project labels; the search input carries `data-surface-search` | `GET /api/projects` filtered by `workspaceKey`, `GET /api/workspaces/{key}/memory`, `GET /api/workspaces/{key}/memory/search`, `GET /api/projects/:key/memory/bundle`, `GET /api/projects/:key/memory/search`, `GET /api/projects/:key/memory/graph` on the project view, `GET /api/memory/health` |
+| `/settings` | settings header with «Профиль из Pocket ID», the shared «Общие / Уведомления» navigation, profile, the IANA time zone, language, theme, the animation preference, the account-backed density preference (`MeSchema.density`, cached in `localStorage["intentra.density"]`, `data-density`), the «Клавиатура» card with the persisted «Сочетания клавиш» switch (`localStorage["intentra.shortcuts"]`; off disables `/` and `?`, `Cmd/Ctrl+K` stays) and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 | `/settings/notifications` | notification settings in the same shared navigation with the context eyebrow «Настройки / уведомления»: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
-| `/agents` | instance-admin «Агенты» catalogue with the eyebrow «Каталог · только администраторы» and the purpose «Кто выполняет работу и какие навыки включены.»: Agents/Skills tabs of shared `IntentRow` rows showing name, description, stages, skill titles, the enabled switch, the updated time and the «Изменить» action, with an expandable detail (slug, stages, skills, goal or body), CRUD sheets and delete confirmation; the AgentSchema has no role or run-count field, so the row shows neither; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
+| `/agents` | instance-admin «Агенты» catalogue with the eyebrow «Каталог · только администраторы» and the purpose «Кто выполняет работу и какие навыки включены.»: Agents/Skills tabs of shared `IntentRow` rows showing name, role, description, stages, skill titles, run count, the enabled switch, the updated time and the «Изменить» action, with an expandable detail (slug, role, runs, stages, skills, goal or body), CRUD sheets and delete confirmation; the agent form requires a role, and `runs` comes from jobs whose payload records the agent slug; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
@@ -112,18 +112,19 @@ action. A panel never imports another panel, and the registry covers every `INTE
 | `spec` | the spec body with version and sha256, acceptance criteria grouped by project with counts, the «Что должно быть готово» block with test references and probes, findings and verdicts under `id="spec-check"`, decisions and versions | `useSpec`, `useSpecVersions`, `useFindings`, `useEvidence`, `usePlan` |
 | `plan` | tasks grouped by `projectId` with the anchor fallback, progress and check counts per group, dependencies, statuses and runner | `usePlan`, `useEvidence`, `useMeContext`, `useWorkflows` |
 | `execution` | tasks and jobs grouped by project with progress and check counts, live statuses, changed files and task links; `?task=` renders `TaskView` | `usePlan`, `useEvidence`, `useIntentOverview` |
-| `checks` | per-project checks and task verify states, gates grouped by project from job verify reports with a fallback, and jobs grouped by project with relative timestamps | `useEvidence`, `usePlan` |
+| `checks` | per-project checks and task verify states, gates grouped by the API `projectId`/`projectKey` with a fallback, and jobs grouped by project with relative timestamps | `useEvidence`, `usePlan` |
 | `files` | an alias for the execution panel at its changed-files block | `execution` |
-| `acceptance` | summary stats, per-project checks, criteria and changed files, gates grouped by project with a fallback, verdicts, the spec version, the privacy line, the single «Принять» action for a workspace owner, and rework | `useEvidence`, `useMeContext`, `usePlan` |
+| `acceptance` | summary stats, per-project checks, criteria and changed files, gates grouped by the API `projectId`/`projectKey` with a fallback, verdicts, the spec version, the privacy line, the single «Принять» action for a workspace owner, and rework | `useEvidence`, `useMeContext`, `usePlan` |
 
-Criteria and changed files are grouped by project through `plan.tasks[].acceptance`,
-`plan.tasks[].projectId` and `job.payload.projectId`/`taskId`; criteria no plan task names fall
-under «Без проекта». Gates are grouped by project from `job.result.report.gates` (or
-`job.result.gates`), mapped through the job payload's `projectId` or `taskId`; jobs without that
-mapping and evidence-level gates fall under «Общие проверки». The API does not yet return a
-`projectId` on `Requirement` or the DoD rows. `GET /api/intents/:id/messages` returns the newest
-page with a `nextCursor` and no total, so the collapsed conversation counts the loaded messages and
-adds «+» when older pages exist.
+Criteria and DoD rows receive `projectIds`/`projectKeys` from the API, computed from
+`plan.tasks[].acceptance` and `plan.tasks[].projectId`; a shared criterion lists every project
+that names it. The panels use those fields first and keep the plan-task mapping as the fallback
+for rows without them, so criteria no plan task names fall under «Без проекта». Changed files
+group through `job.payload.projectId`/`taskId`. Gates are grouped by the API `projectId`/`projectKey`
+on `GateStatus`, filled by the evidence read model from the job payload and the plan; gates
+without that mapping and evidence-level gates fall under «Общие проверки». Runner reports carry no
+project field. `GET /api/intents/:id/messages` returns the newest page with a `nextCursor` and no
+total, so the collapsed conversation counts the loaded messages and adds «+» when older pages exist.
 
 ### Conversation and questions
 
@@ -181,11 +182,13 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 
 | Endpoint | Returns / use |
 |---|---|
-| `GET /api/me/context` | the user, every accessible project with the caller's role and counts, and one resolved `activeProject` |
+| `GET /api/me/context` | the user, every accessible project with the caller's role, counts, `lastActivityAt` and read-model `health` (`state`, `onlineRunners`, `totalRunners`, `activeJobs`, `failedChecks`), and one resolved `activeProject` |
 | `GET /api/workflows` | the intent and task workflow catalog: each workflow's `id`, `title`, `scope` (`intent`/`task`) and ordered `stages` (`id`, `kind`, `title`, optional `maxRounds`); the web caches it under `["workflows"]` with `staleTime` 5 min and takes stage order and workflow titles from it |
 | `GET /api/workspaces/{key}/work` | the Work read model: `workspace`, `projects`, `attention[]`, the five `segments` counts, one `intents` page with `nextCursor`, `queue` and `health`; `?project=`, `?segment=`, `?cursor=` and `?limit=` narrow it, and the route requires `workspaceAccess('viewer')` |
 | `GET /api/today` | the CLI read model after this slice: the scoped project, `requiresYou`, `inMotion`, `runners` and a rolling 7-day accepted-intent week. The released `intentra` CLI reads it; the web no longer calls it |
 | `GET /api/intents` | intent summaries across all accessible projects; `?project=` and `?stage=` narrow, cursor paging. The Work list reads one page from the Work model and the intent workspace reads this endpoint |
+| `GET /api/projects` | accessible projects with `lastActivityAt` and read-model `health` (`state`, `onlineRunners`, `totalRunners`, `activeJobs`, `failedChecks`), ordered newest first with a cursor |
+| `GET /api/projects/:key` | one accessible project with the same `lastActivityAt` and `health` fields for the shell header |
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
@@ -195,6 +198,8 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200; `?workspace=<key>` narrows all four groups and answers `403` for a non-member |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
 | `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |
+| `POST /api/workspaces/{key}/leave` | removes the caller's membership, runner bindings in the workspace and active workspace/project references; any member may call it, and the last owner gets `409`; the action is audited |
+| `DELETE /api/workspaces/{key}` | owner-only transactional delete of the workspace and all owned rows; runners stay with their owners, affected active references are cleared, and the action is audited |
 | `GET /api/workspaces/{key}/notifications/active` | the `ActiveNotificationList` for the bell: one item per intent, runner or loose row, with `id` `intent:<id>`, `runner:<id>` or `notification:<id>`, the leading kind in the order escalation, acceptance, gate_failed, runner_offline, the sorted union of `projectKeys`, the oldest `createdAt` and its `ageMs`, the first `questionId` with its `questionCount`, the first `taskId`, the `runnerId` and the underlying `notificationIds`; `total` is `items.length` and `generatedAt` is the read time, so the count is unseen decisions and not unread rows; the route requires `workspaceAccess('viewer')` |
 | `GET /api/notifications` | the caller's inbox, newest-first pages of 50 (max) with `nextCursor` and `unreadCount`; `?unread=true` filters, `sort=unread_first` keeps the unread-first order, `?workspace=<key>` scopes the list and answers `403` for a non-member; the bell reads the active route instead |
 | `GET /api/notifications/unread-count` | the caller's unread count for the badge; `?workspace=<key>` scopes it |
@@ -254,10 +259,15 @@ icon and call an escalation «Вопрос». On the phone the
 the settings link, «Пространство», the admin entry, language and theme controls and sign-out; it
 does not carry a project switcher, because the project filter stays inside Work.
 
-Preferences are local: `localStorage["intentra.theme"]` (`light`, `dark`, `system`; dark default,
-written before paint), `localStorage["intentra.language"]` (`ru`, `en`) and
+Theme, language and animation are local: `localStorage["intentra.theme"]` (`light`, `dark`,
+`system`; dark default, written before paint), `localStorage["intentra.language"]` (`ru`, `en`) and
 `localStorage["intentra.motion"]` (`on`, `off`, default `on`, applied as `data-motion` on `<html>`).
-The OS `prefers-reduced-motion` rules take precedence over the preference.
+The OS `prefers-reduced-motion` rules take precedence over the animation preference. Density is
+account-backed: `MeSchema.density` is loaded into the existing density store from
+`GET /api/me/context` on context load, changes persist through `PATCH /api/auth/me` `{ density }`,
+and `localStorage["intentra.density"]` remains the cache and offline fallback. A valid non-default
+local value migrates to the default account once; an explicit account value wins over a stale local
+value. The default is `comfortable`.
 
 ## Memory
 
@@ -590,13 +600,14 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 
 The visual gate is separate from the dev-server suite. `apps/web/playwright.visual.config.ts`
 starts `vite preview` on the production build and runs `apps/web/e2e/visual/surfaces.visual.ts`
-with `installPulseApi`; the dev-server config ignores that directory. The 51 committed Linux
+with `installPulseApi`; the dev-server config ignores that directory. The 56 committed Linux
 baselines in `apps/web/e2e/visual/__screenshots__/linux/` cover Work, Intent, Runners, Workspace,
-Projects and Settings at 1440x1000, 1024x1000 and 390x844, both themes for the main surfaces, Work
-empty and error, Intent building and accepted, the spec, plan, execution, checks and acceptance
-panels, the accept dialog, priority menu and phone priority sheet, command palette at desktop and
-phone, connect-runner, runner detail, invite, project create and phone More sheets, landing, CLI,
-Agents admin and Memory in workspace scope. `pnpm -w e2e:visual` builds the contracts and web app,
+Projects, Project detail and Settings at 1440x1000, 1024x1000 and 390x844, both themes for the
+main surfaces, Work empty and error, Intent building and accepted, the spec, plan, execution,
+checks and acceptance panels, the accept dialog, priority menu and phone priority sheet, command
+palette at desktop and phone, workspace delete confirmation, connect-runner, runner detail,
+invite, project create and phone More sheets, landing, CLI, Agents admin and Memory in workspace
+scope. `pnpm -w e2e:visual` builds the contracts and web app,
 then runs the suite; `pnpm --filter @intentra/web visual:update` regenerates baselines after a
 build. The baselines represent the reviewed accepted state: the final mock is the visual target and
 differences follow the contract and the UX audit. A UI change without a reviewed baseline update

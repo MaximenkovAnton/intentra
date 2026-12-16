@@ -92,6 +92,24 @@ const installApi = async (page: Page): Promise<void> => {
   await page.route("**/api/projects/alpha/memory/bundle", (route) =>
     json(route, { claims: [claim], decisions: [] }),
   )
+  await page.route("**/api/workspaces/platform/memory", (route) =>
+    json(route, { claims: [claim], decisions: [] }),
+  )
+  await page.route("**/api/workspaces/platform/memory/search*", (route) =>
+    json(route, {
+      items: [
+        {
+          id: claim.id,
+          kind: "fact",
+          projectId: project.id,
+          text: claim.statement,
+          score: 0.9,
+          meta: { status: "fresh", createdAt: claim.createdAt },
+        },
+      ],
+      degraded: false,
+    }),
+  )
   await page.route("**/api/projects/alpha/memory/graph", (route) =>
     json(route, { nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
   )
@@ -170,6 +188,16 @@ const assertWorkspaceMemoryLayout = async (
   expect(overflow).toBeLessThanOrEqual(0)
   expect(overflow).toBe(0)
 }
+
+test("searches across the workspace through the workspace memory endpoint", async ({ page }) => {
+  await installApi(page)
+  await page.goto("/memory")
+  await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
+
+  await page.getByRole("textbox", { name: "Поиск по памяти" }).fill("embedding")
+  await expect(page.getByText("Найдено: 1")).toBeVisible()
+  await expect(page.getByText("The embedding cache returns a hit").first()).toBeVisible()
+})
 
 test("keeps the memory surface usable on a phone", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)

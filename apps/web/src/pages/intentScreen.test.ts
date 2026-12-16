@@ -86,6 +86,28 @@ describe("project helpers", () => {
     ])
   })
 
+  it("prefers API project fields and keeps a shared criterion in each listed project", () => {
+    const groups = criteriaGroups(
+      [
+        {
+          acId: "AC-1",
+          projectIds: ["p2", "p3"],
+          projectKeys: ["beta", "gamma"],
+        },
+        { acId: "AC-4" },
+      ],
+      tasks,
+      "anchor",
+    )
+    expect(
+      groups.map((group) => [group.projectId, group.projectKey, group.rows.map((row) => row.acId)]),
+    ).toEqual([
+      ["p2", "beta", ["AC-1"]],
+      ["p3", "gamma", ["AC-1"]],
+      [null, null, ["AC-4"]],
+    ])
+  })
+
   it("resolves a job project from the payload, the task or the anchor", () => {
     expect(jobProjectId(job({ projectId: "p2", taskId: "a" }), tasks, "anchor")).toBe("p2")
     expect(jobProjectId(job({ taskId: "a" }), tasks, "anchor")).toBe("p1")

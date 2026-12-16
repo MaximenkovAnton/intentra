@@ -10,9 +10,16 @@ import {
   type OutboxStore,
 } from '../src/memory/outbox.js';
 import { toMemoryGraphNode } from '../src/memory/graph.js';
-import { QdrantClient, sparseVector } from '../src/memory/qdrant.js';
+import { MemorySearch } from '../src/memory/search.js';
+import {
+  QdrantClient,
+  sparseVector,
+  type HybridSearchInput,
+  type VectorSearcher,
+} from '../src/memory/qdrant.js';
 import { byteLength, truncateBytes } from '../src/memory/text.js';
-import { MemoryUnavailableError } from '../src/memory/types.js';
+import { MemoryUnavailableError, type GraphWriter } from '../src/memory/types.js';
+import type { Database } from '../src/db/client.js';
 import { createLogger } from '../src/logger.js';
 
 const logger = createLogger('silent');
@@ -258,6 +265,48 @@ describe('outbox worker', () => {
   it('rejects an unknown payload type at the schema boundary', () => {
     expect(OutboxPayloadSchema.safeParse({ type: 'graph.node', node: { kind: 'other' } }).success).toBe(false);
     expect(OutboxPayloadSchema.safeParse(nodePayload).success).toBe(true);
+  });
+});
+
+describe('memory search classification', () => {
+  it('maps rule and fact to the stored trap and claim kinds and back', async () => {
+    const projectId = '6f9619ff-8b86-4111-b42d-00c04fc964ff';
+    const calls: HybridSearchInput[] = [];
+    const graph: GraphWriter = {
+      upsertNode: async () => undefined,
+      upsertEdge: async () => undefined,
+      readNode: async () => null,
+      listByKind: async () => [],
+      snapshot: async () => ({ nodes: [], edges: [] }),
+      textSearch: async () => [],
+    };
+    const qdrant: VectorSearcher = {
+      hybridSearch: async (input) => {
+        calls.push(input);
+        const kind = input.kind ?? 'claim';
+        return [{ id: `${kind}-1`, kind, text: 'stored hit', score: 0.9 }];
+      },
+    };
+    const search = new MemorySearch({
+      db: {} as Database,
+      graph,
+      embeddings: { embed: async () => [[0.1]] },
+      qdrant,
+      degraded: new DegradedRegistry(() => new Date(), logger),
+      logger,
+    });
+
+    const rule = await search.search({ projectId, q: 'rule', kind: 'rule', limit: 5 });
+    expect(calls[0]?.kind).toBe('trap');
+    expect(rule.items).toEqual([
+      expect.objectContaining({ id: 'trap-1', kind: 'rule', projectId }),
+    ]);
+
+    const fact = await search.search({ projectId, q: 'fact', kind: 'fact', limit: 5 });
+    expect(calls[1]?.kind).toBe('claim');
+    expect(fact.items).toEqual([
+      expect.objectContaining({ id: 'claim-1', kind: 'fact', projectId }),
+    ]);
   });
 });
 

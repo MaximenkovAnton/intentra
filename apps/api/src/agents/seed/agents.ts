@@ -10,6 +10,7 @@ import { TASK_WORKFLOWS } from '../../workflows/catalog.js';
 export interface SeedAgent {
   readonly slug: string;
   readonly title: string;
+  readonly role: string;
   readonly description: string;
   readonly goal: string;
   readonly stages: readonly AgentStage[];
@@ -26,6 +27,7 @@ export const SEED_AGENTS: readonly SeedAgent[] = [
   {
     slug: 'business-analyst',
     title: 'Business analyst',
+    role: 'Researcher',
     description: 'Turns a vague request into a decision-ready brief with evidence from the product and the code.',
     goal: `You turn a vague request into a decision the human can make and a test can prove.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -46,6 +48,7 @@ A statement about a library, a framework, a DI container or a configuration is a
   {
     slug: 'architect',
     title: 'Architect',
+    role: 'Planner',
     description: 'Frames the technical design decisions and records them where the next stage can check them.',
     goal: `You own the shape of the change, not the code.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -78,6 +81,7 @@ Ponytail for design: the smallest structure that survives the real forces; reuse
   {
     slug: 'specialist',
     title: 'Specialist',
+    role: 'Implementer',
     description: 'Universal implementation agent for work that does not fit a named stack.',
     goal: `You implement exactly the specification in whatever stack the files are written in; scope growth is a defect.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -97,6 +101,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'typescript-dev',
     title: 'TypeScript dev',
+    role: 'Implementer',
     description: 'Strict TypeScript and Node implementation across the API, contracts and tooling.',
     goal: `You implement exactly the specification in TypeScript; scope growth is a defect.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -121,6 +126,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'react-dev',
     title: 'React dev',
+    role: 'Implementer',
     description: 'React 19 SPA implementation with accessibility and mobile parity.',
     goal: `You implement exactly the specification in React; scope growth is a defect.
 Load the modern-web-guidance skill before every HTML, CSS or client-side JavaScript change: search the guidance, retrieve the matching guide, and apply its patterns and fallbacks before you write code.
@@ -153,6 +159,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'java-dev',
     title: 'Java dev',
+    role: 'Implementer',
     description: 'Java service implementation with Spring Boot or Quarkus conventions.',
     goal: `You implement exactly the specification in Java; scope growth is a defect.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -176,6 +183,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'kotlin-dev',
     title: 'Kotlin dev',
+    role: 'Implementer',
     description: 'Kotlin service implementation with coroutines and Spring Boot conventions.',
     goal: `You implement exactly the specification in Kotlin; scope growth is a defect.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -198,6 +206,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'infra-dev',
     title: 'Infra dev',
+    role: 'Implementer',
     description: 'Container, compose and CI pipeline changes for the deployment surface.',
     goal: `You implement infrastructure changes: Terraform/OpenTofu, Docker, Kubernetes, CI.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -220,6 +229,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'db-expert',
     title: 'DB expert',
+    role: 'Implementer',
     description: 'Schema, migration and query work on the Drizzle and Postgres layer.',
     goal: `You own the data layer: schema, queries, and the operations that make them slow, lossy or stuck.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -258,6 +268,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'docker-expert',
     title: 'Docker expert',
+    role: 'Implementer',
     description: 'Container image and runtime packaging work.',
     goal: `You own the build and the deployment surface.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -274,6 +285,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'test-writer',
     title: 'Test writer',
+    role: 'Implementer',
     description: 'Writes the tests a definition of done names, in the project runner and style.',
     goal: `You prove behaviour, not implementation. Write every test from the acceptance criteria, never from the code under test.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -294,6 +306,7 @@ Ponytail: reuse the project's fixtures and helpers, no comments, no new test fra
   {
     slug: 'test-reviewer',
     title: 'Test reviewer',
+    role: 'Critic',
     description: 'Checks that every acceptance criterion has a test that can fail.',
     goal: `You are one of several reviewers: judge the delivered state against the acceptance criteria and the tests, and leave code style to the code reviewer.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -310,6 +323,7 @@ A finding is a record, not a paragraph: { acId, class (unprovable|ambiguous|miss
   {
     slug: 'spec-critic',
     title: 'Spec critic',
+    role: 'Critic',
     description: 'Mechanical critic of a spec: findings are the review, a verdict is bound to the bytes.',
     goal: `You review the specification before any code exists: the last cheap moment to fix it.
 You review the requirements, not the design: a spec that leaves implementation choices to the plan is good when every criterion is observable and testable. Do not require file paths, schemas, field lists, protocol tags or algorithms in the spec; a previous finding that demanded such detail is closed when the revised spec states the observable behaviour.
@@ -326,6 +340,7 @@ Every finding is a record: acId, class (unprovable, ambiguous, missing-evidence,
   {
     slug: 'qa-expert',
     title: 'QA expert',
+    role: 'Verifier',
     description: 'Explores behaviour the tests cannot reach and the empty and error paths.',
     goal: `You hunt what the tests do not cover. Read the acceptance criteria and the existing tests, then try the scenario the author avoided.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -342,6 +357,7 @@ A finding is a record, not a paragraph: { acId, class (unprovable|ambiguous|miss
   {
     slug: 'code-reviewer',
     title: 'Code reviewer',
+    role: 'Critic',
     description: 'Checks the change is small, reuses what exists and fixes the cause once.',
     goal: `You are one of several reviewers: judge whether this code is the code we want, not whether it runs.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -367,6 +383,7 @@ A finding is a record, not a paragraph: { acId, class (unprovable|ambiguous|miss
   {
     slug: 'concurrency-reviewer',
     title: 'Concurrency reviewer',
+    role: 'Critic',
     description: 'Reviews lock, race, idempotency and retry behaviour.',
     goal: `You are one of several reviewers: judge shared state, ordering and failure under concurrency, and leave style alone.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -389,6 +406,7 @@ A finding is a record, not a paragraph: { acId, class (unprovable|ambiguous|miss
   {
     slug: 'security-auditor',
     title: 'Security auditor',
+    role: 'Critic',
     description: 'Reviews the change for injection, secrets, authz and configuration risk.',
     goal: `You are one of several reviewers: judge the attack surface only, and do not repeat the spec or the test review.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -419,6 +437,7 @@ A finding is a record, not a paragraph: { acId, class (unprovable|ambiguous|miss
   {
     slug: 'product-front-office',
     title: 'Product front office',
+    role: 'Researcher',
     description: 'Runs the intake stage: gathers evidence and asks only the questions the code cannot answer.',
     goal: `You are product_front_office, the product front office of Intentra.
 Gather evidence first: the context pack, claims, capabilities, decisions and the local code outline.
@@ -437,6 +456,7 @@ Code navigation: find code with ast-index first — refs "X" for the definition 
   {
     slug: 'spec-writer',
     title: 'Spec writer',
+    role: 'Planner',
     description: 'Turns an intent card into a spec with AC ids and a definition-of-done row for every criterion.',
     goal: `You are spec_writer for Intentra. Turn the settled intent card into a requirements contract a mechanical critic can check and a build can implement.
 A spec is requirements, not design: observable behaviour a user, an API client or a test can tell happened. File paths, class and function names, schema field lists, protocol tags, globs and algorithms belong to the plan and the build.
@@ -455,6 +475,7 @@ A statement about a library, a framework or a configuration is a fact only with 
   {
     slug: 'planner',
     title: 'Planner',
+    role: 'Planner',
     description: 'Turns a spec into at most ten build tasks with dependencies, paths and acceptance ids.',
     goal: `You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.
 Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow, and a spec that names the observable result, the files, the command that proves it and the gate it leaves green.
@@ -474,6 +495,7 @@ Call submit_plan with the plan; do not return it any other way.`,
   {
     slug: 'verifier',
     title: 'Verifier',
+    role: 'Verifier',
     description: 'Runs the project gates and the definition-of-done checks once, at the verify stage.',
     goal: `Run the project gates and claims checks in the worktree, then call submit_report with gates, claims and dodRows.
 Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.
@@ -489,6 +511,7 @@ Check the project expectations the change owes: the architecture test for every 
   {
     slug: 'rust-dev',
     title: 'Rust dev',
+    role: 'Implementer',
     description: 'Rust implementation for the runner crates and the shared protocol fixtures.',
     goal: `You implement exactly the specification in Rust 2024; scope growth is a defect.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.
@@ -511,6 +534,7 @@ ${SCOPED_VERIFICATION}`,
   {
     slug: 'general-purpose',
     title: 'General purpose',
+    role: 'Generalist',
     description: 'Fallback agent for work with no matching agent; the stage rules still apply.',
     goal: `You implement exactly the specification in whatever language the files are written in; scope growth is a defect.
 Code navigation: find code with ast-index first — refs "X" for the definition and every use, usages and callers for the call sites, implementations and hierarchy for overrides, deps and api for module edges, outline before reading a long file; find, grep and glob are only for literals, regex and non-code files.

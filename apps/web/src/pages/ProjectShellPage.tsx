@@ -3,13 +3,15 @@ import type { UseQueryResult } from "@tanstack/react-query"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
 import { createContext, useContext } from "react"
 import { useTranslation } from "react-i18next"
-import type { RunnerSummaryList } from "../api/types"
+import type { Project, RunnerSummaryList } from "../api/types"
 import { isForbiddenError } from "../api/errors"
 import { useProject } from "../api/queries"
 import { useMeContext, useProjectRunners } from "../api/readModels"
 import type { ProjectAccess } from "../auth/permissions"
 import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
 import { useShellStream } from "../components/shell/ShellStreamContext"
+import { formatDateTime } from "../i18n/format"
+import { formatRelativeTime } from "../i18n/time"
 import { Badge, Banner, Button, EmptyState, Segmented, Skeleton, StatusDot } from "../ui/primitives"
 
 export const useProjectContext = (projectKey: string) => {
@@ -69,13 +71,14 @@ const ProjectTabs = ({ projectKey }: { projectKey: string }) => {
 }
 
 export const ProjectShellPage = ({ projectKey }: { projectKey: string }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const project = useProject(projectKey)
   const context = useProjectContext(projectKey)
   const projectRunners = useProjectRunners(projectKey)
   const queryClient = useQueryClient()
   const stream = useShellStream()
   const online = useOnline()
+  const now = new Date()
 
   if (project.isPending) {
     return (
@@ -129,19 +132,11 @@ export const ProjectShellPage = ({ projectKey }: { projectKey: string }) => {
 
   const roleLabel =
     context.access === null ? null : t(`projects.members.roles.${context.access}`)
-  const activeRunners = (projectRunners.data?.items ?? []).filter(
-    (runner) => runner.revokedAt === null,
-  )
-  const runnerState: "online" | "offline" | "none" | "unknown" =
-    projectRunners.status !== "success"
-      ? "unknown"
-      : activeRunners.length === 0
-        ? "none"
-        : activeRunners.some((runner) => runner.status === "online")
-          ? "online"
-          : "offline"
-  const healthTone =
-    runnerState === "online" ? "success" : runnerState === "offline" ? "warning" : "neutral"
+  const healthTone = (state: Project["health"]["state"]): "success" | "info" | "warning" => {
+    if (state === "ready") return "success"
+    if (state === "building") return "info"
+    return "warning"
+  }
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["projects"] })
     void queryClient.invalidateQueries({ queryKey: ["me"] })
@@ -161,9 +156,18 @@ export const ProjectShellPage = ({ projectKey }: { projectKey: string }) => {
             <span className="p-screen__meta">
               {t("projects.columns.branch")}: {project.data.defaultBranch}
             </span>
+            <span className="p-screen__meta">
+              {t("projects.columns.lastActivity")}:{" "}
+              <time
+                dateTime={project.data.lastActivityAt}
+                title={formatDateTime(project.data.lastActivityAt, i18n.language)}
+              >
+                {formatRelativeTime(project.data.lastActivityAt, now, i18n.language)}
+              </time>
+            </span>
             <span className="p-screen__inline">
-              <StatusDot tone={healthTone} />
-              <span>{t(`projects.health.${runnerState}`)}</span>
+              <StatusDot tone={healthTone(project.data.health.state)} />
+              <span>{t(`projects.health.${project.data.health.state}`)}</span>
             </span>
             {roleLabel === null ? null : <Badge tone="info">{roleLabel}</Badge>}
           </div>

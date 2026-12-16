@@ -13,6 +13,7 @@ import {
   intentOverview,
   meContext,
   planWithTasks,
+  projectId,
   queueView,
   runnerGroupList,
   runnerList,
@@ -82,6 +83,28 @@ const projectGatesJob = (
 const projectGatesEvidence = {
   ...acceptanceEvidence,
   gates: [lintGate, testsGate],
+  jobs: [
+    projectGatesJob("00000000-0000-4000-8000-000000000061", "web-ui", lintGate),
+    projectGatesJob("00000000-0000-4000-8000-000000000062", "beta-task", testsGate),
+  ],
+}
+
+const betaProjectId = "00000000-0000-4000-8000-000000000012"
+
+const apiProjectGatesEvidence = {
+  ...acceptanceEvidence,
+  acceptance: {
+    ...acceptanceEvidence.acceptance,
+    requirements: acceptanceEvidence.acceptance.requirements.map((requirement) => ({
+      ...requirement,
+      projectIds: requirement.acId === "AC-1" ? [betaProjectId, projectId] : [projectId],
+      projectKeys: requirement.acId === "AC-1" ? ["beta", "alpha"] : ["alpha"],
+    })),
+  },
+  gates: [
+    { ...lintGate, projectId: betaProjectId, projectKey: "beta" },
+    { ...testsGate, projectId: betaProjectId, projectKey: "beta" },
+  ],
   jobs: [
     projectGatesJob("00000000-0000-4000-8000-000000000061", "web-ui", lintGate),
     projectGatesJob("00000000-0000-4000-8000-000000000062", "beta-task", testsGate),
@@ -708,6 +731,57 @@ describe("IntentShellPage", () => {
         level: 5,
       }),
     ).toBeInTheDocument()
+  })
+
+  it("uses the API project fields before the fallback grouping for criteria and gates", async () => {
+    installApiMock(
+      intentRoutes({
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(apiProjectGatesEvidence),
+      }),
+    )
+    const checksView = renderApp(`/intents/${intentId}?panel=checks`)
+    const checksPanel = await screen.findByRole("dialog", { name: "Проверки" })
+    const gatesHeading = await within(checksPanel).findByRole("heading", {
+      name: "Проверки",
+      level: 4,
+    })
+    const gatesSection = gatesHeading.closest("section")
+    if (gatesSection === null) throw new Error("the checks gates section is absent")
+    expect(
+      await within(gatesSection as HTMLElement).findByRole("heading", { name: "beta", level: 5 }),
+    ).toBeInTheDocument()
+    expect(
+      within(gatesSection as HTMLElement).queryByRole("heading", { name: "alpha", level: 5 }),
+    ).toBeNull()
+    expect(within(gatesSection as HTMLElement).getByText("lint")).toBeInTheDocument()
+    expect(within(gatesSection as HTMLElement).getByText("tests")).toBeInTheDocument()
+    checksView.unmount()
+
+    installApiMock(
+      intentRoutes({
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(apiProjectGatesEvidence),
+      }),
+    )
+    renderApp(`/intents/${intentId}?panel=acceptance`)
+    const acceptancePanel = await screen.findByRole("dialog", { name: "Приёмка" })
+    const criteriaHeading = await within(acceptancePanel).findByRole("heading", {
+      name: "Критерии приёмки",
+      level: 4,
+    })
+    const criteriaSection = criteriaHeading.closest("section")
+    if (criteriaSection === null) throw new Error("the acceptance criteria section is absent")
+    expect(
+      await within(criteriaSection as HTMLElement).findByRole("heading", {
+        name: "beta",
+        level: 5,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(criteriaSection as HTMLElement).getByRole("heading", { name: "alpha", level: 5 }),
+    ).toBeInTheDocument()
+    expect(
+      within(criteriaSection as HTMLElement).getAllByText("Интент создаётся и хранится."),
+    ).toHaveLength(2)
   })
 
   it("renders the viewer screen without mutation controls", async () => {

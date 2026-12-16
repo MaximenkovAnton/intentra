@@ -14,6 +14,7 @@ import {
 } from './auth.js';
 import {
   CreateProjectInputSchema,
+  ProjectHealthSchema,
   ProjectListSchema,
   ProjectSchema,
   UpdateProjectInputSchema,
@@ -227,6 +228,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   registry.register('DevicePollExpired', DevicePollExpiredSchema);
   registry.register('DevicePollResponse', DevicePollResponseSchema);
   registry.register('Project', ProjectSchema);
+  registry.register('ProjectHealth', ProjectHealthSchema);
   registry.register('ProjectList', ProjectListSchema);
   registry.register('CreateProjectInput', CreateProjectInputSchema);
   registry.register('UpdateProjectInput', UpdateProjectInputSchema);
@@ -582,6 +584,34 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       200: { description: 'Updated workspace summary', content: { 'application/json': { schema: WorkspaceDetailSchema } } },
       400: errorResponse('Validation failed'),
       403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/workspaces/{key}',
+    tags: ['workspaces'],
+    summary:
+      'Delete a workspace with its projects, intents, memory, notifications, invitations and memberships; the owner only',
+    security: sessionAuth,
+    request: { params: WorkspaceParams },
+    responses: {
+      204: { description: 'Workspace deleted; runners stay with their owners' },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/api/workspaces/{key}/leave',
+    tags: ['workspaces'],
+    summary: 'Leave a workspace; any member, but the last owner is refused',
+    security: sessionAuth,
+    request: { params: WorkspaceParams },
+    responses: {
+      204: { description: 'Membership removed' },
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('The last workspace owner cannot leave'),
     },
   });
   registry.registerPath({
@@ -1618,6 +1648,37 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       401: errorResponse('Authentication required'),
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/memory',
+    tags: ['memory'],
+    security: sessionAuth,
+    summary: 'Claims and decisions across the projects of one workspace',
+    request: { params: WorkspaceParams, query: MemoryBundleQuerySchema },
+    responses: {
+      200: { description: 'Workspace memory bundle', content: { 'application/json': { schema: MemoryBundleSchema } } },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/workspaces/{key}/memory/search',
+    tags: ['memory'],
+    security: sessionAuth,
+    summary: 'Hybrid memory search across the projects of one workspace',
+    request: { params: WorkspaceParams, query: MemorySearchQuerySchema },
+    responses: {
+      200: {
+        description: 'Ranked memory hits across the workspace',
+        content: { 'application/json': { schema: MemorySearchResultSchema } },
+      },
+      400: errorResponse('Validation failed'),
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
     },
   });
   registry.registerPath({

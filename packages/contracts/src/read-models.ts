@@ -10,7 +10,7 @@ import {
 } from './intent.js';
 import { JobStatusSchema, StageKindSchema, StageSchema, StageStatusSchema } from './job.js';
 import { ProjectRoleSchema } from './member.js';
-import { ProjectRefSchema } from './project.js';
+import { ProjectHealthSchema, ProjectRefSchema } from './project.js';
 import { RunnerSchema } from './runner.js';
 import { WorkspaceKeySchema, WorkspaceRefSchema } from './workspace.js';
 
@@ -35,6 +35,8 @@ export const MeContextProjectSchema = z.object({
     runners: z.number().int().min(0),
     openEscalations: z.number().int().min(0),
   }),
+  lastActivityAt: IsoDateSchema,
+  health: ProjectHealthSchema,
 });
 export type MeContextProject = z.infer<typeof MeContextProjectSchema>;
 

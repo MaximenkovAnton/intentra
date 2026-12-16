@@ -164,10 +164,17 @@ export const AcceptancePanel = ({
   const research = data.research
   const planTasks = plan.data?.tasks ?? []
   const grouped = groupedGates(data.gates, data.jobs, planTasks, anchorProjectId)
-  const projectLabel = (projectId: string | null): string => {
+  const projectLabel = (
+    projectId: string | null,
+    projectKey: string | null = null,
+  ): string => {
     if (projectId === null) return t("intentScreen.unassigned")
     const known = acceptance?.projects.find((project) => project.projectId === projectId)
-    return known?.projectKey ?? (projectKeyOf(projects, projectId) || t("intentScreen.unassigned"))
+    return (
+      projectKey ??
+      known?.projectKey ??
+      (projectKeyOf(projects, projectId) || t("intentScreen.unassigned"))
+    )
   }
   const criteria = criteriaGroups(view.rows, planTasks, anchorProjectId)
   const fileEntries = data.jobs.flatMap((job) => {
@@ -301,7 +308,7 @@ export const AcceptancePanel = ({
             const met = group.rows.filter(
               (row) => row.status === "passed" || row.status === "waived",
             ).length
-            const label = projectLabel(group.projectId)
+            const label = projectLabel(group.projectId, group.projectKey)
             return (
               <section
                 key={group.projectId ?? "unassigned"}
@@ -351,7 +358,7 @@ export const AcceptancePanel = ({
         <GateGroups
           groups={grouped.groups.map((group) => ({
             projectId: group.projectId,
-            label: projectLabel(group.projectId),
+            label: projectLabel(group.projectId, group.projectKey),
             gates: group.gates,
           }))}
           fallback={grouped.fallback}

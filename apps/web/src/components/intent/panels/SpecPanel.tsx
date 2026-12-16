@@ -63,9 +63,9 @@ export const SpecPanel = ({ intentId, projects, anchorProjectId }: SpecPanelProp
   const verdicts = evidence.data?.verdicts ?? []
   const decisions = evidence.data?.decisions ?? []
 
-  const projectLabel = (projectId: string | null): string => {
+  const projectLabel = (projectId: string | null, projectKey: string | null): string => {
     if (projectId === null) return t("intentScreen.unassigned")
-    return projectKeyOf(projects, projectId) || t("intentScreen.unassigned")
+    return projectKey ?? (projectKeyOf(projects, projectId) || t("intentScreen.unassigned"))
   }
 
   return (
@@ -117,7 +117,7 @@ export const SpecPanel = ({ intentId, projects, anchorProjectId }: SpecPanelProp
             const met = group.rows.filter(
               (row) => row.status === "passed" || row.status === "waived",
             ).length
-            const label = projectLabel(group.projectId)
+            const label = projectLabel(group.projectId, group.projectKey)
             return (
               <section
                 key={group.projectId ?? "unassigned"}

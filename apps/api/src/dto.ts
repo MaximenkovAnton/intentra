@@ -1,4 +1,5 @@
 import { IntentPrioritySchema } from '@intentra/contracts';
+import type { ProjectSummary } from './read-models/projects.js';
 import type {
   Decision,
   DodRow,
@@ -20,6 +21,7 @@ import type {
   Verdict,
 } from '@intentra/contracts';
 import { expiresAtFor } from './escalation/policy.js';
+import { EMPTY_PROJECT_FIELDS, type RequirementProjectFields } from './intents/project-fields.js';
 import type {
   DecisionRow,
   DodRowRow,
@@ -42,7 +44,11 @@ import type {
 const iso = (value: Date): string => value.toISOString();
 const isoOrNull = (value: Date | null): string | null => (value ? value.toISOString() : null);
 
-export function toProjectDto(project: ProjectRow, workspaceKey: string): Project {
+export function toProjectDto(
+  project: ProjectRow,
+  workspaceKey: string,
+  summary: ProjectSummary,
+): Project {
   return {
     id: project.id,
     key: project.key,
@@ -55,6 +61,8 @@ export function toProjectDto(project: ProjectRow, workspaceKey: string): Project
     archivedAt: isoOrNull(project.archivedAt),
     workspaceId: project.workspaceId,
     workspaceKey,
+    lastActivityAt: iso(summary.lastActivityAt),
+    health: summary.health,
   };
 }
 
@@ -174,7 +182,10 @@ export function toSpecDto(spec: SpecRow): Spec {
   };
 }
 
-export function toRequirementDto(requirement: RequirementRow): Requirement {
+export function toRequirementDto(
+  requirement: RequirementRow,
+  projectFields: RequirementProjectFields = EMPTY_PROJECT_FIELDS,
+): Requirement {
   return {
     id: requirement.id,
     specId: requirement.specId,
@@ -182,16 +193,23 @@ export function toRequirementDto(requirement: RequirementRow): Requirement {
     text: requirement.text,
     kind: requirement.kind,
     status: requirement.status,
+    projectIds: [...projectFields.projectIds],
+    projectKeys: [...projectFields.projectKeys],
   };
 }
 
-export function toDodRowDto(row: DodRowRow): DodRow {
+export function toDodRowDto(
+  row: DodRowRow,
+  projectFields: RequirementProjectFields = EMPTY_PROJECT_FIELDS,
+): DodRow {
   return {
     id: row.id,
     requirementId: row.requirementId,
     testRef: row.testRef,
     probe: row.probe,
     status: row.status,
+    projectIds: [...projectFields.projectIds],
+    projectKeys: [...projectFields.projectKeys],
   };
 }
 

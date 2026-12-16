@@ -119,6 +119,13 @@
               "system"
             ]
           },
+          "density": {
+            "type": "string",
+            "enum": [
+              "comfortable",
+              "compact"
+            ]
+          },
           "timezone": {
             "type": [
               "string",
@@ -148,6 +155,7 @@
           "locale",
           "isAdmin",
           "theme",
+          "density",
           "timezone",
           "activeProject",
           "activeWorkspace"
@@ -357,6 +365,13 @@
                       "system"
                     ]
                   },
+                  "density": {
+                    "type": "string",
+                    "enum": [
+                      "comfortable",
+                      "compact"
+                    ]
+                  },
                   "timezone": {
                     "type": [
                       "string",
@@ -386,6 +401,7 @@
                   "locale",
                   "isAdmin",
                   "theme",
+                  "density",
                   "timezone",
                   "activeProject",
                   "activeWorkspace"
@@ -452,6 +468,48 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "lastActivityAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "health": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "missing_runner",
+                  "runner_offline",
+                  "building",
+                  "attention",
+                  "ready"
+                ]
+              },
+              "onlineRunners": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalRunners": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "activeJobs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failedChecks": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "state",
+              "onlineRunners",
+              "totalRunners",
+              "activeJobs",
+              "failedChecks"
+            ]
           }
         },
         "required": [
@@ -465,7 +523,47 @@
           "workspaceKey",
           "createdBy",
           "createdAt",
-          "archivedAt"
+          "archivedAt",
+          "lastActivityAt",
+          "health"
+        ]
+      },
+      "ProjectHealth": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "missing_runner",
+              "runner_offline",
+              "building",
+              "attention",
+              "ready"
+            ]
+          },
+          "onlineRunners": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalRunners": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "activeJobs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failedChecks": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "state",
+          "onlineRunners",
+          "totalRunners",
+          "activeJobs",
+          "failedChecks"
         ]
       },
       "ProjectList": {
@@ -524,6 +622,48 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "lastActivityAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "health": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "missing_runner",
+                        "runner_offline",
+                        "building",
+                        "attention",
+                        "ready"
+                      ]
+                    },
+                    "onlineRunners": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "totalRunners": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "activeJobs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "failedChecks": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "onlineRunners",
+                    "totalRunners",
+                    "activeJobs",
+                    "failedChecks"
+                  ]
                 }
               },
               "required": [
@@ -537,7 +677,9 @@
                 "workspaceKey",
                 "createdBy",
                 "createdAt",
-                "archivedAt"
+                "archivedAt",
+                "lastActivityAt",
+                "health"
               ]
             }
           },
@@ -2627,6 +2769,10 @@
                 },
                 "kind": {
                   "type": "string"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
                 },
                 "text": {
                   "type": "string"
@@ -5037,6 +5183,22 @@
                     "met",
                     "waived"
                   ]
+                },
+                "projectIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "default": []
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "default": []
                 }
               },
               "required": [
@@ -5081,6 +5243,22 @@
                     "pass",
                     "fail"
                   ]
+                },
+                "projectIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "default": []
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "default": []
                 }
               },
               "required": [
@@ -6418,6 +6596,14 @@
                 "outputSha256": {
                   "type": "string",
                   "pattern": "^[a-f0-9]{64}$"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "projectKey": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "required": [
@@ -6572,6 +6758,22 @@
                         "met",
                         "waived"
                       ]
+                    },
+                    "projectIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "default": []
+                    },
+                    "projectKeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "default": []
                     }
                   },
                   "required": [
@@ -6619,6 +6821,22 @@
                         "pass",
                         "fail"
                       ]
+                    },
+                    "projectIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "default": []
+                    },
+                    "projectKeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "default": []
                     }
                   },
                   "required": [
@@ -7049,6 +7267,14 @@
           "outputSha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectKey": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -7124,6 +7350,14 @@
                 "outputSha256": {
                   "type": "string",
                   "pattern": "^[a-f0-9]{64}$"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "projectKey": {
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "required": [
@@ -7235,6 +7469,13 @@
               "system"
             ]
           },
+          "density": {
+            "type": "string",
+            "enum": [
+              "comfortable",
+              "compact"
+            ]
+          },
           "timezone": {
             "type": [
               "string",
@@ -7310,6 +7551,22 @@
               "pass",
               "fail"
             ]
+          },
+          "projectIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "default": []
+          },
+          "projectKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "default": []
           }
         },
         "required": [
@@ -7375,6 +7632,22 @@
                     "met",
                     "waived"
                   ]
+                },
+                "projectIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "default": []
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "default": []
                 }
               },
               "required": [
@@ -7422,6 +7695,22 @@
                     "pass",
                     "fail"
                   ]
+                },
+                "projectIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "default": []
+                },
+                "projectKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "default": []
                 }
               },
               "required": [
@@ -7737,6 +8026,48 @@
               "runners",
               "openEscalations"
             ]
+          },
+          "lastActivityAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "health": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "missing_runner",
+                  "runner_offline",
+                  "building",
+                  "attention",
+                  "ready"
+                ]
+              },
+              "onlineRunners": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalRunners": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "activeJobs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failedChecks": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "state",
+              "onlineRunners",
+              "totalRunners",
+              "activeJobs",
+              "failedChecks"
+            ]
           }
         },
         "required": [
@@ -7744,7 +8075,9 @@
           "key",
           "name",
           "role",
-          "counts"
+          "counts",
+          "lastActivityAt",
+          "health"
         ]
       },
       "MeContext": {
@@ -7788,6 +8121,13 @@
                   "system"
                 ]
               },
+              "density": {
+                "type": "string",
+                "enum": [
+                  "comfortable",
+                  "compact"
+                ]
+              },
               "timezone": {
                 "type": [
                   "string",
@@ -7817,6 +8157,7 @@
               "locale",
               "isAdmin",
               "theme",
+              "density",
               "timezone",
               "activeProject",
               "activeWorkspace"
@@ -7976,6 +8317,48 @@
                     "runners",
                     "openEscalations"
                   ]
+                },
+                "lastActivityAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "health": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "missing_runner",
+                        "runner_offline",
+                        "building",
+                        "attention",
+                        "ready"
+                      ]
+                    },
+                    "onlineRunners": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "totalRunners": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "activeJobs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "failedChecks": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "onlineRunners",
+                    "totalRunners",
+                    "activeJobs",
+                    "failedChecks"
+                  ]
                 }
               },
               "required": [
@@ -7983,7 +8366,9 @@
                 "key",
                 "name",
                 "role",
-                "counts"
+                "counts",
+                "lastActivityAt",
+                "health"
               ]
             }
           }
@@ -14359,6 +14744,11 @@
             "minLength": 1,
             "maxLength": 120
           },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
           "description": {
             "type": "string",
             "maxLength": 500
@@ -14424,6 +14814,10 @@
           "fallback": {
             "type": "boolean"
           },
+          "runs": {
+            "type": "integer",
+            "minimum": 0
+          },
           "sortOrder": {
             "type": "integer"
           },
@@ -14440,6 +14834,7 @@
           "id",
           "slug",
           "title",
+          "role",
           "description",
           "goal",
           "stages",
@@ -14448,6 +14843,7 @@
           "enabled",
           "builtin",
           "fallback",
+          "runs",
           "sortOrder",
           "createdAt",
           "updatedAt"
@@ -14470,6 +14866,11 @@
                   "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                 },
                 "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "role": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 120
@@ -14539,6 +14940,10 @@
                 "fallback": {
                   "type": "boolean"
                 },
+                "runs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
                 "sortOrder": {
                   "type": "integer"
                 },
@@ -14555,6 +14960,7 @@
                 "id",
                 "slug",
                 "title",
+                "role",
                 "description",
                 "goal",
                 "stages",
@@ -14563,6 +14969,7 @@
                 "enabled",
                 "builtin",
                 "fallback",
+                "runs",
                 "sortOrder",
                 "createdAt",
                 "updatedAt"
@@ -14589,6 +14996,11 @@
             "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
           },
           "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "role": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120
@@ -14665,6 +15077,7 @@
         "required": [
           "slug",
           "title",
+          "role",
           "goal"
         ],
         "additionalProperties": false
@@ -14673,6 +15086,11 @@
         "type": "object",
         "properties": {
           "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "role": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120
@@ -15409,6 +15827,13 @@
                                 "system"
                               ]
                             },
+                            "density": {
+                              "type": "string",
+                              "enum": [
+                                "comfortable",
+                                "compact"
+                              ]
+                            },
                             "timezone": {
                               "type": [
                                 "string",
@@ -15438,6 +15863,7 @@
                             "locale",
                             "isAdmin",
                             "theme",
+                            "density",
                             "timezone",
                             "activeProject",
                             "activeWorkspace"
@@ -15756,6 +16182,13 @@
                         "system"
                       ]
                     },
+                    "density": {
+                      "type": "string",
+                      "enum": [
+                        "comfortable",
+                        "compact"
+                      ]
+                    },
                     "timezone": {
                       "type": [
                         "string",
@@ -15785,6 +16218,7 @@
                     "locale",
                     "isAdmin",
                     "theme",
+                    "density",
                     "timezone",
                     "activeProject",
                     "activeWorkspace"
@@ -15865,6 +16299,13 @@
                       "system"
                     ]
                   },
+                  "density": {
+                    "type": "string",
+                    "enum": [
+                      "comfortable",
+                      "compact"
+                    ]
+                  },
                   "timezone": {
                     "type": [
                       "string",
@@ -15928,6 +16369,13 @@
                         "system"
                       ]
                     },
+                    "density": {
+                      "type": "string",
+                      "enum": [
+                        "comfortable",
+                        "compact"
+                      ]
+                    },
                     "timezone": {
                       "type": [
                         "string",
@@ -15957,6 +16405,7 @@
                     "locale",
                     "isAdmin",
                     "theme",
+                    "density",
                     "timezone",
                     "activeProject",
                     "activeWorkspace"
@@ -16136,6 +16585,13 @@
                             "system"
                           ]
                         },
+                        "density": {
+                          "type": "string",
+                          "enum": [
+                            "comfortable",
+                            "compact"
+                          ]
+                        },
                         "timezone": {
                           "type": [
                             "string",
@@ -16165,6 +16621,7 @@
                         "locale",
                         "isAdmin",
                         "theme",
+                        "density",
                         "timezone",
                         "activeProject",
                         "activeWorkspace"
@@ -16324,6 +16781,48 @@
                               "runners",
                               "openEscalations"
                             ]
+                          },
+                          "lastActivityAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "health": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "missing_runner",
+                                  "runner_offline",
+                                  "building",
+                                  "attention",
+                                  "ready"
+                                ]
+                              },
+                              "onlineRunners": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "totalRunners": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "activeJobs": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "failedChecks": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "onlineRunners",
+                              "totalRunners",
+                              "activeJobs",
+                              "failedChecks"
+                            ]
                           }
                         },
                         "required": [
@@ -16331,7 +16830,9 @@
                           "key",
                           "name",
                           "role",
-                          "counts"
+                          "counts",
+                          "lastActivityAt",
+                          "health"
                         ]
                       }
                     }
@@ -16462,6 +16963,13 @@
                             "system"
                           ]
                         },
+                        "density": {
+                          "type": "string",
+                          "enum": [
+                            "comfortable",
+                            "compact"
+                          ]
+                        },
                         "timezone": {
                           "type": [
                             "string",
@@ -16491,6 +16999,7 @@
                         "locale",
                         "isAdmin",
                         "theme",
+                        "density",
                         "timezone",
                         "activeProject",
                         "activeWorkspace"
@@ -16650,6 +17159,48 @@
                               "runners",
                               "openEscalations"
                             ]
+                          },
+                          "lastActivityAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "health": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "missing_runner",
+                                  "runner_offline",
+                                  "building",
+                                  "attention",
+                                  "ready"
+                                ]
+                              },
+                              "onlineRunners": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "totalRunners": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "activeJobs": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "failedChecks": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "onlineRunners",
+                              "totalRunners",
+                              "activeJobs",
+                              "failedChecks"
+                            ]
                           }
                         },
                         "required": [
@@ -16657,7 +17208,9 @@
                           "key",
                           "name",
                           "role",
-                          "counts"
+                          "counts",
+                          "lastActivityAt",
+                          "health"
                         ]
                       }
                     }
@@ -17420,6 +17973,108 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Delete a workspace with its projects, intents, memory, notifications, invitations and memberships; the owner only",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Workspace deleted; runners stay with their owners"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -19140,6 +19795,146 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}/leave": {
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Leave a workspace; any member, but the last owner is refused",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Membership removed"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The last workspace owner cannot leave",
             "content": {
               "application/json": {
                 "schema": {
@@ -22442,6 +23237,48 @@
                               "null"
                             ],
                             "format": "date-time"
+                          },
+                          "lastActivityAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "health": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "missing_runner",
+                                  "runner_offline",
+                                  "building",
+                                  "attention",
+                                  "ready"
+                                ]
+                              },
+                              "onlineRunners": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "totalRunners": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "activeJobs": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "failedChecks": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "onlineRunners",
+                              "totalRunners",
+                              "activeJobs",
+                              "failedChecks"
+                            ]
                           }
                         },
                         "required": [
@@ -22455,7 +23292,9 @@
                           "workspaceKey",
                           "createdBy",
                           "createdAt",
-                          "archivedAt"
+                          "archivedAt",
+                          "lastActivityAt",
+                          "health"
                         ]
                       }
                     },
@@ -22628,6 +23467,48 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "lastActivityAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "health": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "missing_runner",
+                            "runner_offline",
+                            "building",
+                            "attention",
+                            "ready"
+                          ]
+                        },
+                        "onlineRunners": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "totalRunners": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "activeJobs": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "failedChecks": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "onlineRunners",
+                        "totalRunners",
+                        "activeJobs",
+                        "failedChecks"
+                      ]
                     }
                   },
                   "required": [
@@ -22641,7 +23522,9 @@
                     "workspaceKey",
                     "createdBy",
                     "createdAt",
-                    "archivedAt"
+                    "archivedAt",
+                    "lastActivityAt",
+                    "health"
                   ]
                 }
               }
@@ -22838,6 +23721,48 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "lastActivityAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "health": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "missing_runner",
+                            "runner_offline",
+                            "building",
+                            "attention",
+                            "ready"
+                          ]
+                        },
+                        "onlineRunners": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "totalRunners": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "activeJobs": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "failedChecks": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "onlineRunners",
+                        "totalRunners",
+                        "activeJobs",
+                        "failedChecks"
+                      ]
                     }
                   },
                   "required": [
@@ -22851,7 +23776,9 @@
                     "workspaceKey",
                     "createdBy",
                     "createdAt",
-                    "archivedAt"
+                    "archivedAt",
+                    "lastActivityAt",
+                    "health"
                   ]
                 }
               }
@@ -23045,6 +23972,48 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "lastActivityAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "health": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "missing_runner",
+                            "runner_offline",
+                            "building",
+                            "attention",
+                            "ready"
+                          ]
+                        },
+                        "onlineRunners": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "totalRunners": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "activeJobs": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "failedChecks": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "onlineRunners",
+                        "totalRunners",
+                        "activeJobs",
+                        "failedChecks"
+                      ]
                     }
                   },
                   "required": [
@@ -23058,7 +24027,9 @@
                     "workspaceKey",
                     "createdBy",
                     "createdAt",
-                    "archivedAt"
+                    "archivedAt",
+                    "lastActivityAt",
+                    "health"
                   ]
                 }
               }
@@ -34830,6 +35801,22 @@
                               "met",
                               "waived"
                             ]
+                          },
+                          "projectIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "default": []
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "default": []
                           }
                         },
                         "required": [
@@ -34874,6 +35861,22 @@
                               "pass",
                               "fail"
                             ]
+                          },
+                          "projectIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "default": []
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "default": []
                           }
                         },
                         "required": [
@@ -36295,6 +37298,14 @@
                           "outputSha256": {
                             "type": "string",
                             "pattern": "^[a-f0-9]{64}$"
+                          },
+                          "projectId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "projectKey": {
+                            "type": "string",
+                            "minLength": 1
                           }
                         },
                         "required": [
@@ -36449,6 +37460,22 @@
                                   "met",
                                   "waived"
                                 ]
+                              },
+                              "projectIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "default": []
+                              },
+                              "projectKeys": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "default": []
                               }
                             },
                             "required": [
@@ -36496,6 +37523,22 @@
                                   "pass",
                                   "fail"
                                 ]
+                              },
+                              "projectIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "default": []
+                              },
+                              "projectKeys": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "default": []
                               }
                             },
                             "required": [
@@ -37700,6 +38743,8 @@
                 "spec",
                 "ac",
                 "decision",
+                "rule",
+                "fact",
                 "escalation",
                 "episode",
                 "finding",
@@ -37742,6 +38787,10 @@
                           },
                           "kind": {
                             "type": "string"
+                          },
+                          "projectId": {
+                            "type": "string",
+                            "format": "uuid"
                           },
                           "text": {
                             "type": "string"
@@ -38503,6 +39552,674 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}/memory": {
+      "get": {
+        "tags": [
+          "memory"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Claims and decisions across the projects of one workspace",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unverified",
+                "fresh",
+                "stale",
+                "contradicted"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "intent",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace memory bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "claims": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "projectId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "intentId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "statement": {
+                            "type": "string"
+                          },
+                          "probe": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "test",
+                                  "command",
+                                  "grep",
+                                  "file-exists"
+                                ]
+                              },
+                              "spec": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "spec"
+                            ]
+                          },
+                          "expected": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "unverified",
+                              "fresh",
+                              "stale",
+                              "contradicted"
+                            ]
+                          },
+                          "codeRef": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              },
+                              "symbol": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              "blobSha": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "blobSha"
+                            ]
+                          },
+                          "verifiedBy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "verifiedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "commit": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "blobSha": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "projectId",
+                          "intentId",
+                          "key",
+                          "statement",
+                          "probe",
+                          "expected",
+                          "status",
+                          "codeRef",
+                          "verifiedBy",
+                          "verifiedAt",
+                          "commit",
+                          "blobSha",
+                          "createdAt",
+                          "updatedAt"
+                        ]
+                      },
+                      "maxItems": 50
+                    },
+                    "decisions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "workspaceId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "projectKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                            }
+                          },
+                          "intentId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "question": {
+                            "type": "string"
+                          },
+                          "answer": {
+                            "type": "string"
+                          },
+                          "rationale": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "alternatives": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "accepted",
+                              "provisional",
+                              "superseded"
+                            ]
+                          },
+                          "supersedesId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "authorKind": {
+                            "type": "string"
+                          },
+                          "authorId": {
+                            "type": "string"
+                          },
+                          "evidence": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "workspaceId",
+                          "projectId",
+                          "projectKeys",
+                          "intentId",
+                          "question",
+                          "answer",
+                          "rationale",
+                          "alternatives",
+                          "status",
+                          "supersedesId",
+                          "authorKind",
+                          "authorId",
+                          "evidence",
+                          "createdAt"
+                        ]
+                      },
+                      "maxItems": 20
+                    }
+                  },
+                  "required": [
+                    "claims",
+                    "decisions"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{key}/memory/search": {
+      "get": {
+        "tags": [
+          "memory"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearerSession": []
+          }
+        ],
+        "summary": "Hybrid memory search across the projects of one workspace",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}$"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "intent",
+                "spec",
+                "ac",
+                "decision",
+                "rule",
+                "fact",
+                "escalation",
+                "episode",
+                "finding",
+                "trap",
+                "capability",
+                "claim"
+              ]
+            },
+            "required": false,
+            "name": "kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 12
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked memory hits across the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "projectId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "score": {
+                            "type": "number"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "text",
+                          "score"
+                        ]
+                      }
+                    },
+                    "degraded": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AUTH_REQUIRED",
+                        "FORBIDDEN",
+                        "VALIDATION",
+                        "CONFLICT",
+                        "NOT_FOUND",
+                        "LIMIT",
+                        "RUNNER_OFFLINE",
+                        "ESCALATION_EXPIRED",
+                        "UPSTREAM_FAILED",
+                        "RELEASE_DISABLED",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {}
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -41037,6 +42754,11 @@
                             "minLength": 1,
                             "maxLength": 120
                           },
+                          "role": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
                           "description": {
                             "type": "string",
                             "maxLength": 500
@@ -41102,6 +42824,10 @@
                           "fallback": {
                             "type": "boolean"
                           },
+                          "runs": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
                           "sortOrder": {
                             "type": "integer"
                           },
@@ -41118,6 +42844,7 @@
                           "id",
                           "slug",
                           "title",
+                          "role",
                           "description",
                           "goal",
                           "stages",
@@ -41126,6 +42853,7 @@
                           "enabled",
                           "builtin",
                           "fallback",
+                          "runs",
                           "sortOrder",
                           "createdAt",
                           "updatedAt"
@@ -41285,6 +43013,11 @@
                     "minLength": 1,
                     "maxLength": 120
                   },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
                   "description": {
                     "type": "string",
                     "maxLength": 500,
@@ -41357,6 +43090,7 @@
                 "required": [
                   "slug",
                   "title",
+                  "role",
                   "goal"
                 ],
                 "additionalProperties": false
@@ -41381,6 +43115,11 @@
                       "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                     },
                     "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "role": {
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 120
@@ -41450,6 +43189,10 @@
                     "fallback": {
                       "type": "boolean"
                     },
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "sortOrder": {
                       "type": "integer"
                     },
@@ -41466,6 +43209,7 @@
                     "id",
                     "slug",
                     "title",
+                    "role",
                     "description",
                     "goal",
                     "stages",
@@ -41474,6 +43218,7 @@
                     "enabled",
                     "builtin",
                     "fallback",
+                    "runs",
                     "sortOrder",
                     "createdAt",
                     "updatedAt"
@@ -41665,6 +43410,11 @@
                     "minLength": 1,
                     "maxLength": 120
                   },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
                   "description": {
                     "type": "string",
                     "maxLength": 500
@@ -41754,6 +43504,11 @@
                       "minLength": 1,
                       "maxLength": 120
                     },
+                    "role": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
                     "description": {
                       "type": "string",
                       "maxLength": 500
@@ -41819,6 +43574,10 @@
                     "fallback": {
                       "type": "boolean"
                     },
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "sortOrder": {
                       "type": "integer"
                     },
@@ -41835,6 +43594,7 @@
                     "id",
                     "slug",
                     "title",
+                    "role",
                     "description",
                     "goal",
                     "stages",
@@ -41843,6 +43603,7 @@
                     "enabled",
                     "builtin",
                     "fallback",
+                    "runs",
                     "sortOrder",
                     "createdAt",
                     "updatedAt"

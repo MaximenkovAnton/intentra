@@ -20,6 +20,7 @@ const agent = {
   id: '00000000-0000-4000-8000-000000000001',
   slug: 'typescript-dev',
   title: 'TypeScript dev',
+  role: 'Implementer',
   description: 'TypeScript engineer',
   goal: 'Ship typed code',
   stages: ['build'],
@@ -28,6 +29,7 @@ const agent = {
   enabled: true,
   builtin: false,
   fallback: false,
+  runs: 4,
   sortOrder: 0,
   createdAt: '2026-11-29T10:00:00.000Z',
   updatedAt: '2026-11-29T10:00:00.000Z',
@@ -61,9 +63,11 @@ describe('agent catalogue contracts', () => {
     const createdAgent = CreateAgentInputSchema.parse({
       slug: 'typescript-dev',
       title: 'TypeScript dev',
+      role: 'Implementer',
       goal: 'Ship typed code',
     });
     expect(createdAgent).toMatchObject({
+      role: 'Implementer',
       description: '',
       stages: [],
       stacks: [],
@@ -110,7 +114,7 @@ describe('agent catalogue contracts', () => {
     for (const { slug, valid } of slugs) {
       expect(AgentSchema.safeParse({ ...agent, slug }).success).toBe(valid);
       expect(SkillSchema.safeParse({ ...skill, slug }).success).toBe(valid);
-      expect(CreateAgentInputSchema.safeParse({ slug, title: 'Title', goal: 'Goal' }).success).toBe(valid);
+      expect(CreateAgentInputSchema.safeParse({ slug, title: 'Title', role: 'Implementer', goal: 'Goal' }).success).toBe(valid);
     }
 
     expect(AgentStageSchema.options).toContain('accept');
@@ -135,10 +139,12 @@ describe('agent catalogue contracts', () => {
     ).toBe(true);
   });
 
-  it('rejects title, description, goal and body over their limits', () => {
+  it('rejects title, role, description, goal and body over their limits', () => {
     const agentLimits = [
       { field: 'title', length: 120, valid: true },
       { field: 'title', length: 121, valid: false },
+      { field: 'role', length: 120, valid: true },
+      { field: 'role', length: 121, valid: false },
       { field: 'description', length: 500, valid: true },
       { field: 'description', length: 501, valid: false },
       { field: 'goal', length: 8000, valid: true },
@@ -167,6 +173,7 @@ describe('agent catalogue contracts', () => {
       expect(UpdateAgentInputSchema.safeParse(input).success).toBe(false);
     }
     expect(UpdateAgentInputSchema.safeParse({ title: 'TypeScript dev' }).success).toBe(true);
+    expect(UpdateAgentInputSchema.safeParse({ role: 'Implementer' }).success).toBe(true);
 
     const invalidSkills = [{}, { slug: 'x' }, { builtin: true }];
     for (const input of invalidSkills) {

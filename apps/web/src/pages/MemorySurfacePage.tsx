@@ -151,10 +151,14 @@ export const MemorySurfacePage = () => {
           </Button>
         </div>
       ) : null}
-      {projectsQuery.data !== undefined ? (
+      {workspace === null && projectsQuery.data !== undefined ? (
+        <p role="status">{t("common.loading")}</p>
+      ) : null}
+      {workspace !== null && projectsQuery.data !== undefined ? (
         <WorkspaceMemory
+          workspaceKey={workspace.key}
           projects={scopedProjects}
-          readOnly={workspace?.role === "viewer"}
+          readOnly={workspace.role === "viewer"}
         />
       ) : null}
     </section>
