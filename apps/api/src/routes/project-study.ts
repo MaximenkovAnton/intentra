@@ -6,6 +6,7 @@ import {
   ApiErrorSchema,
   ProjectSourcesSchema,
   StudyOverviewSchema,
+  StudyRefreshResultSchema,
   UpdateProjectSourcesInputSchema,
   type ProjectSources,
 } from '@intentra/contracts';
@@ -16,7 +17,10 @@ import { currentProject, currentUser } from '../auth/rbac.js';
 import { HttpError } from '../errors.js';
 import { projects, type ProjectRow } from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
+import { toIntentDto } from '../dto.js';
+import { publishJob, publishStage } from '../orchestrator/jobs.js';
 import { buildStudyOverview } from '../study/read-model.js';
+import { refreshStudy } from '../study/refresh.js';
 import { normalizeSourcePaths, resolveProjectSources } from '../study/sources.js';
 
 export async function saveProjectSources(input: {
@@ -109,5 +113,41 @@ export function registerProjectStudyRoutes(
       },
     },
     async (request) => buildStudyOverview({ db: deps.db, project: currentProject(request) }),
+  );
+
+  typed.post(
+    '/api/projects/:key/study/refresh',
+    {
+      preHandler: [guards.requireUser, guards.projectAccess('editor')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        response: {
+          201: StudyRefreshResultSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const project = currentProject(request);
+      const { seed, overview } = await refreshStudy({
+        db: deps.db,
+        memory: deps.memory,
+        project,
+        actor: { kind: 'user', id: currentUser(request).id },
+        now: deps.now(),
+      });
+      deps.events.publish({
+        type: 'intent.updated',
+        projectId: project.id,
+        data: { id: seed.intent.id, status: seed.intent.status },
+      });
+      publishStage(deps, seed.intent, seed.stage);
+      if (seed.job !== null) publishJob(deps, seed.intent, seed.job);
+      reply.status(201);
+      return { intent: toIntentDto(seed.intent), overview };
+    },
   );
 }

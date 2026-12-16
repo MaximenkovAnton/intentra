@@ -19,12 +19,15 @@ const NO_REPOSITORY = 'the project has no repository';
 
 type StudyProject = Pick<ProjectRow, 'id' | 'key' | 'name' | 'repoUrl'>;
 
+export type StudyAuditAction = 'study.create' | 'study.refresh';
+
 export interface StudySeedOptions {
   readonly project: StudyProject;
   readonly actor: Actor;
   readonly sources: ProjectSources;
   readonly existingClaims: readonly StudyClaimRef[];
   readonly now: Date;
+  readonly auditAction?: StudyAuditAction;
 }
 
 export interface StudySeed {
@@ -70,6 +73,7 @@ export async function createStudyIntent(
   options: StudySeedOptions,
 ): Promise<StudySeed> {
   const { project, actor, sources, existingClaims, now } = options;
+  const auditAction = options.auditAction ?? 'study.create';
   const repository = project.repoUrl;
   const [intent] = await executor
     .insert(intents)
@@ -136,7 +140,7 @@ export async function createStudyIntent(
   await recordAudit(executor, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
-    action: 'study.create',
+    action: auditAction,
     target: project.key,
     meta: { intentId: intent.id },
   });

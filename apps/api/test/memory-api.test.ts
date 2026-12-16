@@ -612,7 +612,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
 
       const refreshed = await harness.app.inject({
         method: 'POST',
-        url: '/api/projects/study-repo/memory/study/refresh',
+        url: '/api/projects/study-repo/study/refresh',
         headers: studyCookie,
       });
       expect(refreshed.statusCode).toBe(201);
@@ -711,6 +711,90 @@ describe.skipIf(!hasDatabase)('memory API', () => {
         commit: null,
         branch: null,
       });
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('fails a refresh before writing any claim when a claim is outside the saved source set', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-outside-'));
+    try {
+      await mkdir(join(repo, 'docs'));
+      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
+      await mkdir(join(repo, 'src'));
+      await writeFile(join(repo, 'src', 'app.ts'), 'export const app = true;\n');
+      const user = await seedUser(harness.db, { name: 'Outside Owner' });
+      const [project] = await harness.db
+        .insert(projects)
+        .values({
+          key: 'outside-study',
+          name: 'Outside Study',
+          repoUrl: repo,
+          sourcePaths: ['docs'],
+          defaultBranch: 'main',
+          createdBy: user.id,
+        })
+        .returning();
+      if (project === undefined) throw new Error('project insert returned no row');
+      await harness.db
+        .insert(projectMembers)
+        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const ownerCookie = authCookie(await seedSession(harness.db, user.id));
+
+      const refreshed = await harness.app.inject({
+        method: 'POST',
+        url: '/api/projects/outside-study/study/refresh',
+        headers: ownerCookie,
+      });
+      expect(refreshed.statusCode).toBe(201);
+      const body = refreshed.json<{ intent: { id: string } }>();
+      const [researchJob] = await harness.db
+        .select()
+        .from(jobs)
+        .where(eq(jobs.intentId, body.intent.id));
+      if (researchJob === undefined) throw new Error('refresh study job missing');
+      await harness.db
+        .update(jobs)
+        .set({ status: 'running', attempt: 1, startedAt: harness.now() })
+        .where(eq(jobs.id, researchJob.id));
+      const [running] = await harness.db.select().from(jobs).where(eq(jobs.id, researchJob.id));
+      if (running === undefined) throw new Error('running study job missing');
+
+      await onJobResult(studyDeps(), running, 'succeeded', {
+        summary: 'Read a path outside the source set.',
+        study: {
+          summary: 'Read a path outside the source set.',
+          claims: [
+            {
+              key: 'inside-guide',
+              statement: 'The documentation has a guide.',
+              probe: { type: 'file-exists', spec: 'docs/guide.md' },
+              expected: 'docs/guide.md exists',
+              codeRef: { path: 'docs/guide.md', blobSha: 'sha-guide' },
+            },
+            {
+              key: 'outside-app',
+              statement: 'The application exists.',
+              probe: { type: 'file-exists', spec: 'src/app.ts' },
+              expected: 'src/app.ts exists',
+              codeRef: { path: 'src/app.ts', blobSha: 'sha-app' },
+            },
+          ],
+          missingPaths: [],
+        },
+      });
+
+      const [researchStage] = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, body.intent.id), eq(stages.kind, 'research')));
+      expect(researchStage).toMatchObject({ status: 'failed' });
+      expect(researchStage?.error).toContain('outside the source set');
+      const claims = await harness.db
+        .select()
+        .from(memoryClaims)
+        .where(eq(memoryClaims.projectId, project.id));
+      expect(claims).toEqual([]);
     } finally {
       await rm(repo, { recursive: true, force: true });
     }

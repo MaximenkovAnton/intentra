@@ -1240,6 +1240,24 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     },
   });
   registry.registerPath({
+    method: 'post',
+    path: '/api/projects/{key}/study/refresh',
+    tags: ['study'],
+    security: sessionAuth,
+    summary: 'Start a new study run over the saved source set',
+    request: { params: ProjectParams },
+    responses: {
+      201: {
+        description: 'New study intent and its run overview',
+        content: { 'application/json': { schema: StudyRefreshResultSchema } },
+      },
+      401: errorResponse('Authentication required'),
+      403: errorResponse('Forbidden'),
+      404: errorResponse('Not found'),
+      409: errorResponse('Source set is empty or a study run is active'),
+    },
+  });
+  registry.registerPath({
     method: 'get',
     path: '/api/projects/{key}/memory/search',
     tags: ['memory'],

@@ -160,6 +160,7 @@ describe('OpenAPI 3.1 document', () => {
       ['/api/projects/{key}/sources', 'get'],
       ['/api/projects/{key}/sources', 'put'],
       ['/api/projects/{key}/study', 'get'],
+      ['/api/projects/{key}/study/refresh', 'post'],
     ] as const) {
       const operation = document.paths?.[path]?.[method];
       expect(operation).toBeDefined();
@@ -184,6 +185,7 @@ describe('OpenAPI 3.1 document', () => {
     expect(Object.keys(committed.paths ?? {})).toEqual(expect.arrayContaining([
       '/api/projects/{key}/sources',
       '/api/projects/{key}/study',
+      '/api/projects/{key}/study/refresh',
     ]));
     expect(Object.keys(committed.components?.schemas ?? {})).toEqual(
       expect.arrayContaining(['StudyOverview', 'StudyRun', 'StudyRunStage']),
@@ -191,6 +193,7 @@ describe('OpenAPI 3.1 document', () => {
     const webTypes = read('apps/web/src/api/schema.d.ts');
     expect(webTypes).toContain('"/api/projects/{key}/sources"');
     expect(webTypes).toContain('"/api/projects/{key}/study"');
+    expect(webTypes).toContain('"/api/projects/{key}/study/refresh"');
     expect(webTypes).toContain('StudyOverview: {');
   });
 
@@ -463,7 +466,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(76);
+    expect(sessionOperations).toHaveLength(77);
     expect(document.paths?.['/api/intents/{id}']?.patch).toBeDefined();
     expect(document.components?.schemas?.IntentPriority).toBeDefined();
     expect(document.components?.schemas?.UpdateIntentInput).toBeDefined();
