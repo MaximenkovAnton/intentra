@@ -31,6 +31,8 @@ export type AcceptanceRow = {
   status: AcceptanceRowStatus
   testRef: string | null
   probe: string | null
+  projectIds: readonly string[]
+  projectKeys: readonly string[]
 }
 
 export type AcceptanceView = {
@@ -90,6 +92,8 @@ const verifiedRows = (acceptance: Acceptance): AcceptanceRow[] =>
       ),
       testRef: dod?.testRef ?? null,
       probe: dod?.probe ?? null,
+      projectIds: requirement.projectIds,
+      projectKeys: requirement.projectKeys,
     }
   })
 
@@ -101,6 +105,8 @@ const specRows = (bundle: SpecBundle): AcceptanceRow[] =>
     status: "not-verified",
     testRef: null,
     probe: null,
+    projectIds: requirement.projectIds,
+    projectKeys: requirement.projectKeys,
   }))
 
 export const acceptanceView = (
@@ -222,8 +228,7 @@ const VERIFY_REPORT_ARRAYS = ["gates", "claims", "dodRows"] as const
 
 const verifyReportOf = (result: Record<string, unknown> | null): Record<string, unknown> | null => {
   if (result === null) return null
-  const report = result.report
-  if (!isRecord(report)) return null
+  const report = isRecord(result.report) ? result.report : result
   return VERIFY_REPORT_ARRAYS.every((key) => Array.isArray(report[key])) ? report : null
 }
 
@@ -256,6 +261,133 @@ export const verifyFailureReasons = (
   if (verify === null || !failedJob(verify)) return []
   const report = verifyReportOf(verify.result)
   return report === null ? [] : verifyProblemsOf(report)
+}
+
+export const jobGates = (job: Job): readonly GateStatus[] => {
+  const report = verifyReportOf(job.result)
+  if (report === null) return []
+  return reportRecords(report, "gates").flatMap((raw): GateStatus[] => {
+    const criterion = readText(raw.criterion)
+    const status = raw.status
+    if (criterion === null) return []
+    if (status !== "pass" && status !== "fail" && status !== "skipped") return []
+    const durationMs = typeof raw.durationMs === "number" ? raw.durationMs : 0
+    return [
+      {
+        criterion,
+        status,
+        durationMs,
+        ...(typeof raw.exitCode === "number" ? { exitCode: raw.exitCode } : {}),
+        ...(typeof raw.outputSha256 === "string" ? { outputSha256: raw.outputSha256 } : {}),
+        ...(typeof raw.projectId === "string" && raw.projectId !== ""
+          ? { projectId: raw.projectId }
+          : {}),
+        ...(typeof raw.projectKey === "string" && raw.projectKey !== ""
+          ? { projectKey: raw.projectKey }
+          : {}),
+      },
+    ]
+  })
+}
+
+export type GateGroup = {
+  projectId: string
+  projectKey: string | null
+  gates: GateStatus[]
+}
+
+export type GroupedGates = {
+  groups: GateGroup[]
+  fallback: GateStatus[]
+}
+
+const gateSignature = (gate: GateStatus): string =>
+  [gate.criterion, gate.status, gate.durationMs, gate.exitCode ?? "", gate.outputSha256 ?? ""].join(
+    "|",
+  )
+
+export const groupedGates = (
+  evidenceGates: readonly GateStatus[],
+  jobs: readonly Job[],
+  tasks: readonly PlanTask[],
+  anchorProjectId: string | null,
+): GroupedGates => {
+  const groups = new Map<string, GateGroup>()
+  const fallback: GateStatus[] = []
+  const push = (gate: GateStatus, projectId: string | null, projectKey: string | null) => {
+    if (projectId === null) {
+      fallback.push(gate)
+      return
+    }
+    const bucket = groups.get(projectId)
+    if (bucket === undefined) {
+      groups.set(projectId, { projectId, projectKey, gates: [gate] })
+      return
+    }
+    bucket.gates.push(gate)
+    if (bucket.projectKey === null && projectKey !== null) bucket.projectKey = projectKey
+  }
+  const projectOfJob = (
+    job: Job,
+  ): { projectId: string; projectKey: string | null } | null => {
+    const payloadProjectId = job.payload.projectId
+    if (typeof payloadProjectId === "string" && payloadProjectId !== "") {
+      return { projectId: payloadProjectId, projectKey: null }
+    }
+    const taskId = readJobTaskId(job.payload)
+    if (taskId === null) return null
+    const task = tasks.find((entry) => entry.id === taskId)
+    if (task === undefined) return null
+    const projectId = task.projectId ?? anchorProjectId ?? null
+    return projectId === null ? null : { projectId, projectKey: null }
+  }
+  // The API puts projectId/projectKey on every gate it can attribute. The job-derived project is
+  // only a fallback for gates (or fixtures) without those fields.
+  const jobProjectBySignature = new Map<string, { projectId: string; projectKey: string | null }>()
+  const jobGatesWithProject: {
+    gate: GateStatus
+    projectId: string | null
+    projectKey: string | null
+  }[] = []
+  for (const job of jobs) {
+    const gates = jobGates(job)
+    if (gates.length === 0) continue
+    const project = projectOfJob(job)
+    for (const gate of gates) {
+      if (project !== null) jobProjectBySignature.set(gateSignature(gate), project)
+      jobGatesWithProject.push({
+        gate,
+        projectId: project?.projectId ?? null,
+        projectKey: project?.projectKey ?? null,
+      })
+    }
+  }
+  if (evidenceGates.length > 0) {
+    const remaining = new Map<string, number>()
+    for (const gate of evidenceGates) {
+      const signature = gateSignature(gate)
+      remaining.set(signature, (remaining.get(signature) ?? 0) + 1)
+      const fallbackProject =
+        gate.projectId === undefined ? jobProjectBySignature.get(signature) : undefined
+      const projectId = gate.projectId ?? fallbackProject?.projectId ?? null
+      const projectKey = gate.projectKey ?? fallbackProject?.projectKey ?? null
+      push(gate, projectId, projectKey)
+    }
+    for (const entry of jobGatesWithProject) {
+      const signature = gateSignature(entry.gate)
+      const count = remaining.get(signature) ?? 0
+      if (count > 0) {
+        remaining.set(signature, count - 1)
+        continue
+      }
+      push(entry.gate, entry.projectId, entry.projectKey)
+    }
+    return { groups: [...groups.values()], fallback }
+  }
+  for (const entry of jobGatesWithProject) {
+    push(entry.gate, entry.projectId, entry.projectKey)
+  }
+  return { groups: [...groups.values()], fallback }
 }
 
 export const taskState = (

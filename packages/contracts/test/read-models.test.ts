@@ -42,6 +42,7 @@ const me = {
   locale: 'en',
   isAdmin: false,
   theme: 'dark',
+  density: 'comfortable',
   timezone: 'Europe/Berlin',
   activeProject: 'alpha',
   activeWorkspace: 'default',
@@ -61,6 +62,14 @@ const meContext = {
       name: 'Alpha',
       role: 'owner',
       counts: { intents: 5, openIntents: 2, members: 2, runners: 3, openEscalations: 1 },
+      lastActivityAt: '2026-11-27T22:29:00.000Z',
+      health: {
+        state: 'building',
+        onlineRunners: 3,
+        totalRunners: 3,
+        activeJobs: 1,
+        failedChecks: 0,
+      },
     },
   ],
 };
@@ -313,7 +322,7 @@ describe('read-model contracts', () => {
       ['RunnerSummaryListSchema', RunnerSummaryListSchema, { items: [runnerSummary], nextCursor: null }],
       ['RunnerDetailSchema', RunnerDetailSchema, runnerDetail],
       ['RenameRunnerInputSchema', RenameRunnerInputSchema, { name: 'renamed-runner' }],
-      ['UpdateMeInputSchema', UpdateMeInputSchema, { theme: 'system' }],
+      ['UpdateMeInputSchema', UpdateMeInputSchema, { theme: 'system', density: 'compact' }],
       ['SpecVersionListSchema', SpecVersionListSchema, specVersions],
       ['SearchQuerySchema', SearchQuerySchema, { q: 'Alp' }],
       ['SearchResponseSchema', SearchResponseSchema, searchResponse],
@@ -336,6 +345,10 @@ describe('read-model contracts', () => {
     for (const [name, schema, fixture] of rejects) {
       expect(schema.safeParse(fixture).success, name).toBe(false);
     }
+
+    expect(MeSchema.safeParse({ ...me, density: 'wide' }).success).toBe(false);
+    expect(UpdateMeInputSchema.safeParse({ density: 'wide' }).success).toBe(false);
+    expect(UpdateMeInputSchema.parse({ density: 'compact' })).toEqual({ density: 'compact' });
 
     expect(SearchQuerySchema.parse({ q: '  Alp  ' })).toEqual({ q: 'Alp', limit: 50 });
     expect(IntentSummarySchema.parse(intentSummary).elapsedMs).toBe(120000);

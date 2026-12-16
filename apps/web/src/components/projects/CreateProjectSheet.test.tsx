@@ -19,8 +19,11 @@ describe("CreateProjectSheet", () => {
       },
     })
     const onClose = vi.fn()
+    const onCreated = vi.fn()
     const user = userEvent.setup()
-    renderWithProviders(<CreateProjectSheet open onClose={onClose} />)
+    renderWithProviders(
+      <CreateProjectSheet open onClose={onClose} onCreated={onCreated} />,
+    )
 
     const dialog = await screen.findByRole("dialog", { name: "Новый проект" })
     await user.type(within(dialog).getByLabelText("Название"), "Beta")
@@ -39,7 +42,35 @@ describe("CreateProjectSheet", () => {
     expect(fetchMock).toHaveBeenCalled()
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onCreated).toHaveBeenCalledWith(project)
     })
+  })
+
+  it("renders as a side sheet on desktop", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({})
+    const media = vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(min-width: 1200px)",
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    )
+    try {
+      renderWithProviders(<CreateProjectSheet open onClose={vi.fn()} />)
+      expect(await screen.findByRole("dialog", { name: "Новый проект" })).toBeInTheDocument()
+      await waitFor(() => {
+        expect(document.querySelector(".p-sheet--side")).not.toBeNull()
+      })
+    } finally {
+      media.mockRestore()
+    }
   })
 
   it("validates the required fields before sending", async () => {

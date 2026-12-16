@@ -300,7 +300,7 @@ describe("capability map", () => {
       expect(existsInRepo(path), `${path} must exist for web-design-system.md`).toBe(true)
     }
     expect(delivered).toContain("41-entry")
-    expect(delivered).toContain("43")
+    expect(delivered).toContain("44")
     expect(delivered).toContain("apps/web/src/ui/primitives/WorkspaceSwitcher.tsx")
     expect(delivered).toContain("apps/web/src/components/shell/WorkspaceSwitcherHost.tsx")
     expect(delivered).not.toContain("2026-12-10-design-foundation-and-shell.md")

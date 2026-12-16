@@ -2,7 +2,7 @@ import { useSearch } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useRevokeRunner, useRotateRunnerToken } from "../api/queries"
+import { useProjects, useRevokeRunner, useRotateRunnerToken } from "../api/queries"
 import {
   useBatchPause,
   useMeContext,
@@ -15,12 +15,13 @@ import { ConnectRunnerDialog } from "../components/ConnectRunnerDialog"
 import { LiveStatusBanner, useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
 import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
-import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
+import { RunnerProjectGroups } from "../components/RunnerOwnerGroups"
+import type { RunnerProjectGroup } from "../components/RunnerOwnerGroups"
 import { CapacityHero } from "../components/runners/CapacityHero"
 import { QueueTable } from "../components/runners/QueueTable"
 import { runnerSlotsOf } from "../components/runners/slots"
 import { useShellStream } from "../components/shell/ShellStreamContext"
-import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
+import { Banner, Button, ConfirmDialog, EmptyState, Skeleton } from "../ui/primitives"
 
 const SKELETON_CARDS = 3
 
@@ -34,6 +35,7 @@ export const RunnersPage = () => {
   }
   const runners = useRunnerList()
   const context = useMeContext()
+  const projectsQuery = useProjects()
   const workspaceKey = search.workspace ?? context.data?.activeWorkspace?.key ?? null
   const queue = useQueue(workspaceKey)
   const batchPause = useBatchPause()
@@ -45,6 +47,8 @@ export const RunnersPage = () => {
   const apiErrorMessage = useApiErrorMessage()
   const [detailId, setDetailId] = useState<string | null>(null)
   const [connectOpen, setConnectOpen] = useState(false)
+  const [connectProjectKey, setConnectProjectKey] = useState<string | undefined>(undefined)
+  const [runnerToRevoke, setRunnerToRevoke] = useState<{ id: string; name: string } | null>(null)
   const now = useHeartbeatClock(online)
 
   const user = context.data?.user
@@ -56,6 +60,27 @@ export const RunnersPage = () => {
     context.data?.activeWorkspace?.role
   const canConnect = workspaceRole === "owner"
   const items = runners.data?.items ?? []
+  const groupProjects = (() => {
+    const byKey = new Map<string, RunnerProjectGroup>()
+    const workspaceProjects = (projectsQuery.data?.items ?? []).filter(
+      (project) => workspaceKey === null || project.workspaceKey === workspaceKey,
+    )
+    for (const project of workspaceProjects) {
+      byKey.set(project.key, {
+        key: project.key,
+        name: project.name,
+        branch: project.defaultBranch,
+      })
+    }
+    for (const runner of items) {
+      for (const key of runner.projectKeys ?? []) {
+        if (!byKey.has(key)) {
+          byKey.set(key, { key, name: projectNames[key] ?? key })
+        }
+      }
+    }
+    return [...byKey.values()]
+  })()
   const queueRunners = new Map(
     (queue.data?.runners ?? []).map((queueRunner) => [queueRunner.runnerId, queueRunner]),
   )
@@ -77,6 +102,20 @@ export const RunnersPage = () => {
     setDetailId(null)
   }
 
+  const openConnect = (projectKey?: string) => {
+    setConnectProjectKey(projectKey)
+    setConnectOpen(true)
+  }
+
+  const confirmRevokeRunner = () => {
+    if (runnerToRevoke === null) return
+    revokeRunner.mutate(runnerToRevoke.id, {
+      onSuccess: () => {
+        setRunnerToRevoke(null)
+      },
+    })
+  }
+
   return (
     <section className="p-screen" aria-labelledby="runners-title">
       <header className="p-screen__header">
@@ -90,6 +129,8 @@ export const RunnersPage = () => {
             variant="secondary"
             onClick={() => {
               void runners.refetch()
+              void context.refetch()
+              void projectsQuery.refetch()
             }}
           >
             {t("runners.refresh")}
@@ -98,7 +139,7 @@ export const RunnersPage = () => {
             <Button
               size="sm"
               onClick={() => {
-                setConnectOpen(true)
+                openConnect()
               }}
             >
               {t("runners.connect")}
@@ -123,7 +164,7 @@ export const RunnersPage = () => {
       {renameRunner.isError ? (
         <Banner severity="actionError">{apiErrorMessage(renameRunner.error)}</Banner>
       ) : null}
-      {revokeRunner.isError ? (
+      {revokeRunner.isError && runnerToRevoke === null ? (
         <Banner severity="actionError">{apiErrorMessage(revokeRunner.error)}</Banner>
       ) : null}
       {batchPause.isError ? (
@@ -141,7 +182,7 @@ export const RunnersPage = () => {
             project={search.project}
             canConnect={canConnect}
             onConnectProject={() => {
-              setConnectOpen(true)
+              openConnect(search.project)
             }}
           />
         </>
@@ -182,7 +223,7 @@ export const RunnersPage = () => {
                 connectProjects.length === 0 ? undefined : (
                   <Button
                     onClick={() => {
-                      setConnectOpen(true)
+                      openConnect()
                     }}
                   >
                     {t("runners.connect")}
@@ -192,9 +233,17 @@ export const RunnersPage = () => {
             />
           ) : (
             <>
-              <RunnerOwnerGroups
+              <div className="p-screen__heading">
+                <h2 className="p-screen__section-title">{t("runners.byProject")}</h2>
+                <p className="p-screen__meta">{t("runners.byProjectHint")}</p>
+              </div>
+              <RunnerProjectGroups
+                projects={groupProjects}
                 items={items}
-                currentUserId={user?.id}
+                canConnectProject={(projectKey) =>
+                  connectProjects.some((project) => project.key === projectKey)
+                }
+                onConnectProject={openConnect}
                 renderRunner={(runner) => (
                   <div
                     id={`runner-${runner.id}`}
@@ -211,6 +260,7 @@ export const RunnersPage = () => {
                       projectKeys={runner.projectKeys}
                       staleProjectKeys={runner.staleProjectKeys}
                       projectNames={projectNames}
+                      ownerName={runner.ownerName}
                       now={now}
                       locale={locale}
                       canManage={
@@ -232,7 +282,8 @@ export const RunnersPage = () => {
                         rotateToken.mutate(runner.id)
                       }}
                       onRevoke={() => {
-                        revokeRunner.mutate(runner.id)
+                        revokeRunner.reset()
+                        setRunnerToRevoke({ id: runner.id, name: runner.name })
                       }}
                     />
                   </div>
@@ -253,11 +304,33 @@ export const RunnersPage = () => {
         <ConnectRunnerDialog
           open
           onOpenChange={(next) => {
-            if (!next) setConnectOpen(false)
+            if (!next) {
+              setConnectOpen(false)
+              setConnectProjectKey(undefined)
+            }
           }}
           projects={connectProjects}
+          initialProjectKey={connectProjectKey}
         />
       ) : null}
+      {runnerToRevoke === null ? null : (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setRunnerToRevoke(null)
+          }}
+          title={t("runners.revokeConfirm.title")}
+          closeLabel={t("common.close")}
+          confirmLabel={t("runners.revokeConfirm.confirm")}
+          cancelLabel={t("runners.revokeConfirm.cancel")}
+          onConfirm={confirmRevokeRunner}
+          confirmVariant="danger"
+          pending={revokeRunner.isPending}
+          error={revokeRunner.isError ? apiErrorMessage(revokeRunner.error) : undefined}
+        >
+          <p>{t("runners.revokeConfirm.consequence", { name: runnerToRevoke.name })}</p>
+        </ConfirmDialog>
+      )}
     </section>
   )
 }

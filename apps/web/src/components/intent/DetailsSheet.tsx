@@ -6,6 +6,14 @@ import { Button } from "../../ui/primitives/Button"
 import { RunnerGroupsBlock } from "./RunnerGroupsBlock"
 import { Sheet } from "../../ui/primitives/Sheet"
 
+export type DetailsAction = {
+  id: string
+  label: string
+  pending?: boolean
+  variant?: "secondary" | "ghost" | "danger"
+  onSelect: () => void
+}
+
 export type DetailsSheetProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -13,6 +21,7 @@ export type DetailsSheetProps = {
   canEdit: boolean
   projects: readonly ProjectRef[]
   onPanel: (panel: IntentPanel) => void
+  actions: readonly DetailsAction[]
 }
 
 export const DetailsSheet = ({
@@ -22,6 +31,7 @@ export const DetailsSheet = ({
   canEdit,
   projects,
   onPanel,
+  actions,
 }: DetailsSheetProps) => {
   const { t } = useTranslation()
 
@@ -48,6 +58,28 @@ export const DetailsSheet = ({
             </Button>
           ))}
         </nav>
+        {actions.length === 0 ? null : (
+          <section
+            className="p-intent-details__actions"
+            aria-labelledby="intent-details-actions-title"
+          >
+            <h3 id="intent-details-actions-title" className="p-intent-block__subtitle">
+              {t("intentScreen.details.actions")}
+            </h3>
+            <div className="p-screen__actions">
+              {actions.map((action) => (
+                <Button
+                  key={action.id}
+                  variant={action.variant ?? "secondary"}
+                  loading={action.pending}
+                  onClick={action.onSelect}
+                >
+                  {action.label}
+                </Button>
+              ))}
+            </div>
+          </section>
+        )}
         <RunnerGroupsBlock
           intentId={intentId}
           canEdit={canEdit}

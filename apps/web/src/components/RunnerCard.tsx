@@ -55,6 +55,7 @@ export type RunnerCardProps = {
   projectKeys?: readonly string[]
   staleProjectKeys?: readonly string[]
   projectNames?: Readonly<Record<string, string>>
+  ownerName?: string
   canManage: boolean
   now: number
   locale: string
@@ -71,6 +72,7 @@ export const RunnerCard = ({
   projectKeys = [],
   staleProjectKeys = [],
   projectNames,
+  ownerName,
   canManage,
   now,
   locale,
@@ -149,6 +151,12 @@ export const RunnerCard = ({
           </Badge>
           <span className="p-screen__meta">{activity}</span>
         </p>
+        {ownerName === undefined ? null : (
+          <p className="p-screen__inline">
+            <span className="p-screen__meta">{t("runners.owner")}</span>
+            <span>{ownerName}</span>
+          </p>
+        )}
         {slots === null ? null : (
           <div className="p-screen__inline">
             <span className="p-screen__inline">

@@ -28,6 +28,7 @@ export const AgentSchema = z.object({
   id: IdSchema,
   slug: CatalogSlugSchema,
   title: z.string().min(1).max(120),
+  role: z.string().min(1).max(120),
   description: z.string().max(500),
   goal: z.string().min(1).max(8000),
   stages: z.array(AgentStageSchema),
@@ -36,6 +37,7 @@ export const AgentSchema = z.object({
   enabled: z.boolean(),
   builtin: z.boolean(),
   fallback: z.boolean(),
+  runs: z.number().int().min(0),
   sortOrder: z.number().int(),
   createdAt: IsoDateSchema,
   updatedAt: IsoDateSchema,
@@ -46,6 +48,7 @@ export const CreateAgentInputSchema = z
   .object({
     slug: CatalogSlugSchema,
     title: z.string().min(1).max(120),
+    role: z.string().min(1).max(120),
     description: z.string().max(500).default(''),
     goal: z.string().min(1).max(8000),
     stages: z.array(AgentStageSchema).default([]),
@@ -60,6 +63,7 @@ export type CreateAgentInput = z.infer<typeof CreateAgentInputSchema>;
 export const UpdateAgentInputSchema = z
   .object({
     title: z.string().min(1).max(120).optional(),
+    role: z.string().min(1).max(120).optional(),
     description: z.string().max(500).optional(),
     goal: z.string().min(1).max(8000).optional(),
     stages: z.array(AgentStageSchema).optional(),

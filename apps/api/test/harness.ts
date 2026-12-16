@@ -203,7 +203,7 @@ export async function waitForLockWaiters(client: PoolClient, expected: number): 
 
 export async function seedUser(
   db: Database,
-  overrides: Partial<Pick<UserRow, 'email' | 'name' | 'isAdmin' | 'locale'>> = {},
+  overrides: Partial<Pick<UserRow, 'email' | 'name' | 'isAdmin' | 'locale' | 'density'>> = {},
 ): Promise<UserRow> {
   const suffix = Math.random().toString(36).slice(2, 10);
   const [row] = await db
@@ -215,6 +215,7 @@ export async function seedUser(
       avatarUrl: null,
       groups: [],
       locale: overrides.locale ?? 'ru',
+      density: overrides.density ?? 'comfortable',
       isAdmin: overrides.isAdmin ?? false,
       status: 'active',
     })

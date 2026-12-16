@@ -9,6 +9,24 @@ export const ProjectRefSchema = z.object({
 });
 export type ProjectRef = z.infer<typeof ProjectRefSchema>;
 
+export const ProjectHealthStateSchema = z.enum([
+  'missing_runner',
+  'runner_offline',
+  'building',
+  'attention',
+  'ready',
+]);
+export type ProjectHealthState = z.infer<typeof ProjectHealthStateSchema>;
+
+export const ProjectHealthSchema = z.object({
+  state: ProjectHealthStateSchema,
+  onlineRunners: z.number().int().min(0),
+  totalRunners: z.number().int().min(0),
+  activeJobs: z.number().int().min(0),
+  failedChecks: z.number().int().min(0),
+});
+export type ProjectHealth = z.infer<typeof ProjectHealthSchema>;
+
 export const ProjectSchema = z.object({
   id: IdSchema,
   key: ProjectKeySchema,
@@ -21,6 +39,8 @@ export const ProjectSchema = z.object({
   createdBy: IdSchema,
   createdAt: IsoDateSchema,
   archivedAt: IsoDateSchema.nullable(),
+  lastActivityAt: IsoDateSchema,
+  health: ProjectHealthSchema,
 });
 export type Project = z.infer<typeof ProjectSchema>;
 

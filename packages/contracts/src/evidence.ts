@@ -28,6 +28,8 @@ export const AcceptanceDodRowSchema = z.object({
   testRef: z.string().nullable(),
   probe: z.string().nullable(),
   status: z.enum(['pending', 'pass', 'fail']),
+  projectIds: z.array(IdSchema).default([]),
+  projectKeys: z.array(z.string().min(1)).default([]),
 });
 export type AcceptanceDodRow = z.infer<typeof AcceptanceDodRowSchema>;
 

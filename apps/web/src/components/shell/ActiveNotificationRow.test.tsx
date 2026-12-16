@@ -65,7 +65,8 @@ describe("ActiveNotificationRow", () => {
     const link = rowLink("Alpha rollout")
     expect(link).toHaveAttribute("href", `/intents/${intentId}?q=${questionId}`)
     expect(link).toHaveAttribute("data-kind", "escalation")
-    expect(within(link).getByText("Эскалация")).toBeInTheDocument()
+    expect(link.querySelector(".p-notification-row__kind-icon--escalation")).not.toBeNull()
+    expect(within(link).getByText("Вопрос")).toBeInTheDocument()
     expect(within(link).getByText("alpha")).toBeInTheDocument()
     expect(within(link).getByText("2 мин. назад")).toBeInTheDocument()
     expect(within(link).getByText("2 вопроса")).toBeInTheDocument()
@@ -121,7 +122,7 @@ describe("ActiveNotificationRow", () => {
     const link = rowLink("build-box")
     expect(link).toHaveAttribute("href", `/runners?runner=${runnerId}`)
     expect(within(link).getByText("alpha, beta")).toBeInTheDocument()
-    expect(within(link).getByText("Runner офлайн")).toBeInTheDocument()
+    expect(within(link).getByText("Раннер офлайн")).toBeInTheDocument()
   })
 
   it("marks every grouped notification id read and notifies the shell", async () => {

@@ -29,6 +29,7 @@ type ComposerProps = {
   workspaceName: string
   projects: readonly ProjectRef[]
   offline: boolean
+  readOnly?: boolean
 }
 
 export const Composer = ({
@@ -36,6 +37,7 @@ export const Composer = ({
   workspaceName,
   projects,
   offline,
+  readOnly = false,
 }: ComposerProps) => {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -54,7 +56,7 @@ export const Composer = ({
     ...projects.map((project) => ({ value: project.key, label: project.key })),
     { value: ALL_PROJECTS, label: t("work.composer.scopeAll", { count: projects.length }) },
   ]
-  const blocked = statementValue === "" || offline
+  const blocked = statementValue === "" || offline || readOnly
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -86,52 +88,72 @@ export const Composer = ({
   }
 
   return (
-    <form className="p-work-composer" onSubmit={handleSubmit} noValidate>
-      <p className="p-work-composer__context">
-        {t("work.composer.context", { name: workspaceName })}
-      </p>
-      <Textarea
-        id="work-composer-statement"
-        label={t("work.composer.statement")}
-        value={statement}
-        maxLength={STATEMENT_MAX_LENGTH}
-        rows={3}
-        onChange={(event) => {
-          setStatement(event.target.value)
-        }}
-      />
-      <Input
-        label={t("work.composer.title")}
-        value={title}
-        maxLength={TITLE_MAX_LENGTH}
-        autoComplete="off"
-        onChange={(event) => {
-          setTitle(event.target.value)
-        }}
-      />
-      <div className="p-work-composer__meta">
-        <Combobox
-          label={t("work.composer.scopeLabel")}
-          options={scopeOptions}
-          value={scope}
-          onChange={setScope}
-          searchPlaceholder={t("work.composer.scopeSearch")}
-          emptyText={t("work.composer.scopeEmpty")}
-          className="p-work-composer__scope"
-        />
-        <PriorityChip
-          level={priority}
-          label={priorityLabel}
-          menuLabel={t("priority.chipLabel", { label: priorityLabel })}
-          options={options}
-          onChange={(level) => {
-            setPriority(level)
+    <form
+      className="p-work-composer"
+      data-read-only={readOnly ? "true" : undefined}
+      onSubmit={handleSubmit}
+      noValidate
+    >
+      <fieldset className="p-work-composer__fields" disabled={readOnly}>
+        <Textarea
+          id="work-composer-statement"
+          className="p-work-composer__statement"
+          label={t("work.composer.statement")}
+          placeholder={t("work.composer.placeholder")}
+          value={statement}
+          maxLength={STATEMENT_MAX_LENGTH}
+          rows={2}
+          onChange={(event) => {
+            setStatement(event.target.value)
           }}
         />
-        <Button type="submit" loading={createIntent.isPending} disabled={blocked}>
-          {t("work.composer.submit")}
-        </Button>
-      </div>
+        <p className="p-work-composer__context">
+          {t("work.composer.context", { name: workspaceName })}
+        </p>
+        <Input
+          label={t("work.composer.title")}
+          value={title}
+          maxLength={TITLE_MAX_LENGTH}
+          autoComplete="off"
+          onChange={(event) => {
+            setTitle(event.target.value)
+          }}
+        />
+        <div className="p-work-composer__meta">
+          <Combobox
+            label={t("work.composer.scopeLabel")}
+            options={scopeOptions}
+            value={scope}
+            onChange={setScope}
+            searchPlaceholder={t("work.composer.scopeSearch")}
+            emptyText={t("work.composer.scopeEmpty")}
+            className="p-work-composer__scope"
+          />
+          <PriorityChip
+            level={priority}
+            label={priorityLabel}
+            menuLabel={t("priority.chipLabel", { label: priorityLabel })}
+            options={options}
+            onChange={(level) => {
+              setPriority(level)
+            }}
+            sheetTitle={t("priority.menuTitle")}
+            sheetCloseLabel={t("common.close")}
+          />
+          <Button
+            type="submit"
+            loading={createIntent.isPending}
+            disabled={blocked || readOnly}
+          >
+            {t("work.composer.submit")}
+          </Button>
+        </div>
+      </fieldset>
+      {readOnly ? (
+        <p className="p-work-composer__note" role="status">
+          {t("work.composer.readOnly")}
+        </p>
+      ) : null}
       {offline ? (
         <p className="p-work-composer__note" role="status">
           {t("work.composer.offline")}

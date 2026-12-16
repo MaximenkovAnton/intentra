@@ -18,7 +18,7 @@ import { renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { renderApp } from "../../test/render"
 import { AppShell } from "./AppShell"
 
-const PALETTE = "Команда или переход"
+const PALETTE = "Поиск или команда"
 const INPUT = "Поиск или команда"
 
 const mount = async (
@@ -81,6 +81,18 @@ describe("CommandPalette", () => {
     expect(searchCalls(fetchMock)[0]?.[0]).toBeDefined()
   })
 
+  it("closes the palette from its touch-accessible close control", async () => {
+    await i18n.changeLanguage("ru")
+    const { user } = await mount()
+    const { dialog } = await openPalette(user)
+    const close = within(dialog).getByRole("button", { name: "Закрыть" })
+    expect(close).toHaveClass("p-palette__close")
+    await user.click(close)
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: PALETTE })).toBeNull()
+    })
+  })
+
   it("lists work as the first navigation command and opens it", async () => {
     await i18n.changeLanguage("ru")
     const { user, router } = await mount(undefined, false, "/intents")
@@ -100,7 +112,7 @@ describe("CommandPalette", () => {
     await screen.findByRole("button", { name: /Меню пользователя/ })
     const adminPalette = await openPalette(admin.user)
     expect(
-      within(adminPalette.dialog).getByRole("option", { name: "Команда агентов" }),
+      within(adminPalette.dialog).getByRole("option", { name: "Агенты" }),
     ).toBeInTheDocument()
 
     cleanup()
@@ -108,7 +120,7 @@ describe("CommandPalette", () => {
     await screen.findByRole("button", { name: /Меню пользователя/ })
     const regularPalette = await openPalette(regular.user)
     expect(
-      within(regularPalette.dialog).queryByRole("option", { name: "Команда агентов" }),
+      within(regularPalette.dialog).queryByRole("option", { name: "Агенты" }),
     ).toBeNull()
   })
 

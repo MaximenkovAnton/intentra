@@ -13,6 +13,9 @@ import {
   agentSkills,
   agents,
   auditLog,
+  intents,
+  jobs,
+  projects,
   skills,
   type AgentRow,
   type SkillRow,
@@ -26,6 +29,7 @@ import {
   resetDatabase,
   seedSession,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
 
@@ -42,6 +46,7 @@ interface SkillFixture {
 interface AgentFixture {
   readonly slug: string;
   readonly title?: string;
+  readonly role?: string;
   readonly description?: string;
   readonly goal?: string;
   readonly stages?: readonly StageKind[];
@@ -118,6 +123,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
       .values({
         slug: fixture.slug,
         title: fixture.title ?? fixture.slug,
+        role: fixture.role ?? 'Implementer',
         description: fixture.description ?? '',
         goal: fixture.goal ?? 'goal',
         stages: [...(fixture.stages ?? [])],
@@ -145,7 +151,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
       {
         method: 'POST',
         url: '/api/admin/agents',
-        payload: { slug: 'probe-agent', title: 'Probe', goal: 'x' },
+        payload: { slug: 'probe-agent', title: 'Probe', role: 'Tester', goal: 'x' },
       },
       { method: 'PATCH', url: `/api/admin/agents/${id}`, payload: { title: 'x' } },
       { method: 'DELETE', url: `/api/admin/agents/${id}` },
@@ -179,6 +185,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
     const created = await inject('POST', '/api/admin/agents', {
       slug: 'java-dev',
       title: 'Java dev',
+      role: 'Implementer',
       description: 'Java',
       goal: 'Write Java',
       stages: ['build'],
@@ -190,6 +197,8 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
     expect(created.statusCode).toBe(201);
     const agent = AgentSchema.parse(created.json());
     expect(agent.slug).toBe('java-dev');
+    expect(agent.role).toBe('Implementer');
+    expect(agent.runs).toBe(0);
     expect(agent.skillSlugs).toEqual(['spring-boot']);
     expect(agent.createdAt).toMatch(/Z$/);
     expect(Object.keys(agent).sort()).toEqual([
@@ -200,6 +209,8 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
       'fallback',
       'goal',
       'id',
+      'role',
+      'runs',
       'skillSlugs',
       'slug',
       'sortOrder',
@@ -220,10 +231,14 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
     });
     expect(createdAudits[0]?.meta).toBeNull();
 
-    const patched = await inject('PATCH', `/api/admin/agents/${agent.id}`, { title: 'Java developer' });
+    const patched = await inject('PATCH', `/api/admin/agents/${agent.id}`, {
+      title: 'Java developer',
+      role: 'Planner',
+    });
     expect(patched.statusCode).toBe(200);
     const updated = AgentSchema.parse(patched.json());
     expect(updated.title).toBe('Java developer');
+    expect(updated.role).toBe('Planner');
     expect(updated.updatedAt >= agent.createdAt).toBe(true);
     const updatedAudits = await auditsFor('agent.update');
     expect(updatedAudits).toHaveLength(1);
@@ -233,7 +248,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
       action: 'agent.update',
       target: 'java-dev',
     });
-    expect(updatedAudits[0]?.meta).toEqual({ fields: ['title'] });
+    expect(updatedAudits[0]?.meta).toEqual({ fields: ['role', 'title'] });
 
     const deleted = await inject('DELETE', `/api/admin/agents/${agent.id}`);
     expect(deleted.statusCode).toBe(204);
@@ -363,7 +378,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
   });
 
   it('duplicate slug is rejected', async () => {
-    const agent = { slug: 'java-dev', title: 'Java dev', goal: 'Write Java' };
+    const agent = { slug: 'java-dev', title: 'Java dev', role: 'Implementer', goal: 'Write Java' };
     expect((await inject('POST', '/api/admin/agents', agent)).statusCode).toBe(201);
     const duplicateAgent = await inject('POST', '/api/admin/agents', agent);
     expect(duplicateAgent.statusCode).toBe(409);
@@ -480,6 +495,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
     const created = await inject('POST', '/api/admin/agents', {
       slug: 'other-dev',
       title: 'Other',
+      role: 'Implementer',
       goal: 'x',
       skillSlugs: ['spring-boot', 'missing-skill'],
     });
@@ -544,10 +560,18 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
   it('limits', async () => {
     const tooManySlugs = Array.from({ length: 21 }, (_, index) => `slug-${index}`);
     const fieldCases: ReadonlyArray<{ url: string; payload: Record<string, unknown> }> = [
-      { url: '/api/admin/agents', payload: { slug: 'goal-long', title: 'T', goal: 'x'.repeat(8001) } },
       {
         url: '/api/admin/agents',
-        payload: { slug: 'description-long', title: 'T', goal: 'x', description: 'x'.repeat(501) },
+        payload: { slug: 'role-missing', title: 'T', goal: 'x' },
+      },
+      {
+        url: '/api/admin/agents',
+        payload: { slug: 'role-long', title: 'T', role: 'r'.repeat(121), goal: 'x' },
+      },
+      { url: '/api/admin/agents', payload: { slug: 'goal-long', title: 'T', role: 'Tester', goal: 'x'.repeat(8001) } },
+      {
+        url: '/api/admin/agents',
+        payload: { slug: 'description-long', title: 'T', role: 'Tester', goal: 'x', description: 'x'.repeat(501) },
       },
       { url: '/api/admin/skills', payload: { slug: 'body-long', title: 'T', body: 'x'.repeat(8193) } },
       {
@@ -556,11 +580,11 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
       },
       {
         url: '/api/admin/agents',
-        payload: { slug: 'slugs-long', title: 'T', goal: 'x', skillSlugs: tooManySlugs },
+        payload: { slug: 'slugs-long', title: 'T', role: 'Tester', goal: 'x', skillSlugs: tooManySlugs },
       },
       {
         url: '/api/admin/agents',
-        payload: { slug: 'slugs-duplicate', title: 'T', goal: 'x', skillSlugs: ['react-19', 'react-19'] },
+        payload: { slug: 'slugs-duplicate', title: 'T', role: 'Tester', goal: 'x', skillSlugs: ['react-19', 'react-19'] },
       },
     ];
     for (const field of fieldCases) {
@@ -580,6 +604,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
     const tooBig = await inject('POST', '/api/admin/agents', {
       slug: 'too-big',
       title: 'T',
+      role: 'Tester',
       goal: 'x',
       skillSlugs: [...six.map((skill) => skill.slug), seventh.slug],
     });
@@ -605,6 +630,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
     const boundary = await inject('POST', '/api/admin/agents', {
       slug: 'boundary',
       title: 'Boundary',
+      role: 'Tester',
       goal: 'x',
       skillSlugs: six.map((skill) => skill.slug),
     });
@@ -639,6 +665,7 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
         Array.from({ length: 50 }, (_, index) => ({
           slug: `agent-${String(index).padStart(2, '0')}`,
           title: `Agent ${index}`,
+          role: 'Tester',
           goal: 'x',
           sortOrder: 10,
           enabled: index !== 0,
@@ -701,6 +728,32 @@ describe.skipIf(!hasDatabase)('Agent catalogue admin API', () => {
     const secondSkillList = SkillListSchema.parse(secondSkillsPage.json());
     expect(secondSkillList.items.map((item) => item.slug)).toEqual(['typescript-strict']);
     expect(secondSkillList.nextCursor).toBeNull();
+  });
+
+  it('counts runs from jobs whose payload records the agent slug', async () => {
+    await insertAgent({ slug: 'java-dev' });
+    await insertAgent({ slug: 'react-dev' });
+    const workspace = await seedWorkspace(harness.db, 'runs', 'Runs');
+    const [project] = await harness.db
+      .insert(projects)
+      .values({ key: 'runs', name: 'Runs', createdBy: admin.id, workspaceId: workspace.id })
+      .returning();
+    if (!project) throw new Error('runs project fixture missing');
+    const [intent] = await harness.db
+      .insert(intents)
+      .values({ projectId: project.id, title: 'Runs', statement: 'Count agent runs', createdBy: admin.id })
+      .returning();
+    if (!intent) throw new Error('runs intent fixture missing');
+    await harness.db.insert(jobs).values([
+      { intentId: intent.id, runtime: 'test', payload: { agent: { slug: 'java-dev', title: 'Java dev' } } },
+      { intentId: intent.id, runtime: 'test', payload: { agent: { slug: 'java-dev', title: 'Java dev' } } },
+      { intentId: intent.id, runtime: 'test', payload: { agent: { slug: 'react-dev', title: 'React dev' } } },
+      { intentId: intent.id, runtime: 'test', payload: { kind: 'build' } },
+    ]);
+
+    const list = AgentListSchema.parse((await inject('GET', '/api/admin/agents')).json());
+    expect(list.items.find((item) => item.slug === 'java-dev')?.runs).toBe(2);
+    expect(list.items.find((item) => item.slug === 'react-dev')?.runs).toBe(1);
   });
 
   it('detach skill', async () => {

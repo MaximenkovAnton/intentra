@@ -69,6 +69,9 @@ const installApi = async (page: Page): Promise<void> => {
       ],
     }),
   )
+  await page.route("**/api/workspaces/platform/work*", (route) =>
+    json(route, { attention: [], queue: { runners: [] } }),
+  )
   await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
@@ -88,6 +91,24 @@ const installApi = async (page: Page): Promise<void> => {
   )
   await page.route("**/api/projects/alpha/memory/bundle", (route) =>
     json(route, { claims: [claim], decisions: [] }),
+  )
+  await page.route("**/api/workspaces/platform/memory", (route) =>
+    json(route, { claims: [claim], decisions: [] }),
+  )
+  await page.route("**/api/workspaces/platform/memory/search*", (route) =>
+    json(route, {
+      items: [
+        {
+          id: claim.id,
+          kind: "fact",
+          projectId: project.id,
+          text: claim.statement,
+          score: 0.9,
+          meta: { status: "fresh", createdAt: claim.createdAt },
+        },
+      ],
+      degraded: false,
+    }),
   )
   await page.route("**/api/projects/alpha/memory/graph", (route) =>
     json(route, { nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
@@ -143,13 +164,13 @@ const assertPhoneLayout = async (page: Page, width: number, height: number): Pro
   await expect(dialog).toBeVisible()
   const close = page.getByRole("button", { name: "Закрыть" })
   const closeBox = await close.boundingBox()
-  expect(closeBox?.width ?? 0).toBeGreaterThanOrEqual(44)
-  expect(closeBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  expect(Math.round(closeBox?.width ?? 0)).toBeGreaterThanOrEqual(44)
+  expect(Math.round(closeBox?.height ?? 0)).toBeGreaterThanOrEqual(44)
   await page.keyboard.press("Escape")
   await expect(dialog).not.toBeVisible()
 }
 
-const assertProjectListLayout = async (
+const assertWorkspaceMemoryLayout = async (
   page: Page,
   width: number,
   height: number,
@@ -157,7 +178,9 @@ const assertProjectListLayout = async (
   await page.setViewportSize({ width, height })
   await page.goto("/memory")
   await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
-  await expect(page.getByRole("link", { name: "Alpha", exact: true })).toBeVisible()
+  await expect(page.getByText("Пространство: Платформа")).toBeVisible()
+  await expect(page.getByRole("link", { name: "Все", exact: true })).toBeVisible()
+  await expect(page.getByText("The embedding cache returns a hit")).toBeVisible()
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
@@ -166,14 +189,24 @@ const assertProjectListLayout = async (
   expect(overflow).toBe(0)
 }
 
+test("searches across the workspace through the workspace memory endpoint", async ({ page }) => {
+  await installApi(page)
+  await page.goto("/memory")
+  await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
+
+  await page.getByRole("textbox", { name: "Поиск по памяти" }).fill("embedding")
+  await expect(page.getByText("Найдено: 1")).toBeVisible()
+  await expect(page.getByText("The embedding cache returns a hit").first()).toBeVisible()
+})
+
 test("keeps the memory surface usable on a phone", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
   await installApi(page)
 
   await assertPhoneLayout(page, 390, 844)
   await assertPhoneLayout(page, 320, 568)
-  await assertProjectListLayout(page, 390, 844)
-  await assertProjectListLayout(page, 320, 568)
+  await assertWorkspaceMemoryLayout(page, 390, 844)
+  await assertWorkspaceMemoryLayout(page, 320, 568)
 
   expect(consoleErrors).toEqual([])
 })

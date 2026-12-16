@@ -5,8 +5,10 @@ import {
   AnswerIntentInputSchema,
   CreateIntentInputSchema,
   CreateProjectInputSchema,
+  DodRowSchema,
   ErrorCodeSchema,
   EscalationSchema,
+  GateStatusSchema,
   INTENT_PRIORITY_RANK,
   IntentDetailSchema,
   IntentMessageSchema,
@@ -15,6 +17,7 @@ import {
   IntentStatusSchema,
   JobPayloadSchema,
   RegisterRunnerInputSchema,
+  RequirementSchema,
   ResearchAcceptanceSchema,
   UpdateProjectInputSchema,
 } from '../src/index.js';
@@ -309,5 +312,56 @@ describe('evidence contract', () => {
     expect(ResearchAcceptanceSchema.safeParse({ ...research, reportPath: 'notes/report.md' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('project fields on criteria and gates', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+
+  it('defaults criterion project arrays and keeps a shared criterion in every project', () => {
+    const requirement = RequirementSchema.parse({
+      id,
+      specId: id,
+      acId: 'AC-1',
+      text: 'The intent is stored.',
+      kind: 'functional',
+      status: 'open',
+    });
+    expect(requirement.projectIds).toEqual([]);
+    expect(requirement.projectKeys).toEqual([]);
+
+    const shared = RequirementSchema.parse({
+      ...requirement,
+      projectIds: [id, '00000000-0000-4000-8000-000000000002'],
+      projectKeys: ['alpha', 'beta'],
+    });
+    expect(shared.projectIds).toHaveLength(2);
+    expect(shared.projectKeys).toEqual(['alpha', 'beta']);
+
+    const dodRow = DodRowSchema.parse({
+      id,
+      requirementId: id,
+      testRef: 'src/intents.test.ts',
+      probe: 'pnpm test',
+      status: 'pending',
+    });
+    expect(dodRow.projectIds).toEqual([]);
+    expect(dodRow.projectKeys).toEqual([]);
+  });
+
+  it('keeps gate project fields optional for runner reports and accepts API enrichment', () => {
+    const bare = GateStatusSchema.parse({ criterion: 'tests', status: 'pass', durationMs: 5 });
+    expect(bare.projectId).toBeUndefined();
+    expect(bare.projectKey).toBeUndefined();
+
+    const enriched = GateStatusSchema.parse({
+      criterion: 'tests',
+      status: 'pass',
+      durationMs: 5,
+      projectId: id,
+      projectKey: 'alpha',
+    });
+    expect(enriched.projectId).toBe(id);
+    expect(enriched.projectKey).toBe('alpha');
   });
 });

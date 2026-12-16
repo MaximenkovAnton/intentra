@@ -31,6 +31,12 @@ describe("WorkspaceSwitcherHost", () => {
     )
 
     const trigger = await screen.findByRole("button", { name: /Платформа/ })
+    const triggerLabel = trigger.getAttribute("aria-label") ?? ""
+    expect(triggerLabel).toContain("Платформа")
+    expect(triggerLabel).toContain("platform")
+    expect(triggerLabel).toContain("Владелец")
+    expect(triggerLabel).toContain("2 проекта")
+    expect(trigger).not.toHaveAttribute("title")
     await user.click(trigger)
     await user.click(await screen.findByRole("option", { name: /Дизайн-система/ }))
 
@@ -51,5 +57,23 @@ describe("WorkspaceSwitcherHost", () => {
     await waitFor(() => {
       expect(selected).toHaveFocus()
     })
+  })
+
+  it("adds the full label as a native title only for the rail placement", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/me/context": () => jsonResponse(meContext) })
+    await renderMiniRouter(
+      "/work",
+      () => <WorkspaceSwitcherHost showTriggerTitle />,
+      SHELL_ROUTES,
+      createTestQueryClient(),
+    )
+    const trigger = await screen.findByRole("button", { name: /Платформа/ })
+    const label = trigger.getAttribute("aria-label") ?? ""
+    expect(trigger).toHaveAttribute("title", label)
+    expect(label).toContain("Платформа")
+    expect(label).toContain("platform")
+    expect(label).toContain("Владелец")
+    expect(label).toContain("2 проекта")
   })
 })

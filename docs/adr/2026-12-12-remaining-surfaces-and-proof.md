@@ -2,6 +2,12 @@
 
 - Status: Accepted
 - Date: 2026-12-12
+- Superseded in part on 2026-12-16: `/cli` is an authenticated page with the four-job transcript
+  and command cards that use the shipped command names; the generated CLI catalogue is a CLI and
+  test artifact and no longer feeds the page. `/memory` now fans out the project bundles and
+  search across the active workspace; the project view stays under `?project=`. The rest of this
+  ADR remains the record of the 2026-12-12 slice. See `docs/capabilities/web-auth-entry.md` and
+  `docs/capabilities/web-memory.md`.
 - Keeps intact: `docs/adr/2026-12-09-workspace-membership.md`,
   `docs/adr/2026-12-10-intent-scope-and-workspace-settings.md`,
   `docs/adr/2026-12-10-runner-binding-and-intent-groups.md`,

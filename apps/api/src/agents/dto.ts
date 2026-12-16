@@ -7,11 +7,16 @@ export function toSkillMaterial(skill: Pick<SkillRow, 'slug' | 'title' | 'descri
   return { slug: skill.slug, title: skill.title, description: skill.description, body: skill.body };
 }
 
-export function toAgentDto(agent: AgentRow, skillSlugs: readonly string[]): Agent {
+export function toAgentDto(
+  agent: AgentRow,
+  skillSlugs: readonly string[],
+  runs: number,
+): Agent {
   return {
     id: agent.id,
     slug: agent.slug,
     title: agent.title,
+    role: agent.role,
     description: agent.description,
     goal: agent.goal,
     stages: agent.stages,
@@ -20,6 +25,7 @@ export function toAgentDto(agent: AgentRow, skillSlugs: readonly string[]): Agen
     enabled: agent.enabled,
     builtin: agent.builtin,
     fallback: agent.fallback,
+    runs,
     sortOrder: agent.sortOrder,
     createdAt: iso(agent.createdAt),
     updatedAt: iso(agent.updatedAt),

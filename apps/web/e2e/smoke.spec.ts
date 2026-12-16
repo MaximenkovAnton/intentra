@@ -11,6 +11,14 @@ const user = {
   isAdmin: false,
 }
 
+const projectHealth = {
+  state: "missing_runner" as const,
+  onlineRunners: 0,
+  totalRunners: 0,
+  activeJobs: 0,
+  failedChecks: 0,
+}
+
 const project = {
   id: "00000000-0000-4000-8000-000000000001",
   key: "alpha",
@@ -21,6 +29,8 @@ const project = {
   createdBy: "00000000-0000-4000-8000-000000000002",
   createdAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
+  lastActivityAt: "2026-01-01T00:00:00.000Z",
+  health: projectHealth,
 }
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -187,6 +197,9 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
   await page.route("**/api/projects", (route) =>
     json(route, { items: manyProjects, nextCursor: null }),
   )
+  await page.route("**/api/runners", (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
   await page.route(/\/api\/projects\/[^/]+\/members$/, (route) =>
     json(route, { items: [], nextCursor: null }),
   )
@@ -229,7 +242,7 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
     .poll(async () => page.evaluate(() => window.scrollY))
     .toBeGreaterThan(0)
   await page
-    .locator(".p-card", { hasText: "Project 12" })
+    .locator("table.p-table tbody tr", { hasText: "Project 12" })
     .getByRole("link", { name: "Project 12" })
     .click()
   await expect(page).toHaveURL(/\/projects\/project-12/)

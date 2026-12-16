@@ -90,6 +90,7 @@ const installAdminApi = (
         id: agentId,
         builtin: false,
         fallback: false,
+        runs: 0,
         sortOrder: 0,
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -172,7 +173,7 @@ const requests = (recorded: RecordedRequest[], method: string, path: string) =>
   recorded.filter((entry) => entry.method === method && entry.path === path)
 
 const openAgentForm = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.click(await screen.findByRole("button", { name: "Создать агента" }))
+  await user.click(await screen.findByRole("button", { name: "Добавить агента" }))
   return screen.findByRole("dialog", { name: "Новый агент" })
 }
 
@@ -207,13 +208,13 @@ describe("AgentsPage", () => {
     const view = renderApp("/agents")
 
     expect(
-      await screen.findByRole("heading", { name: "Команда агентов", level: 1 }),
+      await screen.findByRole("heading", { name: "Агенты", level: 1 }),
     ).toBeInTheDocument()
     expect(screen.getByText("Каталог · только администраторы")).toBeInTheDocument()
     expect(await screen.findByText("Java dev")).toBeInTheDocument()
     expect(document.querySelectorAll(".p-intent-row")).toHaveLength(1)
     expect(screen.getByRole("tab", { name: "Скиллы" })).toBeInTheDocument()
-    expect(document.title).toBe("Команда агентов — Intentra")
+    expect(document.title).toBe("Агенты — Intentra")
 
     const lists = recorded.filter(
       (entry) =>
@@ -237,6 +238,21 @@ describe("AgentsPage", () => {
     expect(within(fallbackRow).getByText("Встроенный")).toBeInTheDocument()
     const agentRow = await rowGroup("Java dev")
     expect(within(agentRow).getByText("Сборка")).toBeInTheDocument()
+  })
+
+  it("shows the available agent fields and the direct edit action", async () => {
+    await i18n.changeLanguage("ru")
+    installAdminApi({ agents: [agent], skills: [skill] })
+    renderWithProviders(<AgentsPage />)
+
+    const row = await rowGroup("Java dev")
+    expect(within(row).getByText("Implementer")).toBeInTheDocument()
+    expect(within(row).getByText("Java service developer")).toBeInTheDocument()
+    expect(within(row).getByText("Spring Boot")).toBeInTheDocument()
+    expect(within(row).getByText("3 запуска")).toBeInTheDocument()
+    expect(within(row).getByRole("button", { name: "Изменить" })).toBeInTheDocument()
+    expect(within(row).getByRole("switch")).toBeInTheDocument()
+    expect(row.querySelector("time")).not.toBeNull()
   })
 
   it("opens the agent row detail and hides it again", async () => {
@@ -274,7 +290,7 @@ describe("AgentsPage", () => {
     renderApp("/agents")
 
     expect(
-      await screen.findByRole("heading", { name: "Команда агентов", level: 1 }),
+      await screen.findByRole("heading", { name: "Агенты", level: 1 }),
     ).toBeInTheDocument()
     expect(screen.getByText("Каталог · только администраторы")).toBeInTheDocument()
     expect(screen.getByText("Нужны права администратора интентра.")).toBeInTheDocument()
@@ -293,7 +309,7 @@ describe("AgentsPage", () => {
 
     expect(await screen.findByText("Агентов пока нет")).toBeInTheDocument()
     expect(screen.getByText("Создайте первого агента каталога.")).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Создать агента" }).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByRole("button", { name: "Добавить агента" }).length).toBeGreaterThanOrEqual(2)
 
     await user.click(screen.getByRole("tab", { name: "Скиллы" }))
     expect(await screen.findByText("Скиллов пока нет")).toBeInTheDocument()
@@ -310,6 +326,7 @@ describe("AgentsPage", () => {
     const sheet = await openAgentForm(user)
     await user.type(within(sheet).getByLabelText("Slug"), "java-dev")
     await user.type(within(sheet).getByLabelText("Название"), "Java dev")
+    await user.type(within(sheet).getByLabelText("Роль"), "Implementer")
     await user.type(within(sheet).getByLabelText("Описание"), "Java service developer")
     await user.type(within(sheet).getByLabelText("Цель"), "Write Java services")
     await user.click(within(sheet).getByRole("checkbox", { name: "Сборка" }))
@@ -322,6 +339,7 @@ describe("AgentsPage", () => {
     expect(posts[0]?.body).toEqual({
       slug: "java-dev",
       title: "Java dev",
+      role: "Implementer",
       description: "Java service developer",
       goal: "Write Java services",
       stages: ["build"],
@@ -345,6 +363,9 @@ describe("AgentsPage", () => {
     const title = within(sheet).getByLabelText("Название")
     await user.clear(title)
     await user.type(title, "Java developer")
+    const role = within(sheet).getByLabelText("Роль")
+    await user.clear(role)
+    await user.type(role, "Planner")
     await user.click(within(sheet).getByRole("checkbox", { name: "Ревью" }))
     await user.click(within(sheet).getByRole("checkbox", { name: "Spring Boot" }))
     await user.click(within(sheet).getByRole("checkbox", { name: "React 19" }))
@@ -354,6 +375,7 @@ describe("AgentsPage", () => {
     expect(patches).toHaveLength(1)
     expect(patches[0]?.body).toEqual({
       title: "Java developer",
+      role: "Planner",
       description: "Java service developer",
       goal: "Write Java services",
       stages: ["build", "review"],
@@ -592,6 +614,7 @@ describe("AgentsPage", () => {
     const sheet = await openAgentForm(user)
     await user.type(within(sheet).getByLabelText("Slug"), "java-dev")
     await user.type(within(sheet).getByLabelText("Название"), "Java dev")
+    await user.type(within(sheet).getByLabelText("Роль"), "Implementer")
     await user.type(within(sheet).getByLabelText("Цель"), "Write Java services")
     await user.click(within(sheet).getByRole("button", { name: "Сохранить" }))
 

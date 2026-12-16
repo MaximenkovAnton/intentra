@@ -6,7 +6,7 @@ import { useIntentList } from "../api/readModels"
 import { formatDateTime } from "../i18n/format"
 import { intentTone } from "../ui/status"
 import { Badge, Banner, Button, Skeleton } from "../ui/primitives"
-import { useProjectContext } from "./ProjectShellPage"
+import { useProjectContext, useProjectRunnersQuery } from "./ProjectShellPage"
 
 const httpUrl = (value: string | null): string | null => {
   if (value === null) return null
@@ -22,15 +22,10 @@ export const ProjectOverviewPage = ({ projectKey }: { projectKey: string }) => {
   const { t, i18n } = useTranslation()
   const project = useProject(projectKey)
   const context = useProjectContext(projectKey)
+  const projectRunners = useProjectRunnersQuery()
   const intents = useIntentList({ project: projectKey, limit: 5 })
   const apiErrorMessage = useApiErrorMessage()
   const locale = i18n.resolvedLanguage ?? "ru"
-
-  const refresh = () => {
-    void project.refetch()
-    void context.query.refetch()
-    void intents.refetch()
-  }
 
   if (project.isPending) {
     return (
@@ -74,12 +69,24 @@ export const ProjectOverviewPage = ({ projectKey }: { projectKey: string }) => {
             })}
           </p>
         </div>
-        <div className="p-screen__toolbar">
-          <Button variant="secondary" size="sm" onClick={refresh}>
-            {t("projects.refresh")}
-          </Button>
-        </div>
       </header>
+      {projectRunners.status === "success" &&
+      projectRunners.data.items.filter((runner) => runner.revokedAt === null).length === 0 ? (
+        <Banner
+          severity="warning"
+          action={
+            <Link
+              className="p-button p-button--secondary p-button--sm"
+              to="/projects/$key/runners"
+              params={{ key: projectKey }}
+            >
+              {t("runners.connect")}
+            </Link>
+          }
+        >
+          {t("projects.overview.noRunner", { key: projectKey })}
+        </Banner>
+      ) : null}
       <p className="p-screen__meta">
         {project.data.description ?? t("projects.overview.descriptionMissing")}
       </p>

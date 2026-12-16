@@ -1,12 +1,16 @@
 import { useLocation, useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { useSetActiveWorkspace } from "../../api/readModels"
-import { WorkspaceSwitcher } from "../../ui/primitives/WorkspaceSwitcher"
+import { WorkspaceSwitcher, workspaceTriggerLabel } from "../../ui/primitives/WorkspaceSwitcher"
 import type { WorkspaceSwitcherOption } from "../../ui/primitives/WorkspaceSwitcher"
 import { useRouteWorkspace } from "./useRouteWorkspace"
 import { pluralCategory } from "../../i18n/plural"
 
-export const WorkspaceSwitcherHost = () => {
+type WorkspaceSwitcherHostProps = {
+  showTriggerTitle?: boolean
+}
+
+export const WorkspaceSwitcherHost = ({ showTriggerTitle = false }: WorkspaceSwitcherHostProps) => {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
@@ -30,6 +34,18 @@ export const WorkspaceSwitcherHost = () => {
       activeKey={active.key}
       triggerName={t("workspace.switcher.trigger")}
       triggerRole={t(`workspace.switcher.roles.${active.role}`)}
+      triggerTitle={
+        showTriggerTitle
+          ? workspaceTriggerLabel({
+              triggerName: t("workspace.switcher.trigger"),
+              name: active.name,
+              key: active.key,
+              triggerRole: t(`workspace.switcher.roles.${active.role}`),
+              projectsLabel:
+                workspaces.find((workspace) => workspace.key === active.key)?.projectsLabel ?? "",
+            })
+          : undefined
+      }
       searchPlaceholder={t("workspace.switcher.searchPlaceholder")}
       emptyText={t("workspace.switcher.empty")}
       closeLabel={t("common.close")}

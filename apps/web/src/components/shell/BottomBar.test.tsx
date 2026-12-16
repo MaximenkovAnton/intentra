@@ -17,7 +17,7 @@ describe("BottomBar", () => {
     expect(links.map((link) => link.textContent)).toEqual([
       "Работа",
       "Проекты",
-      "Runner’ы",
+      "Раннеры",
       "Память",
     ])
     expect(links.map((link) => link.getAttribute("href"))).toEqual([

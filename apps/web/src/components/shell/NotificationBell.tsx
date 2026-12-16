@@ -5,16 +5,19 @@ import type { ActiveNotificationItem } from "@intentra/contracts"
 import { useActiveNotifications, useMarkAllNotificationsRead } from "../../api/readModels"
 import { BellIcon } from "../../ui/icons"
 import { Button } from "../../ui/primitives/Button"
+import { CountBadge } from "../../ui/primitives/CountBadge"
 import { Popover } from "../../ui/primitives/Popover"
 import { ActiveNotificationRow } from "./ActiveNotificationRow"
 import { useRouteWorkspace } from "./useRouteWorkspace"
 
 const PopoverContent = ({
   items,
+  workspaceName,
   isPending,
   onNavigate,
 }: {
   items: ReadonlyArray<ActiveNotificationItem>
+  workspaceName: string | undefined
   isPending: boolean
   onNavigate: () => void
 }) => {
@@ -31,7 +34,11 @@ const PopoverContent = ({
         <ul className="p-notification-list">
           {items.map((item) => (
             <li key={item.id}>
-              <ActiveNotificationRow item={item} onActivate={onNavigate} />
+              <ActiveNotificationRow
+                item={item}
+                workspaceName={workspaceName}
+                onActivate={onNavigate}
+              />
             </li>
           ))}
         </ul>
@@ -66,18 +73,16 @@ export const NotificationBell = () => {
       ? t("notifications.bellLabel")
       : total === 1
         ? t("notifications.bellLabelOne")
-        : t("notifications.bellLabelMany", { count: total })
+        : total > 99
+          ? t("notifications.bellLabelOverflow")
+          : t("notifications.bellLabelMany", { count: total })
 
   return (
     <Popover
       trigger={
         <button type="button" className="p-topbar__bell">
           <BellIcon />
-          {total > 0 ? (
-            <span className="p-topbar__bell-badge" aria-hidden="true">
-              {total}
-            </span>
-          ) : null}
+          <CountBadge count={total} />
         </button>
       }
       label={label}
@@ -88,6 +93,7 @@ export const NotificationBell = () => {
     >
       <PopoverContent
         items={active.data?.items ?? []}
+        workspaceName={route.workspace?.name}
         isPending={active.isPending}
         onNavigate={() => {
           setOpen(false)

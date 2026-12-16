@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react"
+import { useMediaQuery } from "../../hooks/useMediaQuery"
 import type { KeyboardEvent } from "react"
 import { ChevronDownIcon } from "../icons/icons"
 import { Avatar, initialsOf } from "./Avatar"
@@ -11,12 +12,32 @@ export type WorkspaceSwitcherOption = {
   projectsLabel: string
 }
 
+export type WorkspaceTriggerLabelInput = {
+  triggerName: string
+  name: string
+  key: string
+  triggerRole: string
+  projectsLabel: string
+}
+
+export const workspaceTriggerLabel = (
+  { triggerName, name, key, triggerRole, projectsLabel }: WorkspaceTriggerLabelInput,
+  order: "full" | "compact" = "full",
+): string => {
+  const visible = `${triggerName}: ${initialsOf(name)}. ${name}`
+  return order === "compact"
+    ? `${visible}, ${projectsLabel}, ${key}, ${triggerRole}`
+    : `${visible}, ${key}, ${triggerRole}, ${projectsLabel}`
+}
+
 export type WorkspaceSwitcherProps = {
   workspaces: readonly WorkspaceSwitcherOption[]
   activeKey: string
   onSelect: (key: string) => void
   triggerName: string
   triggerRole: string
+  /** Native tooltip for compact placements; visual text stays unchanged. */
+  triggerTitle?: string
   searchPlaceholder: string
   emptyText: string
   closeLabel: string
@@ -28,6 +49,7 @@ export const WorkspaceSwitcher = ({
   onSelect,
   triggerName,
   triggerRole,
+  triggerTitle,
   searchPlaceholder,
   emptyText,
   closeLabel,
@@ -49,6 +71,18 @@ export const WorkspaceSwitcher = ({
     )
   }, [query, workspaces])
   const current = matches[activeIndex]
+  const phone = useMediaQuery("(max-width: 767px)")
+  if (active === undefined) return null
+  const triggerLabel = workspaceTriggerLabel(
+    {
+      triggerName,
+      name: active.name,
+      key: active.key,
+      triggerRole,
+      projectsLabel: active.projectsLabel,
+    },
+    phone ? "compact" : "full",
+  )
 
   const close = () => {
     setOpen(false)
@@ -90,8 +124,6 @@ export const WorkspaceSwitcher = ({
     }
   }
 
-  if (active === undefined) return null
-
   return (
     <div className="p-workspace-switcher">
       <Popover
@@ -100,13 +132,18 @@ export const WorkspaceSwitcher = ({
             ref={triggerRef}
             type="button"
             className="p-workspace-switcher__trigger"
-            aria-label={`${triggerName}: ${initialsOf(active.name)}. ${active.name}. ${triggerRole}`}
+            aria-label={triggerLabel}
+            title={triggerTitle}
           >
-            <Avatar name={active.name} size="sm" decorative />
-            {" "}
-            <span className="p-workspace-switcher__name">{active.name}</span>
-            {" "}
-            <span className="p-workspace-switcher__role">{active.roleLabel}</span>
+            <Avatar name={active.name} size="sm" decorative />{" "}
+            <span className="p-workspace-switcher__text">
+              <span className="p-workspace-switcher__name">{active.name}</span>{" "}
+              <span className="p-workspace-switcher__meta">
+                <span className="p-workspace-switcher__key">{active.key}</span>{" "}
+                <span className="p-workspace-switcher__role">{active.roleLabel}</span>{" "}
+                <span className="p-workspace-switcher__projects">{active.projectsLabel}</span>
+              </span>
+            </span>
             <ChevronDownIcon />
           </button>
         }

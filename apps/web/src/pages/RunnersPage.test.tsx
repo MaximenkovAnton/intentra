@@ -34,7 +34,11 @@ const requestPaths = (fetchMock: FetchMock): string[] =>
 const shellRoutes = () => ({
   "GET /api/me/context": () => jsonResponse(meContext),
   "GET /api/auth/me": () => jsonResponse(user),
-  "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+  "GET /api/projects": () =>
+    jsonResponse({
+      items: [{ ...project, workspaceKey: "platform" }],
+      nextCursor: null,
+    }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member("owner")], nextCursor: null }),
 })
@@ -48,6 +52,12 @@ const runnerRoutes = () => ({
 
 const countPath = (fetchMock: FetchMock, path: string): number =>
   requestPaths(fetchMock).filter((requestPath) => requestPath === path).length
+
+const deleteCalls = (fetchMock: FetchMock, path: string): number =>
+  fetchMock.mock.calls.filter(
+    ([input]) =>
+      input.method === "DELETE" && new URL(input.url, "http://localhost").pathname === path,
+  ).length
 
 const countProjectRunnerPaths = (fetchMock: FetchMock): number =>
   requestPaths(fetchMock).filter((requestPath) =>
@@ -102,7 +112,7 @@ describe("RunnersPage", () => {
         return jsonResponse(
           listCalls === 1
             ? runnerList
-            : { items: [{ ...runner, name: "build-box-2" }], nextCursor: null },
+            : { items: [{ ...runnerSummary, name: "build-box-2" }], nextCursor: null },
         )
       },
       [`PATCH /api/runners/${runnerId}`]: async (request) => {
@@ -130,10 +140,102 @@ describe("RunnersPage", () => {
     expect(fetchMock.mock.calls.filter(([input]) => input.method === "PATCH")).toHaveLength(1)
   })
 
+  it("asks before revoking a runner and focuses the safe action", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      [`DELETE /api/runners/${runnerId}`]: () => new Response(null, { status: 204 }),
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await userEventApi.click(screen.getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    expect(deleteCalls(fetchMock, `/api/runners/${runnerId}`)).toBe(0)
+    expect(
+      within(confirm).getByText("«build-box» потеряет доступ к центру и перестанет получать задачи."),
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(confirm).getByRole("button", { name: "Оставить" })).toHaveFocus()
+    })
+
+    await userEventApi.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
+    await waitFor(() => {
+      expect(deleteCalls(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Отозвать раннер?" })).toBeNull()
+    })
+  })
+
+  it("keeps a revoke error in the confirmation dialog", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...runnerRoutes(),
+      [`DELETE /api/runners/${runnerId}`]: () =>
+        jsonResponse({ code: "CONFLICT", message: "Runner is revoked" }, 409),
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await userEventApi.click(screen.getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    await userEventApi.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
+
+    expect(
+      await within(confirm).findByText(
+        "Данные уже существуют или конфликтуют с текущим состоянием.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "Отозвать раннер?" })).toBeInTheDocument()
+
+    await userEventApi.click(within(confirm).getByRole("button", { name: "Оставить" }))
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Отозвать раннер?" })).toBeNull()
+    })
+    expect(
+      await screen.findByText("Данные уже существуют или конфликтуют с текущим состоянием."),
+    ).toBeInTheDocument()
+  })
+
+  it("confirms the revoke from the runner detail sheet", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      [`DELETE /api/runners/${runnerId}`]: () => new Response(null, { status: 204 }),
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await userEventApi.click(screen.getByRole("button", { name: "Детали" }))
+    const sheet = await screen.findByRole("dialog")
+    expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
+    await userEventApi.click(within(sheet).getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    expect(deleteCalls(fetchMock, `/api/runners/${runnerId}`)).toBe(0)
+
+    await userEventApi.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
+    await waitFor(() => {
+      expect(deleteCalls(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+  })
+
   it("hides the actions from a non-owner", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    const foreignRunner = { ...runner, ownerUserId: "00000000-0000-4000-8000-000000000099" }
+    const foreignRunner = {
+      ...runnerSummary,
+      ownerUserId: "00000000-0000-4000-8000-000000000099",
+    }
     installApiMock({
       ...runnerRoutes(),
       "GET /api/runners": () => jsonResponse({ items: [foreignRunner], nextCursor: null }),
@@ -174,13 +276,15 @@ describe("RunnersPage", () => {
     editorView.unmount()
 
     installShellApi()
+    const token =
+      "reg-token-123-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-abcdefghijklmnopqrstuvwxyz"
     const fetchMock = installApiMock({
       ...runnerRoutes(),
       "POST /api/projects/alpha/runners/registration-token": (request) => {
         expect(new URL(request.url, "http://localhost").pathname).toBe(
           "/api/projects/alpha/runners/registration-token",
         )
-        return jsonResponse(registrationToken)
+        return jsonResponse({ ...registrationToken, token })
       },
     })
     const userEventApi = userEvent.setup()
@@ -195,8 +299,21 @@ describe("RunnersPage", () => {
       within(dialog).getByRole("button", { name: "Создать токен регистрации" }),
     )
 
-    expect(await within(dialog).findByText("reg-token-123")).toBeInTheDocument()
+    expect(await within(dialog).findByText(token)).toBeInTheDocument()
     expect(within(dialog).getByText(/Действует до/)).toBeInTheDocument()
+    const serverUrl = `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/api/runners/ws`
+    expect(
+      within(dialog).getByText(
+        `intentra daemon register --server ${serverUrl} --token ${token} --name my-runner`,
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText(/Имя машины, проект, heartbeat/)).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Скопировать" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Скопировать команду" })).toBeInTheDocument()
+    await userEventApi.click(within(dialog).getByRole("button", { name: "Готово" }))
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
     expect(countPath(fetchMock, "/api/projects/alpha/runners/registration-token")).toBe(1)
   })
 
@@ -288,51 +405,92 @@ describe("RunnersPage", () => {
     })
   })
 
-  it("groups runners by owner with the caller first and online before offline", async () => {
+  it("groups runners by project, shows project state and keeps the owner in the row", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    const own = (id: string, name: string, status: RunnerSummary["status"] = "online"): RunnerSummary => ({
+    const alphaProject = {
+      ...project,
+      workspaceId: "00000000-0000-4000-8000-0000000000aa",
+      workspaceKey: "platform",
+    }
+    const betaProject = {
+      ...project,
+      id: "00000000-0000-4000-8000-000000000012",
+      key: "beta",
+      name: "Beta",
+      workspaceId: "00000000-0000-4000-8000-0000000000aa",
+      workspaceKey: "platform",
+    }
+    const gammaProject = {
+      ...project,
+      id: "00000000-0000-4000-8000-000000000013",
+      key: "gamma",
+      name: "Gamma",
+      workspaceId: "00000000-0000-4000-8000-0000000000aa",
+      workspaceKey: "platform",
+    }
+    const gammaContext = {
+      id: gammaProject.id,
+      key: gammaProject.key,
+      name: gammaProject.name,
+      role: "owner" as const,
+      counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
+    }
+    const runnerFor = (
+      id: string,
+      name: string,
+      projectKey: string,
+      ownerName: string,
+      status: RunnerSummary["status"],
+    ): RunnerSummary => ({
       ...runnerSummary,
       id,
       name,
-      status,
-      ownerUserId: user.id,
-      ownerName: "Яна",
-    })
-    const other = (id: string, name: string, ownerName: string): RunnerSummary => ({
-      ...runnerSummary,
-      id,
-      name,
-      ownerUserId: `${id}-owner`,
+      projectKeys: [projectKey],
       ownerName,
+      ownerUserId: `${id}-owner`,
+      status,
     })
     installApiMock({
       ...shellRoutes(),
+      "GET /api/me/context": () =>
+        jsonResponse({ ...meContext, projects: [...meContext.projects, gammaContext] }),
+      "GET /api/projects": () =>
+        jsonResponse({ items: [alphaProject, betaProject, gammaProject], nextCursor: null }),
       "GET /api/runners": () =>
         jsonResponse({
           items: [
-            other("boris-1", "boris-runner", "Борис"),
-            own("own-build", "build-box", "offline"),
-            other("anna-1", "anna-runner", "Анна"),
-            own("own-laptop", "laptop"),
-            own("own-desk", "desk"),
+            runnerFor("alpha-runner", "alpha-runner", "alpha", "Анна", "online"),
+            runnerFor("beta-runner", "beta-runner", "beta", "Борис", "offline"),
           ],
           nextCursor: null,
         }),
     })
+    const userEventApi = userEvent.setup()
     renderApp("/runners")
 
-    expect(await screen.findByText("desk")).toBeInTheDocument()
+    expect(await screen.findByText("alpha-runner")).toBeInTheDocument()
     expect(
-      [...document.querySelectorAll(".runner-owner-group__title")].map((element) => element.textContent),
-    ).toEqual(["Вы", "Анна", "Борис"])
-    const ownGroup = document.querySelector(".runner-owner-group")
-    if (ownGroup === null) throw new Error("the own owner group is absent")
-    expect(
-      within(ownGroup as HTMLElement)
-        .getAllByRole("heading", { level: 3 })
-        .map((heading) => heading.textContent),
-    ).toEqual(["desk", "laptop", "build-box"])
+      [...document.querySelectorAll(".runner-project-group > .p-screen__header h3")].map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(["Alpha", "Beta", "Gamma"])
+    const groups = [...document.querySelectorAll(".runner-project-group")]
+    const alphaGroup = groups[0] as HTMLElement
+    const betaGroup = groups[1] as HTMLElement
+    const gammaGroup = groups[2] as HTMLElement
+    expect(within(alphaGroup).getByText("Раннер есть")).toBeInTheDocument()
+    expect(within(alphaGroup).getByText("Анна")).toBeInTheDocument()
+    expect(within(betaGroup).getByText("Раннер офлайн")).toBeInTheDocument()
+    expect(within(betaGroup).getByText("Борис")).toBeInTheDocument()
+    expect(within(gammaGroup).getByText("Нужен раннер")).toBeInTheDocument()
+    expect(within(gammaGroup).getByText("На проекте ещё нет раннеров.")).toBeInTheDocument()
+
+    await userEventApi.click(
+      within(gammaGroup).getByRole("button", { name: "Подключить раннер" }),
+    )
+    const dialog = await screen.findByRole("dialog", { name: "Подключить раннер" })
+    expect(within(dialog).getByRole("button", { name: /Проект/ })).toHaveTextContent("Gamma")
   })
 
   it("shows the working, free and reserved slots on a grouped runner card", async () => {
@@ -370,7 +528,7 @@ describe("RunnersPage", () => {
     expect(screen.queryByText("Активная задача")).toBeNull()
   })
 
-  it("keeps revoked runners out of the owner groups and in one collapsed section", async () => {
+  it("keeps revoked runners out of the project groups and in one collapsed section", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     const revokedOwn = (id: string): RunnerSummary => ({
@@ -413,7 +571,7 @@ describe("RunnersPage", () => {
     expect(revokedDetails.open).toBe(false)
     expect(revokedDetails.querySelector("summary")?.textContent).toBe("Отозванные")
 
-    const groups = document.querySelectorAll(".runner-owner-group")
+    const groups = document.querySelectorAll(".runner-project-group")
     expect(groups).toHaveLength(1)
     const groupText = [...groups].map((element) => element.textContent ?? "").join(" ")
     for (const name of ["old-box", "old-desk", "old-anna"]) {
@@ -423,7 +581,7 @@ describe("RunnersPage", () => {
     expect(
       lastGroup.compareDocumentPosition(revokedDetails) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    expect(revokedDetails.closest(".runner-owner-group")).toBeNull()
+    expect(revokedDetails.closest(".runner-project-group")).toBeNull()
 
     expect(within(revokedDetails).getAllByText("Отозван")).toHaveLength(3)
     const revokedText = revokedDetails.textContent ?? ""
@@ -574,7 +732,7 @@ describe("RunnersPage", () => {
     })
     const view = renderApp("/runners?workspace=design&project=alpha")
 
-    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect((await screen.findAllByRole("heading", { name: "Alpha" })).length).toBeGreaterThanOrEqual(1)
     expect(countPath(fetchMock, "/api/workspaces/design/queue")).toBe(1)
     expect(countPath(fetchMock, "/api/workspaces/platform/queue")).toBe(0)
     expect(screen.queryByRole("heading", { name: "Beta" })).toBeNull()
@@ -625,7 +783,10 @@ describe("RunnersPage", () => {
   it("hides the batch pause from a non-owner", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    const foreignRunner = { ...runner, ownerUserId: "00000000-0000-4000-8000-000000000099" }
+    const foreignRunner = {
+      ...runnerSummary,
+      ownerUserId: "00000000-0000-4000-8000-000000000099",
+    }
     installApiMock({
       ...runnerRoutes(),
       "GET /api/runners": () => jsonResponse({ items: [foreignRunner], nextCursor: null }),

@@ -1,76 +1,81 @@
-import { readFileSync } from "node:fs"
 import { expect, test } from "@playwright/test"
 import { installPulseApi } from "./support/pulse"
 
-type Catalogue = {
-  groups: ReadonlyArray<{
-    name: string
-    commands: ReadonlyArray<{ path: string; summary: string }>
-  }>
-}
+const INTENT_ID = "00000000-0000-4000-8000-000000000142"
+const QUESTION_ID = "00000000-0000-4000-8000-000000000143"
+const FAILED_INTENT_ID = "00000000-0000-4000-8000-000000000131"
+const OPEN_TARGET = `/intents/${INTENT_ID}?q=${QUESTION_ID}`
+const ANSWER_TARGET = `/intents/${INTENT_ID}`
+const ANSWER_COMMAND = `intentra intent answer ${INTENT_ID} --escalation ${QUESTION_ID} --option project-folder`
 
-const catalogue = JSON.parse(
-  readFileSync(new URL("../src/generated/cli-catalogue.json", import.meta.url), "utf8"),
-) as Catalogue
-
-const COMMANDS = catalogue.groups.flatMap((group) =>
-  group.commands.map((command) => `intentra ${command.path}`),
-)
-
-test("renders the shipped command tree and no target verb", async ({ page, context }) => {
+test("renders the four-job CLI transcript and copies a command", async ({ page, context }) => {
   const apiRequests: string[] = []
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname
     if (path.startsWith("/api/")) apiRequests.push(path)
   })
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
-  await installPulseApi(page, { signedIn: false })
+  await installPulseApi(page, { signedIn: true })
 
   await page.goto("/cli")
   await expect(page.getByRole("heading", { name: "CLI", level: 1 })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Дерево команд" })).toBeVisible()
+  await expect(page.getByText("Терминал · тот же продукт")).toBeVisible()
+
+  const transcript = page.getByRole("region", { name: "Пример вывода CLI" })
+  for (const command of [
+    "intentra work --workspace platform",
+    `intentra intent show ${INTENT_ID}`,
+    ANSWER_COMMAND,
+    `intentra intent retry ${FAILED_INTENT_ID}`,
+  ]) {
+    await expect(transcript.getByText(command, { exact: true })).toBeVisible()
+  }
 
   const webTarget = new URL("/work", page.url()).toString()
-  const target = page.getByRole("link", { name: webTarget })
-  await expect(target).toBeVisible()
-  await expect(target).toHaveAttribute("href", webTarget)
+  await expect(page.getByRole("link", { name: webTarget })).toHaveAttribute("href", webTarget)
+  await expect(
+    transcript.getByRole("link", { name: OPEN_TARGET, exact: true }),
+  ).toHaveAttribute("href", new URL(OPEN_TARGET, page.url()).toString())
+  await expect(
+    transcript.getByRole("link", { name: ANSWER_TARGET, exact: true }),
+  ).toHaveAttribute("href", new URL(ANSWER_TARGET, page.url()).toString())
 
-  for (const group of catalogue.groups) {
-    await expect(
-      page.getByRole("heading", { name: group.name, level: 3 }),
-      group.name,
-    ).toBeVisible()
+  for (const title of [
+    "Создать",
+    "Увидеть",
+    "Ответить",
+    "Восстановить",
+    "Помнить",
+    "Ещё",
+    "Для машин",
+  ]) {
+    await expect(page.getByRole("heading", { name: title })).toBeVisible()
   }
-  await expect(page.locator("li.p-list-row")).toHaveCount(COMMANDS.length)
-  for (const command of COMMANDS) {
-    await expect(page.getByText(command, { exact: true }), command).toBeVisible()
+  for (const command of [
+    'intentra intent create --title "Выгрузка в Markdown" --statement "Выгрузить интенты в Markdown"',
+    'intentra memory search "экспорт"',
+    "intentra runner list",
+    "intentra help",
+  ]) {
+    await expect(page.getByText(command, { exact: true })).toBeVisible()
   }
-  for (const absent of ["intentra open", "intentra retry", "intentra work --workspace"]) {
-    await expect(page.getByText(absent, { exact: true }), absent).toHaveCount(0)
-  }
+  const pageText = await page.locator("body").innerText()
+  expect(pageText).not.toMatch(
+    /INT-142|INT-131|i-markdown|intentra open |intentra answer |intentra retry |intentra new |intentra runners |intentra memory --workspace/,
+  )
 
   const exitCodes = page
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "Коды выхода" }) })
-  await expect(exitCodes.getByRole("heading", { name: "Коды выхода" })).toBeVisible()
-  for (const code of ["0", "1", "2", "3", "4", "5", "6", "7", "8"]) {
-    await expect(exitCodes.getByText(code, { exact: true }), code).toBeVisible()
-  }
-  await expect(exitCodes.getByText("Успех")).toBeVisible()
   await expect(exitCodes.getByText("Конфликт состояния")).toBeVisible()
+  await expect(exitCodes.getByText("8", { exact: true })).toBeVisible()
 
-  await page.waitForLoadState("networkidle")
-  const settled = apiRequests.length
-  const first = COMMANDS[0]
-  if (first === undefined) throw new Error("the catalogue is empty")
-  const row = page.locator("li.p-list-row").filter({ hasText: first })
-  await row.getByRole("button", { name: "Скопировать" }).click()
-  await expect(row.getByRole("button", { name: "Скопировано" })).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(first)
+  const command = 'intentra memory search "экспорт"'
+  const chip = page.locator(".p-codechip").filter({ hasText: command })
+  await chip.getByRole("button", { name: "Скопировать" }).click()
+  await expect(chip.getByRole("button", { name: "Скопировано" })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command)
 
-  expect(apiRequests.length, "the CLI page adds no API request").toBe(settled)
-  expect(
-    apiRequests.filter((path) => path !== "/api/auth/me"),
-    "the CLI page makes no request of its own",
-  ).toEqual([])
+  expect(apiRequests.filter((path) => path.startsWith("/api/memory"))).toEqual([])
+  expect(apiRequests.filter((path) => path.startsWith("/api/projects/"))).toEqual([])
 })

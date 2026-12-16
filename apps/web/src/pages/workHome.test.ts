@@ -3,11 +3,14 @@ import type { WorkAttention } from "@intentra/contracts"
 import {
   attentionActionKey,
   attentionHref,
+  attentionSummaryOf,
   headerStatus,
   intentBodyOf,
   resolveWorkSearch,
   segmentOf,
   titleFromStatement,
+  workRowState,
+  workspaceMarkOf,
 } from "./workHome"
 import { workView } from "../test/fixtures"
 
@@ -312,6 +315,112 @@ describe("workHome", () => {
       extraProjects: expected.extraProjects,
       timeIso: expected.timeIso,
     })
+  })
+
+  it("summarises attention for the compact tablet and phone card", () => {
+    const summary = attentionSummaryOf(workView.attention)
+    expect(summary.primary?.kind).toBe("question")
+    expect(summary.questionCount).toBe(2)
+    expect(summary.remaining).toBe(workView.attention.length - 1)
+    expect(summary.remainingKinds).toContain("acceptance")
+    expect(summary.remainingKinds).toContain("gate_failed")
+    expect(attentionSummaryOf([])).toEqual({
+      primary: null,
+      questionCount: 0,
+      remaining: 0,
+      remainingKinds: [],
+    })
+  })
+
+  it("derives the Work row state from the status and the attention cards", () => {
+    const intent = (title: string) => {
+      const found = workView.intents.items.find((entry) => entry.title === title)
+      if (found === undefined) throw new Error(`missing ${title}`)
+      return found
+    }
+
+    expect(workRowState(intent("Alpha question"), workView.attention)).toEqual({
+      statusKey: "work.rows.states.question",
+      tone: "warning",
+      stageKey: "intent.rail.nodes.build",
+    })
+    expect(workRowState(intent("Beta failed"), workView.attention)).toEqual({
+      statusKey: "work.rows.states.gateFailed",
+      tone: "danger",
+      stageKey: "intent.rail.nodes.build",
+    })
+    expect(workRowState(intent("Alpha and api acceptance"), workView.attention)).toEqual({
+      statusKey: "intents.statuses.awaiting_acceptance",
+      tone: "warning",
+      stageKey: "intent.rail.nodes.build",
+    })
+    expect(workRowState(intent("Api accepted"), workView.attention)).toEqual({
+      statusKey: "intents.statuses.accepted",
+      tone: "success",
+      stageKey: "intent.rail.nodes.accept",
+    })
+  })
+
+  it("maps building to the live tone and keeps the stage separate", () => {
+    const building = workView.intents.items.find((entry) => entry.status === "building")
+    if (building === undefined) throw new Error("missing building intent")
+    expect(workRowState(building, [])).toEqual({
+      statusKey: "intents.statuses.building",
+      tone: "live",
+      stageKey: "intent.rail.nodes.build",
+    })
+  })
+
+  it("derives the stage label when the row has no active stage", () => {
+    const queued = workView.intents.items.find((entry) => entry.status === "planned")
+    if (queued === undefined) throw new Error("missing planned intent")
+    expect(workRowState(queued, []).stageKey).toBe("intent.rail.nodes.plan")
+  })
+
+  it("ignores attention cards that belong to another intent", () => {
+    const gamma = workView.intents.items.find((entry) => entry.title === "Gamma work")
+    if (gamma === undefined) throw new Error("missing gamma intent")
+    expect(workRowState(gamma, workView.attention)).toEqual({
+      statusKey: "work.rows.states.queued",
+      tone: "info",
+      stageKey: "intent.rail.nodes.plan",
+    })
+  })
+
+  it("uses the queued and paused state words", () => {
+    const planned = workView.intents.items.find((entry) => entry.status === "planned")
+    if (planned === undefined) throw new Error("missing planned intent")
+    expect(workRowState(planned, [])).toEqual({
+      statusKey: "work.rows.states.queued",
+      tone: "info",
+      stageKey: "intent.rail.nodes.plan",
+    })
+    expect(workRowState({ ...planned, pausedAt: "2026-01-01T06:30:00.000Z" }, [])).toEqual({
+      statusKey: "work.rows.states.paused",
+      tone: "neutral",
+      stageKey: "intent.rail.nodes.plan",
+    })
+  })
+
+  it("keeps attention precedence over a paused row", () => {
+    const waiting = workView.intents.items.find((entry) => entry.title === "Alpha question")
+    if (waiting === undefined) throw new Error("missing question intent")
+    expect(
+      workRowState({ ...waiting, pausedAt: "2026-01-01T06:30:00.000Z" }, workView.attention),
+    ).toEqual({
+      statusKey: "work.rows.states.question",
+      tone: "warning",
+      stageKey: "intent.rail.nodes.build",
+    })
+  })
+
+  it.each([
+    ["Платформа", "ПЛ"],
+    ["Дизайн-система", "ДС"],
+    ["alpha", "AL"],
+    ["  ", ""],
+  ])("renders the workspace mark for %j as %j", (name, expected) => {
+    expect(workspaceMarkOf(name)).toBe(expected)
   })
 
   it("counts the extra projects beyond the first three", () => {

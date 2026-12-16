@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
-import { installApiMock, jsonResponse, requestJson } from "../../test/apiMock"
+import { installApiMock, jsonResponse } from "../../test/apiMock"
 import type { RouteHandler } from "../../test/apiMock"
 import {
   graceUserId,
@@ -74,7 +74,7 @@ describe("FrontOfficePanel", () => {
           }),
       }),
     )
-    renderWithProviders(<FrontOfficePanel intentId={intentId} canWrite />)
+    renderWithProviders(<FrontOfficePanel intentId={intentId} collapsed={false} />)
 
     const own = (await screen.findByText("второе сообщение")).closest("li")
     if (own === null) throw new Error("the own message is absent")
@@ -104,66 +104,14 @@ describe("FrontOfficePanel", () => {
     expect(within(unknown).getByText("Автор не указан")).toBeInTheDocument()
   })
 
-  it("renders an outbox item without an author row", async () => {
-    installApiMock(
-      messageRoutes({
-        [`POST ${messagesPath}`]: () => new Promise<Response>(() => {}),
-      }),
-    )
-    const events = userEvent.setup()
-    renderWithProviders(<FrontOfficePanel intentId={intentId} canWrite />)
-    await screen.findByText("второе сообщение")
-
-    await events.type(screen.getByLabelText("Сообщение"), "исходящее сообщение")
-    await events.click(screen.getByRole("button", { name: "Отправить" }))
-    const pending = (await screen.findByText("исходящее сообщение")).closest("li")
-    if (pending === null) throw new Error("the outbox message is absent")
-    expect(pending).toHaveClass("p-intent-message--self")
-    expect(pending.querySelector(".p-intent-message__meta")).toBeNull()
-    expect(within(pending).queryByText("Ada Lovelace")).toBeNull()
-  })
-
   it("opens the chat at the newest message in a focusable scroll region", async () => {
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(640)
     installApiMock(messageRoutes())
-    renderWithProviders(<FrontOfficePanel intentId={intentId} canWrite />)
+    renderWithProviders(<FrontOfficePanel intentId={intentId} collapsed={false} />)
 
     const list = await screen.findByRole("list", { name: "История переписки" })
     expect(list).toHaveAttribute("tabindex", "0")
     expect(list.scrollTop).toBe(640)
-  })
-
-  it("scrolls to a newly sent message", async () => {
-    const scrollHeight = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(640)
-    installApiMock(
-      messageRoutes({
-        [`POST ${messagesPath}`]: async (request: Request) => {
-          const input = await requestJson<{ body: string }>(request)
-          return jsonResponse(
-            {
-              id: "00000000-0000-4000-8000-000000000090",
-              intentId,
-              role: "user",
-              body: input.body,
-              author: { userId: user.id, name: user.name, avatarUrl: user.avatarUrl },
-              createdAt: "2026-01-01T00:03:00.000Z",
-            },
-            201,
-          )
-        },
-      }),
-    )
-    const events = userEvent.setup()
-    renderWithProviders(<FrontOfficePanel intentId={intentId} canWrite />)
-
-    const list = await screen.findByRole("list", { name: "История переписки" })
-    expect(list.scrollTop).toBe(640)
-    scrollHeight.mockReturnValue(900)
-
-    await events.type(screen.getByLabelText("Сообщение"), "новое сообщение")
-    await events.click(screen.getByRole("button", { name: "Отправить" }))
-    await screen.findByText("новое сообщение")
-    await waitFor(() => expect(list.scrollTop).toBe(900))
   })
 
   it("preserves the reading position when an earlier page loads", async () => {
@@ -200,7 +148,7 @@ describe("FrontOfficePanel", () => {
     )
     const events = userEvent.setup()
     const scrollHeight = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(500)
-    renderWithProviders(<FrontOfficePanel intentId={intentId} canWrite />)
+    renderWithProviders(<FrontOfficePanel intentId={intentId} collapsed={false} />)
 
     const list = await screen.findByRole("list", { name: "История переписки" })
     list.scrollTop = 100

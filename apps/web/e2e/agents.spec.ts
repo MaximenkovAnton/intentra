@@ -17,7 +17,7 @@ for (const width of [390, 768, 1200]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto("/agents")
 
-    await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Агенты", level: 1 })).toBeVisible()
     await expect(page.getByText("Java dev")).toBeVisible()
     await expect(page.locator(".p-intent-row")).toHaveCount(2)
 
@@ -29,7 +29,7 @@ for (const width of [390, 768, 1200]) {
       await expect(page.getByText("java-dev")).toBeVisible()
       const detailMetrics = await documentWidth(page)
       expect(detailMetrics.scrollWidth).toBeLessThanOrEqual(detailMetrics.clientWidth)
-      await page.getByRole("button", { name: "Создать агента" }).click()
+      await page.getByRole("button", { name: "Добавить агента" }).click()
       await expect(page.getByRole("dialog", { name: "Новый агент" })).toBeVisible()
       const sheetMetrics = await documentWidth(page)
       expect(sheetMetrics.scrollWidth).toBeLessThanOrEqual(sheetMetrics.clientWidth)
@@ -50,7 +50,7 @@ for (const width of [390, 768, 1200]) {
       await page.setViewportSize({ width, height: 900 })
       await page.goto("/agents")
 
-      const heading = language === "ru" ? "Команда агентов" : "Agent team"
+      const heading = language === "ru" ? "Агенты" : "Agents"
       await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible()
       await expect(
         page.getByRole("tab", { name: language === "ru" ? "Агенты" : "Agents" }),
@@ -77,31 +77,31 @@ test("shows the catalogue entry to an instance admin and keeps five bottom slots
   await page.goto("/work")
 
   const sidebar = page.locator(".p-shell__sidebar")
-  const entry = sidebar.getByRole("link", { name: "Команда агентов" })
+  const entry = sidebar.getByRole("link", { name: "Агенты" })
   await expect(entry).toHaveAttribute("href", "/agents")
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.locator(".p-bottom-nav__link")).toHaveCount(5)
   await expect(
-    page.locator(".p-shell__bottom").getByRole("link", { name: "Команда агентов" }),
+    page.locator(".p-shell__bottom").getByRole("link", { name: "Агенты" }),
   ).toHaveCount(0)
 
   await page.setViewportSize({ width: 1200, height: 900 })
   await entry.click()
   await expect(page).toHaveURL(/\/agents$/)
-  await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Агенты", level: 1 })).toBeVisible()
 })
 
 test("hides the catalogue from a non-admin and refuses the route", async ({ page }) => {
   await installPulseApi(page)
   await page.goto("/work")
   await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
-  await expect(page.getByRole("link", { name: "Команда агентов" })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Агенты" })).toHaveCount(0)
 
   await page.goto("/agents")
-  await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Агенты", level: 1 })).toBeVisible()
   await expect(page.getByText("Нужны права администратора интентра.")).toBeVisible()
-  await expect(page.getByRole("button", { name: "Создать агента" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Добавить агента" })).toHaveCount(0)
   await expect(page.locator(".p-intent-row")).toHaveCount(0)
 })
 
@@ -162,10 +162,11 @@ test("administrator creates, updates and deletes an agent through the catalogue"
   })
 
   await page.goto("/agents")
-  await page.getByRole("button", { name: "Создать агента" }).click()
+  await page.getByRole("button", { name: "Добавить агента" }).click()
   const sheet = page.getByRole("dialog", { name: "Новый агент" })
   await sheet.getByLabel("Slug").fill("ts-dev")
   await sheet.getByLabel("Название").fill("TS dev")
+  await sheet.getByLabel("Роль").fill("Implementer")
   await sheet.getByLabel("Описание").fill("TypeScript service developer")
   await sheet.getByLabel("Цель").fill("Write TypeScript services")
   await sheet.getByRole("checkbox", { name: "Сборка" }).check()
@@ -177,6 +178,7 @@ test("administrator creates, updates and deletes an agent through the catalogue"
   expect(calls.find((call) => call.method === "POST")?.body).toEqual({
     slug: "ts-dev",
     title: "TS dev",
+    role: "Implementer",
     description: "TypeScript service developer",
     goal: "Write TypeScript services",
     stages: ["build"],

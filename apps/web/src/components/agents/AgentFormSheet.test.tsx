@@ -36,7 +36,7 @@ const setup = (options: { agent?: typeof agent; skills?: typeof skills } = {}) =
 }
 
 describe("AgentFormSheet", () => {
-  it("requires slug, title and goal", async () => {
+  it("requires slug, role, title and goal", async () => {
     await i18n.changeLanguage("ru")
     const { onCreate, user } = setup()
 
@@ -44,6 +44,7 @@ describe("AgentFormSheet", () => {
 
     expect(screen.getByText("Slug: строчные латинские буквы, цифры и дефис, 1–64 символа.")).toBeInTheDocument()
     expect(screen.getByText("Укажите название агента.")).toBeInTheDocument()
+    expect(screen.getByText("Укажите роль агента.")).toBeInTheDocument()
     expect(screen.getByText("Укажите цель агента.")).toBeInTheDocument()
     expect(onCreate).not.toHaveBeenCalled()
   })
@@ -60,6 +61,7 @@ describe("AgentFormSheet", () => {
 
     fireEvent.change(within(sheet).getByLabelText("Slug"), { target: { value: slug } })
     fireEvent.change(within(sheet).getByLabelText("Название"), { target: { value: "Java dev" } })
+    fireEvent.change(within(sheet).getByLabelText("Роль"), { target: { value: "Implementer" } })
     fireEvent.change(within(sheet).getByLabelText("Цель"), {
       target: { value: "Write Java services" },
     })
@@ -79,6 +81,7 @@ describe("AgentFormSheet", () => {
     const slug = "a".repeat(64)
     fireEvent.change(within(sheet).getByLabelText("Slug"), { target: { value: slug } })
     fireEvent.change(within(sheet).getByLabelText("Название"), { target: { value: "Java dev" } })
+    fireEvent.change(within(sheet).getByLabelText("Роль"), { target: { value: "Implementer" } })
     fireEvent.change(within(sheet).getByLabelText("Цель"), {
       target: { value: "Write Java services" },
     })
@@ -94,11 +97,13 @@ describe("AgentFormSheet", () => {
 
     fireEvent.change(within(sheet).getByLabelText("Slug"), { target: { value: "java-dev" } })
     fireEvent.change(within(sheet).getByLabelText("Название"), { target: { value: "t".repeat(121) } })
+    fireEvent.change(within(sheet).getByLabelText("Роль"), { target: { value: "r".repeat(121) } })
     fireEvent.change(within(sheet).getByLabelText("Описание"), { target: { value: "d".repeat(501) } })
     fireEvent.change(within(sheet).getByLabelText("Цель"), { target: { value: "g".repeat(8001) } })
     await user.click(within(sheet).getByRole("button", { name: "Сохранить" }))
 
     expect(screen.getByText("Название не длиннее 120 символов.")).toBeInTheDocument()
+    expect(screen.getByText("Роль не длиннее 120 символов.")).toBeInTheDocument()
     expect(screen.getByText("Описание не длиннее 500 символов.")).toBeInTheDocument()
     expect(screen.getByText("Цель не длиннее 8000 символов.")).toBeInTheDocument()
     expect(onCreate).not.toHaveBeenCalled()
@@ -111,6 +116,7 @@ describe("AgentFormSheet", () => {
 
     await user.type(within(sheet).getByLabelText("Slug"), "java-dev")
     await user.type(within(sheet).getByLabelText("Название"), "Java dev")
+    await user.type(within(sheet).getByLabelText("Роль"), "Implementer")
     await user.type(within(sheet).getByLabelText("Цель"), "Write Java services")
     await user.click(within(sheet).getByRole("checkbox", { name: "Сборка" }))
     await user.click(within(sheet).getByRole("checkbox", { name: "Приём" }))
@@ -121,6 +127,7 @@ describe("AgentFormSheet", () => {
     expect(onCreate).toHaveBeenCalledWith({
       slug: "java-dev",
       title: "Java dev",
+      role: "Implementer",
       description: "",
       goal: "Write Java services",
       stages: ["intake", "build"],

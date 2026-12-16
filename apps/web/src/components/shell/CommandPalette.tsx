@@ -4,6 +4,7 @@ import type { KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useSearch as useSearchQuery, useSetActiveWorkspace } from "../../api/readModels"
 import type { SearchHit } from "../../api/types"
+import { XIcon } from "../../ui/icons"
 import { useTheme } from "../../theme/ThemeProvider"
 import { Dialog } from "../../ui/primitives/Dialog"
 import { NAV_SECTIONS, visibleSections } from "./navigation"
@@ -265,13 +266,27 @@ export const CommandPalette = ({ open, onOpenChange, isAdmin }: CommandPalettePr
       onOpenChange={onOpenChange}
       title={t("palette.title")}
       closeLabel={t("common.close")}
+      variant="palette"
+      initialFocusRef={inputRef}
     >
       <div className="p-palette">
-        {activeWorkspace === null ? null : (
-          <p className="p-palette__context">
-            {t("palette.workspace", { name: activeWorkspace.name })}
-          </p>
-        )}
+        <div className="p-palette__top">
+          {activeWorkspace === null ? (
+            <span />
+          ) : (
+            <p className="p-palette__context">
+              {t("palette.workspace", { name: activeWorkspace.name })}
+            </p>
+          )}
+          <button
+            type="button"
+            className="p-palette__close"
+            aria-label={t("common.close")}
+            onClick={() => onOpenChange(false)}
+          >
+            <XIcon />
+          </button>
+        </div>
         <input
           ref={inputRef}
           type="text"

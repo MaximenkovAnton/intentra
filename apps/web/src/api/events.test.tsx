@@ -161,6 +161,27 @@ describe("useProjectEvents", () => {
     })
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["runners"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["work"] })
+  })
+
+  it("refreshes shell counters when the queue changes", () => {
+    const queryClient = createClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    render(wrap(queryClient))
+    const source = FakeEventSource.instances[0]
+    if (source === undefined) throw new Error("expected an EventSource")
+
+    act(() => {
+      source.emit("queue.updated", {
+        id: "evt-queue",
+        type: "queue.updated",
+        projectId: "p-1",
+        at: "2026-01-01T00:00:00.000Z",
+      })
+    })
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["runners"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["work"] })
   })
 
   it("reconnects with the last event id after an error", () => {

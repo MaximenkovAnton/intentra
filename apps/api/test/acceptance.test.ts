@@ -310,6 +310,10 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     expect(acceptance.met).toBe(1);
     expect(acceptance.total).toBe(4);
     expect(acceptance.requirements).toHaveLength(4);
+    for (const requirement of acceptance.requirements) {
+      expect(requirement.projectIds).toEqual([]);
+      expect(requirement.projectKeys).toEqual([]);
+    }
 
     const requirementStatusByAc = new Map(
       acceptance.requirements.map((requirement) => [requirement.acId, requirement.status]),
@@ -572,6 +576,48 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     await verifyJob('alpha-task', 'pass');
     await verifyJob('beta-task', 'pass');
     const webJob = await verifyJob('web-task', 'fail');
+
+    const expectedProjectIds = [project.id, web.id, beta.id];
+    const expectedProjectKeys = ['acme', 'web', 'beta'];
+    const specResponse = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${awaiting.intent.id}/spec`,
+      headers,
+    });
+    expect(specResponse.statusCode).toBe(200);
+    const specBody = specResponse.json<{
+      requirements: readonly { acId: string; projectIds: readonly string[]; projectKeys: readonly string[] }[];
+      dodRows: readonly { projectIds: readonly string[]; projectKeys: readonly string[] }[];
+    }>();
+    const specRequirements = specBody.requirements;
+    expect(specRequirements.map((requirement) => requirement.acId)).toEqual(['AC-1']);
+    expect(specRequirements[0]?.projectIds).toEqual(expectedProjectIds);
+    expect(specRequirements[0]?.projectKeys).toEqual(expectedProjectKeys);
+    expect(specBody.dodRows[0]?.projectIds).toEqual(expectedProjectIds);
+    expect(specBody.dodRows[0]?.projectKeys).toEqual(expectedProjectKeys);
+
+    const evidenceBeforeAccept = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${awaiting.intent.id}/evidence`,
+      headers,
+    });
+    expect(evidenceBeforeAccept.statusCode).toBe(200);
+    const evidencePack = evidenceBeforeAccept.json<Evidence>();
+    const acceptanceRequirement = evidencePack.acceptance?.requirements[0];
+    expect(acceptanceRequirement?.acId).toBe('AC-1');
+    expect(acceptanceRequirement?.projectIds).toEqual(expectedProjectIds);
+    expect(acceptanceRequirement?.projectKeys).toEqual(expectedProjectKeys);
+    expect(evidencePack.acceptance?.dodRows[0]?.projectIds).toEqual(expectedProjectIds);
+    expect(evidencePack.acceptance?.dodRows[0]?.projectKeys).toEqual(expectedProjectKeys);
+    expect(evidencePack.gates).toHaveLength(3);
+    const gateByProject = new Map(evidencePack.gates.map((gate) => [gate.projectKey, gate]));
+    expect([...gateByProject.keys()].sort()).toEqual(['acme', 'beta', 'web']);
+    expect(gateByProject.get('acme')?.status).toBe('pass');
+    expect(gateByProject.get('beta')?.status).toBe('pass');
+    expect(gateByProject.get('web')?.status).toBe('fail');
+    expect([...gateByProject.values()].map((gate) => gate.projectId).sort()).toEqual(
+      [...expectedProjectIds].sort(),
+    );
 
     const blocked = await harness.app.inject({
       method: 'POST',

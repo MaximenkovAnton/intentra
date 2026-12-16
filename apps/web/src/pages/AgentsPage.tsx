@@ -3,6 +3,8 @@ import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { formatDateTime } from "../i18n/format"
+import { pluralCategory } from "../i18n/plural"
+import { formatRelativeTime } from "../i18n/time"
 import {
   useAgents,
   useCreateAgent,
@@ -170,6 +172,8 @@ export const AgentsPage = () => {
   const stageLabels = (agent: Agent): string =>
     agent.stages.map((stage) => t(`agents.stages.${stage}`)).join(", ")
 
+  const skillTitles = new Map(skillItems.map((entry) => [entry.slug, entry.title]))
+
   const toggleLabel = (id: string): string =>
     expanded.has(id) ? t("agents.row.collapse") : t("agents.row.expand")
 
@@ -183,19 +187,36 @@ export const AgentsPage = () => {
             <span className="badge-row">
               {agent.fallback ? <Badge tone="warning">{t("agents.badge.fallback")}</Badge> : null}
               {agent.builtin ? <Badge tone="neutral">{t("agents.badge.builtin")}</Badge> : null}
+              <span>{agent.role === "" ? "—" : agent.role}</span>
+              <span>{agent.description === "" ? "—" : agent.description}</span>
               <span>{stageLabels(agent)}</span>
+              {agent.skillSlugs.map((slug) => (
+                <Badge key={slug} tone="neutral">
+                  {skillTitles.get(slug) ?? slug}
+                </Badge>
+              ))}
+              <span>{t(`agents.row.runs.${pluralCategory(agent.runs)}`, { count: agent.runs })}</span>
             </span>
           }
           actions={
-            <Switch
-              checked={agent.enabled}
-              onChange={(checked) => {
-                setAgentEnabled.mutate({ id: agent.id, enabled: checked })
-              }}
-              label={t("agents.columns.enabled")}
-              disabled={agent.fallback}
-            />
+            <span className="badge-row">
+              <Button variant="secondary" size="sm" onClick={() => openEditAgent(agent)}>
+                {t("agents.action.edit")}
+              </Button>
+              <Switch
+                checked={agent.enabled}
+                onChange={(checked) => {
+                  setAgentEnabled.mutate({ id: agent.id, enabled: checked })
+                }}
+                label={t("agents.columns.enabled")}
+                disabled={agent.fallback}
+              />
+            </span>
           }
+          time={formatRelativeTime(agent.updatedAt, new Date(), i18n.language)}
+          timeTitle={t("agents.row.updated", {
+            date: formatDateTime(agent.updatedAt, i18n.language),
+          })}
           toggleLabel={toggleLabel(agent.id)}
           expanded={open}
           onToggle={() => toggleRow(agent.id)}
@@ -205,19 +226,18 @@ export const AgentsPage = () => {
               <dl className="p-row-detail">
                 <dt>{t("agents.columns.slug")}</dt>
                 <dd>{agent.slug}</dd>
+                <dt>{t("agents.columns.role")}</dt>
+                <dd>{agent.role === "" ? "—" : agent.role}</dd>
+                <dt>{t("agents.columns.runs")}</dt>
+                <dd>{agent.runs}</dd>
                 <dt>{t("agents.columns.stages")}</dt>
                 <dd>{stageLabels(agent)}</dd>
                 <dt>{t("agents.columns.skills")}</dt>
                 <dd>{agent.skillSlugs.length === 0 ? "—" : agent.skillSlugs.join(", ")}</dd>
-                <dt>{t("agents.form.description")}</dt>
-                <dd>{agent.description === "" ? "—" : agent.description}</dd>
                 <dt>{t("agents.form.goal")}</dt>
                 <dd>{agent.goal === "" ? "—" : agent.goal}</dd>
               </dl>
               <div className="p-screen__actions">
-                <Button variant="secondary" size="sm" onClick={() => openEditAgent(agent)}>
-                  {t("agents.action.edit")}
-                </Button>
                 <Button
                   variant="danger"
                   size="sm"

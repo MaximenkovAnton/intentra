@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkView } from "@intentra/contracts"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse, requestJson } from "../test/apiMock"
@@ -41,6 +41,25 @@ const selectScope = async (userEventInstance: ReturnType<typeof userEvent.setup>
   await userEventInstance.click(screen.getByRole("button", { name: /Ассистент определит/ }))
   await userEventInstance.click(await screen.findByRole("option", { name: "alpha" }))
 }
+
+const stubDesktop = (matches: boolean) =>
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: query === "(min-width: 1200px)" && matches,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }) as unknown as MediaQueryList,
+  )
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 const composerRegion = (): HTMLElement => {
   const element = document.querySelector(".p-work-composer")
@@ -283,8 +302,145 @@ describe("WorkHomePage", () => {
     renderApp("/work")
 
     expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
+    expect(await screen.findByText("Пространство: Платформа · 2 проекта")).toBeInTheDocument()
+    expect(document.querySelector(".p-work__actions button")).toHaveTextContent("Новый интент")
     expect(await screen.findByRole("button", { name: "Повторить" })).toBeInTheDocument()
     expect(document.querySelectorAll(".p-skeleton-group")).toHaveLength(0)
+    const userEventInstance = userEvent.setup()
+    await userEventInstance.click(
+      await screen.findByRole("button", { name: /Ассистент определит/ }),
+    )
+    expect(await screen.findByRole("option", { name: "Все проекты (2)" })).toBeInTheDocument()
+  })
+
+  it("orders attention before the list below 1200 and keeps queue and health after it", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes())
+    renderApp("/work")
+
+    expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
+    await screen.findAllByText("Alpha question")
+    expect(document.querySelector(".p-work__rail")).toBeNull()
+    const grid = document.querySelector(".p-work__grid") as HTMLElement
+    const children = [...grid.children]
+    expect(children[0]?.classList.contains("p-work__attention-section")).toBe(true)
+    expect(children[1]?.classList.contains("p-work__main")).toBe(true)
+    expect(children[2]?.classList.contains("p-work-queue")).toBe(true)
+    expect(children[3]?.classList.contains("p-work-health")).toBe(true)
+    const heading = document.getElementById("work-attention-title")
+    const list = document.querySelector(".p-work__rows")
+    if (heading === null || list === null) throw new Error("expected the attention heading and the list")
+    expect(heading.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(children[1]?.compareDocumentPosition(children[2] as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
+  it("keeps the queue and health in the rail and derives row state from attention", async () => {
+    await i18n.changeLanguage("ru")
+    stubDesktop(true)
+    installApiMock(routes())
+    const user = userEvent.setup()
+    renderApp("/work")
+
+    expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
+    await screen.findAllByText("Alpha question")
+
+    const rail = document.querySelector(".p-work__rail") as HTMLElement
+    expect(rail.querySelector(".p-work-queue")).not.toBeNull()
+    expect(rail.querySelector(".p-work-health")).not.toBeNull()
+    expect(document.querySelectorAll("#work-health-title")).toHaveLength(1)
+    expect(rail.querySelector(".p-work__rail-head .p-count-badge")).toHaveTextContent("6")
+    expect(document.querySelector(".p-work-attention__workspace")).toHaveTextContent("Платформа")
+
+    const summary = document.querySelector(".p-work-attention-summary") as HTMLElement
+    expect(summary).not.toBeNull()
+    expect(within(summary).getByText("2 вопроса ждут ответа")).toBeInTheDocument()
+    expect(within(summary).getByRole("link", { name: "Ответить" })).toHaveAttribute(
+      "href",
+      `/intents/${questionIntentId}?q=${firstQuestionId}`,
+    )
+    await user.click(within(summary).getByRole("button", { name: "Показать все" }))
+    expect(rail).toHaveAttribute("data-attention-expanded", "true")
+
+    const contextMark = document.querySelector(".p-work__context-mark")
+    expect(contextMark).toHaveTextContent("ПЛ")
+    expect(contextMark).toHaveAttribute("aria-hidden", "true")
+
+    const rows = [...document.querySelectorAll(".p-work-row")]
+    const rowState = (title: string) =>
+      rows
+        .find((row) => row.querySelector(".p-work-row__title")?.textContent === title)
+        ?.querySelector(".p-work-row__state-word")?.textContent
+    const rowStage = (title: string) =>
+      rows
+        .find((row) => row.querySelector(".p-work-row__title")?.textContent === title)
+        ?.querySelector(".p-work-row__stage")?.textContent
+
+    expect(rowState("Alpha question")).toBe("Ждёт ответа")
+    expect(rowState("Beta failed")).toBe("Сбой")
+    expect(rowState("Alpha and api acceptance")).toBe("Ждёт приёмки")
+    expect(rowState("Gamma work")).toBe("В очереди")
+    expect(rowStage("Alpha question")).toBe("Исполнение")
+  })
+
+  it("shows the paused state word on a paused row without a second label", async () => {
+    await i18n.changeLanguage("ru")
+    const pausedWork: WorkView = {
+      ...workView,
+      intents: {
+        ...workView.intents,
+        items: workView.intents.items.map((intent) =>
+          intent.title === "Gamma work"
+            ? { ...intent, pausedAt: "2026-01-01T06:30:00.000Z" }
+            : intent,
+        ),
+      },
+    }
+    installApiMock(routes(pausedWork))
+    renderApp("/work")
+
+    expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
+    await screen.findAllByText("Gamma work")
+    const rows = [...document.querySelectorAll(".p-work-row")]
+    const row = rows.find(
+      (entry) => entry.querySelector(".p-work-row__title")?.textContent === "Gamma work",
+    )
+    expect(row?.querySelector(".p-work-row__state-word")?.textContent).toBe("На паузе")
+    expect(row?.querySelector(".p-work-row__paused")).toBeNull()
+  })
+
+  it("focuses the Work search on slash instead of opening the palette", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes())
+    const user = userEvent.setup()
+    renderApp("/work")
+
+    const search = await screen.findByLabelText("Поиск по работе")
+    expect(search).toHaveAttribute("data-surface-search")
+    await user.keyboard("/")
+    expect(search).toHaveFocus()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("offers the empty state action to a workspace owner", async () => {
+    await i18n.changeLanguage("ru")
+    const emptyWork: WorkView = {
+      ...workView,
+      attention: [],
+      intents: { items: [], nextCursor: null },
+      segments: { all: 0, mine: 0, active: 0, queued: 0, done: 0 },
+    }
+    installApiMock(routes(emptyWork))
+    const user = userEvent.setup()
+    renderApp("/work")
+
+    expect(await screen.findByText("Пока тихо")).toBeInTheDocument()
+    expect(
+      screen.getByText("Сформулируйте первый интент — это одна фраза."),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Сформулировать интент" }))
+    expect(document.activeElement?.id).toBe("work-composer-statement")
   })
 
   it("renders the viewer glyph without a menu and sends no write", async () => {
@@ -309,8 +465,10 @@ describe("WorkHomePage", () => {
     expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
     expect(await screen.findByLabelText("Приоритет: Высокий")).toBeInTheDocument()
     expect(screen.queryByRole("menuitemradio")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Создать" })).toBeNull()
-    expect(screen.queryByLabelText("Что нужно сделать?")).toBeNull()
+    const statement = screen.getByLabelText("Что нужно сделать?")
+    expect(statement).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Создать" })).toBeDisabled()
+    expect(screen.getByText("Вы наблюдатель: создание недоступно.")).toBeInTheDocument()
     expect(
       fetchMock.mock.calls.filter(([request]) => request.method.toUpperCase() === "PATCH"),
     ).toHaveLength(0)

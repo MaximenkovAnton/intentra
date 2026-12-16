@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { AgentSchema, SkillSchema } from '@intentra/contracts';
 import { createDatabase, type Database, type DatabaseClient } from '../src/db/client.js';
 import { agentSkills, agents, skills } from '../src/db/schema.js';
@@ -104,6 +105,7 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
       if (row === undefined) throw new Error(`missing row for ${seedAgent.slug}`);
       expect(row.goal).toBe(seedAgent.goal);
       expect(row.title).toBe(seedAgent.title);
+      expect(row.role).toBe(seedAgent.role);
     }
   });
 
@@ -116,6 +118,26 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
     const second = await seedAgentCatalog(client.db);
     expect(second).toEqual({ seeded: false, agents: 0, skills: 0 });
     expect(await readCatalogue(client.db)).toEqual(before);
+  });
+
+  it('backfills an empty role from the seed or the title', async () => {
+    await resetDatabase(client.db);
+    await seedAgentCatalog(client.db);
+    const { agentRows } = await readCatalogue(client.db);
+    const analyst = agentRows.find((row) => row.slug === 'business-analyst');
+    if (analyst === undefined) throw new Error('business-analyst fixture missing');
+    await client.db.update(agents).set({ role: '' }).where(eq(agents.id, analyst.id));
+    const [custom] = await client.db
+      .insert(agents)
+      .values({ slug: 'custom-role', title: 'Custom role', goal: 'x' })
+      .returning();
+    if (custom === undefined) throw new Error('custom agent fixture missing');
+
+    const second = await seedAgentCatalog(client.db);
+    expect(second).toEqual({ seeded: false, agents: 0, skills: 0 });
+    const after = await readCatalogue(client.db);
+    expect(after.agentRows.find((row) => row.id === analyst.id)?.role).toBe('Researcher');
+    expect(after.agentRows.find((row) => row.id === custom.id)?.role).toBe('Custom role');
   });
 
   it('catalogue is valid', async () => {
@@ -158,6 +180,7 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
         id: row.id,
         slug: row.slug,
         title: row.title,
+        role: row.role,
         description: row.description,
         goal: row.goal,
         stages: row.stages,
@@ -166,6 +189,7 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
         enabled: row.enabled,
         builtin: row.builtin,
         fallback: row.fallback,
+        runs: 0,
         sortOrder: row.sortOrder,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),

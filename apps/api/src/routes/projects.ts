@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import {
   ApiErrorSchema,
   CreateProjectInputSchema,
@@ -21,6 +21,12 @@ import { toProjectDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
 import { projectMembers, projects, workspaces } from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
+import {
+  missingProjectHealth,
+  projectHealthFromCounts,
+  projectSummaries,
+  projectSummaryExpressions,
+} from '../read-models/projects.js';
 
 const resolveCreateWorkspace = async (
   db: Database,
@@ -45,7 +51,12 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       .from(workspaces)
       .where(eq(workspaces.id, project.workspaceId))
       .limit(1);
-    return toProjectDto(project, workspace?.key ?? '');
+    const summaries = await projectSummaries(deps.db, [project.id], deps.now());
+    const summary = summaries.get(project.id) ?? {
+      lastActivityAt: project.createdAt,
+      health: missingProjectHealth,
+    };
+    return toProjectDto(project, workspace?.key ?? '', summary);
   };
 
   typed.get(
@@ -67,11 +78,17 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       const conditions = [isNull(projects.archivedAt)];
       if (cursor) conditions.push(afterCreatedAt(projects.createdAt, projects.id, cursor));
 
+      const expressions = projectSummaryExpressions(sql`${projects.id}`, deps.now());
       const rows = await deps.db
         .select({
           project: projects,
           workspaceKey: workspaces.key,
           cursorAt: createdAtText(projects.createdAt),
+          lastActivityAt: expressions.lastActivityAt,
+          totalRunners: expressions.totalRunners,
+          onlineRunners: expressions.onlineRunners,
+          activeJobs: expressions.activeJobs,
+          failedChecks: expressions.failedChecks,
         })
         .from(projects)
         .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
@@ -84,7 +101,23 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
         encodeCursor({ createdAt: row.cursorAt, id: row.project.id }),
       );
       return {
-        items: page.map((row) => toProjectDto(row.project, row.workspaceKey)),
+        items: page.map((row) => {
+          const lastActivityAt =
+            row.lastActivityAt === null
+              ? row.project.createdAt
+              : row.lastActivityAt instanceof Date
+                ? row.lastActivityAt
+                : new Date(row.lastActivityAt);
+          return toProjectDto(row.project, row.workspaceKey, {
+            lastActivityAt,
+            health: projectHealthFromCounts({
+              totalRunners: Number(row.totalRunners),
+              onlineRunners: Number(row.onlineRunners),
+              activeJobs: Number(row.activeJobs),
+              failedChecks: Number(row.failedChecks),
+            }),
+          });
+        }),
         nextCursor,
       };
     },

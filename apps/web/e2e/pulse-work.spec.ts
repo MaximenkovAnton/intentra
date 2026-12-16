@@ -75,10 +75,10 @@ test("opens the exact question, panel, task and runner targets", async ({ page }
   await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
 
   for (const href of [questionHref, acceptanceHref, failedHref, runnerHref]) {
-    await expect(page.locator(`a[href="${href}"]`)).toBeVisible()
+    await expect(page.locator(`.p-work__attention a[href="${href}"]`)).toBeVisible()
   }
 
-  await page.locator(`a[href="${questionHref}"]`).click()
+  await page.locator(`.p-work__attention a[href="${questionHref}"]`).click()
   await expect(page).toHaveURL(/\/intents\/[0-9a-f-]+\?q=[0-9a-f-]+$/)
 
   expectNoConsoleErrors(consoleErrors)

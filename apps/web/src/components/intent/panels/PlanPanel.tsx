@@ -7,7 +7,11 @@ import { useRunnerList, useWorkflows } from "../../../api/readModels"
 import { readJobTaskId } from "../../../api/results"
 import { StatusBadge } from "../../StatusBadge"
 import { EmptyState } from "../../../ui/primitives/EmptyState"
-import { projectGroups, projectKeyOf } from "../../../pages/intentScreen"
+import {
+  acceptanceProjectText,
+  projectGroups,
+  projectKeyOf,
+} from "../../../pages/intentScreen"
 import { taskState, verifyFailureReasons } from "../../../pages/intentWorkspace"
 import { taskWorkflowOf } from "../../../pages/intentWorkflow"
 
@@ -54,19 +58,41 @@ export const PlanPanel = ({ intentId, projects, anchorProjectId }: PlanPanelProp
   }
   const jobs = evidence.data?.jobs ?? []
   const verdicts = evidence.data?.verdicts ?? []
+  const acceptance = evidence.data?.acceptance ?? null
 
   return (
     <div className="p-intent-panel">
       <p className="muted">{t("intent.execution.subtitle")}</p>
-      {groups.map((group) => (
+      {groups.map((group) => {
+        const done = group.tasks.filter(
+          (task) =>
+            taskState(task, jobs, verdicts, taskWorkflowOf(task, workflows.data)) === "done",
+        ).length
+        const check = acceptance?.projects.find((project) => project.projectId === group.projectId)
+        const checkText = check === undefined ? null : acceptanceProjectText(check)
+        const checkPassed = check?.tasks.filter((task) => task.verify === "passed").length ?? 0
+        return (
         <section
           key={group.projectId}
           className="p-intent-block"
           aria-labelledby={`plan-project-${group.projectId}`}
         >
-          <h4 className="p-intent-block__subtitle" id={`plan-project-${group.projectId}`}>
-            {projectKeyOf(projects, group.projectId)}
-          </h4>
+          <div className="p-intent-group__head">
+            <h4 className="p-intent-block__subtitle" id={`plan-project-${group.projectId}`}>
+              {projectKeyOf(projects, group.projectId)}
+            </h4>
+            <span className="muted">
+              {t("intent.overview.tasksDone", { done, total: group.tasks.length })}
+            </span>
+            <span className="muted">
+              {check === undefined || checkText === null
+                ? t("intentScreen.checks.empty")
+                : `${t(checkText.key, checkText.vars)} · ${t("intentScreen.checks.count", {
+                    passed: checkPassed,
+                    total: check.tasks.length,
+                  })}`}
+            </span>
+          </div>
           <ul className="list">
             {group.tasks.map((task) => {
               const workflow = taskWorkflowOf(task, workflows.data)
@@ -124,7 +150,8 @@ export const PlanPanel = ({ intentId, projects, anchorProjectId }: PlanPanelProp
             })}
           </ul>
         </section>
-      ))}
+        )
+      })}
     </div>
   )
 }

@@ -86,11 +86,25 @@ describe("NotificationBell", () => {
     await renderMiniRouter("/work", () => <NotificationBell />, SHELL_ROUTES)
 
     const trigger = await screen.findByRole("button", { name: "Уведомления, 3 новых" })
-    expect(trigger.querySelector(".p-topbar__bell-badge")?.textContent).toBe("3")
+    expect(trigger.querySelector(".p-count-badge")?.textContent).toBe("3")
 
     await waitFor(() => {
       expect(requestsTo(fetchMock, "GET", activePath)).toHaveLength(1)
     })
+  })
+
+  it("uses the overflow label when the badge shows 99+", async () => {
+    installApiMock({
+      ...contextRoutes,
+      [`GET ${activePath}`]: () =>
+        jsonResponse({ items: [activeItem()], total: 120, generatedAt }),
+    })
+    await renderMiniRouter("/work", () => <NotificationBell />, SHELL_ROUTES)
+
+    const trigger = await screen.findByRole("button", {
+      name: "Уведомления, 99+ новых",
+    })
+    expect(trigger.querySelector(".p-count-badge")?.textContent).toBe("99+")
   })
 
   it("hides the badge when no group is active", async () => {
@@ -102,7 +116,7 @@ describe("NotificationBell", () => {
 
     const trigger = await screen.findByRole("button", { name: "Уведомления" })
     await waitFor(() => {
-      expect(trigger.querySelector(".p-topbar__bell-badge")).toBeNull()
+      expect(trigger.querySelector(".p-count-badge")).toBeNull()
     })
   })
 
@@ -168,9 +182,9 @@ describe("NotificationBell", () => {
     expect(rows[0]).toHaveAttribute("href", `/intents/${intentId}?q=${questionId}`)
     expect(rows[1]).toHaveAttribute("href", `/runners?runner=${runnerId}`)
     expect(within(popover).getByText("2 вопроса")).toBeInTheDocument()
-    expect(within(popover).getByText("Эскалация")).toBeInTheDocument()
-    expect(within(popover).getByText("Runner офлайн")).toBeInTheDocument()
-    expect(within(popover).getByText("alpha, beta")).toBeInTheDocument()
+    expect(within(popover).getByText("Вопрос")).toBeInTheDocument()
+    expect(within(popover).getByText("Раннер офлайн")).toBeInTheDocument()
+    expect(within(popover).getByText("Платформа · alpha, beta")).toBeInTheDocument()
     expect(within(popover).getByText("Отметить всё прочитанным")).toBeInTheDocument()
     expect(within(popover).getByRole("link", { name: /Все/ })).toHaveAttribute(
       "href",

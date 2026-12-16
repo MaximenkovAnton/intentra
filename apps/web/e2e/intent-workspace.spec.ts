@@ -45,7 +45,9 @@ test("keeps the one intent screen inside a 390 px viewport", async ({ page }) =>
   await expect(page.getByRole("heading", { name: "Сейчас" })).toBeVisible()
   await expect(page.getByRole("progressbar", { name: "Прогресс по стадиям" })).toBeVisible()
   await expectNoHorizontalOverflow(page)
-  await expect(page.locator(".p-shell__bottom")).toBeVisible()
+  await expect(page.locator(".p-shell__bottom")).toBeHidden()
+  await expect(page.locator(".p-intent-sticky")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Назад" })).toBeVisible()
 
   expectNoConsoleErrors(consoleErrors)
 })

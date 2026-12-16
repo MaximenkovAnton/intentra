@@ -10,6 +10,7 @@ import {
   meContext,
   member,
   project,
+  runnerSummaryList,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
@@ -27,6 +28,7 @@ const baseRoutes = {
   "GET /api/auth/me": () => jsonResponse(meContext.user),
   "GET /api/me/context": () => jsonResponse(meContext),
   "GET /api/projects/alpha": () => jsonResponse(project),
+  "GET /api/projects/alpha/runners": () => jsonResponse(runnerSummaryList),
 }
 
 const editorRoutes = {
@@ -66,6 +68,54 @@ describe("ProjectWorkspace", () => {
     expect(url.searchParams.get("project")).toBe("alpha")
     expect(url.searchParams.get("limit")).toBe("5")
     expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/intents")).toHaveLength(0)
+  })
+
+  it("shows the project header meta, actions and segmented tabs", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...baseRoutes,
+      "GET /api/intents": () => jsonResponse(intentSummaryList),
+      "GET /api/projects/alpha/members": () =>
+        jsonResponse({ items: [member("owner")], nextCursor: null }),
+    })
+    const user = userEvent.setup()
+    renderApp("/projects/alpha")
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Alpha" })).toBeInTheDocument()
+    expect(await screen.findByText("Репозиторий: alpha")).toBeInTheDocument()
+    expect(screen.getByText("Ветка: main")).toBeInTheDocument()
+    expect(screen.getByText("Идёт сборка")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Открыть раннер" })).toHaveAttribute(
+      "href",
+      "/projects/alpha/runners",
+    )
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Настройки" })).toHaveAttribute(
+      "href",
+      "/projects/alpha/settings",
+    )
+    expect(screen.getByRole("button", { name: "Обновить" })).toBeInTheDocument()
+    const membersTab = screen.getByRole("button", { name: "Участники" })
+    expect(membersTab).toHaveAttribute("aria-pressed", "false")
+    await user.click(membersTab)
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Участники" }),
+    ).toBeInTheDocument()
+  })
+
+  it("offers the runner path on a project without runners", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...baseRoutes,
+      "GET /api/projects/alpha/runners": () => jsonResponse({ items: [], nextCursor: null }),
+      "GET /api/intents": () => jsonResponse(intentSummaryList),
+    })
+    renderApp("/projects/alpha")
+
+    expect(await screen.findByText("Нужен раннер проекта alpha.")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Подключить раннер" })).toHaveAttribute(
+      "href",
+      "/projects/alpha/runners",
+    )
   })
 
   it("lists inherited members without a membership mutation", async () => {
@@ -176,7 +226,8 @@ describe("ProjectWorkspace", () => {
     const alert = await screen.findByRole("alert")
     await user.click(within(alert).getByRole("button", { name: "Повторить" }))
 
-    expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument()
+    const table = await screen.findByRole("table")
+    expect(within(table).getByText("Ada Lovelace")).toBeInTheDocument()
     expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/members")).toHaveLength(2)
   })
 

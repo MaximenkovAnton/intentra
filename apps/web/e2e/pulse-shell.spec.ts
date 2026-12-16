@@ -9,7 +9,7 @@ test("desktop shell keeps the brand in the sidebar", async ({ page }) => {
   const sidebar = page.locator(".p-shell__sidebar")
   await expect(sidebar).toBeVisible()
   await expect(sidebar.getByRole("link", { name: "Intentra" })).toBeVisible()
-  await expect(sidebar.getByRole("button", { name: "Новое намерение" })).toBeVisible()
+  await expect(sidebar.getByRole("button", { name: "Новый интент" })).toBeVisible()
   expect(Math.round((await sidebar.boundingBox())?.width ?? 0)).toBe(240)
   await expect(page.locator(".p-topbar__mark")).toBeHidden()
   await expect(page.locator(".p-shell__bottom")).toBeHidden()
@@ -51,10 +51,10 @@ test("phone shell has the mark, full-width search and bottom nav", async ({ page
   await expect(page.locator(".p-palette-trigger")).toBeVisible()
   await expect(bottom).toBeVisible()
 
-  await expect(bottom.getByRole("link")).toHaveText(["Работа", "Проекты", "Runner’ы", "Память"])
+  await expect(bottom.getByRole("link")).toHaveText(["Работа 4", "Проекты", "Раннеры", "Память"])
   await expect(bottom.getByRole("button", { name: "Ещё", exact: true })).toBeVisible()
   await expect(bottom.locator(".p-bottom-nav__link")).toHaveCount(5)
-  await expect(bottom.getByRole("link", { name: "Работа", exact: true })).toHaveAttribute(
+  await expect(bottom.getByRole("link", { name: /^Работа/ })).toHaveAttribute(
     "aria-current",
     "page",
   )

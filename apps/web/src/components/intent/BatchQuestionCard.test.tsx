@@ -1,6 +1,15 @@
 import { QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import type { ReactElement } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
 import { installApiMock, jsonResponse } from "../../test/apiMock"
@@ -23,6 +32,31 @@ const installAnswers = (): { bodies: unknown[]; mock: ReturnType<typeof installA
   return { bodies, mock }
 }
 
+const renderCard = async (card: ReactElement, queryClient = createTestQueryClient()) => {
+  const rootRoute = createRootRoute({ component: () => <Outlet /> })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: () => card,
+  })
+  const workRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/work",
+    component: () => <h1>Work</h1>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, workRoute]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole("radiogroup")
+  return { ...view, router }
+}
+
 describe("BatchQuestionCard", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("ru")
@@ -34,15 +68,14 @@ describe("BatchQuestionCard", () => {
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     const user = userEvent.setup()
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <BatchQuestionCard
-          intentId={intentId}
-          questions={[scopeEscalation, decisionEscalation] as unknown as Escalation[]}
-          canAnswer
-          onAnswered={vi.fn()}
-        />
-      </QueryClientProvider>,
+    await renderCard(
+      <BatchQuestionCard
+        intentId={intentId}
+        questions={[scopeEscalation, decisionEscalation] as unknown as Escalation[]}
+        canAnswer
+        onAnswered={vi.fn()}
+      />,
+      queryClient,
     )
 
     expect(screen.getByText("Отвечено 0 из 2")).toBeInTheDocument()
@@ -89,15 +122,13 @@ describe("BatchQuestionCard", () => {
 
   it("renders the option chrome in the active language", async () => {
     await i18n.changeLanguage("en")
-    render(
-      <QueryClientProvider client={createTestQueryClient()}>
-        <BatchQuestionCard
-          intentId={intentId}
-          questions={[scopeEscalation, decisionEscalation] as unknown as Escalation[]}
-          canAnswer
-          onAnswered={vi.fn()}
-        />
-      </QueryClientProvider>,
+    await renderCard(
+      <BatchQuestionCard
+        intentId={intentId}
+        questions={[scopeEscalation, decisionEscalation] as unknown as Escalation[]}
+        canAnswer
+        onAnswered={vi.fn()}
+      />,
     )
 
     expect(screen.getByText("Cost: Вторая база")).toBeInTheDocument()
@@ -107,5 +138,92 @@ describe("BatchQuestionCard", () => {
       "aria-pressed",
       "false",
     )
+  })
+
+  it("offers custom, unsure and later on a non-scope question", async () => {
+    const { bodies } = installAnswers()
+    const user = userEvent.setup()
+    await renderCard(
+      <BatchQuestionCard
+        intentId={intentId}
+        questions={[decisionEscalation] as unknown as Escalation[]}
+        canAnswer
+        onAnswered={vi.fn()}
+      />,
+    )
+
+    expect(document.querySelector(".p-badge")).toBeNull()
+    expect(screen.getByText("Рекомендация")).toBeInTheDocument()
+    expect(
+      screen.getByText("Почему это рекомендуется: Одна база, простые запросы."),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Позже" })).toHaveAttribute("href", "/work")
+
+    await user.click(screen.getByRole("button", { name: "Не знаю, решите сами" }))
+    expect(
+      screen.getByText("Решение примет система по рекомендации или значению по умолчанию."),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Отвечено 1 из 1")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Свой вариант" }))
+    const field = screen.getByRole("textbox", { name: "Свой вариант" })
+    await user.type(field, "Хранить в файле")
+    expect(screen.getByText("Отвечено 1 из 1")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        JSON.parse(window.localStorage.getItem(`intent-draft:${intentId}:batch-1`) ?? "{}"),
+      ).toMatchObject({ [decisionEscalation.id]: { customAnswer: "Хранить в файле" } }),
+    )
+
+    await user.click(screen.getByRole("button", { name: "Ответить все" }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toEqual({
+      batchId: "batch-1",
+      answers: [{ escalationId: decisionEscalation.id, customAnswer: "Хранить в файле" }],
+    })
+  })
+
+  it("moves through options with arrow keys and selects with Space", async () => {
+    installAnswers()
+    const user = userEvent.setup()
+    await renderCard(
+      <BatchQuestionCard
+        intentId={intentId}
+        questions={[decisionEscalation] as unknown as Escalation[]}
+        canAnswer
+        onAnswered={vi.fn()}
+      />,
+    )
+    const radios = screen.getAllByRole("radio")
+    expect(radios[0]).toHaveAttribute("tabindex", "0")
+    expect(radios[1]).toHaveAttribute("tabindex", "-1")
+
+    radios[0]!.focus()
+    await user.keyboard("{ArrowDown}")
+    expect(radios[1]).toHaveAttribute("aria-checked", "true")
+    expect(radios[1]).toHaveFocus()
+    expect(radios[0]).toHaveAttribute("tabindex", "-1")
+    expect(radios[1]).toHaveAttribute("tabindex", "0")
+
+    radios[0]!.focus()
+    await user.keyboard(" ")
+    expect(radios[0]).toHaveAttribute("aria-checked", "true")
+  })
+
+  it("returns to Work from the later link", async () => {
+    installAnswers()
+    const user = userEvent.setup()
+    const { router } = await renderCard(
+      <BatchQuestionCard
+        intentId={intentId}
+        questions={[decisionEscalation] as unknown as Escalation[]}
+        canAnswer
+        onAnswered={vi.fn()}
+      />,
+    )
+
+    await user.click(screen.getByRole("link", { name: "Позже" }))
+    await waitFor(() => expect(router.state.location.pathname).toBe("/work"))
+    expect(await screen.findByRole("heading", { name: "Work" })).toBeInTheDocument()
   })
 })

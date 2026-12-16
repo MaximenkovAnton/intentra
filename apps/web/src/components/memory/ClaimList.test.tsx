@@ -70,6 +70,9 @@ describe("ClaimList", () => {
     expect(screen.getByText("Конфликт")).toBeInTheDocument()
     expect(screen.getByText("Не проверено")).toBeInTheDocument()
     expect(screen.getByText("Источник не указан")).toBeInTheDocument()
+    expect(
+      document.querySelector('time[datetime="2026-11-26T10:00:00.000Z"]'),
+    ).not.toBeNull()
     expect(document.querySelectorAll(".p-intent-row")).toHaveLength(4)
     const rows = document.querySelectorAll(".p-intent-row")
     expect(within(rows[0] as HTMLElement).getByText("runner-cache")).toBeInTheDocument()

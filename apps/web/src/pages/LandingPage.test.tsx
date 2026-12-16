@@ -41,15 +41,25 @@ describe("LandingPage", () => {
     expect(screen.queryByText(/фронт-офис|спека|критик|агент|pipeline/i)).toBeNull()
   })
 
-  it("renders one h1 with Get started and Sign in CTAs", async () => {
+  it("renders one h1 with the Pocket ID sign-in CTA and the guarantees", async () => {
     await renderLanding("ru")
 
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
     const main = screen.getByRole("main")
-    const getStarted = within(main).getAllByRole("link", { name: "Начать работу" })
-    expect(getStarted.length).toBeGreaterThan(0)
-    for (const link of getStarted) expect(link).toHaveAttribute("href", "/register")
-    expect(within(main).getByRole("link", { name: "Войти" })).toHaveAttribute("href", LOGIN_HREF)
+    const signIns = within(main).getAllByRole("link", { name: "Войти через Pocket ID" })
+    expect(signIns).toHaveLength(1)
+    for (const link of signIns) expect(link).toHaveAttribute("href", LOGIN_HREF)
+    expect(within(main).getByRole("link", { name: "Как это работает" })).toHaveAttribute(
+      "href",
+      "#how-it-works",
+    )
+    for (const guarantee of [
+      "Код остаётся на вашей машине",
+      "Без паролей",
+      "RU / EN",
+    ]) {
+      expect(within(main).getByText(guarantee)).toBeInTheDocument()
+    }
   })
 
   it("shows intention, organised work, progress and a result under an illustrative chip", async () => {
@@ -82,55 +92,20 @@ describe("LandingPage", () => {
     ).toHaveLength(3)
   })
 
-  it("renders the seven sections in order with four steps, five levels and three principles", async () => {
+  it("renders one screen with the hero and the four-step explanation", async () => {
     await renderLanding("ru")
 
     const ids = [...document.querySelectorAll("#main-content section")].map(
       (section) => section.id,
     )
-    expect(ids).toEqual([
-      "hero",
-      "problem",
-      "new-way",
-      "how-it-works",
-      "platform",
-      "trust",
-      "final-cta",
-    ])
-
-    for (const [title, label] of [
-      [
-        "Инструменты стали быстрее. Дойти до результата по-прежнему приходится самому.",
-        "Проблема",
-      ],
-      ["Вы определяете результат. Дальше Intentra берёт это на себя.", "Новый способ работы"],
-      ["Автономность, которую можно проверить.", "Создано для доверия"],
-    ] as const) {
-      expect(within(region(title)).getByText(label)).toBeInTheDocument()
+    expect(ids).toEqual(["hero", "how-it-works"])
+    for (const removed of ["problem", "new-way", "platform", "trust", "final-cta"]) {
+      expect(document.getElementById(removed)).toBeNull()
     }
 
     expect(
-      screen.getByRole("heading", {
-        name: "Инструменты стали быстрее. Дойти до результата по-прежнему приходится самому.",
-      }),
+      screen.getByRole("heading", { name: "Расскажите Intentra, чего вы хотите достичь." }),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", {
-        name: "Вы определяете результат. Дальше Intentra берёт это на себя.",
-      }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { name: "Одна платформа. Любые амбиции." }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", { name: "Автономность, которую можно проверить." }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("heading", {
-        name: "Вы приносите намерение. Intentra доводит его до результата.",
-      }),
-    ).toBeInTheDocument()
-
     const how = region("Как это работает")
     expect(within(how).getAllByRole("listitem")).toHaveLength(4)
     for (const [title, number] of [
@@ -142,35 +117,27 @@ describe("LandingPage", () => {
       expect(within(how).getByRole("heading", { name: title })).toBeInTheDocument()
       expect(within(how).getByText(number)).toBeInTheDocument()
     }
-
-    const platform = region("Одна платформа. Любые амбиции.")
-    expect(within(platform).getAllByRole("listitem")).toHaveLength(5)
-    for (const level of [
-      "Личное",
-      "Контент и сайты",
-      "Профессиональные команды",
-      "Новый бизнес",
-      "Программные продукты",
-    ]) {
-      expect(within(platform).getByText(level)).toBeInTheDocument()
-    }
     expect(
-      within(platform).getByText(
-        "Примеры того, что можно делегировать, — не завершённые проекты.",
-      ),
-    ).toBeInTheDocument()
-
-    const trust = region("Автономность, которую можно проверить.")
-    for (const principle of ["Прогресс", "Контроль", "Проверка"]) {
-      expect(within(trust).getByRole("heading", { name: principle })).toBeInTheDocument()
-    }
+      screen.queryByRole("heading", {
+        name: "Инструменты стали быстрее. Дойти до результата по-прежнему приходится самому.",
+      }),
+    ).toBeNull()
   })
 
-  it("renders the task-spec English section labels", async () => {
+  it("renders the one-screen English labels", async () => {
     await renderLanding("en")
 
-    for (const label of ["The problem", "A new way to work", "Built for trust"]) {
-      expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "How it works" })).toBeInTheDocument()
+    for (const title of [
+      "Define your outcome",
+      "Intentra takes it from there",
+      "Stay informed",
+      "Get the outcome",
+    ]) {
+      expect(screen.getByRole("heading", { name: title })).toBeInTheDocument()
+    }
+    for (const removed of ["The problem", "A new way to work", "Built for trust"]) {
+      expect(screen.queryByText(removed)).toBeNull()
     }
   })
 
@@ -211,14 +178,14 @@ describe("LandingPage", () => {
     expect(screen.getByText(/Демонстрация окна Intentra/)).toBeInTheDocument()
   })
 
-  it("marks every example and avoids fake proof", async () => {
+  it("marks the demo and avoids fake proof", async () => {
     await renderLanding("ru")
 
     const main = screen.getByRole("main")
     expect(screen.getByText("Пример интерфейса")).toBeVisible()
     expect(
-      screen.getByText("Примеры того, что можно делегировать, — не завершённые проекты."),
-    ).toBeVisible()
+      screen.queryByText("Примеры того, что можно делегировать, — не завершённые проекты."),
+    ).toBeNull()
     const images = Array.from(main.querySelectorAll("img"))
     expect(images.length).toBeGreaterThan(0)
     for (const image of images) {

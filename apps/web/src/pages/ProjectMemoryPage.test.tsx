@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { member, project, user } from "../test/fixtures"
+import { intentId, meContext, member, project, user } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
 const claim = {
@@ -25,7 +25,18 @@ const claim = {
 
 const routes = {
   "GET /api/auth/me": () => jsonResponse(user),
-  "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
+  "GET /api/me/context": () => jsonResponse(meContext),
+  "GET /api/projects": () =>
+    jsonResponse({
+      items: [
+        {
+          ...project,
+          workspaceId: "00000000-0000-4000-8000-000000000010",
+          workspaceKey: "platform",
+        },
+      ],
+      nextCursor: null,
+    }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () =>
     jsonResponse({ items: [member("editor")], nextCursor: null }),
@@ -76,5 +87,26 @@ describe("ProjectMemoryPage", () => {
     await waitFor(() => expect(document.querySelector(".p-memory-graph")).not.toBeNull())
     expect(screen.getAllByRole("heading", { name: "Граф связей" })).toHaveLength(1)
     expect(screen.getByRole("region", { name: "Граф связей" })).toBeInTheDocument()
+  })
+
+  it("shows the claim date, the source link and the freshness legend", async () => {
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha/memory/bundle": () =>
+        jsonResponse({
+          claims: [{ ...claim, intentId }],
+          decisions: [],
+        }),
+    })
+    renderApp("/projects/alpha/memory")
+
+    expect(await screen.findByRole("heading", { name: "Утверждения" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Свежесть" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("link", { name: "apps/api/src/memory/search.ts" }),
+    ).toHaveAttribute("href", `/intents/${intentId}`)
+    expect(
+      document.querySelector('time[datetime="2026-11-26T10:00:00.000Z"]'),
+    ).not.toBeNull()
   })
 })

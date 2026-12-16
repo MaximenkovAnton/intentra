@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 import type { WorkspaceSwitcherOption } from "./WorkspaceSwitcher"
 
@@ -14,7 +14,10 @@ const WORKSPACES: WorkspaceSwitcherOption[] = [
   { key: "memory", name: "Память", roleLabel: "Читатель", projectsLabel: "2 проекта" },
 ]
 
-const renderSwitcher = (onSelect: (key: string) => void = () => undefined) =>
+const renderSwitcher = (
+  onSelect: (key: string) => void = () => undefined,
+  triggerTitle?: string,
+) =>
   render(
     <WorkspaceSwitcher
       workspaces={WORKSPACES}
@@ -22,6 +25,7 @@ const renderSwitcher = (onSelect: (key: string) => void = () => undefined) =>
       onSelect={onSelect}
       triggerName="Пространство"
       triggerRole="Владелец"
+      triggerTitle={triggerTitle}
       searchPlaceholder="Найти пространство"
       emptyText="Ничего не нашлось"
       closeLabel="Закрыть"
@@ -36,6 +40,10 @@ const openSwitcher = async (onSelect: (key: string) => void = () => undefined) =
   const search = await screen.findByRole("combobox", { name: "Найти пространство" })
   return { user, trigger, search }
 }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe("WorkspaceSwitcher", () => {
   it("filters the list from the search field case-insensitively", async () => {
@@ -88,6 +96,58 @@ describe("WorkspaceSwitcher", () => {
 
     expect(screen.queryByRole("listbox")).toBeNull()
     expect(trigger).toHaveFocus()
+  })
+
+  it("shows the key, role and project count in the trigger and its accessible name", () => {
+    renderSwitcher()
+    const trigger = screen.getByRole("button", { name: /Пространство/ })
+    expect(trigger).toHaveTextContent("Платформа")
+    expect(trigger).toHaveTextContent("platform")
+    expect(trigger).toHaveTextContent("Владелец")
+    expect(trigger).toHaveTextContent("4 проекта")
+    const label = trigger.getAttribute("aria-label") ?? ""
+    expect(label).toContain("Платформа")
+    expect(label).toContain("platform")
+    expect(label).toContain("Владелец")
+    expect(label).toContain("4 проекта")
+    expect(shellCss).toContain(".p-topbar .p-workspace-switcher__key")
+    expect(shellCss).not.toContain(".p-topbar .p-workspace-switcher__name,")
+  })
+
+  it("keeps the visible phone name first in the accessible name and retains the hidden details", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(max-width: 767px)",
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList,
+    )
+    renderSwitcher()
+    const trigger = screen.getByRole("button", { name: /Пространство/ })
+    const label = trigger.getAttribute("aria-label") ?? ""
+    expect(label).toBe("Пространство: П. Платформа, 4 проекта, platform, Владелец")
+    expect(label.indexOf("Платформа")).toBeLessThan(label.indexOf("4 проекта"))
+    expect(label.indexOf("4 проекта")).toBeLessThan(label.indexOf("platform"))
+    expect(shellCss).toContain(".p-topbar .p-workspace-switcher__projects")
+  })
+
+  it("adds the full label as a native title only when the placement asks", () => {
+    renderSwitcher()
+    const trigger = screen.getByRole("button", { name: /Пространство/ })
+    expect(trigger).not.toHaveAttribute("title")
+    const label = trigger.getAttribute("aria-label") ?? ""
+    cleanup()
+    renderSwitcher(undefined, label)
+    const titled = screen.getByRole("button", { name: /Пространство/ })
+    expect(titled).toHaveAttribute("title", label)
+    expect(titled.getAttribute("title")).toBe(titled.getAttribute("aria-label"))
+    expect(titled).toHaveTextContent("Платформа")
   })
 
   it("ships a stylesheet that matches the markup it renders", async () => {

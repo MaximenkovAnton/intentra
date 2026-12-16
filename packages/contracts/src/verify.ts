@@ -10,6 +10,10 @@ export const GateStatusSchema = z.object({
     .string()
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
+  // Runner reports stay project-agnostic; the API read model attaches these from the job payload
+  // and the plan so one gate row names its project without the runner knowing where it ran.
+  projectId: IdSchema.optional(),
+  projectKey: z.string().min(1).optional(),
 });
 export type GateStatus = z.infer<typeof GateStatusSchema>;
 

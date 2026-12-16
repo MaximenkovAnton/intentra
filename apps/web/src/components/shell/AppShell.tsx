@@ -1,4 +1,4 @@
-import { Outlet, useNavigate } from "@tanstack/react-router"
+import { Outlet, useLocation, useNavigate, useRouter } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import type { MouseEvent, ReactNode } from "react"
 import { useTranslation } from "react-i18next"
@@ -19,9 +19,12 @@ import { Rail } from "./Rail"
 import { ShellStreamProvider } from "./ShellStreamContext"
 import { ShortcutsDialog } from "./ShortcutsDialog"
 import { useShortcutsEnabled } from "./shortcutsStore"
+import { applyDensity, useDensity } from "../../store/density"
 import { Sidebar } from "./Sidebar"
 import { TopBar } from "./TopBar"
-import { useActiveProjectKey } from "./activeProject"
+import { detailBackTarget, isDetailRoute } from "./navigation"
+import { useNavCounts } from "./useNavCounts"
+import { useDensityAccountSync } from "./useDensityAccount"
 
 type ShellPwaDeps = {
   revokePush: () => Promise<void>
@@ -46,7 +49,8 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const deps: ShellPwaDeps = { ...defaultPwaDeps, ...pwa }
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const activeKey = useActiveProjectKey()
+  const location = useLocation()
+  const router = useRouter()
   const context = useMeContext()
   const logout = useLogout()
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -54,20 +58,29 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const [moreOpen, setMoreOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const paletteTriggerRef = useRef<HTMLButtonElement>(null)
+  const currentHrefRef = useRef(location.href)
+  const previousHrefRef = useRef<string | null>(null)
   const shortcutsOn = useShortcutsEnabled()
+  const density = useDensity()
+  useDensityAccountSync(context.data?.user.density)
+  const detail = isDetailRoute(location.pathname)
+  const routeKey = location.pathname
+  const navCounts = useNavCounts()
+
+  useEffect(() => {
+    applyDensity(density)
+  }, [density])
+
+  useEffect(() => {
+    if (currentHrefRef.current === location.href) return
+    previousHrefRef.current = currentHrefRef.current
+    currentHrefRef.current = location.href
+  }, [location.href])
 
   useVisualViewport()
   const streamStatus = useShellEvents()
 
   const isAdmin = context.data?.user.isAdmin === true
-  const projects = context.data?.projects ?? []
-  const currentKey = activeKey ?? context.data?.activeProject?.key
-  const summaries = projects.map((project) => ({
-    key: project.key,
-    name: project.name,
-    role: project.role,
-    counts: project.counts,
-  }))
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -97,6 +110,16 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
       if (editable || inLayer) return
       event.preventDefault()
       if (slash) {
+        const surfaceSearch = Array.from(
+          document.querySelectorAll<HTMLInputElement>("[data-surface-search]"),
+        ).find(
+          (element) =>
+            !element.disabled && element.closest("[hidden], [aria-hidden='true']") === null,
+        )
+        if (surfaceSearch !== undefined) {
+          surfaceSearch.focus()
+          return
+        }
         paletteTriggerRef.current?.focus()
         setPaletteOpen(true)
         return
@@ -145,16 +168,23 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
     setPaletteOpen(true)
   }
 
+  const handleBack = () => {
+    if (previousHrefRef.current !== null && previousHrefRef.current !== location.href) {
+      router.history.back()
+      return
+    }
+    const parent = detailBackTarget(location.pathname)
+    if (parent !== null) void navigate({ href: parent })
+  }
+
   return (
     <ShellStreamProvider status={streamStatus}>
-      <div className="p-shell">
+      <div className={detail ? "p-shell p-shell--detail" : "p-shell"}>
         <a className="p-skip-link p-shell__skip" href="#main-content" onClick={handleSkip}>
           {t("common.skipToContent")}
         </a>
         <LiveRegions />
         <TopBar
-          projects={summaries}
-          currentKey={currentKey}
           user={context.data?.user}
           isAdmin={isAdmin}
           paletteOpen={paletteOpen}
@@ -163,16 +193,26 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
           userMenuOpen={userMenuOpen}
           onUserMenuOpenChange={setUserMenuOpen}
           onLogout={handleLogout}
+          showBack={detail}
+          onBack={handleBack}
         />
         <Sidebar
           onNewIntent={() => void navigate({ to: "/work", hash: "create" })}
           isAdmin={isAdmin}
+          counts={navCounts}
         />
-        <Rail onNewIntent={() => void navigate({ to: "/work", hash: "create" })} isAdmin={isAdmin} />
+        <Rail
+          onNewIntent={() => void navigate({ to: "/work", hash: "create" })}
+          isAdmin={isAdmin}
+          accountName={context.data?.user.name}
+          counts={navCounts}
+        />
         <main id="main-content" tabIndex={-1} className="p-shell__main">
-          {children ?? <Outlet />}
+          <div className="p-route" key={routeKey}>
+            {children ?? <Outlet />}
+          </div>
         </main>
-        <BottomBar onOpenMore={() => setMoreOpen(true)} />
+        <BottomBar onOpenMore={() => setMoreOpen(true)} counts={navCounts} />
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} isAdmin={isAdmin} />
         <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
         <PwaUpdateToast />

@@ -123,7 +123,7 @@ test("honours the slash and question-mark shortcuts and the shortcuts setting", 
   await page.goto("/work")
   await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
 
-  const trigger = page.getByRole("button", { name: /^Поиск по Intentra/ })
+  const trigger = page.getByRole("button", { name: /^Поиск или команда/ })
   await trigger.click()
   await expect(page.getByRole("combobox")).toBeVisible()
   await page.keyboard.press("/")

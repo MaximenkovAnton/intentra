@@ -42,6 +42,7 @@ const me = {
   locale: 'en',
   isAdmin: false,
   theme: 'dark',
+  density: 'comfortable',
   timezone: null,
   activeProject: 'alpha',
   activeWorkspace: 'default',
@@ -59,6 +60,14 @@ const project = {
   createdBy: USER_ID,
   createdAt: CREATED_AT,
   archivedAt: null,
+  lastActivityAt: CREATED_AT,
+  health: {
+    state: 'ready',
+    onlineRunners: 1,
+    totalRunners: 1,
+    activeJobs: 0,
+    failedChecks: 0,
+  },
 };
 
 describe('workspace contracts', () => {

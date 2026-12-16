@@ -25,6 +25,7 @@ export const user = {
   locale: "ru",
   isAdmin: false,
   theme: "dark",
+  density: "comfortable" as const,
   timezone: "UTC",
   activeProject: "alpha",
 }
@@ -38,6 +39,7 @@ export const agent: Agent = {
   id: agentId,
   slug: "java-dev",
   title: "Java dev",
+  role: "Implementer",
   description: "Java service developer",
   goal: "Write Java services",
   stages: ["build"],
@@ -46,6 +48,7 @@ export const agent: Agent = {
   enabled: true,
   builtin: false,
   fallback: false,
+  runs: 3,
   sortOrder: 0,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
@@ -56,6 +59,8 @@ export const fallbackAgent: Agent = {
   id: "00000000-0000-4000-8000-000000000032",
   slug: "fallback",
   title: "Fallback",
+  role: "Generalist",
+  runs: 0,
   builtin: true,
   fallback: true,
 }
@@ -98,10 +103,19 @@ export const project = {
   description: null,
   repoUrl: null,
   defaultBranch: "main",
+  workspaceId: "00000000-0000-4000-8000-0000000000aa",
+  workspaceKey: "platform",
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
-  workspaceKey: "platform",
+  lastActivityAt: "2026-01-01T00:00:00.000Z",
+  health: {
+    state: "building" as const,
+    onlineRunners: 3,
+    totalRunners: 3,
+    activeJobs: 1,
+    failedChecks: 0,
+  },
 }
 
 export const member = (role: "owner" | "editor" | "viewer") => ({
@@ -384,9 +398,9 @@ const activeJob = {
   startedAt: isoNow,
 } as const
 
-export const platformWorkspace = { key: "platform", name: "Платформа", role: "owner" }
+export const platformWorkspace = { key: "platform", name: "Платформа", role: "owner", projectCount: 2 }
 
-export const designWorkspace = { key: "design", name: "Дизайн-система", role: "editor" }
+export const designWorkspace = { key: "design", name: "Дизайн-система", role: "editor", projectCount: 3 }
 
 export const alphaContextProject = {
   id: projectId,
@@ -394,6 +408,14 @@ export const alphaContextProject = {
   name: "Alpha",
   role: "owner",
   counts: { intents: 1, openIntents: 1, members: 2, runners: 3, openEscalations: 1 },
+  lastActivityAt: "2026-01-01T00:00:00.000Z",
+  health: {
+    state: "building" as const,
+    onlineRunners: 3,
+    totalRunners: 3,
+    activeJobs: 1,
+    failedChecks: 0,
+  },
 }
 
 export const betaContextProject = {
@@ -402,6 +424,14 @@ export const betaContextProject = {
   name: "Beta",
   role: "editor",
   counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
+  lastActivityAt: "2026-01-01T00:00:00.000Z",
+  health: {
+    state: "missing_runner" as const,
+    onlineRunners: 0,
+    totalRunners: 0,
+    activeJobs: 0,
+    failedChecks: 0,
+  },
 }
 
 export const meContext = {

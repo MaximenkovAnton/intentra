@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next"
 import type { WorkView } from "@intentra/contracts"
 import { PlusIcon } from "../../ui/icons"
 import { Button } from "../../ui/primitives/Button"
+import { workspaceMarkOf } from "../../pages/workHome"
 import type { HeaderStatus } from "../../pages/workHome"
 import { pluralCategory } from "../../i18n/plural"
 
@@ -59,8 +60,13 @@ export const WorkHeader = ({
     <header className="p-work__header">
       <div className="p-work__heading">
         <h1>{t("titles.work")}</h1>
-        {workspaceLabel === null ? null : (
-          <p className="p-work__context">{workspaceLabel}</p>
+        {workspace === null || workspaceLabel === null ? null : (
+          <p className="p-work__context">
+            <span className="p-work__context-mark" aria-hidden="true">
+              {workspaceMarkOf(workspace.name)}
+            </span>
+            <span>{workspaceLabel}</span>
+          </p>
         )}
         <p className="p-work__status">{statusLabel}</p>
         <p className="p-work__meta">

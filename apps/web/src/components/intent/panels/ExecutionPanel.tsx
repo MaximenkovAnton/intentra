@@ -9,8 +9,8 @@ import { readDiffSummary, readJobTaskId } from "../../../api/results"
 import { StatusBadge } from "../../StatusBadge"
 import { EmptyState } from "../../../ui/primitives/EmptyState"
 import { jobTone } from "../../../ui/status"
-import { projectKeyOf } from "../../../pages/intentScreen"
-import { jobTimeInState } from "../../../pages/intentWorkspace"
+import { acceptanceProjectText, projectKeyOf } from "../../../pages/intentScreen"
+import { jobTimeInState, taskState } from "../../../pages/intentWorkspace"
 import { orderedTaskSteps, taskWorkflowOf, workflowTitleKey } from "../../../pages/intentWorkflow"
 import { TaskView } from "../TaskView"
 
@@ -82,6 +82,8 @@ export const ExecutionPanel = ({
     )
   }
   const jobs = evidence.data?.jobs ?? []
+  const verdicts = evidence.data?.verdicts ?? []
+  const acceptance = evidence.data?.acceptance ?? null
   const now = Date.now()
   const groups = new Map<string, string[]>()
 
@@ -109,15 +111,45 @@ export const ExecutionPanel = ({
   return (
     <div className="p-intent-panel">
       <p className="muted">{t("intent.execution.subtitle")}</p>
-      {[...groups].map(([projectId, taskIds]) => (
+      {[...groups].map(([projectId, taskIds]) => {
+        const groupTasks = taskIds.flatMap((taskIdValue) => {
+          const task = tasks.find((entry) => entry.id === taskIdValue)
+          return task === undefined ? [] : [task]
+        })
+        const done = groupTasks.filter(
+          (task) =>
+            taskState(
+              task,
+              jobs,
+              verdicts,
+              taskWorkflowOf(task, workflows.data),
+            ) === "done",
+        ).length
+        const check = acceptance?.projects.find((project) => project.projectId === projectId)
+        const checkText = check === undefined ? null : acceptanceProjectText(check)
+        const checkPassed = check?.tasks.filter((task) => task.verify === "passed").length ?? 0
+        return (
         <section
           key={projectId}
           className="p-intent-block"
           aria-labelledby={`execution-project-${projectId}`}
         >
-          <h4 className="p-intent-block__subtitle" id={`execution-project-${projectId}`}>
-            {projectKeyOf(projects, projectId)}
-          </h4>
+          <div className="p-intent-group__head">
+            <h4 className="p-intent-block__subtitle" id={`execution-project-${projectId}`}>
+              {projectKeyOf(projects, projectId)}
+            </h4>
+            <span className="muted">
+              {t("intent.overview.tasksDone", { done, total: groupTasks.length })}
+            </span>
+            <span className="muted">
+              {check === undefined || checkText === null
+                ? t("intentScreen.checks.empty")
+                : `${t(checkText.key, checkText.vars)} · ${t("intentScreen.checks.count", {
+                    passed: checkPassed,
+                    total: check.tasks.length,
+                  })}`}
+            </span>
+          </div>
           <ul className="list">
             {taskIds.map((taskIdValue) => {
               const task = tasks.find((entry) => entry.id === taskIdValue)
@@ -168,7 +200,8 @@ export const ExecutionPanel = ({
             })}
           </ul>
         </section>
-      ))}
+        )
+      })}
       <section className="p-intent-block" id="intent-files" ref={filesRef} aria-labelledby="execution-files">
         <h4 className="p-intent-block__subtitle" id="execution-files">
           {t("intent.overview.filesTitle")}

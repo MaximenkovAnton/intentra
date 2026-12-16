@@ -137,7 +137,7 @@ describe("repository documentation", () => {
       "| `/invite` (`#<token>`) |",
       "| `/cli` |",
       "| `/notifications` |",
-      "«Новое намерение»",
+      "«Новый интент»",
       "`/`",
       "pulse-shell.spec.ts",
     ]) {
@@ -544,7 +544,7 @@ describe("repository documentation", () => {
     expect(index).toContain("| 11 | `web-pwa` | status: delivered | `pulse-pwa` |")
     expect(index).toContain("| 12 | `web-agent-team` | status: delivered | `web-agent-team` |")
     expect(webUi).toContain("/agents")
-    expect(webUi).toContain("seven-section order")
+    expect(webUi).toContain("one-screen order")
     expect(capability).toContain("status: delivered")
     expect(capability).toContain("owner: pulse-pwa")
     for (const entry of [
@@ -626,7 +626,7 @@ describe("repository documentation", () => {
     expect(webUi).not.toContain("Arrival toasts")
 
     expect(design).toContain("41-entry")
-    expect(design).toContain("43")
+    expect(design).toContain("44")
     expect(design).not.toContain("2026-12-10-design-foundation-and-shell.md")
   })
 

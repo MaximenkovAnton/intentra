@@ -76,6 +76,7 @@ import {
   toSpecDto,
 } from '../dto.js';
 import { readArtifactMeta, writeArtifact } from './artifacts.js';
+import { requirementProjectFields, requirementProjectFieldsOf } from './project-fields.js';
 import { resolveDecision } from './decisions.js';
 import { assertCanTransition, isTerminalStatus } from './state.js';
 
@@ -356,14 +357,24 @@ export async function loadSpecBundle(db: Database, intentId: string): Promise<Sp
   if (!spec) return null;
   const requirementRows = await db.select().from(requirements).where(eq(requirements.specId, spec.id));
   const requirementIds = requirementRows.map((row) => row.id);
-  const dodRowRows =
+  const [dodRowRows, projectFields] = await Promise.all([
     requirementIds.length === 0
       ? []
-      : await db.select().from(dodRows).where(inArray(dodRows.requirementId, requirementIds));
+      : db.select().from(dodRows).where(inArray(dodRows.requirementId, requirementIds)),
+    requirementProjectFields(db, intentId),
+  ]);
+  const requirementById = new Map(requirementRows.map((row) => [row.id, row]));
   return {
     spec: toSpecDto(spec),
-    requirements: requirementRows.map(toRequirementDto),
-    dodRows: dodRowRows.map(toDodRowDto),
+    requirements: requirementRows.map((row) =>
+      toRequirementDto(row, requirementProjectFieldsOf(row.acId, projectFields)),
+    ),
+    dodRows: dodRowRows.map((row) =>
+      toDodRowDto(
+        row,
+        requirementProjectFieldsOf(requirementById.get(row.requirementId)?.acId ?? '', projectFields),
+      ),
+    ),
   };
 }
 
@@ -596,10 +607,19 @@ export async function submitSpec(
     target: intent.id,
     meta: { version: result.spec.version, verdict, findings: result.findingRows.length },
   });
+  const projectFields = await requirementProjectFields(deps.db, intent.id);
+  const requirementById = new Map(result.requirementRows.map((row) => [row.id, row]));
   return {
     spec: toSpecDto(result.spec),
-    requirements: result.requirementRows.map(toRequirementDto),
-    dodRows: result.dodRowRows.map(toDodRowDto),
+    requirements: result.requirementRows.map((row) =>
+      toRequirementDto(row, requirementProjectFieldsOf(row.acId, projectFields)),
+    ),
+    dodRows: result.dodRowRows.map((row) =>
+      toDodRowDto(
+        row,
+        requirementProjectFieldsOf(requirementById.get(row.requirementId)?.acId ?? '', projectFields),
+      ),
+    ),
     findings: result.findingRows.map(toFindingDto),
     verdict,
   };

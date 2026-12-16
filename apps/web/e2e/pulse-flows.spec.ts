@@ -31,8 +31,11 @@ test("Anton answers the escalation on a phone and accepts the same intent on a d
   await page.setViewportSize({ width: 1200, height: 900 })
   await page.getByRole("link", { name: "Открыть приёмку" }).click()
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=acceptance$`))
-  await expect(page.getByRole("dialog").getByText("1 из 1")).toBeVisible()
-  await page.getByRole("button", { name: "Принять", exact: true }).click()
+  const panel = page.getByRole("dialog")
+  await expect(panel.locator(".p-acceptance__count")).toHaveText("1 из 1")
+  await panel.getByRole("button", { name: "Принять", exact: true }).click()
+  const confirm = page.getByRole("dialog", { name: "Принять результат?" })
+  await confirm.getByRole("button", { name: "Принять результат" }).click()
   await expect.poll(() => state.acceptCalls).toBe(1)
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
 
@@ -65,10 +68,13 @@ test("Marina lands on the public page, signs in, follows the legacy tabs and acc
 
   await page.goto(`/intents/${intentId}/evidence`)
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=acceptance$`))
-  await expect(page.getByRole("dialog").getByText("AC-1")).toBeVisible()
-  await expect(page.getByRole("dialog").getByText("src/intents.test.ts")).toBeVisible()
+  const panel = page.getByRole("dialog")
+  await expect(panel.getByText("AC-1")).toBeVisible()
+  await expect(panel.getByText("src/intents.test.ts")).toBeVisible()
 
-  await page.getByRole("button", { name: "Принять", exact: true }).click()
+  await panel.getByRole("button", { name: "Принять", exact: true }).click()
+  const confirm = page.getByRole("dialog", { name: "Принять результат?" })
+  await confirm.getByRole("button", { name: "Принять результат" }).click()
   await expect.poll(() => state.acceptCalls).toBe(1)
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
 
@@ -87,7 +93,7 @@ test("Viktor finds the failed gate on the runner and sends the intent to rework"
   })
 
   await page.goto("/runners")
-  await expect(page.getByRole("heading", { name: "Runner’ы" })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Раннеры" })).toBeVisible()
   await expect(page.getByText("macbook-antona")).toBeVisible()
   await page.getByRole("button", { name: "Детали" }).click()
   const runnerSheet = page.getByRole("dialog", { name: "Runner: macbook-antona" })
@@ -99,7 +105,7 @@ test("Viktor finds the failed gate on the runner and sends the intent to rework"
   await page.goto(`/intents/${intentId}/evidence`)
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=acceptance$`))
   const panel = page.getByRole("dialog")
-  await expect(panel.getByText("Проверки", { exact: true })).toBeVisible()
+  await expect(panel.getByRole("heading", { name: "Проверки", exact: true })).toBeVisible()
   await expect(panel.getByText("tests")).toBeVisible()
   await expect(panel.getByText("Провален").first()).toBeVisible()
 
@@ -126,7 +132,7 @@ test("keeps the runner groups on one column without horizontal overflow on a pho
 
   const assertNoOverflow = async (): Promise<void> => {
     const overflow = await page.evaluate(() => {
-      const containers = [...document.querySelectorAll(".runner-owner-group, .p-screen__cards")]
+      const containers = [...document.querySelectorAll(".runner-project-group, .p-screen__cards")]
       return {
         containers: containers.map(
           (element) => element.scrollWidth <= element.clientWidth,
@@ -140,8 +146,10 @@ test("keeps the runner groups on one column without horizontal overflow on a pho
   }
 
   await page.goto("/runners")
-  await expect(page.getByRole("heading", { name: "Runner’ы" })).toBeVisible()
-  await expect(page.getByText("Вы", { exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Раннеры" })).toBeVisible()
+  const alphaGroup = page.locator(".runner-project-group", { hasText: "Alpha" })
+  await expect(alphaGroup).toBeVisible()
+  await expect(alphaGroup.getByText("macbook-antona")).toBeVisible()
   await expect(page.getByText("Отозванные", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Ещё" })).toBeVisible()
   await assertNoOverflow()

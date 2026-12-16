@@ -16,9 +16,6 @@ export const ProjectMembersPage = ({ projectKey }: { projectKey: string }) => {
           <p className="p-screen__meta">{t("projects.access.inherited")}</p>
         </div>
         <div className="p-screen__toolbar">
-          <Button variant="secondary" size="sm" onClick={() => void members.refetch()}>
-            {t("projects.refresh")}
-          </Button>
           <a href="/workspace">{t("projects.access.workspaceLink")}</a>
         </div>
       </header>

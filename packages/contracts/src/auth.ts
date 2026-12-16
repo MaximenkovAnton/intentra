@@ -8,6 +8,9 @@ export type Locale = z.infer<typeof LocaleSchema>;
 export const ThemeSchema = z.enum(['light', 'dark', 'system']);
 export type Theme = z.infer<typeof ThemeSchema>;
 
+export const DensitySchema = z.enum(['comfortable', 'compact']);
+export type Density = z.infer<typeof DensitySchema>;
+
 export const UserSchema = z.object({
   id: IdSchema,
   email: z.string().email(),
@@ -20,6 +23,7 @@ export type User = z.infer<typeof UserSchema>;
 
 export const MeSchema = UserSchema.extend({
   theme: ThemeSchema,
+  density: DensitySchema,
   timezone: z.string().nullable(),
   activeProject: ProjectKeySchema.nullable(),
   activeWorkspace: WorkspaceKeySchema.nullable(),
@@ -30,6 +34,7 @@ export const UpdateMeInputSchema = z
   .object({
     locale: LocaleSchema.optional(),
     theme: ThemeSchema.optional(),
+    density: DensitySchema.optional(),
     timezone: z.string().min(1).max(64).nullable().optional(),
     activeProject: ProjectKeySchema.nullable().optional(),
   })

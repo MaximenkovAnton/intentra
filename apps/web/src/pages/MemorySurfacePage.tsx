@@ -1,11 +1,10 @@
 import { Link, useSearch } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { useApiErrorMessage } from "../api/errorMessages"
 import { useProject, useProjects } from "../api/queries"
 import type { Project } from "../api/types"
 import { useRouteWorkspace } from "../components/shell/useRouteWorkspace"
-import { IntentRow } from "../components/intent/IntentRow"
-import { Banner, Breadcrumbs } from "../ui/primitives"
+import { WorkspaceMemory } from "../components/memory/WorkspaceMemory"
+import { Banner, Breadcrumbs, Button } from "../ui/primitives"
 import { ProjectMemoryPage } from "./ProjectMemoryPage"
 
 const searchFor = (workspaceKey: string | undefined, projectKey: string) =>
@@ -13,22 +12,39 @@ const searchFor = (workspaceKey: string | undefined, projectKey: string) =>
     ? { project: projectKey }
     : { workspace: workspaceKey, project: projectKey }
 
-type ScopeRowProps = {
+const searchForAll = (workspaceKey: string | undefined) =>
+  workspaceKey === undefined ? {} : { workspace: workspaceKey }
+
+type MemoryScope = {
   workspaceKey: string
   workspaceName: string
   projects: readonly Project[]
+}
+
+type ScopeRowProps = MemoryScope & {
   activeProjectKey?: string
 }
 
-const ScopeRow = ({ workspaceKey, workspaceName, projects, activeProjectKey }: ScopeRowProps) => {
+const ScopeRow = ({ workspaceKey, projects, activeProjectKey }: ScopeRowProps) => {
   const { t } = useTranslation()
+  const allSelected = activeProjectKey === undefined
 
   return (
     <nav className="p-screen__toolbar" aria-label={t("memory.scope.label")}>
-      <p className="p-screen__meta">
-        {t("memory.scope.workspace", { name: workspaceName })}
-      </p>
       <div className="p-screen__actions">
+        <Link
+          className={[
+            "p-project-chip",
+            allSelected ? "p-project-chip--selected" : undefined,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          to="/memory"
+          search={searchForAll(workspaceKey)}
+          aria-current={allSelected ? "page" : undefined}
+        >
+          {t("memory.scope.all")}
+        </Link>
         {projects.map((entry) => (
           <Link
             key={entry.id}
@@ -52,7 +68,7 @@ const ScopeRow = ({ workspaceKey, workspaceName, projects, activeProjectKey }: S
 
 type ProjectMemorySurfaceProps = {
   project: string
-  scope?: Omit<ScopeRowProps, "activeProjectKey">
+  scope?: MemoryScope
 }
 
 const ProjectMemorySurface = ({ project, scope }: ProjectMemorySurfaceProps) => {
@@ -67,8 +83,13 @@ const ProjectMemorySurface = ({ project, scope }: ProjectMemorySurfaceProps) => 
         items={[{ label: t("memory.title"), href: "/memory" }, { label: projectName }]}
       />
       <header>
+        {scope === undefined ? null : (
+          <p className="p-screen__meta">
+            {t("memory.eyebrow", { name: scope.workspaceName })}
+          </p>
+        )}
         <h1 id="memory-title">{t("memory.title")}</h1>
-        <p className="page__subtitle">{t("memorySurface.subtitle")}</p>
+        <p className="page__subtitle">{t("memory.subtitle")}</p>
       </header>
       {scope === undefined ? null : <ScopeRow {...scope} activeProjectKey={project} />}
       <ProjectMemoryPage projectKey={project} />
@@ -78,7 +99,6 @@ const ProjectMemorySurface = ({ project, scope }: ProjectMemorySurfaceProps) => 
 
 export const MemorySurfacePage = () => {
   const { t } = useTranslation()
-  const apiErrorMessage = useApiErrorMessage()
   const search = useSearch({ strict: false }) as { project?: string; workspace?: string }
   const route = useRouteWorkspace()
   const projectsQuery = useProjects()
@@ -89,7 +109,7 @@ export const MemorySurfacePage = () => {
     workspaceKey === undefined
       ? items
       : items.filter((entry) => entry.workspaceKey === workspaceKey)
-  const scope =
+  const scope: MemoryScope | undefined =
     workspace === null
       ? undefined
       : {
@@ -98,57 +118,48 @@ export const MemorySurfacePage = () => {
           projects: scopedProjects,
         }
 
-  if (search.project !== undefined) {
-    return <ProjectMemorySurface project={search.project} scope={scope} />
+  const scopedProject =
+    workspace === null
+      ? undefined
+      : scopedProjects.find((entry) => entry.key === search.project)
+
+  if (scopedProject !== undefined) {
+    return <ProjectMemorySurface project={scopedProject.key} scope={scope} />
   }
 
   return (
     <section className="page" aria-labelledby="memory-title">
       <header>
+        {scope === undefined ? null : (
+          <p className="p-screen__meta">{t("memory.eyebrow", { name: scope.workspaceName })}</p>
+        )}
         <h1 id="memory-title">{t("memory.title")}</h1>
         <p className="page__subtitle">{t("memory.subtitle")}</p>
       </header>
       {scope === undefined ? null : <ScopeRow {...scope} />}
-      {projectsQuery.status === "pending" ? <p role="status">{t("common.loading")}</p> : null}
+      {projectsQuery.isPending ? (
+        <p role="status">{t("common.loading")}</p>
+      ) : null}
       {projectsQuery.isError && projectsQuery.data !== undefined ? (
         <Banner severity="warning">{t("common.staleData")}</Banner>
       ) : null}
       {projectsQuery.status === "error" && projectsQuery.data === undefined ? (
-        <p className="field__error" role="alert">
-          {apiErrorMessage(projectsQuery.error)}
-        </p>
+        <div className="p-memory__error" role="alert">
+          <p>{t("memory.loadError")}</p>
+          <Button variant="secondary" onClick={() => void projectsQuery.refetch()}>
+            {t("memory.retry")}
+          </Button>
+        </div>
       ) : null}
-      {projectsQuery.data !== undefined ? (
-        scopedProjects.length === 0 ? (
-          <p className="muted">
-            {workspaceKey === undefined
-              ? t("memory.chooseProject")
-              : t("memory.scope.empty")}
-          </p>
-        ) : (
-          <>
-            <p className="hint">{t("memory.chooseProject")}</p>
-            <div className="p-intent-row-list">
-              {scopedProjects.map((entry) => (
-                <IntentRow
-                  key={entry.id}
-                  title={entry.name}
-                  subtitle={entry.key}
-                  titleLink={
-                    <Link
-                      className="p-intent-row__title"
-                      to="/memory"
-                      search={searchFor(workspaceKey, entry.key)}
-                    >
-                      {entry.name}
-                    </Link>
-                  }
-                  hasChildren={false}
-                />
-              ))}
-            </div>
-          </>
-        )
+      {workspace === null && projectsQuery.data !== undefined ? (
+        <p role="status">{t("common.loading")}</p>
+      ) : null}
+      {workspace !== null && projectsQuery.data !== undefined ? (
+        <WorkspaceMemory
+          workspaceKey={workspace.key}
+          projects={scopedProjects}
+          readOnly={workspace.role === "viewer"}
+        />
       ) : null}
     </section>
   )

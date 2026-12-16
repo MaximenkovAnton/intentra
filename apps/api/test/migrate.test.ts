@@ -467,6 +467,7 @@ describe.skipIf(!hasDatabase)('migration client', () => {
           'sort_order int4 NO 0',
           'created_at timestamptz NO now()',
           'updated_at timestamptz NO now()',
+          "role text NO ''::text",
         ],
         skills: [
           'id uuid NO gen_random_uuid()',
@@ -1315,6 +1316,7 @@ const applyIntentScope = async (
 
 const resetTo0014 = async (pool: MigrationPool): Promise<void> => {
   if (!(await tableExists(pool, 'workspaces'))) return;
+  await reachPre0022(pool);
   await reachPre0018(pool);
   // 0016 references workspaces, so its down has to run before the 0015 down drops that table.
   if (await intentScopeApplied(pool)) {
@@ -1370,6 +1372,7 @@ const authUserOf = (user: SeededUser): AuthUser => ({
   locale: 'ru',
   isAdmin: false,
   theme: 'dark',
+  density: 'comfortable',
   timezone: null,
   activeProject: null,
   activeWorkspace: null,
@@ -2723,6 +2726,92 @@ describe.skipIf(!hasDatabase)('skill source migration', () => {
 
       for (const statement of up) await pool.query(statement);
       expect(await columnExists(pool, 'skills', 'source_url')).toBe(true);
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+const densityAndAgentRoleTag = (): string => {
+  const files = readdirSync(drizzleDir)
+    .filter((file) => /^0022_.*\.sql$/.test(file))
+    .sort();
+  const [file] = files.slice(-1);
+  if (files.length !== 1 || file === undefined) throw new Error('expected one 0022_*.sql migration');
+  return file.slice(0, -'.sql'.length);
+};
+
+const densityAndAgentRoleUpSql = (): string =>
+  readFileSync(join(drizzleDir, `${densityAndAgentRoleTag()}.sql`), 'utf8');
+
+const densityAndAgentRoleDownSql = (): string =>
+  readFileSync(
+    join(drizzleDir, 'rollback', '0022_density_and_agent_role_down.sql'),
+    'utf8',
+  );
+
+const densityAndAgentRoleJournalEntry = (): JournalEntry => {
+  const entry = journalEntries().find((candidate) => candidate.tag === '0022_density_and_agent_role');
+  if (entry === undefined) throw new Error('the journal has no 0022_density_and_agent_role entry');
+  return entry;
+};
+
+const reachPre0022 = async (pool: MigrationPool): Promise<void> => {
+  const hasRole = await columnExists(pool, 'agents', 'role');
+  const hasDensity = await columnExists(pool, 'users', 'density');
+  if (!hasRole && !hasDensity) return;
+  for (const statement of downStatements(densityAndAgentRoleDownSql())) await pool.query(statement);
+};
+
+describe.skipIf(!hasDatabase)('density and agent role migration', () => {
+  it('applies and rolls back 0022 density and agent role', async () => {
+    const upSql = densityAndAgentRoleUpSql();
+    const down = downStatements(densityAndAgentRoleDownSql());
+    const entry = densityAndAgentRoleJournalEntry();
+
+    expect(densityAndAgentRoleTag()).toBe('0022_density_and_agent_role');
+    expect(upSql).toContain('ADD COLUMN IF NOT EXISTS "role" text NOT NULL DEFAULT \'\'');
+    expect(upSql).toContain('ADD COLUMN IF NOT EXISTS "density" text NOT NULL DEFAULT \'comfortable\'');
+    expect(upSql).toContain('users_density_check');
+    expect(down.join('\n')).toContain('DROP COLUMN IF EXISTS "role"');
+    expect(down.join('\n')).toContain('DROP COLUMN IF EXISTS "density"');
+    expect(down.join('\n')).toContain('DROP CONSTRAINT IF EXISTS "users_density_check"');
+    expect(entry.idx).toBe(22);
+    const entries = journalEntries();
+    const previous = entries[entries.findIndex((candidate) => candidate.idx === entry.idx) - 1];
+    expect(previous).toBeDefined();
+    expect(entry.when).toBeGreaterThan(previous?.when ?? 0);
+    expect(entry.when).toBeLessThanOrEqual(Date.now());
+    expect(existsSync(join(drizzleDir, 'meta', '0022_snapshot.json'))).toBe(true);
+
+    const { db, pool } = openMigrationDatabase(TEST_DATABASE_URL ?? '');
+    try {
+      await reachPre0022(pool);
+      expect(await columnExists(pool, 'agents', 'role')).toBe(false);
+      expect(await columnExists(pool, 'users', 'density')).toBe(false);
+
+      await pool.query('delete from drizzle.__drizzle_migrations where created_at >= $1', [
+        entry.when,
+      ]);
+      await runMigrations(db);
+
+      expect(await columnExists(pool, 'agents', 'role')).toBe(true);
+      expect(await columnExists(pool, 'users', 'density')).toBe(true);
+      expect(await columnOf(pool, 'users', 'density')).toMatchObject({
+        is_nullable: 'NO',
+        column_default: "'comfortable'::text",
+      });
+      expect(await columnOf(pool, 'agents', 'role')).toMatchObject({
+        is_nullable: 'NO',
+        column_default: "''::text",
+      });
+      const check = await pool.query<{ definition: string }>(
+        `select pg_get_constraintdef(oid) as definition
+           from pg_constraint
+          where conname = 'users_density_check' and conrelid = 'public.users'::regclass`,
+      );
+      expect(check.rows[0]?.definition).toContain("'comfortable'");
+      expect(check.rows[0]?.definition).toContain("'compact'");
     } finally {
       await pool.end();
     }

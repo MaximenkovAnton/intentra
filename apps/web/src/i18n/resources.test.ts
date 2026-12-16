@@ -119,10 +119,10 @@ describe("i18n resources", () => {
       expect(typeof read(ru, `agents.stacks.${stack}`), `ru agents.stacks.${stack}`).toBe("string")
       expect(typeof read(en, `agents.stacks.${stack}`), `en agents.stacks.${stack}`).toBe("string")
     }
-    expect(read(ru, "nav.agentTeam")).toBe("Команда агентов")
-    expect(read(en, "nav.agentTeam")).toBe("Agent team")
-    expect(read(ru, "titles.agents")).toBe("Команда агентов")
-    expect(read(ru, "more.agents")).toBe("Команда агентов")
+    expect(read(ru, "nav.agentTeam")).toBe("Агенты")
+    expect(read(en, "nav.agentTeam")).toBe("Agents")
+    expect(read(ru, "titles.agents")).toBe("Агенты")
+    expect(read(ru, "more.agents")).toBe("Агенты")
   })
 
   it("carries the intent workspace keys in both languages", () => {

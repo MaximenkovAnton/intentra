@@ -20,7 +20,7 @@ test("renders four event groups as a channel multi-select and patches one prefer
     await expect(box).toBeChecked()
   }
 
-  const escalation = page.locator("fieldset.p-channels__event", { hasText: "Требуется ответ" })
+  const escalation = page.locator("fieldset.p-channels__event", { hasText: "Вопрос" })
   const email = escalation.getByRole("checkbox", { name: "Email" })
   await email.click()
 

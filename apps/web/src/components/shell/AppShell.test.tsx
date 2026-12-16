@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
 import { installApiMock, jsonResponse } from "../../test/apiMock"
-import { intentId, isoNow, meContext, userId } from "../../test/fixtures"
+import { intentId, isoNow, meContext, today, user as fixtureUser, userId, workView } from "../../test/fixtures"
 import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { renderApp } from "../../test/render"
 import { AppShell } from "./AppShell"
@@ -103,7 +103,7 @@ describe("AppShell", () => {
     expect(requestsTo(fetchMock, "GET", "/api/projects")).toHaveLength(0)
     expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/members")).toHaveLength(0)
 
-    const skipLink = screen.getByRole("link", { name: "Перейти к содержимому" })
+    const skipLink = screen.getByRole("link", { name: "К содержимому" })
     expect(skipLink).toHaveAttribute("href", "#main-content")
     const focusables = document.querySelectorAll("a, button, input, select, textarea")
     expect(focusables[0]).toBe(skipLink)
@@ -128,7 +128,7 @@ describe("AppShell", () => {
       "/memory",
       "/settings",
     ])
-    for (const label of ["Работа", "Проекты", "Runner’ы", "Память", "Настройки"]) {
+    for (const label of ["Работа", "Проекты", "Раннеры", "Память", "Настройки"]) {
       expect(within(sidebar as HTMLElement).getByRole("link", { name: label })).toBeInTheDocument()
     }
 
@@ -136,9 +136,9 @@ describe("AppShell", () => {
       Array.from(document.querySelectorAll(".p-shell__action button")).map((button) =>
         button.textContent?.trim(),
       ),
-    ).toEqual(["Новое намерение"])
+    ).toEqual(["Новый интент"])
     expect(
-      screen.getAllByRole("button", { name: "Поиск по Intentra и её возможностям…" }),
+      screen.getAllByRole("button", { name: /^Поиск или команда/ }),
     ).not.toHaveLength(0)
     expect(screen.getByRole("button", { name: /Меню пользователя/ })).toBeInTheDocument()
     expect(document.querySelector(".p-topbar__bell")).not.toBeNull()
@@ -192,13 +192,13 @@ describe("AppShell", () => {
       "/agents",
     ])
     expect(
-      within(sidebar).getByRole("link", { name: "Команда агентов" }),
+      within(sidebar).getByRole("link", { name: "Агенты" }),
     ).toHaveAttribute("href", "/agents")
     const rail = document.querySelector(".p-shell__rail") as HTMLElement
     expect(rail.querySelectorAll(".p-rail-nav__link")).toHaveLength(6)
     const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
     expect(bottom.querySelectorAll(".p-bottom-nav__link")).toHaveLength(5)
-    expect(within(bottom).queryByRole("link", { name: "Команда агентов" })).toBeNull()
+    expect(within(bottom).queryByRole("link", { name: "Агенты" })).toBeNull()
 
     cleanup()
     installShellApi()
@@ -207,7 +207,7 @@ describe("AppShell", () => {
     const regularSidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
     expect(within(regularSidebar).getAllByRole("link")).toHaveLength(6)
     expect(
-      within(regularSidebar).queryByRole("link", { name: "Команда агентов" }),
+      within(regularSidebar).queryByRole("link", { name: "Агенты" }),
     ).toBeNull()
   })
 
@@ -231,12 +231,12 @@ describe("AppShell", () => {
     expect(links.slice(1).map((link) => link.textContent)).toEqual([
       "Работа",
       "Проекты",
-      "Runner’ы",
+      "Раннеры",
       "Память",
       "Настройки",
     ])
     const action = sidebar.querySelector(".p-shell__action")
-    expect(action?.lastElementChild).toHaveAccessibleName("Новое намерение")
+    expect(action?.lastElementChild).toHaveAccessibleName("Новый интент")
     const nav = sidebar.querySelector("nav")
     expect(action?.compareDocumentPosition(nav as Node)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -251,8 +251,7 @@ describe("AppShell", () => {
     await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
-    expect(document.querySelector(".p-palette-trigger__shortcut")?.textContent).toBe("/")
-    expect(document.body.textContent).not.toContain("Ctrl K")
+    expect(document.querySelector(".p-palette-trigger__shortcut")?.textContent).toBe("⌘K")
 
     await user.keyboard("/")
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
@@ -285,7 +284,7 @@ describe("AppShell", () => {
     installShellApi()
     const user = userEvent.setup()
     await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
-    const trigger = await screen.findByRole("button", { name: /Поиск по Intentra/ })
+    const trigger = await screen.findByRole("button", { name: /^Поиск или команда/ })
 
     trigger.focus()
     fireEvent.keyDown(trigger, { key: "?", shiftKey: true })
@@ -323,7 +322,7 @@ describe("AppShell", () => {
     ).not.toHaveFocus()
 
     await user.tab()
-    expect(screen.getByRole("link", { name: "Перейти к содержимому" })).toHaveFocus()
+    expect(screen.getByRole("link", { name: "К содержимому" })).toHaveFocus()
 
     view.unmount()
   })
@@ -464,6 +463,155 @@ describe("AppShell", () => {
     } finally {
       Reflect.deleteProperty(navigator, "serviceWorker")
     }
+  })
+
+  it("shows the Work attention and offline runner counters in every navigation", async () => {
+    await i18n.changeLanguage("ru")
+    const baseRunner = workView.queue.runners[0]
+    if (baseRunner === undefined) throw new Error("expected a runner fixture")
+    const work = {
+      ...workView,
+      queue: {
+        ...workView.queue,
+        runners: [
+          ...workView.queue.runners,
+          {
+            ...baseRunner,
+            runnerId: "00000000-0000-4000-8000-000000000302",
+            name: "offline-box",
+            online: false,
+            free: 0,
+          },
+        ],
+      },
+    }
+    installApiMock({
+      "GET /api/me/context": () => jsonResponse(meContext),
+      "GET /api/auth/me": () => jsonResponse(fixtureUser),
+      "GET /api/today": () => jsonResponse(today),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+      "GET /api/workspaces/platform/work": () => jsonResponse(work),
+      "GET /api/workspaces/platform/notifications/active": () =>
+        jsonResponse({ items: [], total: 0, generatedAt: isoNow }),
+    })
+    await renderMiniRouter("/work", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    const attention = workView.attention.length
+    const sidebar = document.querySelector(".p-shell__sidebar") as HTMLElement
+    const rail = document.querySelector(".p-shell__rail") as HTMLElement
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    expect(
+      await within(sidebar).findByRole("link", { name: `Работа ${String(attention)}` }),
+    ).toBeInTheDocument()
+    expect(
+      within(rail).getByRole("link", {
+        name: `Работа, ${String(attention)} требуют внимания`,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(bottom).getByRole("link", { name: `Работа ${String(attention)}` }),
+    ).toBeInTheDocument()
+    expect(within(sidebar).getByRole("link", { name: "Раннеры 1" })).toBeInTheDocument()
+    expect(
+      within(rail).getByRole("link", { name: "Раннеры, 1 требует внимания" }),
+    ).toBeInTheDocument()
+    expect(within(bottom).getByRole("link", { name: "Раннеры 1" })).toBeInTheDocument()
+    expect(within(sidebar).getByRole("link", { name: "Проекты" })).toBeInTheDocument()
+  })
+
+  it("loads the account density and migrates a local preference to the default account", async () => {
+    await i18n.changeLanguage("ru")
+    window.localStorage.setItem("intentra.density", "compact")
+    const bodies: unknown[] = []
+    const context = { ...meContext, user: { ...meContext.user, density: "comfortable" as const } }
+    installApiMock({
+      "GET /api/me/context": () => jsonResponse(context),
+      "GET /api/auth/me": () => jsonResponse(context.user),
+      "GET /api/today": () => jsonResponse(today),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+      "PATCH /api/auth/me": async (request) => {
+        const body = (await request.json()) as { density: "comfortable" | "compact" }
+        bodies.push(body)
+        return jsonResponse({ ...context.user, density: body.density })
+      },
+    })
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    await waitFor(() => {
+      expect(bodies).toEqual([{ density: "compact" }])
+    })
+    expect(document.documentElement.dataset.density).toBe("compact")
+    expect(window.localStorage.getItem("intentra.density")).toBe("compact")
+  })
+
+  it("loads a non-default account density into the store and localStorage", async () => {
+    await i18n.changeLanguage("ru")
+    const context = { ...meContext, user: { ...meContext.user, density: "compact" as const } }
+    installApiMock({
+      "GET /api/me/context": () => jsonResponse(context),
+      "GET /api/auth/me": () => jsonResponse(context.user),
+      "GET /api/today": () => jsonResponse(today),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+    })
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.density).toBe("compact")
+    })
+    expect(window.localStorage.getItem("intentra.density")).toBe("compact")
+  })
+
+  it("hides the phone bottom bar on detail routes and returns through the top-bar back arrow", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const user = userEvent.setup()
+    const router = await renderMiniRouter("/projects/alpha", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    expect(document.querySelector(".p-shell")).toHaveClass("p-shell--detail")
+    expect(document.querySelector(".p-shell__bottom")).not.toBeNull()
+    expect(readStyles("shell.css")).toContain(".p-shell--detail .p-shell__bottom")
+    const back = screen.getByRole("button", { name: "Назад" })
+    expect(back).toHaveClass("p-topbar__back")
+
+    await user.click(back)
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/projects")
+    })
+  })
+
+  it("keeps the bottom bar on root routes and shows the live footer and rail slots", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    await renderMiniRouter("/work", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    expect(document.querySelector(".p-shell")).not.toHaveClass("p-shell--detail")
+    expect(document.querySelector(".p-shell__bottom")).not.toBeNull()
+    expect(screen.queryByRole("button", { name: "Назад" })).toBeNull()
+
+    const live = document.querySelector(".p-shell__live") as HTMLElement
+    expect(live).toHaveAttribute("aria-label", "Живые обновления")
+    expect(live).toHaveTextContent("Живые обновления")
+    expect(live).toHaveTextContent("Подключаемся…")
+
+    const rail = document.querySelector(".p-shell__rail") as HTMLElement
+    expect(within(rail).getByRole("link", { name: "Настройки" })).toHaveAttribute(
+      "href",
+      "/settings",
+    )
+    expect(
+      within(rail).getByRole("link", { name: "AL — Профиль: Ada Lovelace" }),
+    ).toHaveAttribute("href", "/settings")
   })
 
   it("clears the caches best-effort and still logs out when a clear rejects", async () => {
