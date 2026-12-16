@@ -36,6 +36,7 @@ import {
   claimJob,
   jobPayloadOf,
   LEASE_MS,
+  loadIntent,
   nextQueuedJob,
   requeueExpiredLeases,
   requeueJob,
@@ -59,7 +60,7 @@ import {
 import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import { cleanupNotifications } from '../notifications/service.js';
 import { acceptIntent, cancelIntent, dropIntent, reworkIntent, type AcceptResult } from './verify.js';
-import { enqueueDiscussion } from './discussion.js';
+import { enqueueAnswerDiscussion, enqueueDiscussion, enqueueOpeningDiscussion } from './discussion.js';
 import { buildEvidence, renderPrometheusMetrics } from './metrics.js';
 
 const TICK_MS = 5_000;
@@ -78,6 +79,7 @@ export interface Orchestrator {
   close(): void;
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   startIntent(actor: Actor, intent: IntentRow): Promise<IntentRow>;
+  openDiscussion(intent: IntentRow): Promise<void>;
   discuss(intent: IntentRow): Promise<void>;
   dropIntent(actor: Actor, intent: IntentRow, input: DropIntentInput): Promise<IntentRow>;
   retry(actor: Actor, intent: IntentRow): Promise<IntentRow>;
@@ -211,6 +213,12 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     return run;
   };
 
+  const followUpDiscussion = async (intentId: string): Promise<void> => {
+    const current = await loadIntent(deps.db, intentId);
+    if (current === null) return;
+    if (await enqueueAnswerDiscussion(orchestratorDeps, current)) await dispatch();
+  };
+
   const activeSessions = (): { readonly runnerId: string; readonly jobId: string }[] =>
     hub.sessions().flatMap((session) =>
       session.activeJobs.map((active) => ({ runnerId: session.runnerId, jobId: active.jobId })),
@@ -252,40 +260,43 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
   const readyForAnswer = (row: EscalationRow): boolean =>
     row.status === 'answered' || row.status === 'expired';
 
+  // Report whether a running job actually received the answer: a job that took it may finish
+  // before the caller checks the active discussion, and it must not spawn a duplicate reply.
   const broadcastAnswer = async (
     intent: IntentRow,
     answer: JobAnswer['answer'],
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     const running = await deps.db
       .select({ id: jobs.id, runnerId: jobs.runnerId })
       .from(jobs)
       .where(and(eq(jobs.intentId, intent.id), eq(jobs.status, 'running'), isNotNull(jobs.runnerId)));
+    let delivered = false;
     for (const job of running) {
       if (job.runnerId === null) continue;
-      hub.sendAnswer(job.runnerId, { type: 'job.answer', jobId: job.id, answer });
+      if (hub.sendAnswer(job.runnerId, { type: 'job.answer', jobId: job.id, answer })) delivered = true;
     }
+    return delivered;
   };
 
-  const sendBatchAnswer = async (intent: IntentRow, batchId: string): Promise<void> => {
+  const sendBatchAnswer = async (intent: IntentRow, batchId: string): Promise<boolean> => {
     const rows = await batchRows(intent.id, batchId);
-    if (rows.length === 0) return;
+    if (rows.length === 0) return false;
     const first = rows[0];
-    if (first === undefined) return;
+    if (first === undefined) return false;
     const answersByDecision = await decisionAnswers(rows);
     if (rows.length === 1) {
       const row = first;
       const legacy = row.batchId === null || row.batchId === row.id;
       if (legacy) {
-        if (!readyForAnswer(row) || row.answerOption === null) return;
-        await broadcastAnswer(intent, {
+        if (!readyForAnswer(row) || row.answerOption === null) return false;
+        return broadcastAnswer(intent, {
           escalationId: row.id,
           optionId: row.answerOption,
           label: labelOf(row, answersByDecision),
         });
-        return;
       }
-      if (!rows.every(readyForAnswer)) return;
-      await broadcastAnswer(intent, {
+      if (!rows.every(readyForAnswer)) return false;
+      return broadcastAnswer(intent, {
         batchId,
         answers: [
           {
@@ -296,10 +307,9 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
           },
         ],
       });
-      return;
     }
-    if (!rows.every(readyForAnswer)) return;
-    await broadcastAnswer(intent, {
+    if (!rows.every(readyForAnswer)) return false;
+    return broadcastAnswer(intent, {
       batchId,
       answers: rows.map((row) => ({
         ...(row.status === 'answered' && row.answerOption !== null && row.answerOption !== 'custom'
@@ -438,9 +448,11 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
       await dispatch();
       return started;
     },
+    openDiscussion: async (intent) => {
+      if (await enqueueOpeningDiscussion(orchestratorDeps, intent)) await dispatch();
+    },
     discuss: async (intent) => {
-      await enqueueDiscussion(orchestratorDeps, intent);
-      await dispatch();
+      if (await enqueueDiscussion(orchestratorDeps, intent)) await dispatch();
     },
     dropIntent: (actor, intent, input) => dropIntent(orchestratorDeps, actor, intent, input),
     retry: async (actor, intent) => {
@@ -478,12 +490,14 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     accept: (actor, intent) => acceptIntent(orchestratorDeps, actor, intent),
     answerEscalation: async (actor, intent, input) => {
       const result = await answerEscalation(orchestratorDeps, actor, intent, input);
-      await sendBatchAnswer(intent, result.escalation.batchId);
+      const delivered = await sendBatchAnswer(intent, result.escalation.batchId);
+      if (!delivered) await followUpDiscussion(intent.id);
       return result;
     },
     answerQuestionBatch: async (actor, intent, input) => {
       const result = await answerQuestionBatch(orchestratorDeps, actor, intent, input);
-      await sendBatchAnswer(intent, result.batchId);
+      const delivered = await sendBatchAnswer(intent, result.batchId);
+      if (!delivered) await followUpDiscussion(intent.id);
       return result;
     },
     expireDue,

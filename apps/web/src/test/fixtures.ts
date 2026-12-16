@@ -101,6 +101,7 @@ export const project = {
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
+  workspaceKey: "platform",
 }
 
 export const member = (role: "owner" | "editor" | "viewer") => ({
@@ -444,7 +445,6 @@ export const runnerSummary: RunnerSummary = {
   lastSeenAt: twoMinutesAgo(),
   projectKeys: ["alpha"],
   staleProjectKeys: [],
-  activeJob,
 }
 
 export const runnerList = { items: [runnerSummary], nextCursor: null }
@@ -456,7 +456,7 @@ export const runnerDetail: RunnerDetail = {
   ownerName: "Ada Lovelace",
   projectKeys: ["alpha"],
   staleProjectKeys: [],
-  activeJob,
+  activeJobs: [activeJob],
   lastJob: null,
   heartbeat: { lastSeenAt: twoMinutesAgo(), ageMs: 120_000 },
   branch: null,

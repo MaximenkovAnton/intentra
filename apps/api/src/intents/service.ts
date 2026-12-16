@@ -800,6 +800,10 @@ const replaceIntentScope = async (
       })),
     );
   }
+  await tx
+    .update(intents)
+    .set({ projectId: projectIds[0] ?? null })
+    .where(eq(intents.id, intentId));
   await reconcileScopeGroups(tx, intentId, projectIds, partition);
 };
 
@@ -1230,12 +1234,14 @@ export async function answerQuestionBatch(
       throw error;
     }
   })();
+  const currentIntent =
+    (await deps.db.select().from(intents).where(eq(intents.id, intent.id)).limit(1))[0] ?? intent;
   for (const answer of outcome) {
-    if (intent.projectId === null) continue;
+    if (currentIntent.projectId === null) continue;
     try {
       await deps.memory.recordDecision({
-        projectId: intent.projectId,
-        intentId: intent.id,
+        projectId: currentIntent.projectId,
+        intentId: currentIntent.id,
         decisionId: answer.decision.id,
         question: answer.decision.question,
         answer: answer.decision.answer,
@@ -1248,12 +1254,12 @@ export async function answerQuestionBatch(
   }
   publishBatchEvent(
     deps,
-    intent,
+    currentIntent,
     'answered',
     input.batchId,
     outcome.map((answer) => answer.row.id),
   );
-  publishIntent(deps, intent);
+  publishIntent(deps, currentIntent);
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,
@@ -1358,11 +1364,13 @@ export async function answerEscalation(
     }
     throw error;
   });
-  if (intent.projectId !== null) {
+  const currentIntent =
+    (await deps.db.select().from(intents).where(eq(intents.id, intent.id)).limit(1))[0] ?? intent;
+  if (currentIntent.projectId !== null) {
     try {
       await deps.memory.recordDecision({
-        projectId: intent.projectId,
-        intentId: intent.id,
+        projectId: currentIntent.projectId,
+        intentId: currentIntent.id,
         decisionId: answered.decision.id,
         question: answered.decision.question,
         answer: answered.decision.answer,
@@ -1373,10 +1381,10 @@ export async function answerEscalation(
       deps.logger?.warn({ err: error }, 'memory decision write failed');
     }
   }
-  publishBatchEvent(deps, intent, 'answered', answered.escalation.batchId ?? answered.escalation.id, [
+  publishBatchEvent(deps, currentIntent, 'answered', answered.escalation.batchId ?? answered.escalation.id, [
     answered.escalation.id,
   ]);
-  publishIntent(deps, intent);
+  publishIntent(deps, currentIntent);
   await recordAudit(deps.db, {
     actorKind: auditActorKind(actor),
     actorId: actor.id,

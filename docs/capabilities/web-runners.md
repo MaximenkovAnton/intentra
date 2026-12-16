@@ -38,13 +38,16 @@ Both surfaces group runners by owner with one `RunnerOwnerGroups` header compone
 group is labelled "Вы" and rendered first, then the other owners by `ownerName`; inside a group
 online runners come before offline ones and each subgroup is ordered by name. The global page
 reads exactly one `GET /api/runners` summary list (`RunnerSummary`: `ownerName`, caller-visible
-`projectKeys` and `staleProjectKeys`, `activeJob`, `adapters` and the reported telemetry
-`maxConcurrentJobs`, `cpuCores`, `cpuLoadPercent`, `memoryUsedBytes`, `memoryTotalBytes`) and loads
+`projectKeys` and `staleProjectKeys`, `adapters` and the reported telemetry `maxConcurrentJobs`,
+`cpuCores`, `cpuLoadPercent`, `memoryUsedBytes`, `memoryTotalBytes`) and loads
 `GET /api/runners/:id` only when the detail sheet opens; the project tab reads one
 `GET /api/projects/:key/runners` summary list that carries the same fields; that tab row belongs to
-`web-project-workspace`. The detail shows the owner, the reported telemetry with "Пока недоступно"
-for any missing value, the adapter labels under "Среды" and the "Когда какой агент" memo (codex,
-Claude, DeepSeek). Revoked runners stay out of the owner groups: one collapsed "Отозванные" section
+`web-project-workspace`. The card carries no single active job: it shows the runner's working, free
+and reserved slots from the workspace queue view. The detail lists every caller-visible active job
+of the runner as a link to its intent, inside one scrollable region, and shows the owner, the
+reported telemetry with "Пока недоступно" for any missing value, the adapter labels under "Среды"
+and the "Когда какой агент" memo (codex, Claude, DeepSeek). Revoked runners stay out of the owner
+groups: one collapsed "Отозванные" section
 at the bottom lists them read-only, so a revoked runner is read-only even for its owner. The card
 and the detail offer rename, token rotation, revocation and the "Обновление" disclosure (version pin
 and auto-update); no job-transfer or separate disable control exists. Rename, token rotation,

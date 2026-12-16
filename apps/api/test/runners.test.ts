@@ -333,7 +333,7 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     expect(detail.statusCode).toBe(200);
     const body = detail.json<{
       projectKeys: string[];
-      activeJob: unknown;
+      activeJobs: unknown[];
       lastJob: unknown;
       branch: unknown;
       commit: unknown;
@@ -341,7 +341,7 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
       diff: { files: number; additions: number; deletions: number };
     }>();
     expect(body.projectKeys).toEqual([]);
-    expect(body.activeJob).toBeNull();
+    expect(body.activeJobs).toEqual([]);
     expect(body.lastJob).toBeNull();
     expect(body.branch).toBeNull();
     expect(body.commit).toBeNull();
@@ -360,10 +360,74 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     expect(memberDetail.statusCode).toBe(200);
     const memberBody = memberDetail.json<{
       projectKeys: string[];
-      activeJob: { intentTitle: string } | null;
+      activeJobs: { intentTitle: string }[];
     }>();
     expect(memberBody.projectKeys).toEqual(['beta']);
-    expect(memberBody.activeJob?.intentTitle).toBe('Beta private intent');
+    expect(memberBody.activeJobs.map((job) => job.intentTitle)).toEqual(['Beta private intent']);
+  });
+
+  it('lists every active job of a runner in the detail and none in the list summaries', async () => {
+    const owner = await seedUser(harness.db, { name: 'Owner' });
+    const project = await seedProject(harness.db, owner.id, 'acme');
+    const runner = await seedRunner(harness.db, { ownerUserId: owner.id });
+    await bindRunner(harness.db, project.id, runner.runner.id);
+    const payload = {
+      kind: 'build',
+      prompt: 'fixture prompt',
+      context: '',
+      limits: { timeoutSeconds: 3600 },
+      dependsOn: [],
+      gateCriteria: [],
+    };
+    const [firstIntent, secondIntent] = await harness.db
+      .insert(intents)
+      .values([
+        { projectId: project.id, title: 'First intent', statement: 'first', status: 'building', createdBy: owner.id },
+        { projectId: project.id, title: 'Second intent', statement: 'second', status: 'building', createdBy: owner.id },
+      ])
+      .returning();
+    if (firstIntent === undefined || secondIntent === undefined) {
+      throw new Error('intent insert returned no row');
+    }
+    await harness.db.insert(jobs).values([
+      {
+        intentId: firstIntent.id,
+        stageId: null,
+        runnerId: runner.runner.id,
+        runtime: 'test',
+        status: 'running',
+        payload,
+        attempt: 1,
+        startedAt: new Date(Date.now() - 60_000),
+      },
+      {
+        intentId: secondIntent.id,
+        stageId: null,
+        runnerId: runner.runner.id,
+        runtime: 'test',
+        status: 'running',
+        payload,
+        attempt: 1,
+        startedAt: new Date(),
+      },
+    ]);
+
+    const cookie = authCookie(await seedSession(harness.db, owner.id));
+    const list = await harness.app.inject({ method: 'GET', url: '/api/runners', headers: cookie });
+    expect(list.statusCode).toBe(200);
+    const [summary] = list.json<{ items: Record<string, unknown>[] }>().items;
+    expect(summary).toBeDefined();
+    expect(summary).not.toHaveProperty('activeJob');
+    expect(summary).not.toHaveProperty('activeJobs');
+
+    const detail = await harness.app.inject({
+      method: 'GET',
+      url: `/api/runners/${runner.runner.id}`,
+      headers: cookie,
+    });
+    expect(detail.statusCode).toBe(200);
+    const body = detail.json<{ activeJobs: { intentTitle: string }[] }>();
+    expect(body.activeJobs.map((job) => job.intentTitle)).toEqual(['Second intent', 'First intent']);
   });
 
   it('returns the owner name, caller-visible projects and reported telemetry in the global list', async () => {
@@ -453,7 +517,6 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
         id: string;
         ownerName: string;
         projectKeys: string[];
-        activeJob: { intentTitle: string } | null;
         maxConcurrentJobs: number | null;
         cpuCores: number | null;
         cpuLoadPercent: number | null;
@@ -466,7 +529,6 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     expect(items.find((item) => item.id === visible.runner.id)).toMatchObject({
       ownerName: 'Anton',
       projectKeys: ['alpha'],
-      activeJob: { intentTitle: 'Хранить интенты' },
       maxConcurrentJobs: 4,
       cpuCores: 8,
       cpuLoadPercent: 42,
@@ -476,7 +538,6 @@ describe.skipIf(!hasDatabase)('runner registry', () => {
     });
     expect(items.find((item) => item.id === foreign.runner.id)).toMatchObject({
       projectKeys: [],
-      activeJob: null,
     });
     const serialized = JSON.stringify(items);
     expect(serialized).not.toContain('"beta"');

@@ -3,6 +3,7 @@ import {
   JobPayloadSchema,
   type JobLane,
   type JobStatus,
+  type StageKind,
   type QueueItem,
   type QueueProject,
   type QueueRunner,
@@ -25,6 +26,11 @@ interface QueuedJobRow {
   readonly intentPausedAt: Date | null;
   readonly projectId: string | null;
 }
+
+const kindOf = (row: QueuedJobRow): StageKind => {
+  const parsed = JobPayloadSchema.safeParse(row.payload);
+  return parsed.success ? parsed.data.kind : 'build';
+};
 
 interface RunnerState {
   readonly view: QueueRunner;
@@ -159,12 +165,14 @@ export async function workspaceQueue(
       compareQueueOrder(
         {
           lane: left.lane,
+          kind: kindOf(left),
           priority: intentPriorityOf(left.intentPriority),
           createdAt: left.createdAt,
           id: left.jobId,
         },
         {
           lane: right.lane,
+          kind: kindOf(right),
           priority: intentPriorityOf(right.intentPriority),
           createdAt: right.createdAt,
           id: right.jobId,

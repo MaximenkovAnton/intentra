@@ -135,7 +135,7 @@ describe('prompt templates', () => {
     );
   });
 
-  it('renders one batch instruction and puts the scope question first', () => {
+  it('renders one batch instruction and puts the scope question first when the scope is unset', () => {
     const workspaceProjects = [
       { key: 'core', name: 'Core' },
       { key: 'api', name: 'API' },
@@ -148,23 +148,61 @@ describe('prompt templates', () => {
       workspaceProjects,
     });
     expect(prompt).toContain('Ask every material question in one user-question/ask call.');
-    expect(prompt).toContain('The first question is always the scope question: kind scope');
+    expect(prompt).toContain(
+      'The current scope is unset, so the first structured question is the scope question: kind: scope',
+    );
     expect(prompt).toContain('Какие проекты затронуть?');
     expect(prompt).toContain('projectKeys: [<the project key(s) it stands for>]');
-    expect(prompt).toContain('recommendation, never preselected');
+    expect(prompt).toContain('multi-select');
+    expect(prompt).toContain('never preselect');
     expect(prompt).not.toContain('Ask in rounds: one question per decision');
-    expect(prompt.indexOf('The first question is always the scope question')).toBeLessThan(
+    expect(prompt.indexOf('The current scope is unset')).toBeLessThan(
       prompt.indexOf('## Workspace projects'),
     );
-    expect(prompt.indexOf('The first question is always the scope question')).toBeLessThan(
+    expect(prompt.indexOf('The current scope is unset')).toBeLessThan(
       prompt.indexOf('## Conversation'),
     );
+    expect(prompt).toContain('## Current scope\n(none)');
   });
 
-  it('renders a discussion prompt that answers the chat and submits no card', () => {
+  it('does not ask the scope question again once the scope is set', () => {
+    const workspaceProjects = [
+      { key: 'core', name: 'Core' },
+      { key: 'api', name: 'API' },
+    ];
+    const frontOffice = frontOfficePrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+      currentScope: [{ key: 'core', name: 'Core' }],
+    });
+    for (const prompt of [frontOffice]) {
+      expect(prompt).toContain('The current scope is already set: do not ask the scope question again.');
+      expect(prompt).not.toContain('The current scope is unset');
+      expect(prompt).not.toContain('Какие проекты затронуть?');
+      expect(prompt).toContain('## Current scope\n- core (Core)');
+    }
+    const discussion = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+      currentScope: [{ key: 'core', name: 'Core' }],
+    });
+    expect(discussion).toContain('The current scope is already set: do not ask the scope question again.');
+    expect(discussion).not.toContain('The current scope is unset');
+    expect(discussion).not.toContain('Какие проекты затронуть?');
+    expect(discussion).toContain('## Current scope\n- core (Core)');
+  });
+
+  it('renders a discussion prompt that answers the chat and forbids submission tools', () => {
     const prompt = discussionPrompt({
       title: 'Intent-driven flow',
       statement: 'Turn intents into reviewed specs',
+      mode: 'answer',
       messages: [
         { role: 'assistant', body: 'What should the queue do?' },
         { role: 'user', body: 'Which queue do we use?' },
@@ -173,15 +211,39 @@ describe('prompt templates', () => {
     });
     for (const token of [
       'product_front_office',
-      'discussion mode',
+      'discussion mode (answer)',
+      'Mode: answer',
       'Answer the last user message.',
+      'ask_user_question',
+      'user-question/ask',
       'under 6 KB',
       'Which queue do we use?',
+      'kind: scope',
+      'projectKeys',
+      'multi-select',
+      'never preselect',
+      'kind, purpose, expectedOutcome, alternatives, objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks',
+      'do not call submit_intent_card, submit_spec, submit_plan',
+      'Я всё понял, готов приступить к выполнению.',
+      'I understand the task and am ready to start.',
     ]) {
       expect(prompt).toContain(token);
     }
-    expect(prompt).not.toContain('submit_intent_card');
     expect(prompt).toContain('### Decisions');
+  });
+
+  it('renders an opening discussion round without a user message', () => {
+    const prompt = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      mode: 'opening',
+      messages: [],
+      contextPack: PACK,
+    });
+    expect(prompt).toContain('discussion mode (opening)');
+    expect(prompt).toContain('Mode: opening');
+    expect(prompt).toContain('the user has just created the intent and has not written a message yet');
+    expect(prompt).toContain('## Conversation (last 20 messages)\n(none)');
   });
 
   it('renders the four new card fields in the front-office prompt', () => {

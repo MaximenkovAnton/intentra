@@ -11,10 +11,13 @@ scope chip per scoped project (or "всё пространство" for an empty
 derived participants and the lifecycle actions "Начать", "Пауза", "Продолжить" and "Повторить",
 with "Отменить" and "Удалить" behind an overflow and a dialog. The timeline holds the batch question
 card when questions are open, the conversation, a plan summary grouped by project, a progress card,
-a checks summary and an acceptance summary with the changed files. The "Сейчас" aside shows the
-current stage, the active project and task, the next step, the time in state, the queue position and
-the primary action; below 1200 px it moves above the timeline. The "Детали" sheet holds the six panel
-links and the advanced runner groups.
+a checks summary and an acceptance summary with the changed files. The conversation is a bounded
+scroll region that opens at the newest message; the viewer's own messages align right without an
+author row, and Start stays available once the scope is set while only a stage-less front-office
+job is active. The
+"Сейчас" aside shows the current stage, the active project and task, the next step, the time in
+state, the queue position and the primary action; below 1200 px it moves above the timeline. The
+"Детали" sheet holds the six panel links and the advanced runner groups.
 
 Six panels open through `?panel=`: `spec`, `plan`, `execution`, `checks`, `files` and `acceptance`.
 One component renders each panel, 760 px wide on desktop and full screen on tablet and phone.
@@ -25,7 +28,12 @@ its changed-files block. `?q=<questionId>` scrolls to one question in the batch 
 Opening a panel from the screen pushes history, so Back closes it; the close button replaces the URL
 without `panel` and `task`; an old intent URL redirects into the screen.
 
-The batch card renders one card per `batchId` in the server order: numbered questions, the progress
+Creating an intent opens the front office immediately: the stage-less `discuss` job answers in chat
+and may ask the first batch. When the intent has no project scope, the scope question comes first
+as project chips that accept several projects; the detected set is a recommendation, not a
+preselection. The front office asks the material card questions, ends with a readiness sentence
+when the scope and the work are clear, and never starts the intent itself. The batch card renders
+one card per `batchId` in the server order: numbered questions, the progress
 line "Отвечено {k} из {n}", 2 to 4 options with consequence lines, one marked "Рекомендация" with
 its reason, the scope question as toggleable project chips with "Свой вариант" and "Не знаю, решите
 сами", and one "Ответить все" action. Nothing is preselected, there is no per-question submit, the
@@ -71,6 +79,7 @@ entry points:
 tests:
 - `apps/web/src/pages/IntentShellPage.test.tsx`
 - `apps/web/src/components/intent/BatchQuestionCard.test.tsx`
+- `apps/web/src/components/intent/FrontOfficePanel.test.tsx`
 - `apps/web/src/components/intent/RunnerGroupsBlock.test.tsx`
 - `apps/web/src/pages/intentScreen.boundary.test.ts`
 - `apps/web/src/router.test.tsx`
@@ -116,6 +125,8 @@ terminal statuses in
 [2026-12-05: Intent list terminal statuses](../adr/2026-12-05-intent-list-terminal-statuses.md). The
 pipelines behind the rail, the task steps and the start and drop actions are recorded in
 [2026-12-05: Orchestrator work-type pipelines](../adr/2026-12-05-orchestrator-work-type-pipelines.md).
+The opening front-office turn, the scope question and the ready-to-start prompt are recorded in
+[2026-12-15: Front office starts with the intent](../adr/2026-12-15-front-office-starts-with-the-intent.md).
 
 ## Shortcuts
 
@@ -173,7 +184,9 @@ two buttons replace each other by state, and "Повторить стадию" a
 `failed` (a `blocked` stage is resumed by the failure block instead). A viewer sees the paused badge
 but none of the mutations; the API enforces the same editor rule. The header takes the pause state
 from `Intent.pausedAt`; a pause does not change `Intent.status`, so the state badge, the dots and the
-time in state keep describing the pipeline. The four terminal statuses (`accepted`, `rejected`,
+time in state keep describing the pipeline. "Начать" stays available once the scope is set and only a
+stage-less `discuss` job is active, because the front office never starts the work; an active stage
+job still blocks the action. The four terminal statuses (`accepted`, `rejected`,
 `cancelled`, `dropped`) hide the cancel action and the failure block and show the finished-time title.
 
 ## Proof

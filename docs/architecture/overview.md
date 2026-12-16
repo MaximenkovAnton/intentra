@@ -6,8 +6,8 @@ user's machine executes agent jobs locally. The control plane never receives cod
 transcripts or keys (privacy boundary, spec §3.3).
 
 Status: the v1 slice and the work-type pipelines are implemented. The contracts package, the
-control plane (OIDC + RBAC, projects/members, intents and the front office, the discussion and
-explicit start before the orchestrator, specs with AC/DoD and the mechanical critic that
+control plane (OIDC + RBAC, projects/members, intents and the front office, the discussion from
+creation and explicit start before the orchestrator, specs with AC/DoD and the mechanical critic that
 asks the user when a contradiction cannot be resolved from decisions or code, the
 planner, the orchestrator with work-type pipelines, per-task workflows and job
 leases/verify/accept, the global agent and skill catalogue
@@ -95,12 +95,17 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `digest` for a digest. The decision is recorded in
    [2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md)
    and [2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).
-5. Intent lifecycle: a new intent is stored as `draft` and enqueues nothing. Until the human starts
-   it, each user message enqueues at most one stage-less `discuss` job; the job reads the last 20
-   messages, answers in chat under the front-office prompt and has no stage row, and its reply
-   becomes an assistant intent message. A burst of messages drains through one follow-up that
-   answers the newest message. `POST /api/intents/{id}/start` cancels the queued discuss jobs (a
-   running one finishes and keeps its reply) and starts the intake grill as the first stage.
+5. Intent lifecycle: a new intent is stored as `draft` and opens one stage-less `discuss` job; it
+   has no stage row and writes no user message. The front office reads the last 20 messages and the
+   workspace projects, answers in chat, and may ask one batch of structured questions through
+   `user-question/ask` (the scope question first while the intent has no project scope, with
+   project keys and multi-select). Its reply becomes an assistant intent message. A message or a
+   question answer arriving while that job is queued refreshes the job in place; a message arriving
+   while it runs drains through one follow-up that answers the newest message. When the scope is
+   set and the work is understood the reply ends with a readiness sentence in the human's
+   language; the front office does not start the work. `POST /api/intents/{id}/start` cancels the
+   queued or offered discuss jobs (a running one finishes and keeps its reply), requires a
+   non-empty scope and starts the intake grill as the first stage.
    `POST /api/intents/{id}/drop` closes the intent as `dropped` with the reason recorded as an
    accepted decision and in the audit, and cancels its active work.
    The intake stage is a grill: the front office asks about the work only where the answer changes
@@ -172,8 +177,11 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    and the one accept action refuses with 409 naming every blocked project and its reason, so the
    overall acceptance waits for every project.
    The queue is a product object. Every job carries a lane: `intake` and `discuss` are
-   `interactive`, every other stage kind is `batch`. The dispatcher orders queued jobs by lane
-   first, then priority, age and id, and offers interactive work whenever a slot is free. Batch
+   `interactive`, every other stage kind is `batch`. The dispatcher orders front-office
+   `discuss` jobs before every other kind of queued job, then by lane (interactive before batch),
+   priority, age and id, and offers interactive work whenever a slot is free. An intent with no anchor and
+   no scope rows is offered its stage-less discuss job to a runner with an active binding to any
+   project of its workspace, and the offer names one such bound project as the job's project key. Batch
    work is offered only while the free slots stay above the reservation
    `reservedSlots(capacity, share) = min(capacity - 1, max(1, floor(capacity × share / 100)))`:
    at least one slot, bounded by the runner, and zero at capacity 1. The share is the workspace
@@ -304,6 +312,8 @@ and in the Intentra prompts and agent seeds (`apps/api/src/agents/seed/agents.ts
 `apps/api/src/orchestrator/prompts.ts`), so a project worked on by Intentra uses it. The work-type
 pipelines and the discussion before start are recorded in
 [2026-12-05: Orchestrator work-type pipelines](../adr/2026-12-05-orchestrator-work-type-pipelines.md);
+the opening front-office turn and the scope question before Start are in
+[2026-12-15: Front office starts with the intent](../adr/2026-12-15-front-office-starts-with-the-intent.md);
 the client side of the catalog is in
 [2026-12-05: Web workflow catalog](../adr/2026-12-05-web-workflow-catalog.md).
 

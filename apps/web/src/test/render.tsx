@@ -1,5 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
 import { render } from "@testing-library/react"
 import type { RenderResult } from "@testing-library/react"
 import type { ReactElement, ReactNode } from "react"
@@ -35,6 +40,18 @@ export const TestProviders = ({ children }: { children: ReactNode }) => (
 
 export const renderWithProviders = (ui: ReactElement): RenderResult =>
   render(<TestProviders>{ui}</TestProviders>)
+
+export const renderWithRouter = (ui: ReactElement): RenderResult => {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => ui }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  return render(
+    <AppProviders queryClient={createTestQueryClient()}>
+      <RouterProvider router={router} />
+    </AppProviders>,
+  )
+}
 
 export const createTestRouter = (
   initialPath: string,

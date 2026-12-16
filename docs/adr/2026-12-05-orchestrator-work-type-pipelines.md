@@ -5,6 +5,8 @@
 - Extends: 2026-11-30-ux-refresh-workspace.md (the workspace tabs) and
   2026-11-27-pulse-screen-data-flow.md (the read models)
 - Supersedes: nothing
+- Superseded in part: D5 (a new intent opens a front-office discussion) by
+  2026-12-15-front-office-starts-with-the-intent.md
 
 ## Context
 

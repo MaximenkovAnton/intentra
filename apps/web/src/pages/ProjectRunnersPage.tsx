@@ -1,13 +1,14 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useCreateRegistrationToken, useRevokeRunner, useRotateRunnerToken } from "../api/queries"
-import { useMeContext, useProjectRunners, useRenameRunner } from "../api/readModels"
+import { useCreateRegistrationToken, useProject, useRevokeRunner, useRotateRunnerToken } from "../api/queries"
+import { useMeContext, useProjectRunners, useQueue, useRenameRunner } from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
 import { useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
 import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
 import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
+import { runnerSlotsOf } from "../components/runners/slots"
 import { formatDateTime } from "../i18n/format"
 import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
 
@@ -17,6 +18,8 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
   const runners = useProjectRunners(projectKey)
+  const project = useProject(projectKey)
+  const queue = useQueue(project.data?.workspaceKey ?? null)
   const context = useMeContext()
   const createToken = useCreateRegistrationToken(projectKey)
   const renameRunner = useRenameRunner()
@@ -31,6 +34,13 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
     context.data?.projects.find((project) => project.key === projectKey)?.role ?? null
   const canManageProject = projectRole === "owner"
   const items = runners.data?.items ?? []
+  const queueRunners = new Map(
+    (queue.data?.runners ?? []).map((queueRunner) => [queueRunner.runnerId, queueRunner]),
+  )
+  const slotsOf = (runnerId: string) => {
+    const queueRunner = queueRunners.get(runnerId)
+    return queueRunner === undefined ? null : runnerSlotsOf(queueRunner)
+  }
   const refresh = () => {
     void runners.refetch()
   }
@@ -126,7 +136,7 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
                 <RunnerCard
                   key={runner.id}
                   runner={runner}
-                  activeJob={runner.activeJob}
+                  slots={slotsOf(runner.id)}
                   now={now}
                   locale={locale}
                   canManage={

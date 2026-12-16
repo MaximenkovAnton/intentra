@@ -114,10 +114,15 @@ another panel, and the registry covers every `INTENT_PANELS` key.
 ### Conversation and questions
 
 The timeline starts with the batch question card while questions are open and then the conversation
-through `FrontOfficePanel`. The conversation renders oldest-first, every message with its author
-(`Intentra` for the assistant, «Автор не указан» for a legacy row with no author, «это я» on the
-viewer's own), the «Показать более ранние» cursor history, an editor composer and the intent
-participants. The batch card answers every open question of one batch with one submit: numbered
+through `FrontOfficePanel`. Creating an intent opens the front office immediately: it answers in
+chat and may ask the first structured batch, with the project scope question first and project
+chips that accept several projects when the intent has no scope. `FrontOfficePanel` renders the
+history oldest-first in a bounded scroll region that opens at the newest message, follows new
+messages and keeps the reading position when «Показать более ранние» loads an older cursor page.
+The viewer's own messages align right with no author name, avatar or badge, the assistant stays
+left as `Intentra`, another user stays left with a name and avatar, and «Автор не указан»
+covers a legacy row with no author. The composer and the intent participants follow the history.
+The batch card answers every open question of one batch with one submit: numbered
 questions, the progress line, 2 to 4 options with consequence lines, one «Рекомендация» with its
 reason, the scope question as project chips, «Свой вариант» and «Не знаю, решите сами», and one
 «Ответить все» enabled only when every question is answered. Nothing is preselected, there is no
@@ -165,9 +170,9 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
-| `GET /api/runners` | one summary statement over the caller's runners: `ownerName`, caller-visible `projectKeys`/`activeJob`, `adapters` and the reported telemetry, plus one batched releases query |
-| `GET /api/runners/:id` | runner detail scoped to the caller's projects with `ownerName`; `PATCH /api/runners/:id` renames it for the runner owner only |
-| `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
+| `GET /api/runners` | one summary statement over the caller's runners: `ownerName`, caller-visible `projectKeys`, `adapters` and the reported telemetry, plus one batched releases query |
+| `GET /api/runners/:id` | runner detail scoped to the caller's projects with `ownerName` and the caller-visible `activeJobs` list; `PATCH /api/runners/:id` renames it for the runner owner only |
+| `GET /api/projects/:key/runners` | the runners bound to one project, without active jobs; the card reads the runner's working, free and reserved slots from the workspace queue |
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200; `?workspace=<key>` narrows all four groups and answers `403` for a non-member |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
 | `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |

@@ -393,11 +393,22 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
   };
 
   const nextOffer = async (mock: MockRunner): Promise<{ jobId: string; stage: string }> => {
-    // A requeued or cancelled job may leave a job.cancel on the wire before the next offer.
-    let message = await mock.next();
-    while (text(message, 'type') === 'job.cancel') message = await mock.next();
-    expect(text(message, 'type')).toBe('job.offer');
-    return { jobId: text(message, 'jobId'), stage: text(message, 'stage') };
+    for (;;) {
+      // A requeued or cancelled job may leave a job.cancel on the wire before the next offer.
+      const message = await mock.next();
+      const type = text(message, 'type');
+      if (type === 'job.cancel') continue;
+      expect(type).toBe('job.offer');
+      const jobId = text(message, 'jobId');
+      const [row] = await harness.db
+        .select({ status: jobs.status })
+        .from(jobs)
+        .where(eq(jobs.id, jobId));
+      // Starting an intent cancels the opening discussion; its already-sent offer carries the
+      // cancelled job id and is not work the runner may accept.
+      if (row?.status === 'cancelled') continue;
+      return { jobId, stage: text(message, 'stage') };
+    }
   };
 
   const offerFor = async (mock: MockRunner, stage: string): Promise<string> => {
@@ -2585,7 +2596,12 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const intake = await currentJob(intakeJob);
     expect(intake.result?.inputTokens).toBe(10);
     const intentJobs = await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId));
-    expect(intentJobs.map((job) => jobPayloadOf(job).kind).sort()).toEqual(['intake', 'spec', 'spec_critic']);
+    expect(intentJobs.map((job) => jobPayloadOf(job).kind).sort()).toEqual([
+      'discuss',
+      'intake',
+      'spec',
+      'spec_critic',
+    ]);
     const intentStages = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
     expect(intentStages.map((stage) => stage.kind).sort()).toEqual(['intake', 'spec', 'spec_critic']);
   }, 20_000);
@@ -2613,7 +2629,12 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(spec.status).toBe('succeeded');
     expect(spec.runnerSeq).toBe(3);
     const intentJobs = await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId));
-    expect(intentJobs.map((job) => jobPayloadOf(job).kind).sort()).toEqual(['intake', 'spec', 'spec_critic']);
+    expect(intentJobs.map((job) => jobPayloadOf(job).kind).sort()).toEqual([
+      'discuss',
+      'intake',
+      'spec',
+      'spec_critic',
+    ]);
   }, 20_000);
 
   it('refuses accept while a blocking finding or a failed gate is open', async () => {
@@ -2771,8 +2792,10 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
   it('cancels queued jobs and stages when the intent is cancelled', async () => {
     const { cookie } = await setupProject();
     const intentId = await createIntentThroughApi(cookie);
-    const queued = await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId));
-    expect(queued.map((job) => job.status)).toEqual(['queued']);
+    const jobsBefore = await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId));
+    expect(
+      jobsBefore.map((job) => `${jobPayloadOf(job).kind}:${job.status}`).sort(),
+    ).toEqual(['discuss:cancelled', 'intake:queued']);
 
     const response = await harness.app.inject({
       method: 'POST',
@@ -2783,7 +2806,9 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(response.json<{ status: string }>().status).toBe('cancelled');
 
     const cancelledJobs = await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId));
-    expect(cancelledJobs.map((job) => job.status)).toEqual(['cancelled']);
+    expect(
+      cancelledJobs.map((job) => `${jobPayloadOf(job).kind}:${job.status}`).sort(),
+    ).toEqual(['discuss:cancelled', 'intake:cancelled']);
     const cancelledStages = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
     expect(cancelledStages.map((stage) => stage.status)).toEqual(['cancelled']);
   }, 20_000);
@@ -2828,7 +2853,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
 
     expect((await currentJob(intakeJob)).status).toBe('cancelled');
     const intentJobs = await harness.db.select().from(jobs).where(eq(jobs.intentId, intentId));
-    expect(intentJobs.map((job) => jobPayloadOf(job).kind)).toEqual(['intake']);
+    expect(intentJobs.map((job) => jobPayloadOf(job).kind)).toEqual(['discuss', 'intake']);
     const intentStages = await harness.db.select().from(stages).where(eq(stages.intentId, intentId));
     expect(intentStages.map((row) => row.status)).toEqual(['cancelled']);
   }, 20_000);
@@ -4157,9 +4182,10 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const response = await harness.app.inject({ method: 'GET', url: '/metrics' });
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toContain('text/plain');
+    expect(response.body).toContain('intentra_jobs{status="cancelled"} 1');
     expect(response.body).toContain('intentra_jobs{status="offered"} 1');
     expect(response.body).toContain('intentra_runners_online 1');
-    expect(response.body).toContain('intentra_job_attempts_total 1');
+    expect(response.body).toContain('intentra_job_attempts_total 2');
   }, 20_000);
 
   it('runner disconnect notifies its owner and attached project owners once per episode', async () => {
@@ -4659,10 +4685,10 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     'discusses a draft, starts on request, runs the research pipeline and accepts the dated report',
     async () => {
       const { cookie } = await setupProject();
-      const mock = await connectRunner(cookie);
       const intentId = await createDraftThroughApi(cookie);
 
       await postUserMessage(cookie, intentId, 'Why do we need a dated research report?');
+      const mock = await connectRunner(cookie);
       expect(await harness.db.select().from(stages).where(eq(stages.intentId, intentId))).toHaveLength(0);
 
       const discussJob = await offerFor(mock, 'discuss');

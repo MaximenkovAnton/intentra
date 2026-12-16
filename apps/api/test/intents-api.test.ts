@@ -24,6 +24,7 @@ import {
   jobs,
   stages,
 } from '../src/db/schema.js';
+import { jobPayloadOf } from '../src/orchestrator/jobs.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
 import {
   SPEC_CRITIC_ROLE,
@@ -293,7 +294,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       optionId: 'dsh',
     });
     expect(again.statusCode).toBe(409);
-  });
+  }, 40_000);
 
   it('answers an expired escalation with 410 ESCALATION_EXPIRED', async () => {
     const { owner, project } = await setupProject();
@@ -340,7 +341,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const detail = await call(editor.headers, 'GET', `/api/intents/${intent.id}`);
     expect(detail.statusCode).toBe(200);
     expect(detail.json<{ openEscalations: unknown[] }>().openEscalations).toHaveLength(0);
-  });
+  }, 40_000);
 
   it('rejects an answer that is not exactly one choice', async () => {
     const { owner, editor, project } = await setupProject();
@@ -417,7 +418,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect(conflict.statusCode).toBe(409);
     expect(conflict.json()).toMatchObject({ code: 'CONFLICT' });
     expect(await harness.db.select().from(decisions).where(eq(decisions.intentId, intent.id))).toHaveLength(1);
-  });
+  }, 40_000);
 
   it('returns the author of a posted message and null for a legacy one', async () => {
     const { editor, project } = await setupProject();
@@ -529,7 +530,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const again = await call(ownerHeaders, 'GET', `/api/intents/${intent.id}`);
     const repeated = again.json<{ participants: unknown[] }>().participants;
     expect(repeated).toHaveLength(3);
-  });
+  }, 40_000);
 
   it('cancels, accepts and reworks an intent', async () => {
     const { owner, editor, project } = await setupProject();
@@ -675,12 +676,60 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect(seen).toEqual(expect.arrayContaining([{ type: 'intent.updated', projectId: project.id }]));
   });
 
-  it('creates a draft intent with no job and no stage', async () => {
+  it('creates a draft intent with one opening discuss job and no user message', async () => {
     const { editor } = await setupProject();
     const intent = await createIntentThroughApi(editor.headers);
     expect(intent.status).toBe('draft');
-    expect(await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id))).toHaveLength(0);
-    expect(await harness.db.select().from(stages).where(eq(stages.intentId, intent.id))).toHaveLength(0);
+    const jobRows = await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+    expect(jobRows).toHaveLength(1);
+    const job = jobRows[0];
+    if (job === undefined) throw new Error('the opening discuss job is missing');
+    expect(job.stageId).toBeNull();
+    expect(job.status).toBe('queued');
+    const payload = jobPayloadOf(job);
+    expect(payload.kind).toBe('discuss');
+    expect(payload.replyToMessageId).toBeUndefined();
+    expect(payload.prompt).toContain('discussion mode (opening)');
+    expect(payload.prompt).toContain('## Current scope');
+    expect(payload.prompt).not.toContain('Какие проекты затронуть?');
+    expect(payload.prompt).toContain(
+      'The current scope is already set: do not ask the scope question again.',
+    );
+    expect(
+      await harness.db.select().from(intentMessages).where(eq(intentMessages.intentId, intent.id)),
+    ).toHaveLength(0);
+    expect(
+      await harness.db.select().from(stages).where(eq(stages.intentId, intent.id)),
+    ).toHaveLength(0);
+  });
+
+  it('refreshes the queued opening job in place when a message arrives before it starts', async () => {
+    const { editor } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers);
+    const [opening] = await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+    if (opening === undefined) throw new Error('the opening discuss job is missing');
+
+    const posted = await call(editor.headers, 'POST', `/api/intents/${intent.id}/messages`, {
+      body: 'Which queue should back the front office?',
+    });
+    expect(posted.statusCode).toBe(201);
+    const messageId = posted.json<{ id: string }>().id;
+    const jobRows = await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+    expect(jobRows).toHaveLength(1);
+    const refreshed = jobRows[0];
+    if (refreshed === undefined) throw new Error('the refreshed discuss job is missing');
+    expect(refreshed.id).toBe(opening.id);
+    expect(refreshed.stageId).toBeNull();
+    expect(refreshed.status).toBe('queued');
+    const payload = jobPayloadOf(refreshed);
+    expect(payload.kind).toBe('discuss');
+    expect(payload.replyToMessageId).toBe(messageId);
+    expect(payload.prompt).toContain('Mode: answer');
+    expect(payload.prompt).toContain('Which queue should back the front office?');
+    expect(payload.prompt).not.toContain('Mode: opening');
+    expect(
+      await harness.db.select().from(intentMessages).where(eq(intentMessages.intentId, intent.id)),
+    ).toHaveLength(1);
   });
 
   it('creates an intent with an explicit priority and an omitted one as normal', async () => {

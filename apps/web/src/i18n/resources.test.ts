@@ -146,7 +146,6 @@ describe("i18n resources", () => {
       "intent.office.title",
       "intent.office.backToOverview",
       "intent.office.authorUnknown",
-      "intent.office.authorSelf",
       "intent.office.intentra",
       "intent.office.customOption",
       "intent.office.customPlaceholder",

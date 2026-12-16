@@ -379,12 +379,15 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
     (total, job) => total + (readDiffSummary(job.result)?.files ?? 0),
     0,
   )
+  const activeJob = overview.data?.activeJob ?? null
+  const activeStageJob = activeJob !== null && activeJob.stage !== null
   const canStart =
     edit &&
     !start.isSuccess &&
     (data.intent.status === "draft" || data.intent.status === "clarifying") &&
     stages.length === 0 &&
-    overview.data?.activeJob == null
+    projects.length > 0 &&
+    !activeStageJob
   const activePanel: IntentPanel | undefined =
     search.panel ?? (search.task === undefined ? undefined : "execution")
   const panelBody = activePanel === undefined ? null : PANEL_REGISTRY[activePanel]

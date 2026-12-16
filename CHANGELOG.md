@@ -7,6 +7,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Front office starts with the intent: creating an intent opens one stage-less `discuss` job, so
+  the assistant answers immediately and can ask a structured batch through `user-question/ask`.
+  While the intent has no project scope, the first question is the scope question with project
+  keys and multi-select; the detected set is recommended, not preselected. An empty-scope intent's
+  discussion job reaches a runner bound to any project of its workspace, the scope answer writes
+  the scope and the anchor, and a front-office reply is offered before every other queued job. The
+  assistant ends with a readiness sentence when the scope and the work are clear, and never starts
+  the work itself. The conversation is a bounded scroll region anchored to the newest message, and
+  the viewer's own messages align right without the «это я» badge or an author row. Decisions:
+  [2026-12-15-front-office-starts-with-the-intent.md](docs/adr/2026-12-15-front-office-starts-with-the-intent.md).
+
+### Changed
+
+- Runner cards show the runner's working, free and reserved slots from the workspace queue instead
+  of one active job. The runner detail lists every visible active job as a link to its intent;
+  `RunnerSummary` drops `activeJob` and `RunnerDetail` replaces it with `activeJobs`.
+
 ## [0.10.0] - 2026-12-15
 
 ### Added
