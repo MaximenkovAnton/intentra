@@ -7,6 +7,52 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
+### Added
+
+- A visual regression gate with 56 Linux baselines for the authenticated and public surfaces; CI
+  runs `web-visual` with its own artifacts, and `apps/web/e2e/visual/README.md` documents the
+  update flow.
+- Workspace memory reads and search: `GET /api/workspaces/{key}/memory` and
+  `GET /api/workspaces/{key}/memory/search`, used by the memory surface to read workspace claims
+  and decisions and to search across projects. The CLI `memory search --kind` accepts the contract
+  kinds `rule` and `fact` and maps them to the stored `trap` and `claim` rows.
+- Workspace danger zone: any member can leave through `POST /api/workspaces/{key}/leave`, and an
+  owner can delete the workspace through `DELETE /api/workspaces/{key}` with transactional cleanup
+  and an audit entry; the last owner gets 409.
+- Project health and last activity: project and context read models expose `lastActivityAt` and
+  `health` (`onlineRunners`, `totalRunners`, `activeJobs`, `failedChecks`), shown in the project
+  list and project header.
+- Agents carry a required `role` and a read-only `runs` count from jobs whose payload records the
+  agent slug; the admin catalogue shows both, and migration 0022 backfills existing agents.
+- An account density preference (`comfortable` or `compact`) through `PATCH /api/auth/me`, cached
+  in the browser and synced across devices; migration 0022 adds `users.density` and `agents.role`.
+- Acceptance criteria, DoD rows and gate checks carry project ids and keys from the API, and the
+  intent panels group by those fields with the plan fallback.
+
+### Changed
+
+- The web UI follows the approved redesign and closes the high, medium and low findings of the UX
+  audit across the shell, Work, Intent, projects, runners, memory, settings, agents, CLI and
+  landing pages. The work includes the shared workspace switcher, command palette, notification
+  grouping and live footer; attention summaries, the composer and queue strip on Work; the
+  statement card, batch questions, collapsible conversation, separate composer, execution
+  hierarchy, grouped checks and one acceptance decision on the intent screen; workspace memory,
+  type filters, the freshness legend and search on memory; project-grouped runners with working,
+  free and reserved slots; language, theme, animation and density settings; and a one-page
+  landing page.
+- The design system updates its tokens, typography, focus treatment, motion rules, dialogs,
+  sheets, toasts and overlays, with unit tests for contrast, labels, reflow and motion. The shell
+  and the phone layouts add keyboard, focus and read-only fixes for viewers.
+
+### Fixed
+
+- The reply banner, header status, state primary action, batch answers, accept and cancel
+  confirmations, memory search and reader states now follow the approved contract on desktop,
+  tablet and phone. Labels, touch targets, contrast and reflow regressions are covered by the web
+  and accessibility suites.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added
