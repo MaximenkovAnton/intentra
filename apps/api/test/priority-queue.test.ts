@@ -7,6 +7,7 @@ import { createLogger } from '../src/logger.js';
 import { intents, jobs, stages, taskRuns } from '../src/db/schema.js';
 import type { JobRow, ProjectRow, UserRow } from '../src/db/schema.js';
 import { nextQueuedJob, type OrchestratorDeps } from '../src/orchestrator/jobs.js';
+import { laneForKind } from '../src/orchestrator/queue-rules.js';
 
 const BASE = Date.UTC(2026, 0, 1);
 const NOW = new Date(Date.UTC(2026, 0, 2));
@@ -78,6 +79,7 @@ describe.skipIf(!hasDatabase)('intent priority queue', () => {
         stageId: seed.stageId ?? null,
         runtime: 'test',
         status: seed.status ?? 'queued',
+        lane: laneForKind(seed.kind ?? 'build'),
         payload: {
           kind: seed.kind ?? 'build',
           prompt: 'Do the task',
@@ -230,17 +232,18 @@ describe.skipIf(!hasDatabase)('intent priority queue', () => {
     expect(stillQueued?.status).toBe('queued');
   });
 
-  it('gives a stage-less discuss job the priority of its intent', async () => {
-    const normalIntent = await seedIntent('normal', at(0), 'Normal intent');
-    const normalStage = await seedStage(normalIntent, at(0));
-    const normalStageJob = await seedJob({
-      intentId: normalIntent,
-      createdAt: at(0),
-      stageId: normalStage,
-    });
-    const urgentIntent = await seedIntent('urgent', at(1), 'Urgent chat');
-    const discussJob = await seedJob({
+  it('offers a stage-less discuss job before an urgent intake job', async () => {
+    const urgentIntent = await seedIntent('urgent', at(0), 'Urgent intake');
+    const urgentStage = await seedStage(urgentIntent, at(0));
+    const intakeJob = await seedJob({
       intentId: urgentIntent,
+      createdAt: at(0),
+      stageId: urgentStage,
+      kind: 'intake',
+    });
+    const normalIntent = await seedIntent('normal', at(1), 'Normal chat');
+    const discussJob = await seedJob({
+      intentId: normalIntent,
       createdAt: at(1),
       kind: 'discuss',
     });
@@ -249,7 +252,7 @@ describe.skipIf(!hasDatabase)('intent priority queue', () => {
     expect(served?.job.id).toBe(discussJob.id);
     expect(served?.job.stageId).toBeNull();
     expect(served?.job.payload['kind']).toBe('discuss');
-    expect(served?.job.intentId).toBe(urgentIntent);
-    expect(normalStageJob.id).not.toBe(served?.job.id);
+    expect(served?.job.intentId).toBe(normalIntent);
+    expect(intakeJob.id).not.toBe(served?.job.id);
   });
 });

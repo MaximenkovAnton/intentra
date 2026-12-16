@@ -20,7 +20,7 @@ const card = (
 ) => (
   <RunnerCard
     runner={{ ...runner, ...overrides } satisfies Runner}
-    activeJob={null}
+    slots={null}
     projectKeys={bindings.projectKeys}
     staleProjectKeys={bindings.staleProjectKeys}
     projectNames={bindings.projectNames}
@@ -83,6 +83,31 @@ describe("RunnerCard", () => {
     expect(within(nullCard as HTMLElement).getAllByText("Пока недоступно")).toHaveLength(4)
   })
 
+  it("shows the working, free and reserved slots", async () => {
+    await i18n.changeLanguage("ru")
+    renderWithProviders(
+      <RunnerCard
+        runner={runner}
+        slots={{ active: 4, free: 1, reserved: 2 }}
+        canManage={false}
+        now={Date.now()}
+        locale="ru"
+        onDetails={vi.fn()}
+        onRename={vi.fn()}
+        onRotate={vi.fn()}
+        onRevoke={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText("В работе")).toBeInTheDocument()
+    expect(screen.getByText("4")).toBeInTheDocument()
+    expect(screen.getByText("Свободно")).toBeInTheDocument()
+    expect(screen.getByText("1")).toBeInTheDocument()
+    expect(screen.getByText("Резерв под ответы")).toBeInTheDocument()
+    expect(screen.getByText("2")).toBeInTheDocument()
+    expect(screen.queryByText("Активная задача")).toBeNull()
+  })
+
   it("opens the update policy in the card disclosure for the owner", async () => {
     await i18n.changeLanguage("ru")
     const bodies: string[] = []
@@ -140,7 +165,7 @@ describe("RunnerCard", () => {
     renderWithProviders(
       <RunnerCard
         runner={runner}
-        activeJob={null}
+        slots={null}
         canManage
         now={Date.now()}
         locale="ru"

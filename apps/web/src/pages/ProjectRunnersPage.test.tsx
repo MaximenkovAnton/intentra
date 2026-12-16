@@ -7,6 +7,7 @@ import {
   meContext,
   member,
   project,
+  queueView,
   runnerDetail,
   runnerId,
   runnerList,
@@ -64,6 +65,7 @@ const projectRunnerRoutes = () => ({
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member("owner")], nextCursor: null }),
   "GET /api/projects/alpha/runners": () => jsonResponse(runnerSummaryList),
   "GET /api/runners": () => jsonResponse(runnerList),
+  "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
   [`GET /api/runners/${runnerId}`]: () => jsonResponse(runnerDetail),
 })
 
@@ -77,19 +79,45 @@ describe("ProjectRunnersPage", () => {
     FakeEventSource.instances = []
   })
 
-  it("reads the project runner summaries and shows the active job", async () => {
+  it("reads the project runner summaries and shows the runner slots", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    const fetchMock = installApiMock(projectRunnerRoutes())
+    const fetchMock = installApiMock({
+      ...projectRunnerRoutes(),
+      "GET /api/workspaces/platform/queue": () =>
+        jsonResponse({
+          ...queueView,
+          totals: { queued: 1, active: 3, capacity: 5, free: 2, reserved: 1 },
+          runners: [
+            {
+              runnerId,
+              name: "build-box",
+              online: true,
+              capacity: 5,
+              reserved: 1,
+              free: 2,
+              batchPausedAt: null,
+            },
+          ],
+        }),
+    })
     renderApp("/projects/alpha/runners")
 
-    expect(await screen.findByText("Хранить интенты")).toBeInTheDocument()
-    expect(screen.getByText("build-box")).toBeInTheDocument()
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    const card = screen.getByText("build-box").closest(".p-card")
+    if (card === null) throw new Error("the runner card is absent")
+    expect(await within(card as HTMLElement).findByText("В работе")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("3")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("Свободно")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("2")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("Резерв под ответы")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("1")).toBeInTheDocument()
     expect(
       await screen.findByRole("button", { name: "Создать токен регистрации" }),
     ).toBeInTheDocument()
     expect(countPath(fetchMock, "/api/projects/alpha/runners")).toBe(1)
     expect(countPath(fetchMock, "/api/runners")).toBe(0)
+    expect(countPath(fetchMock, "/api/workspaces/platform/queue")).toBe(1)
   })
 
   it("refetches the project tab on a runner event", async () => {
@@ -99,7 +127,7 @@ describe("ProjectRunnersPage", () => {
     const fetchMock = installApiMock(projectRunnerRoutes())
     renderApp("/projects/alpha/runners")
 
-    expect(await screen.findByText("Хранить интенты")).toBeInTheDocument()
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
     const source = FakeEventSource.instances[0]
     if (source === undefined) throw new Error("expected a shell stream")
     expect(source.url).toBe("/api/events")
@@ -119,7 +147,7 @@ describe("ProjectRunnersPage", () => {
     })
   })
 
-  it("groups the project runners by owner and keeps the active job", async () => {
+  it("groups the project runners by owner", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     installApiMock({
@@ -140,7 +168,6 @@ describe("ProjectRunnersPage", () => {
               name: "marina-runner",
               ownerUserId: "marina-owner",
               ownerName: "Marina",
-              activeJob: null,
             },
           ],
           nextCursor: null,
@@ -152,7 +179,8 @@ describe("ProjectRunnersPage", () => {
     expect(
       [...document.querySelectorAll(".runner-owner-group__title")].map((element) => element.textContent),
     ).toEqual(["Вы", "Marina"])
-    expect(screen.getByText("Хранить интенты")).toBeInTheDocument()
+    expect(screen.getByText("own-runner")).toBeInTheDocument()
+    expect(screen.getByText("marina-runner")).toBeInTheDocument()
   })
 
   it("keeps revoked project runners out of the groups and in the collapsed section", async () => {
@@ -178,7 +206,6 @@ describe("ProjectRunnersPage", () => {
               name: "marina-active",
               ownerUserId: "marina-owner",
               ownerName: "Marina",
-              activeJob: null,
             },
             revoked("old-alpha", user.id, "Яна"),
             revoked("old-alpha-2", user.id, "Яна"),

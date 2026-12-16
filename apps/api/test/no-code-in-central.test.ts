@@ -221,12 +221,22 @@ describe.skipIf(!hasDatabase)('no-code-in-central', () => {
       mock.send({ ...message, seq, jobId });
     };
     const offerFor = async (stage: string): Promise<string> => {
-      const offer = await mock.next();
-      expect(text(offer, 'type')).toBe('job.offer');
-      expect(text(offer, 'stage')).toBe(stage);
-      const jobId = text(offer, 'jobId');
-      sendJob(jobId, { type: 'job.accept' });
-      return jobId;
+      for (;;) {
+        const offer = await mock.next();
+        const type = text(offer, 'type');
+        if (type === 'job.cancel') continue;
+        expect(type).toBe('job.offer');
+        const jobId = text(offer, 'jobId');
+        const [row] = await harness.db
+          .select({ status: jobs.status })
+          .from(jobs)
+          .where(eq(jobs.id, jobId));
+        // The opening discussion offer is cancelled by start; skip its stale wire frame.
+        if (row?.status === 'cancelled') continue;
+        expect(text(offer, 'stage')).toBe(stage);
+        sendJob(jobId, { type: 'job.accept' });
+        return jobId;
+      }
     };
 
     const unsubscribe = harness.events.subscribe((event) => eventPayloads.push(JSON.stringify(event)));

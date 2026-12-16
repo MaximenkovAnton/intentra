@@ -280,8 +280,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  align-items: flex-start;
+  inline-size: 100%;
+  max-block-size: min(70vh, 32rem);
   margin: 0;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 
@@ -298,6 +303,16 @@
 
 .p-intent-message--assistant {
   background: var(--color-surface);
+}
+
+.p-intent-message--self {
+  align-self: flex-end;
+  border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+}
+
+.p-intent-message--self .p-intent-message__meta {
+  justify-content: flex-end;
 }
 
 .p-intent-message--failed {
@@ -1373,6 +1388,13 @@ button.p-work-row__priority:hover {
   border-radius: var(--radius-sm);
   outline: 2px solid var(--color-accent-strong);
   outline-offset: 2px;
+}
+
+.p-runner-active-jobs {
+  max-block-size: 16rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: var(--space-2);
 }
 
 .p-task-view__header {

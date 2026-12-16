@@ -18,6 +18,7 @@ import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
 import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
 import { CapacityHero } from "../components/runners/CapacityHero"
 import { QueueTable } from "../components/runners/QueueTable"
+import { runnerSlotsOf } from "../components/runners/slots"
 import { useShellStream } from "../components/shell/ShellStreamContext"
 import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
 
@@ -55,6 +56,13 @@ export const RunnersPage = () => {
     context.data?.activeWorkspace?.role
   const canConnect = workspaceRole === "owner"
   const items = runners.data?.items ?? []
+  const queueRunners = new Map(
+    (queue.data?.runners ?? []).map((queueRunner) => [queueRunner.runnerId, queueRunner]),
+  )
+  const slotsOf = (runnerId: string) => {
+    const queueRunner = queueRunners.get(runnerId)
+    return queueRunner === undefined ? null : runnerSlotsOf(queueRunner)
+  }
   const highlightId =
     search.runner !== undefined && items.some((item) => item.id === search.runner)
       ? search.runner
@@ -199,7 +207,7 @@ export const RunnersPage = () => {
                   >
                     <RunnerCard
                       runner={runner}
-                      activeJob={runner.activeJob}
+                      slots={slotsOf(runner.id)}
                       projectKeys={runner.projectKeys}
                       staleProjectKeys={runner.staleProjectKeys}
                       projectNames={projectNames}

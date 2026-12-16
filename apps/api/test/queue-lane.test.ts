@@ -221,6 +221,19 @@ describe.skipIf(!hasDatabase)('queue lane and batch pause', () => {
     expect((await queueOf(setup)).projects[0]?.items.map((item) => item.jobId)).toEqual([batchB.id]);
   });
 
+  it('lists a discuss job before an urgent intake job in the queue read model', async () => {
+    const setup = await createSetup(['acme']);
+    const project = firstProject(setup);
+    const urgentIntent = await seedIntent(setup, project, 'Urgent intake', 'urgent');
+    const normalIntent = await seedIntent(setup, project, 'Normal chat', 'normal');
+    const intakeJob = await seedJob(urgentIntent, project, 'intake');
+    const discussJob = await seedJob(normalIntent, project, 'discuss');
+
+    const queue = await queueOf(setup);
+    expect(queue.projects[0]?.items.map((item) => item.jobId)).toEqual([discussJob.id, intakeJob.id]);
+    expect(queue.projects[0]?.items.map((item) => item.kind)).toEqual(['discuss', 'intake']);
+  });
+
   it('fills batch only to the unreserved slots', async () => {
     const setup = await createSetup(['acme']);
     const project = firstProject(setup);

@@ -7,6 +7,7 @@ import type { RunnerSummary } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
+  intentId,
   isoNow,
   meContext,
   member,
@@ -83,7 +84,10 @@ describe("RunnersPage", () => {
     const sheet = await screen.findByRole("dialog")
     expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
     expect(within(sheet).getByText("Активность 2 мин назад")).toBeInTheDocument()
-    expect(within(sheet).getByText("Хранить интенты")).toBeInTheDocument()
+    expect(within(sheet).getByRole("link", { name: "Хранить интенты" })).toHaveAttribute(
+      "href",
+      `/intents/${intentId}`,
+    )
     expect(countPath(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
   })
 
@@ -331,14 +335,39 @@ describe("RunnersPage", () => {
     ).toEqual(["desk", "laptop", "build-box"])
   })
 
-  it("shows the active job title on a grouped runner card", async () => {
+  it("shows the working, free and reserved slots on a grouped runner card", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    installApiMock(runnerRoutes())
+    installApiMock({
+      ...runnerRoutes(),
+      "GET /api/workspaces/platform/queue": () =>
+        jsonResponse({
+          ...queueView,
+          totals: { queued: 1, active: 3, capacity: 5, free: 2, reserved: 1 },
+          runners: [
+            {
+              runnerId,
+              name: "build-box",
+              online: true,
+              capacity: 5,
+              reserved: 1,
+              free: 2,
+              batchPausedAt: null,
+            },
+          ],
+        }),
+    })
     renderApp("/runners")
 
-    expect(await screen.findByText("Активная задача")).toBeInTheDocument()
-    expect(screen.getByText("Хранить интенты")).toBeInTheDocument()
+    const card = (await screen.findByText("build-box")).closest(".p-card")
+    if (card === null) throw new Error("the runner card is absent")
+    expect(await within(card as HTMLElement).findByText("В работе")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("3")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("Свободно")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("2")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("Резерв под ответы")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("1")).toBeInTheDocument()
+    expect(screen.queryByText("Активная задача")).toBeNull()
   })
 
   it("keeps revoked runners out of the owner groups and in one collapsed section", async () => {

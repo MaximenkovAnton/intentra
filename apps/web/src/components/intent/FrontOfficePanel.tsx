@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { ApiRequestError } from "../../api/errors"
@@ -7,7 +7,6 @@ import { useIntentMessageHistory, useMeContext } from "../../api/readModels"
 import type { IntentMessage } from "../../api/types"
 import { formatDateTime } from "../../i18n/format"
 import { Avatar } from "../../ui/primitives/Avatar"
-import { Badge } from "../../ui/primitives/Badge"
 import { Button } from "../../ui/primitives/Button"
 import { Textarea } from "../../ui/primitives/Field"
 import { Skeleton } from "../../ui/primitives/Skeleton"
@@ -52,6 +51,66 @@ export const FrontOfficePanel = ({ intentId, canWrite }: FrontOfficePanelProps) 
   const [validation, setValidation] = useState<string | null>(null)
   const [outbox, setOutbox] = useState<OutboxItem[]>([])
   const [confirmed, setConfirmed] = useState<IntentMessage[]>([])
+  const listRef = useRef<HTMLUListElement | null>(null)
+  const scrollRef = useRef<{
+    intentId: string
+    initialized: boolean
+    newestKey: string | null
+    pageCount: number
+    earlierAnchor: { scrollHeight: number; scrollTop: number } | null
+  }>({
+    intentId: "",
+    initialized: false,
+    newestKey: null,
+    pageCount: 0,
+    earlierAnchor: null,
+  })
+
+  const stored = page.data?.pages.flatMap((entry) => entry.items) ?? []
+  const merged = mergeMessages(stored, confirmed)
+  const confirmedIds = new Set(confirmed.map((message) => message.id))
+  const pageCount = page.data?.pages.length ?? 0
+  const newestOutbox = outbox.at(-1)
+  const newestKey = `${merged.at(-1)?.id ?? ""}|${newestOutbox?.id ?? ""}`
+  const loadEarlierFailed = page.isFetchNextPageError
+  const fetchingEarlier = page.isFetchingNextPage
+
+  useLayoutEffect(() => {
+    const element = listRef.current
+    const state = scrollRef.current
+    if (state.intentId !== intentId) {
+      state.intentId = intentId
+      state.initialized = false
+      state.newestKey = null
+      state.pageCount = pageCount
+      state.earlierAnchor = null
+    }
+    if (state.earlierAnchor !== null && loadEarlierFailed && !fetchingEarlier) {
+      state.earlierAnchor = null
+    }
+    if (element === null) return
+    const earlierPageLoaded = pageCount > state.pageCount
+    state.pageCount = pageCount
+    if (state.earlierAnchor !== null && earlierPageLoaded) {
+      const anchor = state.earlierAnchor
+      state.earlierAnchor = null
+      element.scrollTop = anchor.scrollTop + (element.scrollHeight - anchor.scrollHeight)
+      state.newestKey = newestKey
+      state.initialized = true
+      return
+    }
+    if (!state.initialized) {
+      element.scrollTop = element.scrollHeight
+      state.initialized = true
+      state.newestKey = newestKey
+      return
+    }
+    if (state.newestKey !== newestKey) {
+      element.scrollTop = element.scrollHeight
+      state.newestKey = newestKey
+      state.earlierAnchor = null
+    }
+  }, [intentId, newestKey, pageCount, loadEarlierFailed, fetchingEarlier])
 
   const dispatch = (item: OutboxItem) => {
     send.mutate(
@@ -125,12 +184,17 @@ export const FrontOfficePanel = ({ intentId, canWrite }: FrontOfficePanelProps) 
     )
   }
 
-  const stored = page.data?.pages.flatMap((entry) => entry.items) ?? []
-  const merged = mergeMessages(stored, confirmed)
-  const confirmedIds = new Set(confirmed.map((message) => message.id))
-  const loadEarlierFailed = page.isFetchNextPageError
   const loadEarlierError = page.error
-  const fetchEarlier = page.fetchNextPage
+  const showEarlier = () => {
+    const element = listRef.current
+    if (element !== null) {
+      scrollRef.current.earlierAnchor = {
+        scrollHeight: element.scrollHeight,
+        scrollTop: element.scrollTop,
+      }
+    }
+    void page.fetchNextPage()
+  }
 
   const authorOf = (message: IntentMessage): MessageAuthor | null => {
     if (message.author !== null) return message.author
@@ -142,7 +206,12 @@ export const FrontOfficePanel = ({ intentId, canWrite }: FrontOfficePanelProps) 
 
   return (
     <div className="p-intent-office">
-      <ul className="p-intent-messages" aria-label={t("intent.office.historyTitle")}>
+      <ul
+        ref={listRef}
+        className="p-intent-messages"
+        tabIndex={0}
+        aria-label={t("intent.office.historyTitle")}
+      >
         {merged.length === 0 && outbox.length === 0 ? (
           <li className="muted">{t("intent.office.chatEmpty")}</li>
         ) : null}
@@ -150,13 +219,16 @@ export const FrontOfficePanel = ({ intentId, canWrite }: FrontOfficePanelProps) 
           const author = message.role === "assistant" ? null : authorOf(message)
           const self = author !== null && me !== undefined && author.userId === me.id
           return (
-            <li key={message.id} className={`p-intent-message p-intent-message--${message.role}`}>
+            <li
+              key={message.id}
+              className={`p-intent-message p-intent-message--${message.role}${self ? " p-intent-message--self" : ""}`}
+            >
               <span className="p-intent-message__meta">
                 {message.role === "assistant" ? (
                   <span className="p-intent-message__author">
                     {t("intent.office.intentra")}
                   </span>
-                ) : author === null ? (
+                ) : self ? null : author === null ? (
                   <span className="p-intent-message__author">
                     {t("intent.office.authorUnknown")}
                   </span>
@@ -164,7 +236,6 @@ export const FrontOfficePanel = ({ intentId, canWrite }: FrontOfficePanelProps) 
                   <span className="p-intent-message__author">
                     <Avatar name={author.name} src={author.avatarUrl} size="sm" />
                     <span>{author.name}</span>
-                    {self ? <Badge tone="info">{t("intent.office.authorSelf")}</Badge> : null}
                   </span>
                 )}
                 <time dateTime={message.createdAt}>
@@ -178,17 +249,8 @@ export const FrontOfficePanel = ({ intentId, canWrite }: FrontOfficePanelProps) 
         {outbox.map((item) => (
           <li
             key={item.id}
-            className={`p-intent-message p-intent-message--user p-intent-message--${item.status}`}
+            className={`p-intent-message p-intent-message--user p-intent-message--self p-intent-message--${item.status}`}
           >
-            <span className="p-intent-message__meta">
-              {me === undefined ? null : (
-                <span className="p-intent-message__author">
-                  <Avatar name={me.name} src={me.avatarUrl} size="sm" />
-                  <span>{me.name}</span>
-                  <Badge tone="info">{t("intent.office.authorSelf")}</Badge>
-                </span>
-              )}
-            </span>
             <span className="p-intent-message__body">{item.body}</span>
             {item.status === "failed" ? (
               <span className="p-intent-message__error">
@@ -207,13 +269,13 @@ export const FrontOfficePanel = ({ intentId, canWrite }: FrontOfficePanelProps) 
       {loadEarlierFailed ? (
         <div className="p-intent-block__error">
           <p role="alert">{messageOf(loadEarlierError, t("errors.UNKNOWN"))}</p>
-          <Button variant="ghost" size="sm" onClick={() => void fetchEarlier()}>
+          <Button variant="ghost" size="sm" onClick={showEarlier}>
             {t("intent.office.retry")}
           </Button>
         </div>
       ) : null}
       {page.hasNextPage ? (
-        <Button variant="ghost" size="sm" onClick={() => void page.fetchNextPage()}>
+        <Button variant="ghost" size="sm" onClick={showEarlier}>
           {t("intent.office.loadEarlier")}
         </Button>
       ) : null}

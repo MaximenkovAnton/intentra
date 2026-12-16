@@ -14,7 +14,7 @@ import {
   type WorkflowId,
 } from '@intentra/contracts';
 import { HttpError } from '../errors.js';
-import { anchorProjectId, intentPromptAnchor, intentScopeProjects } from '../intents/scope.js';
+import { intentPromptAnchor, intentScopeProjects } from '../intents/scope.js';
 import { notifyVerifyOutcome } from '../notifications/service.js';
 import {
   artifacts,
@@ -134,6 +134,15 @@ import {
 import { escalationAnswers, loadCard, onDiscussResult } from './discussion.js';
 
 const ORCHESTRATOR: Actor = { kind: 'system', id: 'orchestrator' };
+
+// The anchor column can be null on an older intent whose scope lives in intent_projects; every
+// prompt and notification resolves the first scope project instead of reading the anchor alone.
+const promptAnchorOf = async (deps: OrchestratorDeps, intent: IntentRow): Promise<string> => {
+  const anchor = await intentPromptAnchor(deps.db, intent);
+  if (anchor === null) throw new HttpError('CONFLICT', 'Intent has no project scope');
+  return anchor;
+};
+
 // A card with open questions sends the intake job back to the user instead of the spec stage.
 // Each retry can ask every remaining question in one round, so three attempts are enough; after
 // that the stage blocks and a human resume reopens the grill with the same questions.
@@ -232,7 +241,8 @@ const intakePrompt = async (
   agentSection: string,
   options: IntakePromptOptions = {},
 ): Promise<string> => {
-  const [messages, resolved, card] = await Promise.all([
+  const projectId = await promptAnchorOf(deps, intent);
+  const [messages, resolved, card, scoped] = await Promise.all([
     deps.db
       .select({ role: intentMessages.role, body: intentMessages.body })
       .from(intentMessages)
@@ -241,8 +251,17 @@ const intakePrompt = async (
       .limit(20),
     escalationAnswers(deps, intent.id),
     loadCard(deps, intent.id),
+    intentScopeProjects(deps.db, intent.id),
   ]);
   const open = options.openQuestions ?? [];
+  const scopeRows =
+    scoped.length > 0
+      ? scoped.map((project) => ({ key: project.key, name: project.name }))
+      : await deps.db
+          .select({ key: projects.key, name: projects.name })
+          .from(projects)
+          .where(eq(projects.id, projectId))
+          .limit(1);
   const workspaceProjects =
     intent.workspaceId === null
       ? undefined
@@ -252,11 +271,12 @@ const intakePrompt = async (
           .where(and(eq(projects.workspaceId, intent.workspaceId), isNull(projects.archivedAt)))
           .orderBy(asc(projects.key));
   return assembleFrontOfficePrompt(deps.memory, {
-    projectId: anchorProjectId(intent),
+    projectId,
     intentId: intent.id,
     title: intent.title,
     statement: intent.statement,
     ...(workspaceProjects === undefined ? {} : { workspaceProjects }),
+    currentScope: scopeRows,
     messages: messages.toReversed(),
     resolvedQuestions: resolved,
     ...(card === null ? {} : { previousCard: card }),
@@ -532,7 +552,7 @@ export async function startIntent(
           eq(jobs.intentId, current.id),
           isNull(jobs.stageId),
           sql`${jobs.payload}->>'kind' = 'discuss'`,
-          eq(jobs.status, 'queued'),
+          inArray(jobs.status, ['queued', 'offered']),
         ),
       )
       .returning();
@@ -547,7 +567,12 @@ export async function startIntent(
     });
     return { intent: current, stage, job, cancelledJobs };
   });
-  for (const cancelled of created.cancelledJobs) publishJob(deps, created.intent, cancelled);
+  for (const cancelled of created.cancelledJobs) {
+    publishJob(deps, created.intent, cancelled);
+    if (cancelled.runnerId !== null) {
+      deps.cancelJob?.(cancelled.runnerId, cancelled.id, 'intent started');
+    }
+  }
   publishStage(deps, created.intent, created.stage);
   publishJob(deps, created.intent, created.job);
   return created.intent;
@@ -572,11 +597,12 @@ const specPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise<J
   const agent = await resolveJobAgent(deps, { stage: 'spec' });
   const previousSpec = await latestSpecRow(deps.db, intent.id);
   const investigation = await latestInvestigation(deps, intent.id);
+  const projectId = await promptAnchorOf(deps, intent);
   const prompt = await assembleSpecWriterPrompt(deps.memory, {
-    projectId: anchorProjectId(intent),
+    projectId,
     intentId: intent.id,
     card,
-    acceptedDecisions: await acceptedDecisions(deps, anchorProjectId(intent), intent.id),
+    acceptedDecisions: await acceptedDecisions(deps, projectId, intent.id),
     agentSection: agent.agentSection,
     previousSpec: previousSpec?.bodyMd ?? '',
     ...(investigation === null ? {} : { previousResearch: investigation }),
@@ -721,7 +747,7 @@ export async function startNext(
     const awaiting = await advance(deps, intent, 'awaiting_acceptance');
     await notifyVerifyOutcome(deps, {
       intentId: awaiting.id,
-      projectId: anchorProjectId(awaiting),
+      projectId: await promptAnchorOf(deps, awaiting),
       title: awaiting.title,
       outcome: 'awaiting_acceptance',
       ...(jobId === undefined ? {} : { jobId }),
@@ -734,7 +760,7 @@ export async function startNext(
     const awaiting = await advance(deps, intent, 'awaiting_acceptance');
     await notifyVerifyOutcome(deps, {
       intentId: awaiting.id,
-      projectId: anchorProjectId(awaiting),
+      projectId: await promptAnchorOf(deps, awaiting),
       title: awaiting.title,
       outcome: 'awaiting_acceptance',
       ...(jobId === undefined ? {} : { jobId }),
@@ -751,12 +777,13 @@ const specCriticPayload = async (deps: OrchestratorDeps, intent: IntentRow): Pro
     resolveJobAgent(deps, { stage: 'spec_critic' }),
     latestRoundFindings(deps, intent.id, SPEC_CRITIC_ROLE),
   ]);
+  const projectId = await promptAnchorOf(deps, intent);
   const prompt = await assembleSpecCriticPrompt(deps.memory, {
-    projectId: anchorProjectId(intent),
+    projectId,
     intentId: intent.id,
     specMd: spec.bodyMd,
     specSha256: spec.sha256,
-    acceptedDecisions: await acceptedDecisions(deps, anchorProjectId(intent), intent.id),
+    acceptedDecisions: await acceptedDecisions(deps, projectId, intent.id),
     previousFindings: previous.map((row) => ({
       ...(row.acId === null ? {} : { acId: row.acId }),
       class: row.class,
@@ -2058,11 +2085,12 @@ async function onSpecResult(
       );
     const agent = await resolveJobAgent(deps, { stage: 'spec' });
     const investigation = await latestInvestigation(deps, intent.id);
+    const projectId = await promptAnchorOf(deps, intent);
     const prompt = await assembleSpecWriterPrompt(deps.memory, {
-      projectId: anchorProjectId(intent),
+      projectId,
       intentId: intent.id,
       card,
-      acceptedDecisions: await acceptedDecisions(deps, anchorProjectId(intent), intent.id),
+      acceptedDecisions: await acceptedDecisions(deps, projectId, intent.id),
       agentSection: agent.agentSection,
       previousSpec: latest?.bodyMd ?? '',
       ...(investigation === null ? {} : { previousResearch: investigation }),
@@ -2495,7 +2523,7 @@ async function onVerifyResult(
   const reworking = await advance(deps, current, 'building');
   await notifyVerifyOutcome(deps, {
     intentId: reworking.id,
-    projectId: anchorProjectId(reworking),
+    projectId: await promptAnchorOf(deps, reworking),
     title: reworking.title,
     outcome: 'building',
     jobId: job.id,

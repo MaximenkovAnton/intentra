@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest"
 import type { RunnerDetail } from "@intentra/contracts"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { meContext, runner, runnerDetail, runnerId, user } from "../test/fixtures"
-import { renderWithProviders } from "../test/render"
+import { intentId, meContext, runner, runnerDetail, runnerId, user } from "../test/fixtures"
+import { renderWithRouter } from "../test/render"
 import { RunnerDetailSheet } from "./RunnerDetailSheet"
 
 const routes = (detail: RunnerDetail) => ({
@@ -21,7 +21,7 @@ const detailWith = (overrides: Partial<RunnerDetail>, runnerOverrides = {}): Run
 })
 
 const renderSheet = () =>
-  renderWithProviders(
+  renderWithRouter(
     <RunnerDetailSheet
       runnerId={runnerId}
       onClose={() => {
@@ -166,6 +166,48 @@ describe("RunnerDetailSheet", () => {
     expect(await screen.findByRole("button", { name: "Отозвать" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /передать/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /отключить/i })).toBeNull()
+  })
+
+  it("links every active job to its intent", async () => {
+    await i18n.changeLanguage("ru")
+    const active = runnerDetail.activeJobs[0]
+    if (active === undefined) throw new Error("the runner detail fixture has no active job")
+    installApiMock(
+      routes(
+        detailWith({
+          activeJobs: [
+            active,
+            {
+              ...active,
+              id: "00000000-0000-4000-8000-000000000777",
+              intentId: "00000000-0000-4000-8000-000000000778",
+              intentTitle: "Второй интент",
+              stage: "tests",
+            },
+          ],
+        }),
+      ),
+    )
+    renderSheet()
+
+    expect(await screen.findByText("Активные задачи")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Хранить интенты" })).toHaveAttribute(
+      "href",
+      `/intents/${intentId}`,
+    )
+    expect(screen.getByRole("link", { name: "Второй интент" })).toHaveAttribute(
+      "href",
+      "/intents/00000000-0000-4000-8000-000000000778",
+    )
+    expect(screen.getByText("Тесты")).toBeInTheDocument()
+  })
+
+  it("states the absence of active jobs", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes(detailWith({ activeJobs: [] })))
+    renderSheet()
+
+    expect(await screen.findByText("Активных задач нет")).toBeInTheDocument()
   })
 
   it("renders the active project names and keeps the stale bindings marked", async () => {

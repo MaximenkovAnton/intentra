@@ -73,13 +73,29 @@ describe('queue rules', () => {
   it('orders interactive before batch, then priority, then age, then id', () => {
     const base = new Date('2026-12-12T10:00:00.000Z');
     const ordered = [
-      { lane: 'batch' as const, priority: 'urgent' as const, createdAt: new Date(base.getTime() + 3_000), id: 'a' },
-      { lane: 'batch' as const, priority: 'normal' as const, createdAt: new Date(base.getTime() + 1_000), id: 'b' },
-      { lane: 'interactive' as const, priority: 'low' as const, createdAt: new Date(base.getTime() + 2_000), id: 'c' },
-      { lane: 'batch' as const, priority: 'normal' as const, createdAt: new Date(base.getTime() + 1_000), id: 'a' },
+      { lane: 'batch' as const, kind: 'build' as const, priority: 'urgent' as const, createdAt: new Date(base.getTime() + 3_000), id: 'a' },
+      { lane: 'batch' as const, kind: 'build' as const, priority: 'normal' as const, createdAt: new Date(base.getTime() + 1_000), id: 'b' },
+      { lane: 'interactive' as const, kind: 'intake' as const, priority: 'low' as const, createdAt: new Date(base.getTime() + 2_000), id: 'c' },
+      { lane: 'batch' as const, kind: 'build' as const, priority: 'normal' as const, createdAt: new Date(base.getTime() + 1_000), id: 'a' },
     ].sort(compareQueueOrder);
     expect(ordered.map((item) => item.id)).toEqual(['c', 'a', 'a', 'b']);
     expect(laneRank('interactive')).toBeLessThan(laneRank('batch'));
+  });
+
+  it('puts discuss before intake and any other interactive job regardless of intent priority', () => {
+    const base = new Date('2026-12-12T10:00:00.000Z');
+    const ordered = [
+      { lane: 'interactive' as const, kind: 'intake' as const, priority: 'urgent' as const, createdAt: new Date(base.getTime()), id: 'intake-urgent' },
+      { lane: 'interactive' as const, kind: 'intake' as const, priority: 'low' as const, createdAt: new Date(base.getTime() + 1_000), id: 'intake-low' },
+      { lane: 'interactive' as const, kind: 'discuss' as const, priority: 'low' as const, createdAt: new Date(base.getTime() + 2_000), id: 'discuss-low' },
+      { lane: 'interactive' as const, kind: 'discuss' as const, priority: 'urgent' as const, createdAt: new Date(base.getTime() + 3_000), id: 'discuss-urgent' },
+    ].sort(compareQueueOrder);
+    expect(ordered.map((item) => item.id)).toEqual([
+      'discuss-urgent',
+      'discuss-low',
+      'intake-urgent',
+      'intake-low',
+    ]);
   });
 
   it.each([

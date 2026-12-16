@@ -833,7 +833,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/projects/{key}/runners',
     tags: ['runners'],
     security: sessionAuth,
-    summary: 'Runners bound to one project with their visible active job',
+    summary: 'Runners bound to one project',
     request: { params: ProjectParams, query: CursorQuery },
     responses: {
       200: {
@@ -886,7 +886,7 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
     path: '/api/runners/{id}',
     tags: ['runners'],
     security: sessionAuth,
-    summary: 'Runner detail with the caller-visible active job, artifacts and heartbeat',
+    summary: 'Runner detail with the caller-visible active jobs, artifacts and heartbeat',
     request: { params: RunnerParams },
     responses: {
       200: { description: 'Runner detail', content: { 'application/json': { schema: RunnerDetailSchema } } },

@@ -145,6 +145,7 @@ describe.skipIf(!hasDatabase)('intent retry API', () => {
         title: intent.title,
         statement: intent.statement,
         ...(workspaceProjects === undefined ? {} : { workspaceProjects }),
+        currentScope: [{ key: project.key, name: project.name }],
         messages: [],
         contextPack: intakePack,
       }),
