@@ -29,6 +29,7 @@ import {
   agents,
   intents,
   jobs,
+  projects,
   skills,
   specs,
   type IntentRow,
@@ -128,6 +129,18 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
       .returning();
     if (!intent) throw new Error('intent insert returned no row');
     return intent;
+  };
+
+  const scopeOf = async (
+    intent: IntentRow,
+  ): Promise<{ readonly key: string; readonly name: string }[]> => {
+    if (intent.projectId === null) return [];
+    const [project] = await harness.db
+      .select({ key: projects.key, name: projects.name })
+      .from(projects)
+      .where(eq(projects.id, intent.projectId))
+      .limit(1);
+    return project === undefined ? [] : [project];
   };
 
   const seedSpec = async (intentId: string): Promise<void> => {
@@ -237,6 +250,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
       frontOfficePrompt({
         title: empty.title,
         statement: empty.statement,
+        currentScope: await scopeOf(empty),
         messages: [],
         contextPack: intakePack,
       }),
@@ -392,6 +406,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
       frontOfficePrompt({
         title: intent.title,
         statement: intent.statement,
+        currentScope: await scopeOf(intent),
         messages: [],
         contextPack: intakePack,
       }),

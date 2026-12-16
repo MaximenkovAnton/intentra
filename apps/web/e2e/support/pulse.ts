@@ -530,6 +530,15 @@ export const agentSkill = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 }
 
+const activeRunnerJob = {
+  id: "00000000-0000-4000-8000-000000000006",
+  intentId,
+  intentTitle: intent.title,
+  stage: "build",
+  status: "running",
+  startedAt: "2026-01-01T00:00:00.000Z",
+}
+
 export const runner = {
   id: runnerId,
   name: "macbook-antona",
@@ -556,12 +565,6 @@ export const runner = {
   batchPausedAt: null,
   projectKeys: ["alpha"],
   staleProjectKeys: [],
-  activeJob: {
-    id: "00000000-0000-4000-8000-000000000006",
-    intentId,
-    intentTitle: intent.title,
-    stage: "build",
-  },
 }
 
 export const revokedRunner = {
@@ -570,7 +573,6 @@ export const revokedRunner = {
   name: "old-box",
   status: "revoked",
   revokedAt: "2026-01-01T00:00:00.000Z",
-  activeJob: null,
 }
 
 export const surfaceQueue = {
@@ -1234,7 +1236,7 @@ export const installPulseApi = async (
       ownerName: runner.ownerName,
       projectKeys: ["alpha"],
       staleProjectKeys: [],
-      activeJob: runner.activeJob,
+      activeJobs: [activeRunnerJob],
       lastJob: null,
       heartbeat: { lastSeenAt: runner.lastSeenAt, ageMs: 120_000 },
       branch: "intentra/web-ui",
