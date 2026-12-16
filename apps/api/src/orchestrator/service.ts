@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { IncomingMessage } from 'node:http';
+import type { FastifyInstance } from 'fastify';
 import type { Duplex } from 'node:stream';
 import type {
   AnswerIntentInput,
@@ -37,6 +38,7 @@ import { cleanupNotifications } from '../notifications/service.js';
 import { acceptIntent, cancelIntent, dropIntent, reworkIntent, type AcceptResult } from './verify.js';
 import { enqueueDiscussion } from './discussion.js';
 import { buildEvidence, renderPrometheusMetrics } from './metrics.js';
+import { createInternalStudyClaims } from './study-client.js';
 
 const TICK_MS = 5_000;
 
@@ -69,7 +71,7 @@ export interface Orchestrator {
   metrics(): Promise<string>;
 }
 
-export function createOrchestrator(deps: AppDeps): Orchestrator {
+export function createOrchestrator(deps: AppDeps, app: FastifyInstance): Orchestrator {
   const hub = createRunnerHub(deps);
   const orchestratorDeps: OrchestratorDeps = {
     db: deps.db,
@@ -81,6 +83,7 @@ export function createOrchestrator(deps: AppDeps): Orchestrator {
     cancelJob: (runnerId, jobId, reason) => {
       hub.cancelJob(runnerId, jobId, reason);
     },
+    studyClaims: createInternalStudyClaims(app, deps.config.memory.internalToken),
   };
   let ticker: NodeJS.Timeout | null = null;
   let lastCleanupDay: string | null = null;
