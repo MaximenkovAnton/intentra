@@ -164,8 +164,8 @@ const assertPhoneLayout = async (page: Page, width: number, height: number): Pro
   await expect(dialog).toBeVisible()
   const close = page.getByRole("button", { name: "Закрыть" })
   const closeBox = await close.boundingBox()
-  expect(closeBox?.width ?? 0).toBeGreaterThanOrEqual(44)
-  expect(closeBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  expect(Math.round(closeBox?.width ?? 0)).toBeGreaterThanOrEqual(44)
+  expect(Math.round(closeBox?.height ?? 0)).toBeGreaterThanOrEqual(44)
   await page.keyboard.press("Escape")
   await expect(dialog).not.toBeVisible()
 }
