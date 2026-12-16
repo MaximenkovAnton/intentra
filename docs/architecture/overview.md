@@ -121,15 +121,35 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    the saved source set fail the stage, an empty source set or an empty claim list fails the stage
    with the reported reason, a protected claim is left unchanged, and a claim whose source path is
    missing or outside the set becomes stale. The study then runs its review stage and stops at
-   `awaiting_acceptance`. `GET /api/projects/{key}/memory/study` returns the latest study state,
-   source set and refresh blockers, and `POST /api/projects/{key}/memory/study/refresh` creates a
-   new study intent over the saved source set.
+   `awaiting_acceptance`. `GET /api/projects/{key}/study` and
+   `GET /api/projects/{key}/memory/study` return the study overview: the latest study intent of
+   the project ordered by `createdAt` and `id`, its latest stage kind and status, the run state,
+   `runnerOnline`, the resolved source set and `refreshBlockedBy`. The run state is `none`
+   without a study intent, `accepted` for an accepted intent, `rejected` for a rejected, dropped
+   or cancelled intent, `failed` with the stage error as reason for a failed or blocked stage,
+   `awaiting_acceptance` for an intent awaiting acceptance, `waiting_runner` for a pending
+   research stage when no runner with status `online` is bound through `project_runners`,
+   `researching` for a pending or running research stage, and `reviewing` for a pending or
+   running review stage. `refreshBlockedBy` lists every applicable reason in the order
+   `no_runner`, `no_source`, `study_running`; `study_running` is true when any study intent of
+   the project has a pending or running stage or a queued, offered or running job, and
+   `canRefresh` is true only when the list is empty. `POST /api/projects/{key}/memory/study/refresh`
+   creates a new study intent over the saved source set. The project memory page renders the
+   latest study run state, the current stage and the failed reason, and it invalidates the study
+   overview and memory bundle queries on the `intent.updated`, `stage.updated`, `job.updated`,
+   `runner.updated` and `memory.updated` events so new state and claims appear without a page
+   reload.
    A project source set is stored in `projects.source_paths` and edited on the project memory
-   page through `GET` and `PUT /api/projects/{key}/memory/sources`. A project without a
-   repository resolves to an empty set, a project with a repository and no stored set resolves
-   to the whole repository, an empty stored array resolves to an empty set, and a non-empty
-   array resolves to those sorted paths. A repository file belongs to the set when its path
-   equals a selected file path or lies under a selected directory path.
+   page through `GET` and `PUT /api/projects/{key}/sources` (also served under
+   `/api/projects/{key}/memory/sources`). A project without a repository resolves to an empty
+   set, a project with a repository and no stored set resolves to the whole repository, an
+   empty stored array resolves to an empty set, and a non-empty array resolves to those sorted
+   paths. A repository file belongs to the set when its path equals a selected file path or lies
+   under a selected directory path. A viewer reads the set and the study overview; an editor or
+   owner replaces the set. `PUT` validates `UpdateProjectSourcesInputSchema`, normalizes the
+   paths, stores `null` for the whole repository and a sorted `string[]` otherwise, writes the
+   `project.sources.update` audit row with the resolved mode and path count, and returns the
+   resolved set.
    The orchestrator takes each next stage from the workflow
    (`apps/api/src/workflows/navigation.ts`), and the human never picks a pipeline.
    Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build then verify),

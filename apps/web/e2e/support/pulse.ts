@@ -619,6 +619,22 @@ export const installPulseApi = async (
   await page.route("**/api/projects/alpha/memory/sources", (route) =>
     json(route, { mode: "empty", paths: [] }),
   )
+  await page.route("**/api/projects/alpha/study", (route) =>
+    json(route, {
+      run: {
+        intentId: null,
+        intentStatus: null,
+        state: "none",
+        stage: null,
+        reason: null,
+        updatedAt: null,
+      },
+      sources: { mode: "empty", paths: [] },
+      runnerOnline: false,
+      canRefresh: false,
+      refreshBlockedBy: ["no_runner", "no_source"],
+    }),
+  )
   await page.route("**/api/projects/alpha/memory/graph*", (route) =>
     json(route, {
       nodes: [],

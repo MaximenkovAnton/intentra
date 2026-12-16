@@ -15,6 +15,7 @@ import { registerMemberRoutes } from './routes/members.js';
 import { registerMemoryRoutes } from './routes/memory.js';
 import { registerOpenApiRoute } from './routes/openapi.js';
 import { registerProjectRoutes } from './routes/projects.js';
+import { registerProjectStudyRoutes } from './routes/project-study.js';
 import { registerRunnerRoutes } from './routes/runners.js';
 import { registerAdminReleaseRoutes } from './routes/admin-releases.js';
 import { registerAgentRoutes } from './routes/agents.js';
@@ -100,6 +101,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
   registerTelegramWebhookRoutes(app, deps);
   registerEmailUnsubscribeRoutes(app, deps);
   registerProjectRoutes(app, deps, guards);
+  registerProjectStudyRoutes(app, deps, guards);
   registerMemberRoutes(app, deps, guards);
   registerMemoryRoutes(app, deps, guards);
   registerRunnerRoutes(app, deps, guards);

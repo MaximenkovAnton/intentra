@@ -10,9 +10,10 @@ import {
   useMyProjectRole,
   useProject,
   useProjectSources,
+  useStudyOverview,
   useUpdateProjectSources,
 } from "../api/queries"
-import type { ProjectSources } from "../api/types"
+import type { ProjectSources, StudyOverview } from "../api/types"
 import type { ProjectAccess } from "../auth/permissions"
 import { canEdit } from "../auth/permissions"
 import { ClaimList, DecisionList } from "../components/memory/ClaimList"
@@ -21,6 +22,7 @@ import { MemorySearch } from "../components/memory/MemorySearch"
 import { useOnline } from "../components/memory/useOnline"
 import { announce } from "../components/shell/LiveRegions"
 import { Banner, Button, Input, Listbox, Skeleton } from "../ui/primitives"
+import { stageLabelKey } from "./intentWorkflow"
 
 const STATUS_FILTERS = ["fresh", "stale", "contradicted", "unverified"] as const
 const SERVICES = ["falkordb", "qdrant", "ollama"] as const
@@ -34,6 +36,17 @@ const sameSources = (left: ProjectSources, right: ProjectSources): boolean =>
   left.mode === right.mode &&
   left.paths.length === right.paths.length &&
   left.paths.every((path, index) => path === right.paths[index])
+
+const studyStateKeys = {
+  none: "memory.study.states.none",
+  waiting_runner: "memory.study.states.waiting_runner",
+  researching: "memory.study.states.researching",
+  reviewing: "memory.study.states.reviewing",
+  awaiting_acceptance: "memory.study.states.awaiting_acceptance",
+  accepted: "memory.study.states.accepted",
+  rejected: "memory.study.states.rejected",
+  failed: "memory.study.states.failed",
+} as const satisfies Record<StudyOverview["run"]["state"], string>
 
 const ProjectSourcesSection = ({
   projectKey,
@@ -189,6 +202,54 @@ const ProjectSourcesSection = ({
   )
 }
 
+const ProjectStudySection = ({ projectKey }: { projectKey: string }) => {
+  const { t } = useTranslation()
+  const study = useStudyOverview(projectKey)
+  const run = study.data?.run
+
+  return (
+    <section className="p-memory-study" aria-labelledby="memory-study-title">
+      <h2 id="memory-study-title" className="p-memory__section-title">
+        {t("memory.study.title")}
+      </h2>
+      {study.isPending ? (
+        <div role="status" className="p-memory__loading">
+          <span className="p-memory__muted">{t("memory.study.loading")}</span>
+          <Skeleton lines={2} />
+        </div>
+      ) : null}
+      {study.isError ? (
+        <div className="p-memory__error" role="alert">
+          <p>{t("memory.study.loadError")}</p>
+          <Button variant="secondary" onClick={() => void study.refetch()}>
+            {t("memory.study.retry")}
+          </Button>
+        </div>
+      ) : null}
+      {run !== undefined ? (
+        <>
+          <p className="p-memory__muted" role="status">
+            {t(studyStateKeys[run.state])}
+          </p>
+          {run.stage !== null ? (
+            <p className="p-memory__muted">
+              {t("memory.study.stage", {
+                stage: t(stageLabelKey(run.stage.kind)),
+                status: t(`intent.build.stageStatuses.${run.stage.status}`),
+              })}
+            </p>
+          ) : null}
+          {run.state === "failed" && run.reason !== null ? (
+            <p className="p-memory__hint" role="alert">
+              {t("memory.study.failedReason", { reason: run.reason })}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  )
+}
+
 export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
   const { t } = useTranslation()
   const online = useOnline()
@@ -239,6 +300,8 @@ export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
       {role === "viewer" ? <p className="p-memory__readonly">{t("memory.readOnly")}</p> : null}
 
       <MemorySearch projectKey={projectKey} />
+
+      <ProjectStudySection projectKey={projectKey} />
 
       <ProjectSourcesSection
         projectKey={projectKey}

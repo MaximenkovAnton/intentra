@@ -14,12 +14,12 @@ import {
   runners,
   stages,
   type IntentRow,
-  type JobRow,
   type ProjectRow,
   type StageRow,
 } from '../db/schema.js';
 import { resolveProjectSources } from './sources.js';
 
+const ACTIVE_STAGE_STATUSES = ['pending', 'running'] as const;
 const ACTIVE_JOB_STATUSES = ['queued', 'offered', 'running'] as const;
 
 export async function latestStudyIntent(
@@ -45,17 +45,6 @@ async function latestStage(db: Database, intentId: string): Promise<StageRow | n
   return row ?? null;
 }
 
-async function activeStudyJob(db: Database, intentId: string): Promise<JobRow | null> {
-  const [row] = await db
-    .select()
-    .from(jobs)
-    .where(
-      and(eq(jobs.intentId, intentId), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])),
-    )
-    .limit(1);
-  return row ?? null;
-}
-
 async function runnerOnline(db: Database, projectId: string): Promise<boolean> {
   const [row] = await db
     .select({ runnerId: runners.id })
@@ -66,22 +55,73 @@ async function runnerOnline(db: Database, projectId: string): Promise<boolean> {
   return row !== undefined;
 }
 
+async function studyStageActive(db: Database, projectId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: stages.id })
+    .from(stages)
+    .innerJoin(intents, eq(stages.intentId, intents.id))
+    .where(
+      and(
+        eq(intents.projectId, projectId),
+        eq(intents.workflowId, 'study'),
+        inArray(stages.status, [...ACTIVE_STAGE_STATUSES]),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+async function studyJobActive(db: Database, projectId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .innerJoin(intents, eq(jobs.intentId, intents.id))
+    .where(
+      and(
+        eq(intents.projectId, projectId),
+        eq(intents.workflowId, 'study'),
+        inArray(jobs.status, [...ACTIVE_JOB_STATUSES]),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+async function studyRunning(db: Database, projectId: string): Promise<boolean> {
+  const [stageActive, jobActive] = await Promise.all([
+    studyStageActive(db, projectId),
+    studyJobActive(db, projectId),
+  ]);
+  return stageActive || jobActive;
+}
+
 const runState = (
   intent: IntentRow | null,
   stage: StageRow | null,
+  online: boolean,
 ): StudyRunState => {
   if (intent === null) return 'none';
   if (intent.status === 'accepted') return 'accepted';
-  if (intent.status === 'rejected' || intent.status === 'cancelled' || intent.status === 'dropped') {
+  if (
+    intent.status === 'rejected' ||
+    intent.status === 'cancelled' ||
+    intent.status === 'dropped'
+  ) {
     return 'rejected';
   }
-  if (intent.status === 'awaiting_acceptance') return 'awaiting_acceptance';
   if (stage?.status === 'failed' || stage?.status === 'blocked') return 'failed';
-  if (stage?.kind === 'review') return 'reviewing';
+  if (intent.status === 'awaiting_acceptance') return 'awaiting_acceptance';
   if (stage?.kind === 'research') {
-    return stage.status === 'pending' ? 'waiting_runner' : 'researching';
+    if (stage.status === 'pending') return online ? 'researching' : 'waiting_runner';
+    if (stage.status === 'running') return 'researching';
   }
-  return 'waiting_runner';
+  if (
+    stage?.kind === 'review' &&
+    (stage.status === 'pending' || stage.status === 'running')
+  ) {
+    return 'reviewing';
+  }
+  return 'none';
 };
 
 export interface StudyOverviewInput {
@@ -96,25 +136,23 @@ export async function buildStudyOverview(
   const sources: ProjectSources = resolveProjectSources(project);
   const intent = await latestStudyIntent(db, project.id);
   const stage = intent === null ? null : await latestStage(db, intent.id);
-  const state = runState(intent, stage);
+  const [online, active] = await Promise.all([
+    runnerOnline(db, project.id),
+    studyRunning(db, project.id),
+  ]);
+  const state = runState(intent, stage, online);
   const run: StudyRun = {
     intentId: intent?.id ?? null,
     intentStatus: intent?.status ?? null,
     state,
     stage: stage === null ? null : { kind: stage.kind, status: stage.status },
-    reason:
-      (state === 'failed' ? (stage?.error ?? null) : null) ??
-      (intent?.status === 'rejected' || intent?.status === 'cancelled' || intent?.status === 'dropped'
-        ? (stage?.error ?? null)
-        : null),
+    reason: state === 'failed' ? (stage?.error ?? null) : null,
     updatedAt:
       stage?.finishedAt?.toISOString() ??
       stage?.startedAt?.toISOString() ??
       intent?.createdAt?.toISOString() ??
       null,
   };
-  const online = await runnerOnline(db, project.id);
-  const active = intent === null ? false : (await activeStudyJob(db, intent.id)) !== null;
   const refreshBlockedBy: StudyRefreshBlocker[] = [];
   if (!online) refreshBlockedBy.push('no_runner');
   if (sources.mode === 'empty') refreshBlockedBy.push('no_source');

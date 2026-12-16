@@ -40,10 +40,73 @@ const claim = {
   updatedAt: "2026-11-26T10:00:00.000Z",
 }
 
+type StudyState =
+  | "none"
+  | "waiting_runner"
+  | "researching"
+  | "reviewing"
+  | "awaiting_acceptance"
+  | "accepted"
+  | "rejected"
+  | "failed"
+
+type StudyOverview = {
+  run: {
+    intentId: string | null
+    intentStatus: string | null
+    state: StudyState
+    stage: { kind: "research" | "review"; status: "pending" | "running" | "succeeded" | "failed" } | null
+    reason: string | null
+    updatedAt: string | null
+  }
+  sources: { mode: "empty" | "whole" | "paths"; paths: string[] }
+  runnerOnline: boolean
+  canRefresh: boolean
+  refreshBlockedBy: string[]
+}
+
+const defaultStudy: StudyOverview = {
+  run: {
+    intentId: null,
+    intentStatus: null,
+    state: "none",
+    stage: null,
+    reason: null,
+    updatedAt: null,
+  },
+  sources: { mode: "empty", paths: [] },
+  runnerOnline: false,
+  canRefresh: false,
+  refreshBlockedBy: ["no_runner", "no_source"],
+}
+
+const studyWith = (
+  state: StudyState,
+  intentStatus: string,
+  stage: StudyOverview["run"]["stage"],
+  reason: string | null = null,
+): StudyOverview => ({
+  ...defaultStudy,
+  run: {
+    intentId: "00000000-0000-4000-8000-000000000031",
+    intentStatus,
+    state,
+    stage,
+    reason,
+    updatedAt: "2026-01-01T00:02:00.000Z",
+  },
+})
+
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })
 
-const installApi = async (page: Page): Promise<void> => {
+const installApi = async (
+  page: Page,
+  options: {
+    study?: () => StudyOverview
+    claims?: () => readonly (typeof claim)[]
+  } = {},
+): Promise<void> => {
   await page.route("**/favicon.ico", (route) => route.fulfill({ status: 204, body: "" }))
   await page.route(/\/api\/events(\?.*)?$/, (route) =>
     route.fulfill({
@@ -77,10 +140,13 @@ const installApi = async (page: Page): Promise<void> => {
     }),
   )
   await page.route("**/api/projects/alpha/memory/bundle", (route) =>
-    json(route, { claims: [claim], decisions: [] }),
+    json(route, { claims: options.claims?.() ?? [claim], decisions: [] }),
   )
   await page.route("**/api/projects/alpha/memory/sources", (route) =>
     json(route, { mode: "empty", paths: [] }),
+  )
+  await page.route("**/api/projects/alpha/study", (route) =>
+    json(route, options.study?.() ?? defaultStudy),
   )
   await page.route("**/api/projects/alpha/memory/graph", (route) =>
     json(route, { nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
@@ -156,6 +222,112 @@ const assertProjectListLayout = async (
   expect(overflow).toBeLessThanOrEqual(0)
   expect(overflow).toBe(0)
 }
+
+const installFakeEventSource = async (page: Page): Promise<void> => {
+  await page.addInitScript(() => {
+    class TestEventSource {
+      onopen: (() => void) | null = null
+      onerror: (() => void) | null = null
+      readonly listeners = new Map<string, Array<(event: MessageEvent<string>) => void>>()
+      constructor() {
+        const target = window as unknown as {
+          __emitSse?: (type: string, data: string) => void
+        }
+        target.__emitSse = (type, data) => {
+          for (const listener of this.listeners.get(type) ?? []) {
+            listener(new MessageEvent<string>(type, { data }))
+          }
+        }
+        queueMicrotask(() => this.onopen?.())
+      }
+      addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void {
+        const current = this.listeners.get(type) ?? []
+        current.push(listener)
+        this.listeners.set(type, current)
+      }
+      close(): void {}
+    }
+    Object.defineProperty(window, "EventSource", {
+      configurable: true,
+      value: TestEventSource,
+    })
+  })
+}
+
+const emitSse = async (page: Page, type: string, projectId: string): Promise<void> => {
+  await page.evaluate(
+    ({ type, projectId }) => {
+      const target = window as unknown as {
+        __emitSse?: (type: string, data: string) => void
+      }
+      target.__emitSse?.(
+        type,
+        JSON.stringify({ id: `evt-${type}`, type, projectId, at: "2026-01-01T00:00:00.000Z" }),
+      )
+    },
+    { type, projectId },
+  )
+}
+
+test("shows the latest study state and new claims without a reload", async ({ page }) => {
+  const consoleErrors = collectConsoleErrors(page)
+  let study = studyWith("waiting_runner", "clarifying", { kind: "research", status: "pending" })
+  let claims: (typeof claim)[] = []
+  await installApi(page, { study: () => study, claims: () => claims })
+  await installFakeEventSource(page)
+  await page.goto("/memory?project=alpha")
+
+  const section = page.getByRole("region", { name: "Изучение проекта" })
+  await expect(section.getByText("Ждёт runner, привязанный к проекту")).toBeVisible()
+  await expect(section.getByText("Текущий этап: Исследование · Ожидает")).toBeVisible()
+  await page.waitForFunction(
+    () => typeof (window as unknown as { __emitSse?: unknown }).__emitSse === "function",
+  )
+  await page.evaluate(() => {
+    const target = window as unknown as { __noReload?: boolean }
+    target.__noReload = true
+  })
+
+  study = studyWith("researching", "building", { kind: "research", status: "running" })
+  claims = [claim]
+  await emitSse(page, "stage.updated", project.id)
+  await emitSse(page, "memory.updated", project.id)
+  await expect(section.getByText("Изучает репозиторий")).toBeVisible()
+  await expect(section.getByText("Текущий этап: Исследование · Выполняется")).toBeVisible()
+  await expect(page.getByText("The embedding cache returns a hit")).toBeVisible()
+  expect(
+    await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload),
+  ).toBe(true)
+
+  study = studyWith("awaiting_acceptance", "awaiting_acceptance", {
+    kind: "review",
+    status: "succeeded",
+  })
+  await emitSse(page, "stage.updated", project.id)
+  await expect(section.getByText("Ждёт приёмки")).toBeVisible()
+  await expect(section.getByText("Текущий этап: Проверка · Успешно")).toBeVisible()
+
+  study = studyWith(
+    "failed",
+    "clarifying",
+    { kind: "research", status: "failed" },
+    "the project has no repository",
+  )
+  await emitSse(page, "stage.updated", project.id)
+  await expect(section.getByText("Завершилось с ошибкой")).toBeVisible()
+  await expect(section.getByText("Причина: the project has no repository")).toBeVisible()
+
+  study = studyWith(
+    "failed",
+    "clarifying",
+    { kind: "research", status: "failed" },
+    "the repository has no readable file",
+  )
+  await emitSse(page, "stage.updated", project.id)
+  await expect(section.getByText("Причина: the repository has no readable file")).toBeVisible()
+
+  expect(consoleErrors).toEqual([])
+})
 
 test("keeps the memory surface usable on a phone", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)

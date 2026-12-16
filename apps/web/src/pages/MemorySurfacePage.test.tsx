@@ -34,11 +34,28 @@ const healthy: MemoryHealth = {
   ],
 }
 
+const studyOverview = {
+  run: {
+    intentId: null,
+    intentStatus: null,
+    state: "none",
+    stage: null,
+    reason: null,
+    updatedAt: null,
+  },
+  sources: { mode: "empty", paths: [] },
+  runnerOnline: false,
+  canRefresh: false,
+  refreshBlockedBy: ["no_runner", "no_source"],
+}
+
 const baseRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/auth/me": () => jsonResponse(user),
   "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
+  "GET /api/projects/alpha/memory/sources": () => jsonResponse({ mode: "empty", paths: [] }),
+  "GET /api/projects/alpha/study": () => jsonResponse(studyOverview),
   "GET /api/projects/alpha/memory/graph": () =>
     jsonResponse({ nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
   "GET /api/memory/health": () => jsonResponse(healthy),

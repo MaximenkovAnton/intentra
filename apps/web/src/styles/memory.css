@@ -62,6 +62,7 @@
 .p-memory-claims-section,
 .p-memory-decisions-section,
 .p-memory-graph-section,
+.p-memory-study,
 .p-memory-sources {
   display: flex;
   flex-direction: column;
