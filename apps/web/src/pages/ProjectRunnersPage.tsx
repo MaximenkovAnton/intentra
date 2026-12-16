@@ -2,12 +2,13 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useCreateRegistrationToken, useProject, useRevokeRunner, useRotateRunnerToken } from "../api/queries"
-import { useMeContext, useRenameRunner } from "../api/readModels"
+import { useMeContext, useQueue, useRenameRunner } from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
 import { useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
 import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
 import { RunnerProjectGroups } from "../components/RunnerOwnerGroups"
+import { runnerSlotsOf } from "../components/runners/slots"
 import { formatDateTime } from "../i18n/format"
 import { useProjectRunnersQuery } from "./ProjectShellPage"
 import { Banner, Button, ConfirmDialog, EmptyState, Skeleton } from "../ui/primitives"
@@ -19,6 +20,7 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
   const locale = i18n.resolvedLanguage ?? "ru"
   const runners = useProjectRunnersQuery()
   const projectQuery = useProject(projectKey)
+  const queue = useQueue(projectQuery.data?.workspaceKey ?? null)
   const context = useMeContext()
   const createToken = useCreateRegistrationToken(projectKey)
   const renameRunner = useRenameRunner()
@@ -41,6 +43,13 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
       branch: projectQuery.data?.defaultBranch,
     },
   ]
+  const queueRunners = new Map(
+    (queue.data?.runners ?? []).map((queueRunner) => [queueRunner.runnerId, queueRunner]),
+  )
+  const slotsOf = (runnerId: string) => {
+    const queueRunner = queueRunners.get(runnerId)
+    return queueRunner === undefined ? null : runnerSlotsOf(queueRunner)
+  }
   const refresh = () => {
     void runners.refetch()
   }
@@ -143,7 +152,7 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
                 <RunnerCard
                   key={runner.id}
                   runner={runner}
-                  activeJob={runner.activeJob}
+                  slots={slotsOf(runner.id)}
                   ownerName={runner.ownerName}
                   now={now}
                   locale={locale}

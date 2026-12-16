@@ -116,7 +116,6 @@ export const RunnerSummarySchema = RunnerSchema.extend({
   ownerName: z.string(),
   projectKeys: z.array(ProjectKeySchema),
   staleProjectKeys: z.array(ProjectKeySchema),
-  activeJob: ActiveJobRefSchema.nullable(),
 });
 export type RunnerSummary = z.infer<typeof RunnerSummarySchema>;
 
@@ -131,7 +130,7 @@ export const RunnerDetailSchema = z.object({
   ownerName: z.string(),
   projectKeys: z.array(ProjectKeySchema),
   staleProjectKeys: z.array(ProjectKeySchema),
-  activeJob: ActiveJobRefSchema.nullable(),
+  activeJobs: z.array(ActiveJobRefSchema),
   lastJob: ActiveJobRefSchema.nullable(),
   heartbeat: z.object({
     lastSeenAt: IsoDateSchema.nullable(),

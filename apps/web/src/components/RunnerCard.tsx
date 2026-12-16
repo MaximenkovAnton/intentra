@@ -1,10 +1,11 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import type { ActiveJobRef, Runner } from "../api/types"
+import type { Runner } from "../api/types"
 import { formatDuration } from "../i18n/format"
 import { useUnsavedWork } from "../pwa/unsavedWork"
 import { Badge, Button, Card, Input } from "../ui/primitives"
 import { runnerDisplayStatus, runnerTone } from "../ui/status"
+import type { RunnerSlots } from "./runners/slots"
 import { RunnerTelemetry } from "./RunnerTelemetry"
 import { RunnerUpdateCell } from "./RunnerUpdateCell"
 
@@ -50,7 +51,7 @@ export const RunnerProjectBindings = ({
 
 export type RunnerCardProps = {
   runner: Runner
-  activeJob?: ActiveJobRef | null
+  slots?: RunnerSlots | null
   projectKeys?: readonly string[]
   staleProjectKeys?: readonly string[]
   projectNames?: Readonly<Record<string, string>>
@@ -67,7 +68,7 @@ export type RunnerCardProps = {
 
 export const RunnerCard = ({
   runner,
-  activeJob = null,
+  slots = null,
   projectKeys = [],
   staleProjectKeys = [],
   projectNames,
@@ -156,11 +157,21 @@ export const RunnerCard = ({
             <span>{ownerName}</span>
           </p>
         )}
-        {activeJob === null ? null : (
-          <p className="p-screen__inline">
-            <span className="p-screen__meta">{t("runners.activeJob")}</span>
-            <span>{activeJob.intentTitle}</span>
-          </p>
+        {slots === null ? null : (
+          <div className="p-screen__inline">
+            <span className="p-screen__inline">
+              <span className="p-screen__meta">{t("runners.capacity.active")}</span>
+              <span>{slots.active}</span>
+            </span>
+            <span className="p-screen__inline">
+              <span className="p-screen__meta">{t("runners.capacity.free")}</span>
+              <span>{slots.free}</span>
+            </span>
+            <span className="p-screen__inline">
+              <span className="p-screen__meta">{t("runners.capacity.reserved")}</span>
+              <span>{slots.reserved}</span>
+            </span>
+          </div>
         )}
         <RunnerProjectBindings
           projectKeys={projectKeys}

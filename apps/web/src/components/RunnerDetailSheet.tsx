@@ -1,10 +1,12 @@
 import { useState } from "react"
+import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
 import { useRevokeRunner, useRotateRunnerToken } from "../api/queries"
 import { useMeContext, useRenameRunner, useRunnerDetail } from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
 import { formatDuration } from "../i18n/format"
+import { stageLabelKey } from "../pages/intentWorkflow"
 import { Badge, Banner, Button, ConfirmDialog, Input, Sheet, Skeleton } from "../ui/primitives"
 import { runnerDisplayStatus, runnerTone } from "../ui/status"
 import { RunnerProjectBindings } from "./RunnerCard"
@@ -132,13 +134,24 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
               projectNames={projectNames}
             />
           )}
-          {detail.data.activeJob === null ? (
-            <p className="p-screen__meta">{t("runners.noActiveJob")}</p>
+          {detail.data.activeJobs.length === 0 ? (
+            <p className="p-screen__meta">{t("runners.noActiveJobs")}</p>
           ) : (
-            <p className="p-screen__inline">
-              <span className="p-screen__meta">{t("runners.activeJob")}</span>
-              <span>{detail.data.activeJob.intentTitle}</span>
-            </p>
+            <div className="p-screen__rows">
+              <p className="p-screen__meta">{t("runners.activeJobs")}</p>
+              <ul className="p-screen__rows p-runner-active-jobs">
+                {detail.data.activeJobs.map((job) => (
+                  <li className="p-screen__inline" key={job.id}>
+                    <Link to="/intents/$id" params={{ id: job.intentId }}>
+                      {job.intentTitle}
+                    </Link>
+                    {job.stage === null ? null : (
+                      <span className="p-screen__meta">{t(stageLabelKey(job.stage))}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {detail.data.branch === null ? null : (
             <p className="p-screen__meta">{detail.data.branch}</p>

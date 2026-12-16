@@ -426,23 +426,28 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
     (total, job) => total + (readDiffSummary(job.result)?.files ?? 0),
     0,
   )
+  const activeJob = overview.data?.activeJob ?? null
+  const activeStageJob = activeJob !== null && activeJob.stage !== null
   const canStart =
     edit &&
     !start.isSuccess &&
     (data.intent.status === "draft" || data.intent.status === "clarifying") &&
     stages.length === 0 &&
-    overview.data?.activeJob == null
+    projects.length > 0 &&
+    !activeStageJob
   const statementAuthor =
     data.participants.find((participant) => participant.userId === data.intent.createdBy) ??
     data.participants[0] ??
     null
   const statementDate = formatDateTime(data.intent.createdAt, locale)
   const stageLabel =
-    activeStage === null
-      ? railLabel === ""
+    activeStage !== null
+      ? t(stageLabelKey(activeStage), { defaultValue: activeStage })
+      : activeJob !== null
         ? null
-        : railLabel
-      : t(stageLabelKey(activeStage), { defaultValue: activeStage })
+        : railLabel === ""
+          ? null
+          : railLabel
   const activeProjectName =
     (activeTask?.projectId === undefined
       ? null

@@ -54,7 +54,7 @@ fn runner_detail_body() -> String {
         "runner": runner_value(),
         "ownerName": "Ada",
         "projectKeys": ["demo"],
-        "activeJob": null,
+        "activeJobs": [],
         "lastJob": null,
         "heartbeat": {"lastSeenAt": AT, "ageMs": 12},
         "branch": "main",

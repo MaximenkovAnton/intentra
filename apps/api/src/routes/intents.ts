@@ -190,6 +190,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
         statement: request.body.statement,
         priority: request.body.priority,
       });
+      await app.orchestrator.openDiscussion(created);
       reply.status(201);
       return intentDto(created);
     },
@@ -220,6 +221,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
         statement: request.body.statement,
         priority: request.body.priority,
       });
+      await app.orchestrator.openDiscussion(created);
       reply.status(201);
       return intentDto(created);
     },

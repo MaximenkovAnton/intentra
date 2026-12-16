@@ -39,16 +39,18 @@ tests:
 The shared `RunnerOwnerGroups` module exports `RunnerProjectGroups`: it groups runner rows by
 project, shows each project's name, key, branch and state badge («Раннер есть», «Раннер офлайн»,
 «Нужен раннер»), and leaves a project without runners visible with a connect action for its owner.
-Each runner row names its owner (`ownerName`) as well as its status and heartbeat. The global page
+Each runner row names its owner (`ownerName`) as well as its status, heartbeat and working, free and
+reserved slots from `GET /api/workspaces/{key}/queue`. The global page
 reads one `GET /api/runners` summary list (`RunnerSummary`: `ownerName`, caller-visible
-`projectKeys` and `staleProjectKeys`, `activeJob`, `adapters` and the reported telemetry
+`projectKeys` and `staleProjectKeys`, `adapters` and the reported telemetry
 `maxConcurrentJobs`, `cpuCores`, `cpuLoadPercent`, `memoryUsedBytes`, `memoryTotalBytes`) and loads
 `GET /api/runners/:id` only when the detail sheet opens; it reads `GET /api/projects` to list the
 workspace projects, including those without a runner. The project tab reads one
 `GET /api/projects/:key/runners` summary list that carries the same fields; that tab row belongs to
-`web-project-workspace`. The detail shows the owner, the reported telemetry with "Пока недоступно"
-for any missing value, the adapter labels under "Среды" and the "Когда какой агент" memo (codex,
-Claude, DeepSeek). Revoked runners stay out of the project groups: one collapsed "Отозванные" section
+`web-project-workspace`. The detail lists every caller-visible active job of the runner as a link to
+its intent, inside one scrollable region, and shows the owner, the reported telemetry with "Пока
+недоступно" for any missing value, the adapter labels under "Среды" and the "Когда какой агент" memo
+(codex, Claude, DeepSeek). Revoked runners stay out of the project groups: one collapsed "Отозванные" section
 at the bottom lists them read-only, so a revoked runner is read-only even for its owner. The card
 and the detail offer rename, token rotation, revocation and the "Обновление" disclosure (version pin
 and auto-update); no job-transfer or separate disable control exists. Revoking a runner from the

@@ -349,6 +349,7 @@ interface IntentDispatchContext {
   readonly anchorProjectId: string | null;
   readonly anchorKey: string | null;
   readonly scope: readonly { readonly projectId: string; readonly key: string }[];
+  readonly workspaceProjects: readonly { readonly projectId: string; readonly key: string }[];
   readonly groups: ReadonlyMap<string, DispatchGroup>;
 }
 
@@ -356,8 +357,9 @@ const dispatchContext = async (
   db: Database,
   intentId: string,
   anchorProjectId: string | null,
+  workspaceId: string | null,
 ): Promise<IntentDispatchContext> => {
-  const [anchorRows, scope, groupRows] = await Promise.all([
+  const [anchorRows, scope, workspaceProjects, groupRows] = await Promise.all([
     anchorProjectId === null
       ? Promise.resolve([])
       : db.select({ key: projects.key }).from(projects).where(eq(projects.id, anchorProjectId)).limit(1),
@@ -367,6 +369,13 @@ const dispatchContext = async (
       .innerJoin(projects, eq(projects.id, intentProjects.projectId))
       .where(eq(intentProjects.intentId, intentId))
       .orderBy(asc(intentProjects.position)),
+    workspaceId === null
+      ? Promise.resolve([])
+      : db
+          .select({ projectId: projects.id, key: projects.key })
+          .from(projects)
+          .where(and(eq(projects.workspaceId, workspaceId), isNull(projects.archivedAt)))
+          .orderBy(asc(projects.key)),
     db
       .select({ id: intentRunnerGroups.id, runnerId: intentRunnerGroups.runnerId })
       .from(intentRunnerGroups)
@@ -392,6 +401,7 @@ const dispatchContext = async (
     anchorProjectId,
     anchorKey: anchorRows[0]?.key ?? null,
     scope,
+    workspaceProjects,
     groups: new Map(
       groupRows.map((group) => [
         group.id,
@@ -433,6 +443,7 @@ export async function nextQueuedJob(
   if (runner.projectIds.size === 0) return null;
   const priorityRank = sql`case ${intents.priority} when 'urgent' then ${INTENT_PRIORITY_RANK.urgent} when 'high' then ${INTENT_PRIORITY_RANK.high} when 'normal' then ${INTENT_PRIORITY_RANK.normal} when 'low' then ${INTENT_PRIORITY_RANK.low} else ${INTENT_PRIORITY_RANK.normal} end`;
   const laneOrder = sql`case ${jobs.lane} when 'interactive' then ${laneRank('interactive')} when 'batch' then ${laneRank('batch')} end`;
+  const kindOrder = sql`case when ${jobs.lane} = 'interactive' and ${jobs.payload}->>'kind' = 'discuss' then 0 else 1 end`;
   const rows = await deps.db
     .select({ job: jobs })
     .from(jobs)
@@ -454,12 +465,40 @@ export async function nextQueuedJob(
                 ),
               ),
           ),
+          and(
+            isNull(intents.projectId),
+            isNull(jobs.stageId),
+            notExists(
+              deps.db
+                .select({ one: sql`1` })
+                .from(intentProjects)
+                .where(eq(intentProjects.intentId, intents.id)),
+            ),
+            exists(
+              deps.db
+                .select({ one: sql`1` })
+                .from(projects)
+                .where(
+                  and(
+                    inArray(projects.id, [...runner.projectIds]),
+                    eq(projects.workspaceId, intents.workspaceId),
+                    isNull(projects.archivedAt),
+                  ),
+                ),
+            ),
+          ),
         ),
         // A soft pause keeps the queued jobs unoffered until a human continues the intent.
         isNull(intents.pausedAt),
       ),
     )
-    .orderBy(asc(laneOrder), desc(priorityRank), asc(jobs.createdAt), asc(jobs.id))
+    .orderBy(
+      asc(laneOrder),
+      asc(kindOrder),
+      desc(priorityRank),
+      asc(jobs.createdAt),
+      asc(jobs.id),
+    )
     .limit(50);
   const contexts = new Map<string, Promise<IntentDispatchContext>>();
   const contextOf = async (job: JobRow): Promise<IntentDispatchContext> => {
@@ -467,11 +506,16 @@ export async function nextQueuedJob(
     if (cached !== undefined) return cached;
     const loaded = (async (): Promise<IntentDispatchContext> => {
       const [intent] = await deps.db
-        .select({ anchorProjectId: intents.projectId })
+        .select({ anchorProjectId: intents.projectId, workspaceId: intents.workspaceId })
         .from(intents)
         .where(eq(intents.id, job.intentId))
         .limit(1);
-      return dispatchContext(deps.db, job.intentId, intent?.anchorProjectId ?? null);
+      return dispatchContext(
+        deps.db,
+        job.intentId,
+        intent?.anchorProjectId ?? null,
+        intent?.workspaceId ?? null,
+      );
     })();
     contexts.set(job.intentId, loaded);
     return loaded;
@@ -488,6 +532,16 @@ export async function nextQueuedJob(
         context.anchorProjectId !== null && runner.projectIds.has(context.anchorProjectId);
       const key = anchorBound ? context.anchorKey : (boundScope[0]?.key ?? null);
       if (key !== null) return { job: row.job, projectKey: key };
+      // A projectless, scopeless discuss job still belongs to the intent workspace: any active
+      // binding to a project of that workspace may take it, and the offer names that project.
+      if (context.anchorProjectId === null && context.scope.length === 0) {
+        const boundWorkspace = context.workspaceProjects.find((project) =>
+          runner.projectIds.has(project.projectId),
+        );
+        if (boundWorkspace !== undefined) {
+          return { job: row.job, projectKey: boundWorkspace.key };
+        }
+      }
       continue;
     }
     const inScope =

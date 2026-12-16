@@ -139,8 +139,3 @@ export async function intentPromptAnchor(db: Database, intent: IntentRow): Promi
     .limit(1);
   return row?.projectId ?? null;
 }
-
-export const anchorProjectId = (intent: IntentRow): string => {
-  if (intent.projectId === null) throw new Error(`intent ${intent.id} has no anchor project`);
-  return intent.projectId;
-};

@@ -426,7 +426,7 @@ fn runner_view(value: &Value, renderer: &Renderer) -> Value {
     for key in [
         "ownerName",
         "projectKeys",
-        "activeJob",
+        "activeJobs",
         "lastJob",
         "heartbeat",
         "branch",

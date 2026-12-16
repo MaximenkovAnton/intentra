@@ -980,7 +980,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
     const runnerA = runnerAResponse.json<RunnerDetail>();
     expect(runnerA.ownerName).toBe('Member');
     expect(runnerA.projectKeys).toEqual(['alpha']);
-    expect(runnerA.activeJob?.intentTitle).toBe('Alpha rollout');
+    expect(runnerA.activeJobs.map((job) => job.intentTitle)).toEqual(['Alpha rollout']);
     expect(runnerA.branch).toBe('feat/runner');
     expect(runnerA.commit).toBe('abc1234');
     expect(runnerA.prUrl).toContain('pull/7');
@@ -992,7 +992,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
       await get(alphaOnlyHeaders, `/api/runners/${fixture.runnerB.id}`)
     ).json<RunnerDetail>();
     expect(runnerBScoped.projectKeys).toEqual(['alpha']);
-    expect(runnerBScoped.activeJob).toBeNull();
+    expect(runnerBScoped.activeJobs).toEqual([]);
     expect(runnerBScoped.lastJob?.intentTitle).toBe('Second intent');
     expect(runnerBScoped.branch).toBeNull();
     expect(runnerBScoped.diff).toEqual({ files: 0, additions: 0, deletions: 0 });
@@ -1002,7 +1002,7 @@ describe.skipIf(!hasDatabase)('read models', () => {
 
     const runnerBVisible = (await get(memberHeaders, `/api/runners/${fixture.runnerB.id}`)).json<RunnerDetail>();
     expect(runnerBVisible.projectKeys).toEqual(['alpha', 'beta']);
-    expect(runnerBVisible.activeJob?.intentTitle).toBe('Beta active intent');
+    expect(runnerBVisible.activeJobs.map((job) => job.intentTitle)).toEqual(['Beta active intent']);
     expect(runnerBVisible.prUrl).toBeNull();
     expect(runnerBVisible.branch).toBeNull();
 
@@ -1092,12 +1092,13 @@ describe.skipIf(!hasDatabase)('read models', () => {
     expect(list.items.map((runner) => runner.id)).toEqual([...list.items.map((runner) => runner.id)].sort());
 
     const byName = new Map(list.items.map((runner) => [runner.name, runner]));
-    expect(byName.get('runner-a')?.activeJob?.intentId).toBe(fixture.i1.id);
     expect(byName.get('runner-a')?.projectKeys).toEqual(['alpha']);
     expect(byName.get('runner-b')?.projectKeys).toEqual(['alpha']);
-    expect(byName.get('alpha-ops')?.activeJob).toBeNull();
-    expect(byName.get('runner-b')?.activeJob).toBeNull();
+    expect(byName.get('alpha-ops')?.projectKeys).toEqual(['alpha']);
     expect(byName.has('runner-c')).toBe(false);
+    for (const runner of list.items) {
+      expect(runner).not.toHaveProperty('activeJob');
+    }
 
     const strangerHeaders = await sessionHeaders(fixture.stranger);
     const forbidden = await get(strangerHeaders, '/api/projects/alpha/runners');

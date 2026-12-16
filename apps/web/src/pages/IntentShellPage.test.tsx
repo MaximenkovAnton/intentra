@@ -7,6 +7,7 @@ import { installApiMock, jsonResponse } from "../test/apiMock"
 import type { RouteHandler } from "../test/apiMock"
 import {
   acceptanceEvidence,
+  emptyEvidence,
   intentDetail,
   intentId,
   intentMessageList,
@@ -782,6 +783,63 @@ describe("IntentShellPage", () => {
     expect(
       within(criteriaSection as HTMLElement).getAllByText("Интент создаётся и хранится."),
     ).toHaveLength(2)
+
+  })
+
+  it("shows Start while only a stage-less front-office job is active", async () => {
+    installApiMock(
+      intentRoutes({
+        [`GET /api/intents/${intentId}/overview`]: () =>
+          jsonResponse({
+            ...intentOverview,
+            activeJob: { ...intentOverview.activeJob, stage: null },
+          }),
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(emptyEvidence),
+      }),
+    )
+    renderApp(`/intents/${intentId}`)
+
+    await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
+    const aside = await screen.findByRole("complementary", { name: "Сейчас" })
+    expect(await within(aside).findByText("Активной стадии нет.")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Начать" })).toHaveLength(1)
+  })
+
+  it("hides Start until the intent has a project scope", async () => {
+    installApiMock(
+      intentRoutes({
+        [`GET /api/intents/${intentId}`]: () =>
+          jsonResponse({
+            ...intentDetail,
+            intent: { ...intentDetail.intent, projectId: null, projects: [] },
+          }),
+        [`GET /api/intents/${intentId}/overview`]: () =>
+          jsonResponse({
+            ...intentOverview,
+            activeJob: { ...intentOverview.activeJob, stage: null },
+          }),
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(emptyEvidence),
+      }),
+    )
+    renderApp(`/intents/${intentId}`)
+
+    await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
+    expect(screen.queryByRole("button", { name: "Начать" })).toBeNull()
+  })
+
+  it("hides Start while an active stage job blocks the front office", async () => {
+    installApiMock(
+      intentRoutes({
+        [`GET /api/intents/${intentId}/overview`]: () => jsonResponse(intentOverview),
+        [`GET /api/intents/${intentId}/evidence`]: () => jsonResponse(emptyEvidence),
+      }),
+    )
+    renderApp(`/intents/${intentId}`)
+
+    await screen.findByRole("heading", { name: "Хранить интенты", level: 1 })
+    const aside = await screen.findByRole("complementary", { name: "Сейчас" })
+    expect(within(aside).getAllByText("Исполнение").length).toBeGreaterThan(0)
+    expect(screen.queryByRole("button", { name: "Начать" })).toBeNull()
   })
 
   it("renders the viewer screen without mutation controls", async () => {

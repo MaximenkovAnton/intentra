@@ -12,9 +12,15 @@ derived participants as a compact avatar list, and the state primary action ("О
 "Повторить" or "Принять"), with "Детали", the secondary lifecycle actions, and "Отменить" and
 "Удалить" behind an overflow and a dialog. Below 768 px the header actions are hidden, so the
 "Детали" sheet also carries the applicable secondary lifecycle actions and the confirmation-backed
-cancel and drop actions; it never repeats the current primary action. The timeline opens with the statement card carrying
+cancel and drop actions; it never repeats the current primary action. Creating an intent opens the
+front office immediately: the stage-less `discuss` job answers in chat and may ask the first batch;
+when the intent has no project scope, the scope question comes first and accepts several projects.
+The front office never starts the intent itself. Start stays available once the intent has a project
+scope while only a stage-less front-office job is active. The timeline opens with the statement card carrying
 the statement, its author and creation date, then the warning reply banner when questions are
-open, the batch question card, the collapsible conversation, a plan summary grouped by project, a progress card,
+open, the batch question card, the collapsible conversation (a bounded scroll region that opens at
+the newest message; the viewer's own messages align right without an author row), a plan summary
+grouped by project, a progress card,
 a checks summary and an acceptance summary with the changed files; the composer is the last element. The "Сейчас" aside shows the
 current stage (falling back to the workflow rail), the active project and task, what is happening,
 the next step, the time in state, the queue position and reason, the interactive-lane promise, the
@@ -93,6 +99,7 @@ tests:
 - `apps/web/src/pages/IntentShellPage.test.tsx`
 - `apps/web/src/components/intent/BatchQuestionCard.test.tsx`
 - `apps/web/src/components/intent/IntentComposer.test.tsx`
+- `apps/web/src/components/intent/FrontOfficePanel.test.tsx`
 - `apps/web/src/components/intent/RunnerGroupsBlock.test.tsx`
 - `apps/web/src/pages/intentScreen.test.ts`
 - `apps/web/src/pages/intentScreen.boundary.test.ts`
@@ -149,6 +156,8 @@ terminal statuses in
 [2026-12-05: Intent list terminal statuses](../adr/2026-12-05-intent-list-terminal-statuses.md). The
 pipelines behind the rail, the task steps and the start and drop actions are recorded in
 [2026-12-05: Orchestrator work-type pipelines](../adr/2026-12-05-orchestrator-work-type-pipelines.md).
+The opening front-office turn, the scope question and the ready-to-start prompt are recorded in
+[2026-12-15: Front office starts with the intent](../adr/2026-12-15-front-office-starts-with-the-intent.md).
 
 ## Shortcuts
 
@@ -220,7 +229,9 @@ two buttons replace each other by state, and "Повторить стадию" a
 `failed` (a `blocked` stage is resumed by the failure block instead). A viewer sees the paused badge
 but none of the mutations; the API enforces the same editor rule. The header takes the pause state
 from `Intent.pausedAt`; a pause does not change `Intent.status`, so the state badge, the dots and the
-time in state keep describing the pipeline. The four terminal statuses (`accepted`, `rejected`,
+time in state keep describing the pipeline. "Начать" stays available once the scope is set and only a
+stage-less `discuss` job is active, because the front office never starts the work; an active stage
+job still blocks the action. The four terminal statuses (`accepted`, `rejected`,
 `cancelled`, `dropped`) hide the cancel action and the failure block and show the finished-time title.
 
 ## Proof

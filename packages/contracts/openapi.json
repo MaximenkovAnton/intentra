@@ -9247,74 +9247,6 @@
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]{1,31}$"
             }
-          },
-          "activeJob": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "intentId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "intentTitle": {
-                "type": "string"
-              },
-              "stage": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "intake",
-                  "spec",
-                  "spec_critic",
-                  "plan",
-                  "build",
-                  "review",
-                  "verify",
-                  "accept",
-                  "discuss",
-                  "research",
-                  "reproduce",
-                  "tests",
-                  "docs",
-                  null
-                ]
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "queued",
-                  "offered",
-                  "running",
-                  "succeeded",
-                  "failed",
-                  "cancelled",
-                  "expired"
-                ]
-              },
-              "startedAt": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "intentId",
-              "intentTitle",
-              "stage",
-              "status",
-              "startedAt"
-            ]
           }
         },
         "required": [
@@ -9341,8 +9273,7 @@
           "lastUpdate",
           "ownerName",
           "projectKeys",
-          "staleProjectKeys",
-          "activeJob"
+          "staleProjectKeys"
         ]
       },
       "RunnerSummaryList": {
@@ -9543,74 +9474,6 @@
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{1,31}$"
                   }
-                },
-                "activeJob": {
-                  "type": [
-                    "object",
-                    "null"
-                  ],
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "intentId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "intentTitle": {
-                      "type": "string"
-                    },
-                    "stage": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "enum": [
-                        "intake",
-                        "spec",
-                        "spec_critic",
-                        "plan",
-                        "build",
-                        "review",
-                        "verify",
-                        "accept",
-                        "discuss",
-                        "research",
-                        "reproduce",
-                        "tests",
-                        "docs",
-                        null
-                      ]
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "queued",
-                        "offered",
-                        "running",
-                        "succeeded",
-                        "failed",
-                        "cancelled",
-                        "expired"
-                      ]
-                    },
-                    "startedAt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "format": "date-time"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "intentId",
-                    "intentTitle",
-                    "stage",
-                    "status",
-                    "startedAt"
-                  ]
                 }
               },
               "required": [
@@ -9637,8 +9500,7 @@
                 "lastUpdate",
                 "ownerName",
                 "projectKeys",
-                "staleProjectKeys",
-                "activeJob"
+                "staleProjectKeys"
               ]
             }
           },
@@ -9876,73 +9738,73 @@
               "pattern": "^[a-z][a-z0-9-]{1,31}$"
             }
           },
-          "activeJob": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
+          "activeJobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "intentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "intentTitle": {
+                  "type": "string"
+                },
+                "stage": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "intake",
+                    "spec",
+                    "spec_critic",
+                    "plan",
+                    "build",
+                    "review",
+                    "verify",
+                    "accept",
+                    "discuss",
+                    "research",
+                    "reproduce",
+                    "tests",
+                    "docs",
+                    null
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "offered",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "expired"
+                  ]
+                },
+                "startedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
               },
-              "intentId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "intentTitle": {
-                "type": "string"
-              },
-              "stage": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "intake",
-                  "spec",
-                  "spec_critic",
-                  "plan",
-                  "build",
-                  "review",
-                  "verify",
-                  "accept",
-                  "discuss",
-                  "research",
-                  "reproduce",
-                  "tests",
-                  "docs",
-                  null
-                ]
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "queued",
-                  "offered",
-                  "running",
-                  "succeeded",
-                  "failed",
-                  "cancelled",
-                  "expired"
-                ]
-              },
-              "startedAt": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "intentId",
-              "intentTitle",
-              "stage",
-              "status",
-              "startedAt"
-            ]
+              "required": [
+                "id",
+                "intentId",
+                "intentTitle",
+                "stage",
+                "status",
+                "startedAt"
+              ]
+            }
           },
           "lastJob": {
             "type": [
@@ -10080,7 +9942,7 @@
           "ownerName",
           "projectKeys",
           "staleProjectKeys",
-          "activeJob",
+          "activeJobs",
           "lastJob",
           "heartbeat",
           "branch",
@@ -11771,74 +11633,6 @@
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{1,31}$"
                   }
-                },
-                "activeJob": {
-                  "type": [
-                    "object",
-                    "null"
-                  ],
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "intentId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "intentTitle": {
-                      "type": "string"
-                    },
-                    "stage": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "enum": [
-                        "intake",
-                        "spec",
-                        "spec_critic",
-                        "plan",
-                        "build",
-                        "review",
-                        "verify",
-                        "accept",
-                        "discuss",
-                        "research",
-                        "reproduce",
-                        "tests",
-                        "docs",
-                        null
-                      ]
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "queued",
-                        "offered",
-                        "running",
-                        "succeeded",
-                        "failed",
-                        "cancelled",
-                        "expired"
-                      ]
-                    },
-                    "startedAt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "format": "date-time"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "intentId",
-                    "intentTitle",
-                    "stage",
-                    "status",
-                    "startedAt"
-                  ]
                 }
               },
               "required": [
@@ -11865,8 +11659,7 @@
                 "lastUpdate",
                 "ownerName",
                 "projectKeys",
-                "staleProjectKeys",
-                "activeJob"
+                "staleProjectKeys"
               ]
             },
             "maxItems": 20
@@ -22884,74 +22677,6 @@
                               "type": "string",
                               "pattern": "^[a-z][a-z0-9-]{1,31}$"
                             }
-                          },
-                          "activeJob": {
-                            "type": [
-                              "object",
-                              "null"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "intentId": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "intentTitle": {
-                                "type": "string"
-                              },
-                              "stage": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "enum": [
-                                  "intake",
-                                  "spec",
-                                  "spec_critic",
-                                  "plan",
-                                  "build",
-                                  "review",
-                                  "verify",
-                                  "accept",
-                                  "discuss",
-                                  "research",
-                                  "reproduce",
-                                  "tests",
-                                  "docs",
-                                  null
-                                ]
-                              },
-                              "status": {
-                                "type": "string",
-                                "enum": [
-                                  "queued",
-                                  "offered",
-                                  "running",
-                                  "succeeded",
-                                  "failed",
-                                  "cancelled",
-                                  "expired"
-                                ]
-                              },
-                              "startedAt": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "format": "date-time"
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "intentId",
-                              "intentTitle",
-                              "stage",
-                              "status",
-                              "startedAt"
-                            ]
                           }
                         },
                         "required": [
@@ -22978,8 +22703,7 @@
                           "lastUpdate",
                           "ownerName",
                           "projectKeys",
-                          "staleProjectKeys",
-                          "activeJob"
+                          "staleProjectKeys"
                         ]
                       },
                       "maxItems": 20
@@ -24646,74 +24370,6 @@
                               "type": "string",
                               "pattern": "^[a-z][a-z0-9-]{1,31}$"
                             }
-                          },
-                          "activeJob": {
-                            "type": [
-                              "object",
-                              "null"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "intentId": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "intentTitle": {
-                                "type": "string"
-                              },
-                              "stage": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "enum": [
-                                  "intake",
-                                  "spec",
-                                  "spec_critic",
-                                  "plan",
-                                  "build",
-                                  "review",
-                                  "verify",
-                                  "accept",
-                                  "discuss",
-                                  "research",
-                                  "reproduce",
-                                  "tests",
-                                  "docs",
-                                  null
-                                ]
-                              },
-                              "status": {
-                                "type": "string",
-                                "enum": [
-                                  "queued",
-                                  "offered",
-                                  "running",
-                                  "succeeded",
-                                  "failed",
-                                  "cancelled",
-                                  "expired"
-                                ]
-                              },
-                              "startedAt": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "format": "date-time"
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "intentId",
-                              "intentTitle",
-                              "stage",
-                              "status",
-                              "startedAt"
-                            ]
                           }
                         },
                         "required": [
@@ -24740,8 +24396,7 @@
                           "lastUpdate",
                           "ownerName",
                           "projectKeys",
-                          "staleProjectKeys",
-                          "activeJob"
+                          "staleProjectKeys"
                         ]
                       }
                     },
@@ -24812,7 +24467,7 @@
             "bearerSession": []
           }
         ],
-        "summary": "Runners bound to one project with their visible active job",
+        "summary": "Runners bound to one project",
         "parameters": [
           {
             "schema": {
@@ -25048,74 +24703,6 @@
                               "type": "string",
                               "pattern": "^[a-z][a-z0-9-]{1,31}$"
                             }
-                          },
-                          "activeJob": {
-                            "type": [
-                              "object",
-                              "null"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "intentId": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "intentTitle": {
-                                "type": "string"
-                              },
-                              "stage": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "enum": [
-                                  "intake",
-                                  "spec",
-                                  "spec_critic",
-                                  "plan",
-                                  "build",
-                                  "review",
-                                  "verify",
-                                  "accept",
-                                  "discuss",
-                                  "research",
-                                  "reproduce",
-                                  "tests",
-                                  "docs",
-                                  null
-                                ]
-                              },
-                              "status": {
-                                "type": "string",
-                                "enum": [
-                                  "queued",
-                                  "offered",
-                                  "running",
-                                  "succeeded",
-                                  "failed",
-                                  "cancelled",
-                                  "expired"
-                                ]
-                              },
-                              "startedAt": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "format": "date-time"
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "intentId",
-                              "intentTitle",
-                              "stage",
-                              "status",
-                              "startedAt"
-                            ]
                           }
                         },
                         "required": [
@@ -25142,8 +24729,7 @@
                           "lastUpdate",
                           "ownerName",
                           "projectKeys",
-                          "staleProjectKeys",
-                          "activeJob"
+                          "staleProjectKeys"
                         ]
                       }
                     },
@@ -25648,7 +25234,7 @@
             "bearerSession": []
           }
         ],
-        "summary": "Runner detail with the caller-visible active job, artifacts and heartbeat",
+        "summary": "Runner detail with the caller-visible active jobs, artifacts and heartbeat",
         "parameters": [
           {
             "schema": {
@@ -25887,73 +25473,73 @@
                         "pattern": "^[a-z][a-z0-9-]{1,31}$"
                       }
                     },
-                    "activeJob": {
-                      "type": [
-                        "object",
-                        "null"
-                      ],
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
+                    "activeJobs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "intentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "intentTitle": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "intake",
+                              "spec",
+                              "spec_critic",
+                              "plan",
+                              "build",
+                              "review",
+                              "verify",
+                              "accept",
+                              "discuss",
+                              "research",
+                              "reproduce",
+                              "tests",
+                              "docs",
+                              null
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "offered",
+                              "running",
+                              "succeeded",
+                              "failed",
+                              "cancelled",
+                              "expired"
+                            ]
+                          },
+                          "startedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          }
                         },
-                        "intentId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "intentTitle": {
-                          "type": "string"
-                        },
-                        "stage": {
-                          "type": [
-                            "string",
-                            "null"
-                          ],
-                          "enum": [
-                            "intake",
-                            "spec",
-                            "spec_critic",
-                            "plan",
-                            "build",
-                            "review",
-                            "verify",
-                            "accept",
-                            "discuss",
-                            "research",
-                            "reproduce",
-                            "tests",
-                            "docs",
-                            null
-                          ]
-                        },
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "queued",
-                            "offered",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled",
-                            "expired"
-                          ]
-                        },
-                        "startedAt": {
-                          "type": [
-                            "string",
-                            "null"
-                          ],
-                          "format": "date-time"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "intentId",
-                        "intentTitle",
-                        "stage",
-                        "status",
-                        "startedAt"
-                      ]
+                        "required": [
+                          "id",
+                          "intentId",
+                          "intentTitle",
+                          "stage",
+                          "status",
+                          "startedAt"
+                        ]
+                      }
                     },
                     "lastJob": {
                       "type": [
@@ -26091,7 +25677,7 @@
                     "ownerName",
                     "projectKeys",
                     "staleProjectKeys",
-                    "activeJob",
+                    "activeJobs",
                     "lastJob",
                     "heartbeat",
                     "branch",

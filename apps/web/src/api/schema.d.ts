@@ -2768,19 +2768,6 @@ export interface paths {
                                 ownerName: string;
                                 projectKeys: string[];
                                 staleProjectKeys: string[];
-                                activeJob: {
-                                    /** Format: uuid */
-                                    id: string;
-                                    /** Format: uuid */
-                                    intentId: string;
-                                    intentTitle: string;
-                                    /** @enum {string|null} */
-                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
-                                    /** @enum {string} */
-                                    status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
-                                    /** Format: date-time */
-                                    startedAt: string | null;
-                                } | null;
                             }[];
                             week: {
                                 days: {
@@ -3412,19 +3399,6 @@ export interface paths {
                                 ownerName: string;
                                 projectKeys: string[];
                                 staleProjectKeys: string[];
-                                activeJob: {
-                                    /** Format: uuid */
-                                    id: string;
-                                    /** Format: uuid */
-                                    intentId: string;
-                                    intentTitle: string;
-                                    /** @enum {string|null} */
-                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
-                                    /** @enum {string} */
-                                    status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
-                                    /** Format: date-time */
-                                    startedAt: string | null;
-                                } | null;
                             }[];
                             nextCursor: string | null;
                         };
@@ -3461,7 +3435,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Runners bound to one project with their visible active job */
+        /** Runners bound to one project */
         get: {
             parameters: {
                 query?: {
@@ -3527,19 +3501,6 @@ export interface paths {
                                 ownerName: string;
                                 projectKeys: string[];
                                 staleProjectKeys: string[];
-                                activeJob: {
-                                    /** Format: uuid */
-                                    id: string;
-                                    /** Format: uuid */
-                                    intentId: string;
-                                    intentTitle: string;
-                                    /** @enum {string|null} */
-                                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
-                                    /** @enum {string} */
-                                    status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
-                                    /** Format: date-time */
-                                    startedAt: string | null;
-                                } | null;
                             }[];
                             nextCursor: string | null;
                         };
@@ -3807,7 +3768,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Runner detail with the caller-visible active job, artifacts and heartbeat */
+        /** Runner detail with the caller-visible active jobs, artifacts and heartbeat */
         get: {
             parameters: {
                 query?: never;
@@ -3871,7 +3832,7 @@ export interface paths {
                             ownerName: string;
                             projectKeys: string[];
                             staleProjectKeys: string[];
-                            activeJob: {
+                            activeJobs: {
                                 /** Format: uuid */
                                 id: string;
                                 /** Format: uuid */
@@ -3883,7 +3844,7 @@ export interface paths {
                                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                                 /** Format: date-time */
                                 startedAt: string | null;
-                            } | null;
+                            }[];
                             lastJob: {
                                 /** Format: uuid */
                                 id: string;
@@ -13596,19 +13557,6 @@ export interface components {
             ownerName: string;
             projectKeys: string[];
             staleProjectKeys: string[];
-            activeJob: {
-                /** Format: uuid */
-                id: string;
-                /** Format: uuid */
-                intentId: string;
-                intentTitle: string;
-                /** @enum {string|null} */
-                stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
-                /** @enum {string} */
-                status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
-                /** Format: date-time */
-                startedAt: string | null;
-            } | null;
         };
         RunnerSummaryList: {
             items: {
@@ -13655,19 +13603,6 @@ export interface components {
                 ownerName: string;
                 projectKeys: string[];
                 staleProjectKeys: string[];
-                activeJob: {
-                    /** Format: uuid */
-                    id: string;
-                    /** Format: uuid */
-                    intentId: string;
-                    intentTitle: string;
-                    /** @enum {string|null} */
-                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
-                    /** @enum {string} */
-                    status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
-                    /** Format: date-time */
-                    startedAt: string | null;
-                } | null;
             }[];
             nextCursor: string | null;
         };
@@ -13717,7 +13652,7 @@ export interface components {
             ownerName: string;
             projectKeys: string[];
             staleProjectKeys: string[];
-            activeJob: {
+            activeJobs: {
                 /** Format: uuid */
                 id: string;
                 /** Format: uuid */
@@ -13729,7 +13664,7 @@ export interface components {
                 status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
                 /** Format: date-time */
                 startedAt: string | null;
-            } | null;
+            }[];
             lastJob: {
                 /** Format: uuid */
                 id: string;
@@ -14129,19 +14064,6 @@ export interface components {
                 ownerName: string;
                 projectKeys: string[];
                 staleProjectKeys: string[];
-                activeJob: {
-                    /** Format: uuid */
-                    id: string;
-                    /** Format: uuid */
-                    intentId: string;
-                    intentTitle: string;
-                    /** @enum {string|null} */
-                    stage: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs" | null;
-                    /** @enum {string} */
-                    status: "queued" | "offered" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
-                    /** Format: date-time */
-                    startedAt: string | null;
-                } | null;
             }[];
             week: {
                 days: {

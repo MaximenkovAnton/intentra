@@ -2,7 +2,6 @@ import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type {
   ActiveJobRef,
   AdapterDescriptor,
-  JobStatus,
   RunnerDetail,
   RunnerStatus,
   RunnerSummary,
@@ -40,34 +39,26 @@ interface RunnerJobRow {
 }
 
 interface RunnerJobSelection {
-  readonly activeJob: RunnerJobRow | null;
+  readonly activeJobs: readonly RunnerJobRow[];
   readonly lastJob: RunnerJobRow | null;
 }
 
 const selectRunnerJobs = (rows: readonly RunnerJobRow[]): RunnerJobSelection => ({
-  activeJob: rows
-    .filter((row) => isActiveJob(row.job))
-    .reduce<RunnerJobRow | null>(
-      (best, row) => (best === null || activeJobOrder(row.job, best.job) < 0 ? row : best),
-      null,
-    ),
+  activeJobs: rows.filter((row) => isActiveJob(row.job)).sort((left, right) => activeJobOrder(left.job, right.job)),
   lastJob: rows.reduce<RunnerJobRow | null>(
     (best, row) => (best === null || latestJobOrder(row.job, best.job) < 0 ? row : best),
     null,
   ),
 });
 
-const activeJobRef = (row: RunnerJobRow | null): ActiveJobRef | null =>
-  row === null
-    ? null
-    : {
-        id: row.job.id,
-        intentId: row.job.intentId,
-        intentTitle: row.intentTitle,
-        stage: row.stageKind,
-        status: row.job.status,
-        startedAt: isoOrNull(row.job.startedAt),
-      };
+const jobRef = (row: RunnerJobRow): ActiveJobRef => ({
+  id: row.job.id,
+  intentId: row.job.intentId,
+  intentTitle: row.intentTitle,
+  stage: row.stageKind,
+  status: row.job.status,
+  startedAt: isoOrNull(row.job.startedAt),
+});
 
 export type RunnerDetailResult =
   | { readonly kind: 'not-found' }
@@ -134,7 +125,7 @@ export async function runnerDetail(
           .leftJoin(stages, eq(jobs.stageId, stages.id))
           .where(and(eq(jobs.runnerId, runnerId), inArray(intents.projectId, visibleProjectIds)));
   const selection = selectRunnerJobs(jobRows);
-  const active = selection.activeJob;
+  const active = selection.activeJobs[0] ?? null;
   let detailArtifacts: readonly ArtifactWithJob[] = [];
   if (active !== null) {
     detailArtifacts = await db
@@ -152,8 +143,8 @@ export async function runnerDetail(
       ownerName: row.ownerName,
       projectKeys: activeRows.map((binding) => binding.key),
       staleProjectKeys: staleRows.map((binding) => binding.key),
-      activeJob: activeJobRef(selection.activeJob),
-      lastJob: activeJobRef(selection.lastJob),
+      activeJobs: selection.activeJobs.map(jobRef),
+      lastJob: selection.lastJob === null ? null : jobRef(selection.lastJob),
       heartbeat: {
         lastSeenAt: isoOrNull(runner.lastSeenAt),
         ageMs: runner.lastSeenAt === null ? null : Math.max(0, now.getTime() - runner.lastSeenAt.getTime()),
@@ -194,12 +185,6 @@ type RunnerSummaryRow = {
   readonly update_created_at: string | Date | null;
   readonly project_keys: string[];
   readonly stale_project_keys: string[];
-  readonly job_id: string | null;
-  readonly job_intent_id: string | null;
-  readonly job_status: JobStatus | null;
-  readonly job_started_at: string | Date | null;
-  readonly job_intent_title: string | null;
-  readonly job_stage_kind: StageKind | null;
 };
 
 const runnerSummaryOf = (row: RunnerSummaryRow, update: RunnerUpdate): RunnerSummary => ({
@@ -237,20 +222,6 @@ const runnerSummaryOf = (row: RunnerSummaryRow, update: RunnerUpdate): RunnerSum
         },
   projectKeys: row.project_keys,
   staleProjectKeys: row.stale_project_keys,
-  activeJob:
-    row.job_id === null ||
-    row.job_intent_id === null ||
-    row.job_intent_title === null ||
-    row.job_status === null
-      ? null
-      : {
-          id: row.job_id,
-          intentId: row.job_intent_id,
-          intentTitle: row.job_intent_title,
-          stage: row.job_stage_kind,
-          status: row.job_status,
-          startedAt: isoOrNull(row.job_started_at),
-        },
 });
 
 interface RunnerSummaryQuery {
@@ -274,8 +245,6 @@ const runnerSummaryRows = async (
       r.status, r.last_seen_at, r.batch_paused_at, r.revoked_at, r.pinned_version, r.auto_update,
       coalesce(array_agg(distinct p.key order by p.key) filter (where pr.stale_at is null), '{}'::text[]) as project_keys,
       coalesce(array_agg(distinct p.key order by p.key) filter (where pr.stale_at is not null), '{}'::text[]) as stale_project_keys,
-      j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,
-      j.started_at as job_started_at, j.intent_title as job_intent_title, j.stage_kind as job_stage_kind,
       u.from_version as update_from_version, u.to_version as update_to_version,
       u.status as update_status, u.reason as update_reason, u.created_at as update_created_at,
       owner_user.name as owner_name
@@ -284,17 +253,6 @@ const runnerSummaryRows = async (
     join project_runners scope_pr on scope_pr.runner_id = r.id and scope_pr.project_id = ${query.projectId}::uuid
     join project_runners pr on pr.runner_id = r.id
     join projects p on p.id = pr.project_id
-    left join lateral (
-      select j.id, j.intent_id, j.status, j.started_at, i.title as intent_title, s.kind as stage_kind
-      from jobs j
-      join intents i on i.id = j.intent_id
-      left join stages s on s.id = j.stage_id
-      where j.runner_id = r.id
-        and j.status in ('offered', 'running')
-        and i.project_id = any(${sql.param(query.allowedProjectIds)}::uuid[])
-      order by j.started_at desc nulls last, j.id desc
-      limit 1
-    ) j on true
     left join lateral (
       select e.from_version, e.to_version, e.status, e.reason, e.created_at
       from runner_update_events e
@@ -309,7 +267,6 @@ const runnerSummaryRows = async (
       r.max_concurrent_jobs, r.cpu_cores, r.cpu_load_percent,
       r.memory_used_bytes, r.memory_total_bytes,
       r.status, r.last_seen_at, r.batch_paused_at, r.revoked_at, r.pinned_version, r.auto_update,
-      j.id, j.intent_id, j.status, j.started_at, j.intent_title, j.stage_kind,
       u.from_version, u.to_version, u.status, u.reason, u.created_at, owner_user.name
     order by ${
       query.order === 'today'
@@ -367,8 +324,6 @@ const globalRunnerRows = async (
       r.status, r.last_seen_at, r.batch_paused_at, r.revoked_at, r.pinned_version, r.auto_update,
       coalesce(vk.project_keys, '{}'::text[]) as project_keys,
       coalesce(vk.stale_project_keys, '{}'::text[]) as stale_project_keys,
-      j.id as job_id, j.intent_id as job_intent_id, j.status as job_status,
-      j.started_at as job_started_at, j.intent_title as job_intent_title, j.stage_kind as job_stage_kind,
       u.from_version as update_from_version, u.to_version as update_to_version,
       u.status as update_status, u.reason as update_reason, u.created_at as update_created_at,
       owner_user.name as owner_name
@@ -384,17 +339,6 @@ const globalRunnerRows = async (
         and p.archived_at is null
         and p.id = any(${sql.param(query.allowedProjectIds)}::uuid[])
     ) vk on true
-    left join lateral (
-      select j.id, j.intent_id, j.status, j.started_at, i.title as intent_title, s.kind as stage_kind
-      from jobs j
-      join intents i on i.id = j.intent_id
-      left join stages s on s.id = j.stage_id
-      where j.runner_id = r.id
-        and j.status in ('offered', 'running')
-        and i.project_id = any(${sql.param(query.allowedProjectIds)}::uuid[])
-      order by j.started_at desc nulls last, j.id desc
-      limit 1
-    ) j on true
     left join lateral (
       select e.from_version, e.to_version, e.status, e.reason, e.created_at
       from runner_update_events e

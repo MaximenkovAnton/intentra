@@ -15,14 +15,23 @@ export const reservedSlots = (capacity: number, share: number): number => {
 
 export interface QueueOrderKey {
   readonly lane: JobLane;
+  readonly kind: StageKind;
   readonly priority: IntentPriority;
   readonly createdAt: Date;
   readonly id: string;
 }
 
+// A discussion is the human's live turn before the work starts: it goes ahead of every other
+// interactive job, regardless of the intent priority, while lane reservation and the ordering
+// inside the lane stay unchanged.
+const kindRank = (lane: JobLane, kind: StageKind): number =>
+  lane === 'interactive' ? (kind === 'discuss' ? 0 : 1) : 0;
+
 export const compareQueueOrder = (left: QueueOrderKey, right: QueueOrderKey): number => {
   const lane = laneRank(left.lane) - laneRank(right.lane);
   if (lane !== 0) return lane;
+  const kind = kindRank(left.lane, left.kind) - kindRank(right.lane, right.kind);
+  if (kind !== 0) return kind;
   const priority = INTENT_PRIORITY_RANK[right.priority] - INTENT_PRIORITY_RANK[left.priority];
   if (priority !== 0) return priority;
   const createdAt = left.createdAt.getTime() - right.createdAt.getTime();

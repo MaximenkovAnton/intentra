@@ -58,11 +58,11 @@ These are the routes registered in `src/router.tsx`:
 | `/projects/:key` | project shell with the last activity and read-model health in the header, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
 | `/projects/:key/settings` | project settings tab | `GET/PATCH /api/projects/:key` |
-| `/projects/:key/runners` | project runners tab grouped by owner with a collapsed «Отозванные» section | `GET /api/projects/:key/runners`, registration-token mutation |
+| `/projects/:key/runners` | project runners tab grouped by project with a collapsed «Отозванные» section | `GET /api/projects/:key/runners`, registration-token mutation |
 | `/projects/:key/intents` | redirects to `/work?project=:key` | — |
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
 | `/workspace` | workspace settings: the header, three `InlineEdit` forms for the name, the key and `reservedInteractiveShare`, the member table with role change and removal under the last-owner guard, the invitation list with status, expiry and the owner's revoke action on pending rows, the project list from `GET /api/projects` filtered by `workspaceKey`, the invite button that opens `InviteMemberSheet`, and the danger zone: any member can leave after naming the loss of access, an owner can delete after typing the workspace key and reading the full consequence; the last-owner leave answers `409` in the dialog and both actions return to `/work` | `GET /api/workspaces/{key}`, `GET /api/workspaces/{key}/members`, `GET /api/workspaces/{key}/invitations`, `GET /api/projects`, `PATCH /api/workspaces/{key}`, `POST /api/workspaces/{key}/invitations`, `DELETE /api/workspaces/{key}/invitations/{id}`, `PATCH/DELETE /api/workspaces/{key}/members/{userId}`, `POST /api/workspaces/{key}/leave`, `DELETE /api/workspaces/{key}` |
-| `/runners` (`?workspace=`, `?project=`, `?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; the capacity hero from `QueueView.totals`, one queue table section per project with position, reason, wait or unknown and lane, the active `projectKeys` and the `staleProjectKeys` with a stale mark on each runner row, and the owner-only batch pause with the legend «сборки на паузе · ответы идут»; detail loads on demand from the card's «Детали»; `?runner=<id>` scrolls that runner row into view and highlights it, and does not open the sheet | `GET /api/runners` (summary with `ownerName`, `projectKeys` and `staleProjectKeys`, and telemetry), `GET /api/runners/:id`, `GET /api/workspaces/{key}/queue`, `PUT /api/runners/:id/batch-pause`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
+| `/runners` (`?workspace=`, `?project=`, `?runner=`) | all runners available to the user grouped by project with a collapsed «Отозванные» section; each runner row shows the working, free and reserved slots from the workspace queue; the capacity hero from `QueueView.totals`, one queue table section per project with position, reason, wait or unknown and lane, the active `projectKeys` and the `staleProjectKeys` with a stale mark on each runner row, and the owner-only batch pause with the legend «сборки на паузе · ответы идут»; detail loads on demand from the card's «Детали»; `?runner=<id>` scrolls that runner row into view and highlights it, and does not open the sheet | `GET /api/runners` (summary with `ownerName`, `projectKeys` and `staleProjectKeys`, and telemetry), `GET /api/runners/:id`, `GET /api/workspaces/{key}/queue`, `PUT /api/runners/:id/batch-pause`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | the Journal: only read or resolved rows, the filters «Все / Решённые / Прочитанные», date grouping, the final state on every row and the exact target, no action and no mark-read mutation; workspace from `?workspace=`; authenticated shell route, lazy chunk | `GET /api/notifications` with `status=history|resolved|read`, `workspace` and `limit=50`; the bell reads the grouped active route; user-scoped SSE |
 | `/memory` (`?workspace=`, `?project=`) | workspace memory by default: the workspace eyebrow, the project chip row with «Все» and each accessible project, workspace claims and decisions from the workspace reads, claim dates, freshness, conflict and source link, the freshness legend and a «Почему так» detail sheet; the type filter offers «Все типы / Решения / Правила / Факты / Эпизоды»; `?project=` shows the project view with the breadcrumb «Память › проект», the project claim list, search and the graph. Search shows at most 12 hits with project labels; the search input carries `data-surface-search` | `GET /api/projects` filtered by `workspaceKey`, `GET /api/workspaces/{key}/memory`, `GET /api/workspaces/{key}/memory/search`, `GET /api/projects/:key/memory/bundle`, `GET /api/projects/:key/memory/search`, `GET /api/projects/:key/memory/graph` on the project view, `GET /api/memory/health` |
 | `/settings` | settings header with «Профиль из Pocket ID», the shared «Общие / Уведомления» navigation, profile, the IANA time zone, language, theme, the animation preference, the account-backed density preference (`MeSchema.density`, cached in `localStorage["intentra.density"]`, `data-density`), the «Клавиатура» card with the persisted «Сочетания клавиш» switch (`localStorage["intentra.shortcuts"]`; off disables `/` and `?`, `Cmd/Ctrl+K` stays) and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
@@ -130,22 +130,27 @@ total, so the collapsed conversation counts the loaded messages and adds «+» w
 
 The timeline starts with the statement card carrying the statement, its author and creation date,
 then the batch question card while questions are open and the conversation through
-`FrontOfficePanel`. The header carries the compact participants list instead of the conversation
-card. The conversation renders oldest-first, every message with its author (`Intentra` for the
-assistant, «Автор не указан» for a legacy row with no author, «это я» on the viewer's own), the
-«Показать более ранние» cursor history, and collapses to a one-line summary with the message count
-and the last time on a working intent; a draft keeps it open. The composer is a separate
-`IntentComposer` element at the end of the timeline: Enter or Cmd/Ctrl+Enter sends, Shift+Enter adds
-a newline, a failed send keeps the text with «Повторить», and a viewer gets the viewer line. The
-batch card answers every open question of one batch with one submit: numbered questions, the
-progress line, 2 to 4 options with consequence lines, one «Рекомендация» with its reason, the scope
-question as project chips, «Свой вариант» and «Не знаю, решите сами», and one «Ответить все» enabled
-only when every question is answered. The non-scope options support roving tabindex with arrow keys
-and Space; the open batch also offers «Позже» and keeps the draft in `localStorage`. Nothing is
-preselected, there is no per-question submit, and one success sends one
+`FrontOfficePanel`. Creating an intent opens the front office immediately: it answers in chat and
+may ask the first structured batch, with the project scope question first and project chips that
+accept several projects when the intent has no scope. The header carries the compact participants
+list instead of the conversation card. The conversation renders oldest-first in a bounded scroll
+region that opens at the newest message, follows new messages and keeps the reading position when
+«Показать более ранние» loads an older cursor page. The viewer's own messages align right with no
+author name, avatar or badge, the assistant stays left as `Intentra`, another user stays left with a
+name and avatar, and «Автор не указан» covers a legacy row with no author. It collapses to a one-line
+summary with the message count and the last time on a working intent; a draft keeps it open. The
+composer is a separate `IntentComposer` element at the end of the timeline: Enter or Cmd/Ctrl+Enter
+sends, Shift+Enter adds a newline, a failed send keeps the text with «Повторить», and a viewer gets
+the viewer line. The batch card answers every open question of one batch with one submit: numbered
+questions, the progress line, 2 to 4 options with consequence lines, one «Рекомендация» with its
+reason, the scope question as project chips, «Свой вариант» and «Не знаю, решите сами», and one
+«Ответить все» enabled only when every question is answered. The non-scope options support roving
+tabindex with arrow keys and Space; the open batch also offers «Позже» and keeps the draft in
+`localStorage`. Nothing is preselected, there is no per-question submit, and one success sends one
 `POST /api/intents/:id/answers` with the whole batch and replaces the card with «Ответы отправлены ·
 этап продолжается». The reply banner is the warning `Banner` with an icon and a plural question
-count. Below 1200 px the aside precedes the timeline in DOM order and the composer follows both,
+count. Start stays available once the scope is set while only a stage-less front-office job is
+active. Below 1200 px the aside precedes the timeline in DOM order and the composer follows both,
 matching the visual order; from 1200 px the timeline precedes the aside and the composer spans
 below them, so the composer is the last focusable block in both layouts. A viewer sees the options
 disabled and gets no submit.
@@ -192,9 +197,9 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `GET /api/intents/:id/overview` | the ordered stages, the active job, the last persisted event and the next stage |
 | `GET /api/intents/:id/messages` | the stored chat history, newest-first with a cursor |
 | `GET /api/intents/:id/spec/versions` | spec versions newest-first as metadata only (no `bodyMd`) |
-| `GET /api/runners` | one summary statement over the caller's runners: `ownerName`, caller-visible `projectKeys`/`activeJob`, `adapters` and the reported telemetry, plus one batched releases query |
-| `GET /api/runners/:id` | runner detail scoped to the caller's projects with `ownerName`; `PATCH /api/runners/:id` renames it for the runner owner only |
-| `GET /api/projects/:key/runners` | the runners bound to one project with their visible active job |
+| `GET /api/runners` | one summary statement over the caller's runners: `ownerName`, caller-visible `projectKeys`, `adapters` and the reported telemetry, plus one batched releases query |
+| `GET /api/runners/:id` | runner detail scoped to the caller's projects with `ownerName` and the caller-visible `activeJobs` list; `PATCH /api/runners/:id` renames it for the runner owner only |
+| `GET /api/projects/:key/runners` | the runners bound to one project, without active jobs; the card reads the runner's working, free and reserved slots from the workspace queue |
 | `GET /api/search` | four accessible-only groups (`projects`, `intents`, `runners`, `memory`) over pg_trgm, `q` 2..200; `?workspace=<key>` narrows all four groups and answers `403` for a non-member |
 | `PATCH /api/auth/me` | persists `locale`, `theme`, `timezone` and `activeProject`; `GET /api/auth/me` returns them |
 | `GET /api/events` | user-scoped SSE: without `?project=` it streams all the user's projects; `?project=` keeps the project-scoped stream unchanged |

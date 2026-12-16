@@ -137,7 +137,6 @@ const runnerSummary = {
   ownerName: 'Anton',
   projectKeys: ['alpha'],
   staleProjectKeys: [],
-  activeJob,
 };
 
 const escalation = {
@@ -233,7 +232,7 @@ const runnerDetail = {
   ownerName: 'Anton',
   projectKeys: ['alpha'],
   staleProjectKeys: [],
-  activeJob,
+  activeJobs: [activeJob],
   lastJob: null,
   heartbeat: { lastSeenAt: '2026-11-27T22:29:57.000Z', ageMs: 3000 },
   branch: 'feat/runner',
@@ -339,7 +338,7 @@ describe('read-model contracts', () => {
       ['UpdateMeInput', UpdateMeInputSchema, {}],
       ['DodResult', DodResultSchema, { status: 'pass' }],
       ['MeContextProject', MeContextProjectSchema, { id: PROJECT_ID, key: 'alpha', name: 'Alpha', role: 'owner' }],
-      ['RunnerSummary', RunnerSummarySchema, { ...runner, activeJob: null }],
+      ['RunnerSummary', RunnerSummarySchema, { ...runner }],
       ['SearchQuery', SearchQuerySchema, { q: 'A' }],
     ];
 
