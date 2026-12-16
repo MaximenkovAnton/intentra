@@ -57,7 +57,7 @@ These are the routes registered in `src/router.tsx`:
 | `/projects/:key/memory` | redirects to `/memory?project=:key` | — |
 | `/runners` (`?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; detail loads on demand; `?runner=<id>` opens that runner's sheet | `GET /api/runners` (summary with `ownerName` and telemetry), `GET /api/runners/:id`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | in-app inbox: «Все / Непрочитанные», date grouping, one shared row, optimistic mark-read with rollback, cached and offline states; authenticated shell route, lazy chunk | `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`, user-scoped SSE |
-| `/memory` (`?project=`) | memory entry: project rows through the shared `IntentRow`, then per-project search, the latest study run state with its current stage and failure reason, the source set with whole-repository, selected-path and empty states plus editor controls, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail | `GET /api/projects`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search`, `GET /api/projects/:key/study`, `GET/PUT /api/projects/:key/memory/sources` |
+| `/memory` (`?project=`) | memory entry: project rows through the shared `IntentRow`, then per-project search, the `StudyPanel` latest study run from `GET /api/projects/:key/study` with its state (`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`, `failed` with the reason), current stage kind and status, the editor and owner study refresh control (`memory.study.refresh`, separate from the offline banner `memory.refresh`) that calls `POST /api/projects/:key/study/refresh` and is disabled while `canRefresh` is false or the mutation is pending with a visible list of every `refreshBlockedBy` reason (`no_runner`, `no_source`, `study_running`) and no tooltip, while a viewer sees the run state and the offline banner refresh without the study control, the source set with whole-repository, selected-path and empty states plus editor controls, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail | `GET /api/projects`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search`, `GET /api/projects/:key/study`, `POST /api/projects/:key/study/refresh`, `GET/PUT /api/projects/:key/memory/sources` |
 | `/settings` | profile, the IANA time zone, language, theme, the animation preference and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 | `/settings/notifications` | notification settings: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
 | `/agents` | instance-admin agent team catalogue: Agents/Skills tabs of shared `IntentRow` rows with an expandable detail (slug, stages, skills, description, goal or body) and a row enable switch, CRUD sheets and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
@@ -128,7 +128,8 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `POST /api/notifications/read-all` | mark every unread unresolved owned row read and return `updated` |
 | `GET /api/projects/:key/memory/bundle` | the project claims (newest first, `?status=`/`?intent=` narrow) and the newest decisions |
 | `GET /api/projects/:key/memory/sources` | the resolved source set: whole repository, selected paths or empty |
-| `GET /api/projects/:key/study` | the latest study run state, current stage, failure reason, source set and refresh blockers |
+| `GET /api/projects/:key/study` | the latest study run state (`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`, `failed` with the reason), current stage kind and status, failure reason, source set and `refreshBlockedBy` (`no_runner`, `no_source`, `study_running`) |
+| `POST /api/projects/:key/study/refresh` | creates a new study intent over the saved source set for an editor or owner and returns 201 with the new intent and overview; 409 with `details.reasons` when the source set is empty or a study run is active |
 | `PUT /api/projects/:key/memory/sources` | replaces the source set for an editor or owner; `paths: null` restores the whole repository |
 | `GET /api/intents/:id/memory` | the claims and decisions attached to one intent |
 | `GET /api/memory/health` | per-service `falkordb`/`qdrant`/`ollama` state behind `degraded` |
@@ -170,11 +171,20 @@ The OS `prefers-reduced-motion` rules take precedence over the preference.
 ## Memory
 
 `/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
-filter), the resolved project source set from `GET /api/projects/:key/memory/sources` with add and
-remove controls for an editor or owner and a save through `PUT /api/projects/:key/memory/sources`,
-the latest study run state from `GET /api/projects/:key/study` with `runner.updated`,
-`intent.updated`, `stage.updated`, `job.updated` and `memory.updated` invalidating the `study`
-queries, the claim list from `GET /api/projects/:key/memory/bundle` as shared `IntentRow`s (freshness,
+filter), the resolved project source set from `GET /api/projects/:key/sources` (also served under
+`/api/projects/:key/memory/sources`) with add and remove controls for an editor or owner and a
+save through `PUT /api/projects/:key/sources` (also under `PUT /api/projects/:key/memory/sources`),
+the `StudyPanel` latest study run state from `GET /api/projects/:key/study` with every state
+(`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`,
+`failed` with the reason), the current stage kind and status, and the source set summary; an editor
+or owner gets the study refresh control `memory.study.refresh` which calls
+`POST /api/projects/:key/study/refresh` and is disabled while `canRefresh` is false or the mutation
+is pending, with a visible list of every `refreshBlockedBy` reason (`no_runner`, `no_source`,
+`study_running`) and no tooltip; a viewer keeps the offline banner refresh `memory.refresh` and has
+no study control. The study query key is `["study", key]`, a refresh success invalidates
+`["study"]`, `["intents"]` and `["memory"]`, and `runner.updated`, `intent.updated`,
+`stage.updated`, `job.updated` and `memory.updated` invalidate `["study"]`; the claim list from
+`GET /api/projects/:key/memory/bundle` renders as shared `IntentRow`s (freshness,
 source and conflict in the row, a «Почему так» detail sheet with the probe, expected result, verifier,
 commit and code reference), and the bounded graph from `GET /api/projects/:key/memory/graph` with node
 focus, a semantic list and the snapshot cap. The project list and the project detail use the same rows;
@@ -445,7 +455,7 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 | `e2e/pulse-states.spec.ts` | empty Overview with the create-project action, Overview error banner plus recovery on «Повторить», the `aria-busy` skeleton while the read model is pending, and the stale-data banner when a refresh fails |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
-| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/workspace tabs/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
+| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/workspace tabs/accept, viewer read-only, landing/login/logout and the 1280/900/390 shell; `e2e/memory.spec.ts` proves the latest study state and new claims arrive without a reload through a delayed SSE body with `stage.updated` and `memory.updated`, the awaiting-acceptance stage, the failed-with-reason cases (`the project has no repository` and `the repository has no readable file`), and memory phone parity at 390 and 320 px, with the study endpoints and source set mocked and no `page.reload`; `ProjectMemoryPage.test.tsx` proves the viewer and editor study control visibility and the disabled control with every `refreshBlockedBy` reason, and `events.test.tsx` proves `intent.updated`, `stage.updated`, `job.updated` and `runner.updated` invalidate `["study"]` |
 | `e2e/intent-workspace.spec.ts` | the workspace surfaces (`/execution`, `/acceptance`, `/office`) inside a 390 px viewport with the bottom navigation, the Front Office page opened from the workspace and returned from with browser Back, and the task page opened from the execution tree and returned from with browser Back |
 
 Screenshots of the scanned surfaces at every width and theme are attached to each axe test and

@@ -70,6 +70,24 @@
   min-width: 0;
 }
 
+.p-memory-study__blocked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.p-memory-study__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-body-sm-size);
+  overflow-wrap: anywhere;
+}
+
 .p-memory-sources__list {
   display: flex;
   flex-direction: column;
