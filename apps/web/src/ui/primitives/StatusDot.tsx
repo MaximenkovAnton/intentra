@@ -4,7 +4,7 @@ export type StatusDotTone = BadgeTone
 
 export type StatusDotProps = {
   tone: StatusDotTone
-  label: string
+  label?: string
   size?: "sm" | "md" | "lg"
   pulse?: boolean
   className?: string
@@ -29,7 +29,9 @@ export const StatusDot = ({
   return (
     <span className={["p-status-dot", className].filter(Boolean).join(" ")}>
       <span className={dotClasses} aria-hidden="true" />
-      <span className="p-visually-hidden">{label}</span>
+      {label === undefined || label === "" ? null : (
+        <span className="p-visually-hidden">{label}</span>
+      )}
     </span>
   )
 }

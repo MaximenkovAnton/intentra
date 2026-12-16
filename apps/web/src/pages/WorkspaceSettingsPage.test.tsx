@@ -242,10 +242,24 @@ describe("WorkspaceSettingsPage", () => {
     expect(removeRow).not.toBeNull()
     if (removeRow === null) return
     await user.click(within(removeRow).getByRole("button", { name: "Удалить" }))
+    const confirm = await screen.findByRole("dialog", { name: "Удалить участника?" })
+    expect(
+      callsTo(fetchMock, "DELETE", `/api/workspaces/platform/members/${graceUserId}`),
+    ).toHaveLength(0)
+    expect(
+      within(confirm).getByText("Grace Hopper потеряет доступ к пространству и его проектам."),
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(confirm).getByRole("button", { name: "Оставить" })).toHaveFocus()
+    })
+    await user.click(within(confirm).getByRole("button", { name: "Удалить участника" }))
     await waitFor(() => {
       expect(
         callsTo(fetchMock, "DELETE", `/api/workspaces/platform/members/${graceUserId}`),
       ).toHaveLength(1)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Удалить участника?" })).not.toBeInTheDocument()
     })
   })
 
@@ -302,11 +316,26 @@ describe("WorkspaceSettingsPage", () => {
     expect(row).not.toBeNull()
     if (row === null) return
     await user.click(within(row).getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать приглашение?" })
+    expect(
+      callsTo(fetchMock, "DELETE", `/api/workspaces/platform/invitations/${pendingInvitation.id}`),
+    ).toHaveLength(0)
+    expect(
+      within(confirm).getByText(
+        "Ссылка перестанет работать, приглашение останется в списке как отозванное.",
+      ),
+    ).toBeInTheDocument()
+    await user.click(within(confirm).getByRole("button", { name: "Отозвать приглашение" }))
 
     await waitFor(() => {
       expect(
         callsTo(fetchMock, "DELETE", `/api/workspaces/platform/invitations/${pendingInvitation.id}`),
       ).toHaveLength(1)
+    })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Отозвать приглашение?" }),
+      ).not.toBeInTheDocument()
     })
     expect(await screen.findByText("Отозвано")).toBeInTheDocument()
 
@@ -318,7 +347,7 @@ describe("WorkspaceSettingsPage", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("shows an error banner when the revoke fails", async () => {
+  it("keeps the revoke error in the dialog and shows it in the banner after close", async () => {
     await i18n.changeLanguage("ru")
     const fetchMock = installApiMock(
       ownerRoutes({
@@ -333,12 +362,27 @@ describe("WorkspaceSettingsPage", () => {
     expect(row).not.toBeNull()
     if (row === null) return
     await user.click(within(row).getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать приглашение?" })
+    await user.click(within(confirm).getByRole("button", { name: "Отозвать приглашение" }))
 
     expect(
-      await screen.findByText("Данные уже существуют или конфликтуют с текущим состоянием."),
+      await within(confirm).findByText(
+        "Данные уже существуют или конфликтуют с текущим состоянием.",
+      ),
     ).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "Отозвать приглашение?" })).toBeInTheDocument()
     expect(
       callsTo(fetchMock, "DELETE", `/api/workspaces/platform/invitations/${pendingInvitation.id}`),
     ).toHaveLength(1)
+
+    await user.click(within(confirm).getByRole("button", { name: "Оставить" }))
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Отозвать приглашение?" }),
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      await screen.findByText("Данные уже существуют или конфликтуют с текущим состоянием."),
+    ).toBeInTheDocument()
   })
 })

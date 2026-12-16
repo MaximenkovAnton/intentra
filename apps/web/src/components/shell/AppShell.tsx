@@ -1,4 +1,4 @@
-import { Outlet, useNavigate } from "@tanstack/react-router"
+import { Outlet, useLocation, useNavigate, useRouter } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import type { MouseEvent, ReactNode } from "react"
 import { useTranslation } from "react-i18next"
@@ -22,6 +22,7 @@ import { useShortcutsEnabled } from "./shortcutsStore"
 import { Sidebar } from "./Sidebar"
 import { TopBar } from "./TopBar"
 import { useActiveProjectKey } from "./activeProject"
+import { detailBackTarget, isDetailRoute } from "./navigation"
 
 type ShellPwaDeps = {
   revokePush: () => Promise<void>
@@ -46,6 +47,8 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const deps: ShellPwaDeps = { ...defaultPwaDeps, ...pwa }
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const location = useLocation()
+  const router = useRouter()
   const activeKey = useActiveProjectKey()
   const context = useMeContext()
   const logout = useLogout()
@@ -54,7 +57,16 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
   const [moreOpen, setMoreOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const paletteTriggerRef = useRef<HTMLButtonElement>(null)
+  const currentHrefRef = useRef(location.href)
+  const previousHrefRef = useRef<string | null>(null)
   const shortcutsOn = useShortcutsEnabled()
+  const detail = isDetailRoute(location.pathname)
+
+  useEffect(() => {
+    if (currentHrefRef.current === location.href) return
+    previousHrefRef.current = currentHrefRef.current
+    currentHrefRef.current = location.href
+  }, [location.href])
 
   useVisualViewport()
   const streamStatus = useShellEvents()
@@ -145,9 +157,18 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
     setPaletteOpen(true)
   }
 
+  const handleBack = () => {
+    if (previousHrefRef.current !== null && previousHrefRef.current !== location.href) {
+      router.history.back()
+      return
+    }
+    const parent = detailBackTarget(location.pathname)
+    if (parent !== null) void navigate({ href: parent })
+  }
+
   return (
     <ShellStreamProvider status={streamStatus}>
-      <div className="p-shell">
+      <div className={detail ? "p-shell p-shell--detail" : "p-shell"}>
         <a className="p-skip-link p-shell__skip" href="#main-content" onClick={handleSkip}>
           {t("common.skipToContent")}
         </a>
@@ -163,12 +184,18 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
           userMenuOpen={userMenuOpen}
           onUserMenuOpenChange={setUserMenuOpen}
           onLogout={handleLogout}
+          showBack={detail}
+          onBack={handleBack}
         />
         <Sidebar
           onNewIntent={() => void navigate({ to: "/work", hash: "create" })}
           isAdmin={isAdmin}
         />
-        <Rail onNewIntent={() => void navigate({ to: "/work", hash: "create" })} isAdmin={isAdmin} />
+        <Rail
+          onNewIntent={() => void navigate({ to: "/work", hash: "create" })}
+          isAdmin={isAdmin}
+          accountName={context.data?.user.name}
+        />
         <main id="main-content" tabIndex={-1} className="p-shell__main">
           {children ?? <Outlet />}
         </main>

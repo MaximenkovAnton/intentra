@@ -265,6 +265,8 @@ export const CommandPalette = ({ open, onOpenChange, isAdmin }: CommandPalettePr
       onOpenChange={onOpenChange}
       title={t("palette.title")}
       closeLabel={t("common.close")}
+      variant="palette"
+      initialFocusRef={inputRef}
     >
       <div className="p-palette">
         {activeWorkspace === null ? null : (

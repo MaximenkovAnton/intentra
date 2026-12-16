@@ -5,7 +5,7 @@ import { useRevokeRunner, useRotateRunnerToken } from "../api/queries"
 import { useMeContext, useRenameRunner, useRunnerDetail } from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
 import { formatDuration } from "../i18n/format"
-import { Badge, Banner, Button, Input, Sheet, Skeleton } from "../ui/primitives"
+import { Badge, Banner, Button, ConfirmDialog, Input, Sheet, Skeleton } from "../ui/primitives"
 import { runnerDisplayStatus, runnerTone } from "../ui/status"
 import { RunnerProjectBindings } from "./RunnerCard"
 import { RunnerTelemetry } from "./RunnerTelemetry"
@@ -27,6 +27,7 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
   const apiErrorMessage = useApiErrorMessage()
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState("")
+  const [confirmingRevoke, setConfirmingRevoke] = useState(false)
   const title =
     detail.data === undefined
       ? t("runners.detail")
@@ -50,6 +51,15 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
     if (trimmed.length === 0) return
     renameRunner.mutate({ runnerId, input: { name: trimmed } })
     setRenaming(false)
+  }
+
+  const confirmRevoke = () => {
+    revokeRunner.mutate(runnerId, {
+      onSuccess: () => {
+        setConfirmingRevoke(false)
+        onClose()
+      },
+    })
   }
 
   return (
@@ -163,7 +173,8 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
                   size="sm"
                   variant="danger"
                   onClick={() => {
-                    revokeRunner.mutate(runnerId)
+                    revokeRunner.reset()
+                    setConfirmingRevoke(true)
                   }}
                 >
                   {t("runners.revoke")}
@@ -222,8 +233,26 @@ export const RunnerDetailSheet = ({ runnerId, onClose }: RunnerDetailSheetProps)
       {renameRunner.isError ? (
         <Banner severity="actionError">{apiErrorMessage(renameRunner.error)}</Banner>
       ) : null}
-      {revokeRunner.isError ? (
+      {revokeRunner.isError && !confirmingRevoke ? (
         <Banner severity="actionError">{apiErrorMessage(revokeRunner.error)}</Banner>
+      ) : null}
+      {confirmingRevoke && runner !== undefined ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setConfirmingRevoke(false)
+          }}
+          title={t("runners.revokeConfirm.title")}
+          closeLabel={t("common.close")}
+          confirmLabel={t("runners.revokeConfirm.confirm")}
+          cancelLabel={t("runners.revokeConfirm.cancel")}
+          onConfirm={confirmRevoke}
+          confirmVariant="danger"
+          pending={revokeRunner.isPending}
+          error={revokeRunner.isError ? apiErrorMessage(revokeRunner.error) : undefined}
+        >
+          <p>{t("runners.revokeConfirm.consequence", { name: runner.name })}</p>
+        </ConfirmDialog>
       ) : null}
     </Sheet>
   )

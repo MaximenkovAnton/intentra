@@ -8,7 +8,9 @@ owner: pulse-today-intents
 The project and workspace surfaces: the project list and creation, the workspace settings page with
 its name, key and reserved-share edits, its member and invitation blocks and its project block, and
 the invite member sheet. The list covers every project the user can access, and the current
-project's name, key and role come from the shared context.
+project's name, key and role come from the shared context. On the phone `/workspace` and
+`/projects/:key` are detail surfaces: the bottom bar is hidden and the top bar carries a back
+control.
 
 ## Entry points
 
@@ -45,6 +47,8 @@ membership (`owner`, `editor`, `viewer`), inherited by every project of the work
 returns the `link`; `InviteMemberSheet` shows that link and never renders the raw token.
 `PATCH /api/workspaces/{key}/members/{userId}` changes a role and `DELETE` removes a member; both
 carry the last-owner guard, and the page shows the server `409` instead of guessing client-side.
+Removing a member and revoking a pending invitation open the shared confirmation dialog with the
+safe action focused, and only the confirm sends the `DELETE`.
 
 `CreateProjectSheet` takes the name, the key, `repoUrl` and the branch, and the mutation sends the
 active `workspaceKey`. The create control renders only for `canManage(context.role)`. The list

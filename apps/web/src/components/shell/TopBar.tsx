@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router"
 import type { RefObject } from "react"
 import { useTranslation } from "react-i18next"
 import { Logo } from "../../ui/brand"
-import { SearchIcon } from "../../ui/icons"
+import { ChevronLeftIcon, SearchIcon } from "../../ui/icons"
 import { NotificationBell } from "./NotificationBell"
 import { UserMenu } from "./UserMenu"
 import type { UserSummary } from "./UserMenu"
@@ -20,6 +20,8 @@ type TopBarProps = {
   userMenuOpen: boolean
   onUserMenuOpenChange: (open: boolean) => void
   onLogout: () => void
+  showBack?: boolean
+  onBack?: () => void
 }
 
 export const TopBar = ({
@@ -33,12 +35,24 @@ export const TopBar = ({
   userMenuOpen,
   onUserMenuOpenChange,
   onLogout,
+  showBack = false,
+  onBack,
 }: TopBarProps) => {
   const { t } = useTranslation()
 
   return (
     <header className="p-topbar">
       <WorkspaceSwitcherHost />
+      {showBack ? (
+        <button
+          type="button"
+          className="p-topbar__back"
+          aria-label={t("common.back")}
+          onClick={onBack}
+        >
+          <ChevronLeftIcon />
+        </button>
+      ) : null}
       <Link className="p-topbar__mark" to="/work" aria-label={t("app.name")}>
         <Logo />
       </Link>

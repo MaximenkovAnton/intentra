@@ -118,6 +118,8 @@ describe("RunnerDetailSheet", () => {
     expect(screen.getByText("Автообновление")).toBeInTheDocument()
 
     await userApi.click(screen.getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    await userApi.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
     expect(await screen.findByText("Отозван")).toBeInTheDocument()
     expect(screen.getByText("Только просмотр")).toBeInTheDocument()
     await waitFor(() => {

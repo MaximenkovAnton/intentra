@@ -48,6 +48,12 @@ const runnerRoutes = () => ({
 const countPath = (fetchMock: FetchMock, path: string): number =>
   requestPaths(fetchMock).filter((requestPath) => requestPath === path).length
 
+const deleteCalls = (fetchMock: FetchMock, path: string): number =>
+  fetchMock.mock.calls.filter(
+    ([input]) =>
+      input.method === "DELETE" && new URL(input.url, "http://localhost").pathname === path,
+  ).length
+
 const countProjectRunnerPaths = (fetchMock: FetchMock): number =>
   requestPaths(fetchMock).filter((requestPath) =>
     /^\/api\/projects\/[^/]+\/runners$/.test(requestPath),
@@ -126,6 +132,95 @@ describe("RunnersPage", () => {
     expect(fetchMock.mock.calls.filter(([input]) => input.method === "PATCH")).toHaveLength(1)
   })
 
+  it("asks before revoking a runner and focuses the safe action", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      [`DELETE /api/runners/${runnerId}`]: () => new Response(null, { status: 204 }),
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await userEventApi.click(screen.getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    expect(deleteCalls(fetchMock, `/api/runners/${runnerId}`)).toBe(0)
+    expect(
+      within(confirm).getByText("«build-box» потеряет доступ к центру и перестанет получать задачи."),
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(confirm).getByRole("button", { name: "Оставить" })).toHaveFocus()
+    })
+
+    await userEventApi.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
+    await waitFor(() => {
+      expect(deleteCalls(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Отозвать раннер?" })).toBeNull()
+    })
+  })
+
+  it("keeps a revoke error in the confirmation dialog", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    installApiMock({
+      ...runnerRoutes(),
+      [`DELETE /api/runners/${runnerId}`]: () =>
+        jsonResponse({ code: "CONFLICT", message: "Runner is revoked" }, 409),
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await userEventApi.click(screen.getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    await userEventApi.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
+
+    expect(
+      await within(confirm).findByText(
+        "Данные уже существуют или конфликтуют с текущим состоянием.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "Отозвать раннер?" })).toBeInTheDocument()
+
+    await userEventApi.click(within(confirm).getByRole("button", { name: "Оставить" }))
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Отозвать раннер?" })).toBeNull()
+    })
+    expect(
+      await screen.findByText("Данные уже существуют или конфликтуют с текущим состоянием."),
+    ).toBeInTheDocument()
+  })
+
+  it("confirms the revoke from the runner detail sheet", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const fetchMock = installApiMock({
+      ...runnerRoutes(),
+      [`DELETE /api/runners/${runnerId}`]: () => new Response(null, { status: 204 }),
+    })
+    const userEventApi = userEvent.setup()
+    renderApp("/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await userEventApi.click(screen.getByRole("button", { name: "Детали" }))
+    const sheet = await screen.findByRole("dialog")
+    expect(await within(sheet).findByText("Runner: build-box")).toBeInTheDocument()
+    await userEventApi.click(within(sheet).getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    expect(deleteCalls(fetchMock, `/api/runners/${runnerId}`)).toBe(0)
+
+    await userEventApi.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
+    await waitFor(() => {
+      expect(deleteCalls(fetchMock, `/api/runners/${runnerId}`)).toBe(1)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
+  })
+
   it("hides the actions from a non-owner", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
@@ -170,13 +265,15 @@ describe("RunnersPage", () => {
     editorView.unmount()
 
     installShellApi()
+    const token =
+      "reg-token-123-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-abcdefghijklmnopqrstuvwxyz"
     const fetchMock = installApiMock({
       ...runnerRoutes(),
       "POST /api/projects/alpha/runners/registration-token": (request) => {
         expect(new URL(request.url, "http://localhost").pathname).toBe(
           "/api/projects/alpha/runners/registration-token",
         )
-        return jsonResponse(registrationToken)
+        return jsonResponse({ ...registrationToken, token })
       },
     })
     const userEventApi = userEvent.setup()
@@ -191,8 +288,21 @@ describe("RunnersPage", () => {
       within(dialog).getByRole("button", { name: "Создать токен регистрации" }),
     )
 
-    expect(await within(dialog).findByText("reg-token-123")).toBeInTheDocument()
+    expect(await within(dialog).findByText(token)).toBeInTheDocument()
     expect(within(dialog).getByText(/Действует до/)).toBeInTheDocument()
+    const serverUrl = `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/api/runners/ws`
+    expect(
+      within(dialog).getByText(
+        `intentra daemon register --server ${serverUrl} --token ${token} --name my-runner`,
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText(/Имя машины, проект, heartbeat/)).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Скопировать" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Скопировать команду" })).toBeInTheDocument()
+    await userEventApi.click(within(dialog).getByRole("button", { name: "Готово" }))
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull()
+    })
     expect(countPath(fetchMock, "/api/projects/alpha/runners/registration-token")).toBe(1)
   })
 

@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { MeContext } from "@intentra/contracts"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
@@ -51,6 +51,25 @@ const viewerContext = (): MeContext =>
       project.key === "alpha" ? { ...project, role: "viewer" } : project,
     ),
   }) as unknown as MeContext
+
+const awaitingDetail = {
+  ...intentDetail,
+  intent: { ...intentDetail.intent, status: "awaiting_acceptance" as const },
+  openEscalations: [],
+}
+
+const acceptedIntent = {
+  ...intentDetail.intent,
+  status: "accepted" as const,
+  acceptedAt: "2026-01-01T00:02:00.000Z",
+}
+
+const headerOf = async (title: string): Promise<HTMLElement> => {
+  const heading = await screen.findByRole("heading", { name: title, level: 1 })
+  const header = heading.closest(".p-intent-header")
+  if (header === null) throw new Error("the intent header is absent")
+  return header as HTMLElement
+}
 
 describe("IntentShellPage", () => {
   beforeEach(async () => {
@@ -135,6 +154,155 @@ describe("IntentShellPage", () => {
     expect(view.router.state.location.pathname).toBe(`/intents/${intentId}`)
   })
 
+  it("renders the header status as a dot plus the status word", async () => {
+    installApiMock(intentRoutes())
+    renderApp(`/intents/${intentId}`)
+    const header = await headerOf("Хранить интенты")
+    const status = header.querySelector(".badge-row")
+
+    expect(status).not.toBeNull()
+    expect(status?.querySelector(".p-dot")).not.toBeNull()
+    expect(status?.textContent).toContain("Уточнение")
+    expect(status?.querySelector(".badge")).toBeNull()
+  })
+
+  it("shows the state primary action in the header, the Now card and the sticky action", async () => {
+    installApiMock(intentRoutes())
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      const user = userEvent.setup()
+      renderApp(`/intents/${intentId}`)
+      const header = await headerOf("Хранить интенты")
+      const now = document.querySelector(".p-intent-now")
+      const sticky = document.querySelector(".p-intent-sticky")
+      if (now === null || sticky === null) {
+        throw new Error("the Now card or the sticky action is absent")
+      }
+
+      const headerPrimary = await within(header).findByRole("button", { name: "Ответить" })
+      expect(
+        within(header)
+          .getAllByRole("button")
+          .filter((button) => button.classList.contains("p-button--primary")),
+      ).toHaveLength(1)
+      expect(
+        await within(now as HTMLElement).findByRole("button", { name: "Ответить" }),
+      ).toBeInTheDocument()
+      expect(
+        await within(sticky as HTMLElement).findByRole("button", { name: "Ответить" }),
+      ).toBeInTheDocument()
+      expect(within(sticky as HTMLElement).getByRole("button", { name: "Детали" })).toBeInTheDocument()
+
+      await user.click(headerPrimary)
+      expect(screen.getByRole("heading", { name: "Вопросы" })).toHaveFocus()
+      expect(scrollIntoView).toHaveBeenCalled()
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it("keeps accept behind the confirmation dialog with the consequence, summary and safe focus", async () => {
+    const fetchMock = installApiMock(
+      intentRoutes({
+        [`GET /api/intents/${intentId}`]: () => jsonResponse(awaitingDetail),
+        [`POST /api/intents/${intentId}/accept`]: () => jsonResponse(acceptedIntent),
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(`/intents/${intentId}`)
+    const header = await headerOf("Хранить интенты")
+    const now = document.querySelector(".p-intent-now")
+    const sticky = document.querySelector(".p-intent-sticky")
+    if (now === null || sticky === null) {
+      throw new Error("the Now card or the sticky action is absent")
+    }
+    const acceptPosts = () =>
+      fetchMock.mock.calls.filter(
+        ([request]) =>
+          request.method === "POST" &&
+          new URL(request.url, "http://localhost").pathname ===
+            `/api/intents/${intentId}/accept`,
+      )
+
+    expect(await within(header).findByRole("button", { name: "Принять" })).toBeInTheDocument()
+    expect(
+      await within(now as HTMLElement).findByRole("button", { name: "Принять" }),
+    ).toBeInTheDocument()
+    expect(
+      await within(sticky as HTMLElement).findByRole("button", { name: "Принять" }),
+    ).toBeInTheDocument()
+
+    await user.click(within(header).getByRole("button", { name: "Принять" }))
+    let dialog = await screen.findByRole("dialog", { name: "Принять результат?" })
+    expect(within(dialog).getByText(/Эпизод запишется в память проекта/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/ветка intentra\/web-ui останется на раннере/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/1 файл · 1 из 1 проверок пройдено/)).toBeInTheDocument()
+    const safe = within(dialog).getByRole("button", { name: "Не сейчас" })
+    await waitFor(() => expect(safe).toHaveFocus())
+    expect(acceptPosts()).toHaveLength(0)
+
+    await user.click(safe)
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Принять результат?" })).toBeNull(),
+    )
+    expect(acceptPosts()).toHaveLength(0)
+
+    await user.click(within(now as HTMLElement).getByRole("button", { name: "Принять" }))
+    dialog = await screen.findByRole("dialog", { name: "Принять результат?" })
+    await user.click(within(dialog).getByRole("button", { name: "Принять результат" }))
+    await waitFor(() => expect(acceptPosts()).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Принять результат?" })).toBeNull(),
+    )
+  })
+
+  it("opens the same accept dialog from the acceptance panel", async () => {
+    const fetchMock = installApiMock(
+      intentRoutes({
+        [`GET /api/intents/${intentId}`]: () => jsonResponse(awaitingDetail),
+        [`POST /api/intents/${intentId}/accept`]: () => jsonResponse(acceptedIntent),
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(`/intents/${intentId}?panel=acceptance`)
+    const panel = await screen.findByRole("dialog", { name: "Приёмка" })
+    await user.click(await within(panel).findByRole("button", { name: "Принять" }))
+    const dialog = await screen.findByRole("dialog", { name: "Принять результат?" })
+    expect(within(dialog).getByText(/Эпизод запишется в память проекта/)).toBeInTheDocument()
+    const acceptPosts = () =>
+      fetchMock.mock.calls.filter(
+        ([request]) =>
+          request.method === "POST" &&
+          new URL(request.url, "http://localhost").pathname ===
+            `/api/intents/${intentId}/accept`,
+      )
+    expect(acceptPosts()).toHaveLength(0)
+    await user.click(within(dialog).getByRole("button", { name: "Принять результат" }))
+    await waitFor(() => expect(acceptPosts()).toHaveLength(1))
+  })
+
+  it("keeps the accept error visible in the dialog", async () => {
+    installApiMock(
+      intentRoutes({
+        [`GET /api/intents/${intentId}`]: () => jsonResponse(awaitingDetail),
+        [`POST /api/intents/${intentId}/accept`]: () =>
+          jsonResponse({ code: "CONFLICT", message: "Already accepted" }, 409),
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(`/intents/${intentId}`)
+    const header = await headerOf("Хранить интенты")
+    await user.click(await within(header).findByRole("button", { name: "Принять" }))
+    const dialog = await screen.findByRole("dialog", { name: "Принять результат?" })
+    await user.click(within(dialog).getByRole("button", { name: "Принять результат" }))
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Данные уже существуют или конфликтуют с текущим состоянием.",
+    )
+    expect(screen.getByRole("dialog", { name: "Принять результат?" })).toBeInTheDocument()
+  })
+
   it("renders the viewer screen without mutation controls", async () => {
     const fetchMock = installApiMock(
       intentRoutes({ "GET /api/me/context": () => jsonResponse(viewerContext()) }),
@@ -165,7 +333,7 @@ describe("IntentShellPage", () => {
       expect(screen.queryByRole("button", { name }), name).toBeNull()
     }
 
-    await user.click(screen.getByRole("button", { name: "Детали" }))
+    await user.click(screen.getAllByRole("button", { name: "Детали" })[0]!)
     const details = await screen.findByRole("dialog", { name: "Детали" })
     expect(within(details).getByText(viewerText)).toBeInTheDocument()
     expect(screen.getAllByText(viewerText)).toHaveLength(2)

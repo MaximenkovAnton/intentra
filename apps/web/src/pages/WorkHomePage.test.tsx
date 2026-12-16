@@ -287,6 +287,39 @@ describe("WorkHomePage", () => {
     expect(document.querySelectorAll(".p-skeleton-group")).toHaveLength(0)
   })
 
+  it("keeps the queue and health in the rail and derives row state from attention", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(routes())
+    renderApp("/work")
+
+    expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
+    await screen.findAllByText("Alpha question")
+
+    const rail = document.querySelector(".p-work__rail") as HTMLElement
+    expect(rail.querySelector(".p-work-queue")).not.toBeNull()
+    expect(rail.querySelector(".p-work-health")).not.toBeNull()
+    expect(document.querySelectorAll("#work-health-title")).toHaveLength(1)
+
+    const contextMark = document.querySelector(".p-work__context-mark")
+    expect(contextMark).toHaveTextContent("ПЛ")
+    expect(contextMark).toHaveAttribute("aria-hidden", "true")
+
+    const rows = [...document.querySelectorAll(".p-work-row")]
+    const rowState = (title: string) =>
+      rows
+        .find((row) => row.querySelector(".p-work-row__title")?.textContent === title)
+        ?.querySelector(".p-work-row__state-word")?.textContent
+    const rowStage = (title: string) =>
+      rows
+        .find((row) => row.querySelector(".p-work-row__title")?.textContent === title)
+        ?.querySelector(".p-work-row__stage")?.textContent
+
+    expect(rowState("Alpha question")).toBe("Ждёт ответа")
+    expect(rowState("Beta failed")).toBe("Сбой")
+    expect(rowState("Alpha and api acceptance")).toBe("Ждёт приёмки")
+    expect(rowStage("Alpha question")).toBe("Исполнение")
+  })
+
   it("renders the viewer glyph without a menu and sends no write", async () => {
     await i18n.changeLanguage("ru")
     const viewerContext = {

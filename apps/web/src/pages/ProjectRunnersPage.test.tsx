@@ -1,4 +1,5 @@
 import { act, configure, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { RunnerSummary } from "../api/types"
 import { i18n } from "../i18n"
@@ -90,6 +91,37 @@ describe("ProjectRunnersPage", () => {
     ).toBeInTheDocument()
     expect(countPath(fetchMock, "/api/projects/alpha/runners")).toBe(1)
     expect(countPath(fetchMock, "/api/runners")).toBe(0)
+  })
+
+  it("asks before revoking a project runner", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    let deleteCalls = 0
+    installApiMock({
+      ...projectRunnerRoutes(),
+      [`DELETE /api/runners/${runnerId}`]: () => {
+        deleteCalls += 1
+        return new Response(null, { status: 204 })
+      },
+    })
+    const user = userEvent.setup()
+    renderApp("/projects/alpha/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    expect(deleteCalls).toBe(0)
+    expect(
+      within(confirm).getByText("«build-box» потеряет доступ к центру и перестанет получать задачи."),
+    ).toBeInTheDocument()
+
+    await user.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
+    await waitFor(() => {
+      expect(deleteCalls).toBe(1)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Отозвать раннер?" })).toBeNull()
+    })
   })
 
   it("refetches the project tab on a runner event", async () => {

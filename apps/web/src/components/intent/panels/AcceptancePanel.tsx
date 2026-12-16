@@ -3,7 +3,6 @@ import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../../../api/errorMessages"
 import {
-  useAcceptIntent,
   useEvidence,
   useFindings,
   useIntent,
@@ -102,16 +101,20 @@ const ReworkForm = ({ intentId, onClose }: { intentId: string; onClose: () => vo
 export type AcceptancePanelProps = {
   intentId: string
   canManage: boolean
+  onRequestAccept: () => void
 }
 
-export const AcceptancePanel = ({ intentId, canManage }: AcceptancePanelProps) => {
+export const AcceptancePanel = ({
+  intentId,
+  canManage,
+  onRequestAccept,
+}: AcceptancePanelProps) => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
   const intent = useIntent(intentId)
   const evidence = useEvidence(intentId)
   const spec = useSpec(intentId)
   const findings = useFindings(intentId)
-  const accept = useAcceptIntent(intentId)
   const apiErrorMessage = useApiErrorMessage()
   const [isReworking, setIsReworking] = useState(false)
 
@@ -384,7 +387,7 @@ export const AcceptancePanel = ({ intentId, canManage }: AcceptancePanelProps) =
         </h4>
         <p className="p-acceptance__consequence">{t("intent.acceptance.consequence")}</p>
         {awaiting && canManage && !findings.isError ? (
-          <Button variant="primary" loading={accept.isPending} onClick={() => accept.mutate()}>
+          <Button variant="primary" onClick={onRequestAccept}>
             {t("intent.actions.accept")}
           </Button>
         ) : null}
@@ -398,11 +401,6 @@ export const AcceptancePanel = ({ intentId, canManage }: AcceptancePanelProps) =
         ) : null}
         {isReworking ? (
           <ReworkForm intentId={intentId} onClose={() => setIsReworking(false)} />
-        ) : null}
-        {accept.isError ? (
-          <p className="field__error" role="alert">
-            {apiErrorMessage(accept.error)}
-          </p>
         ) : null}
       </section>
       <Disclosure title={t("intent.acceptance.metricsTitle")}>

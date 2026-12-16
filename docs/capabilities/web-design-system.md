@@ -10,7 +10,7 @@ The Pulse design foundation every web screen consumes: the 41-entry colour token
 type/radius/spacing/motion/elevation scales, the public landing hero/section/lede type roles
 (`--font-hero-*`, `--font-section-*`, `--font-lede-size`), the derived orb highlight, self-hosted
 variable fonts, the 27-icon set, the Intentra brand mark and horizontal lockup, and the presence
-orb, 43 presentational primitives with keyboard and accessibility contracts, the AppShell skeleton
+orb, the presentational primitives with keyboard and accessibility contracts, the AppShell skeleton
 with three polite live regions, and the DEV-only `/design` gallery with 42 sections. The approved
 design contract stays tracked at `_bmad-output/initiative-ui-overhaul/ux-ui-overhaul/DESIGN.md` and
 `EXPERIENCE.md`; this map,
@@ -61,6 +61,7 @@ entry points:
 - apps/web/src/ui/primitives/ProjectFilter.tsx
 - apps/web/src/ui/primitives/BackRow.tsx
 - apps/web/src/ui/primitives/StickyAction.tsx
+- apps/web/src/ui/primitives/ConfirmDialog.tsx
 - apps/web/src/ui/primitives/WorkspaceSwitcher.tsx
 - apps/web/src/ui/primitives/useFocusReturn.ts
 - apps/web/src/components/intent/IntentRow.tsx
@@ -127,6 +128,12 @@ cancels with `Escape` and keeps the input and an inline error when the write rej
 and `ProjectFilter` render the project key as text with an `accent-strong` selected border.
 `BackRow` is the 56 px phone detail row with a 44 px back button, the `Breadcrumbs` slot and one
 overflow action, and `StickyAction` is the fixed bottom zone above the safe area and the keyboard.
+`ConfirmDialog` wraps the shared dialog, focuses the safe action and passes pending and error to
+the caller. Dialogs use `--dialog-sm` (400 px) and `--dialog-md` (560 px); the command palette is its
+own 640 px surface; sheets carry a handle, a 560 px maximum width and a 480 px side width. Status
+rendering is a dot plus a word plus the semantic tone, shared by `StatusBadge` and `StatusDot`; the
+dot tone modifiers sit after the base rule so the tone and size win. On the phone the shared
+buttons, segmented items, progress legend trigger and code-chip copy reach the 44 px target.
 `WorkspaceSwitcher` is a presentational primitive: the trigger carries the avatar, name and role,
 the layer is a searchable `role="listbox"` and the component imports no `api`, page, router or
 `i18n` module; its search, selection and focus-return contract is proved through

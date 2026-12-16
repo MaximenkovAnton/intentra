@@ -4,7 +4,7 @@ import type { FormEvent, ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import type { ProjectRef } from "@intentra/contracts"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { readDiffSummary, readJobTaskId } from "../api/results"
+import { readDiffSummary, readJobLinks, readJobTaskId } from "../api/results"
 import {
   useAcceptSpec,
   useCancelIntent,
@@ -21,6 +21,7 @@ import {
 } from "../api/queries"
 import { useIntentOverview, useMeContext, useQueue, useWorkflows } from "../api/readModels"
 import { canEdit, canManage } from "../auth/permissions"
+import { AcceptIntentDialog } from "../components/intent/AcceptIntentDialog"
 import { BatchQuestionCard } from "../components/intent/BatchQuestionCard"
 import { DetailsSheet } from "../components/intent/DetailsSheet"
 import { FrontOfficePanel } from "../components/intent/FrontOfficePanel"
@@ -43,10 +44,12 @@ import { ProjectChip } from "../ui/primitives/ProjectChip"
 import { ProgressDots } from "../ui/primitives/ProgressDots"
 import { StageRail } from "../ui/primitives/StageRail"
 import { Breadcrumbs } from "../ui/primitives/Breadcrumbs"
+import { StatusDot } from "../ui/primitives/StatusDot"
 import { intentTone, pausedTone, PRIORITY_LEVELS, priorityTone } from "../ui/status"
-import type { IntentPanel, IntentSearch } from "./intentScreen"
+import type { IntentPanel, IntentPrimaryAction, IntentSearch } from "./intentScreen"
 import {
   acceptanceProjectText,
+  intentPrimaryAction,
   panelLabelKey,
   projectGroups,
   projectKeyOf,
@@ -69,6 +72,7 @@ type PanelBodyProps = {
   taskId?: string
   onClearTask: () => void
   canManage: boolean
+  onRequestAccept: () => void
 }
 
 const FilesAliasPanel = ({ focusFiles, ...rest }: PanelBodyProps & { focusFiles: boolean }) => (
@@ -96,7 +100,11 @@ const PANEL_REGISTRY: Record<IntentPanel, (props: PanelBodyProps) => ReactNode> 
   checks: (props) => <ChecksPanel intentId={props.intentId} />,
   files: (props) => <FilesAliasPanel {...props} focusFiles />,
   acceptance: (props) => (
-    <AcceptancePanel intentId={props.intentId} canManage={props.canManage} />
+    <AcceptancePanel
+      intentId={props.intentId}
+      canManage={props.canManage}
+      onRequestAccept={props.onRequestAccept}
+    />
   ),
 }
 
@@ -225,6 +233,7 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const apiErrorMessage = useApiErrorMessage()
   const [now, setNow] = useState(() => Date.now())
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
+  const [isConfirmingAccept, setIsConfirmingAccept] = useState(false)
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false)
   const [isDropping, setIsDropping] = useState(false)
   const [answeredBatches, setAnsweredBatches] = useState<string[]>([])
@@ -241,6 +250,7 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
   const role = projectRole(context.data, projectId, intent.data?.intent.workspaceKey)
   const edit = canEdit(role)
   const manage = canManage(role)
+  const requestAccept = () => setIsConfirmingAccept(true)
 
   const openPanel = (panel: IntentPanel) => {
     void navigate({
@@ -393,6 +403,76 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
     heading?.scrollIntoView({ block: "start" })
     heading?.focus()
   }
+  const primaryKind = intentPrimaryAction({
+    canAnswer: edit,
+    canManage: manage,
+    canStart,
+    terminal,
+    paused: data.intent.pausedAt !== null,
+    awaitingAcceptance,
+    stageFailed: latestStage?.status === "failed",
+    openQuestions: openQuestionCount,
+  })
+  const primaryLabel: Record<IntentPrimaryAction, string> = {
+    answer: t("intentScreen.primary.answer"),
+    accept: t("intentScreen.primary.accept"),
+    start: t("intentScreen.primary.start"),
+    pause: t("intentScreen.primary.pause"),
+    resume: t("intentScreen.primary.resume"),
+    retry: t("intentScreen.primary.retry"),
+  }
+  const primaryPending =
+    primaryKind === "start"
+      ? start.isPending
+      : primaryKind === "pause"
+        ? pause.isPending
+        : primaryKind === "resume"
+          ? resume.isPending
+          : primaryKind === "retry"
+            ? retry.isPending
+            : false
+  const runPrimary = () => {
+    switch (primaryKind) {
+      case "answer":
+        focusBatch()
+        return
+      case "accept":
+        requestAccept()
+        return
+      case "start":
+        start.mutate()
+        return
+      case "pause":
+        pause.mutate()
+        return
+      case "resume":
+        resume.mutate()
+        return
+      case "retry":
+        retry.mutate()
+        return
+      default:
+        return
+    }
+  }
+  const renderPrimary = () =>
+    primaryKind === null ? null : (
+      <Button variant="primary" loading={primaryPending} onClick={runPrimary}>
+        {primaryLabel[primaryKind]}
+      </Button>
+    )
+  const branch =
+    (evidence.data?.jobs ?? [])
+      .map((job) => readJobLinks(job.result).branch)
+      .filter((value): value is string => value !== null)
+      .at(-1) ?? null
+  const gates = evidence.data?.gates ?? []
+  const checksSummary =
+    gates.length > 0
+      ? { passed: gates.filter((gate) => gate.status === "pass").length, total: gates.length }
+      : acceptance === null
+        ? null
+        : { passed: acceptance.met, total: acceptance.total }
 
   return (
     <section className="p-intent-shell">
@@ -412,15 +492,15 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
             {data.intent.title}
           </h1>
           <p className="p-intent-header__meta">
-            <StatusBadge
-              label={t(`intents.statuses.${data.intent.status}`)}
-              tone={intentTone(data.intent.status)}
-            />
+            <span className="badge-row">
+              <StatusDot tone={intentTone(data.intent.status)} />
+              <span>{t(`intents.statuses.${data.intent.status}`)}</span>
+            </span>
             {data.intent.pausedAt === null ? null : (
-              <StatusBadge
-                label={t("intent.actions.paused")}
-                tone={pausedTone(data.intent.pausedAt)}
-              />
+              <span className="badge-row">
+                <StatusDot tone={pausedTone(data.intent.pausedAt)} />
+                <span>{t("intent.actions.paused")}</span>
+              </span>
             )}
             <time title={t(timeInState.titleKey)}>{timeInState.text}</time>
             <ProgressDots
@@ -468,26 +548,27 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
           <p className="p-intent-header__description">{data.intent.statement}</p>
         </div>
         <div className="p-screen__actions">
+          {renderPrimary()}
           <Button variant="secondary" onClick={() => setIsDetailsOpen(true)}>
             {t("intentScreen.details.open")}
           </Button>
-          {canStart ? (
-            <Button variant="primary" loading={start.isPending} onClick={() => start.mutate()}>
+          {canStart && primaryKind !== "start" ? (
+            <Button variant="secondary" loading={start.isPending} onClick={() => start.mutate()}>
               {t("intent.office.start")}
             </Button>
           ) : null}
-          {edit && !terminal && data.intent.pausedAt === null ? (
+          {edit && !terminal && data.intent.pausedAt === null && primaryKind !== "pause" ? (
             <Button variant="secondary" loading={pause.isPending} onClick={() => pause.mutate()}>
               {t("intent.actions.pause")}
             </Button>
           ) : null}
-          {edit && !terminal && data.intent.pausedAt !== null ? (
+          {edit && !terminal && data.intent.pausedAt !== null && primaryKind !== "resume" ? (
             <Button variant="secondary" loading={resume.isPending} onClick={() => resume.mutate()}>
               {t("intent.actions.resume")}
             </Button>
           ) : null}
-          {edit && !terminal && latestStage?.status === "failed" ? (
-            <Button variant="primary" loading={retry.isPending} onClick={() => retry.mutate()}>
+          {edit && !terminal && latestStage?.status === "failed" && primaryKind !== "retry" ? (
+            <Button variant="secondary" loading={retry.isPending} onClick={() => retry.mutate()}>
               {t("intent.actions.retry")}
             </Button>
           ) : null}
@@ -741,14 +822,14 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
           time={timeInState}
           queue={queue.data}
           intentId={intentId}
-          primary={
-            canStart ? (
-              <Button variant="primary" loading={start.isPending} onClick={() => start.mutate()}>
-                {t("intent.office.start")}
-              </Button>
-            ) : null
-          }
+          primary={renderPrimary()}
         />
+      </div>
+      <div className="p-sticky-action p-intent-sticky">
+        {renderPrimary()}
+        <Button variant="secondary" onClick={() => setIsDetailsOpen(true)}>
+          {t("intentScreen.details.open")}
+        </Button>
       </div>
       <DetailsSheet
         open={isDetailsOpen}
@@ -774,9 +855,20 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
             ...(search.task === undefined ? {} : { taskId: search.task }),
             onClearTask: clearTask,
             canManage: manage,
+            onRequestAccept: requestAccept,
           })}
         </Panel>
       )}
+      {isConfirmingAccept ? (
+        <AcceptIntentDialog
+          intentId={intentId}
+          intentTitle={data.intent.title}
+          branch={branch}
+          changedFiles={changedFiles}
+          checks={checksSummary}
+          onClose={() => setIsConfirmingAccept(false)}
+        />
+      ) : null}
       {isConfirmingCancel ? (
         <CancelConfirm intentId={intentId} onClose={() => setIsConfirmingCancel(false)} />
       ) : null}

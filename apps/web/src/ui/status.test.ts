@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { pausedTone, runnerUpdateStatus } from "./status"
+import { intentTone, pausedTone, runnerUpdateStatus } from "./status"
 import type { RunnerUpdateStatus } from "./status"
 
 type UpdateEvent = {
@@ -41,8 +41,25 @@ describe("runner update status", () => {
 })
 
 describe("intent pause tone", () => {
-  it("marks only a paused intent and leaves a running one neutral", () => {
+  it("keeps paused and running intents on the idle tone", () => {
     expect(pausedTone(null)).toBe("neutral")
-    expect(pausedTone("2026-12-08T10:00:00.000Z")).toBe("warning")
+    expect(pausedTone("2026-12-08T10:00:00.000Z")).toBe("neutral")
+  })
+})
+
+describe("intent status tone", () => {
+  it.each([
+    ["building", "live"],
+    ["verifying", "info"],
+    ["planned", "info"],
+    ["awaiting_acceptance", "warning"],
+    ["clarifying", "warning"],
+    ["accepted", "success"],
+    ["rejected", "danger"],
+    ["cancelled", "neutral"],
+    ["dropped", "neutral"],
+    ["draft", "neutral"],
+  ] as const)("maps %s to the contract tone %s", (status, expected) => {
+    expect(intentTone(status)).toBe(expected)
   })
 })

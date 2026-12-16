@@ -1,17 +1,18 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { Logo } from "../../ui/brand"
-import { PlusIcon } from "../../ui/icons"
-import { Tooltip } from "../../ui/primitives"
-import { NAV_SECTIONS, visibleSections } from "./navigation"
+import { PlusIcon, SettingsIcon } from "../../ui/icons"
+import { Avatar, initialsOf, Tooltip } from "../../ui/primitives"
+import { RAIL_SECTIONS, visibleSections } from "./navigation"
 import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
 type RailProps = {
   onNewIntent: () => void
   isAdmin: boolean
+  accountName?: string
 }
 
-export const Rail = ({ onNewIntent, isAdmin }: RailProps) => {
+export const Rail = ({ onNewIntent, isAdmin, accountName }: RailProps) => {
   const { t } = useTranslation()
 
   return (
@@ -30,7 +31,7 @@ export const Rail = ({ onNewIntent, isAdmin }: RailProps) => {
         </button>
       </Tooltip>
       <ul className="p-rail-nav">
-        {visibleSections(NAV_SECTIONS, isAdmin).map((section) => (
+        {visibleSections(RAIL_SECTIONS, isAdmin).map((section) => (
           <li key={section.to}>
             <Tooltip content={t(section.labelKey)}>
               <Link
@@ -45,7 +46,30 @@ export const Rail = ({ onNewIntent, isAdmin }: RailProps) => {
           </li>
         ))}
       </ul>
-      <WorkspaceSwitcherHost />
+      <div className="p-shell__rail-bottom">
+        <WorkspaceSwitcherHost />
+        <Tooltip content={t("nav.settings")}>
+          <Link
+            to="/settings"
+            className="p-rail-nav__link"
+            aria-label={t("nav.settings")}
+            activeProps={{ "aria-current": "page" }}
+          >
+            <SettingsIcon />
+          </Link>
+        </Tooltip>
+        {accountName === undefined ? null : (
+          <Tooltip content={accountName}>
+            <Link
+              to="/settings"
+              className="p-shell__rail-account"
+              aria-label={`${initialsOf(accountName)} — ${t("shell.account", { name: accountName })}`}
+            >
+              <Avatar name={accountName} size="sm" decorative />
+            </Link>
+          </Tooltip>
+        )}
+      </div>
     </nav>
   )
 }

@@ -180,23 +180,6 @@ export const WorkHomePage = () => {
         ) : null
       ) : (
         <div className="p-work__grid">
-          <aside className="p-work__rail" aria-labelledby="work-attention-title">
-            <div className="p-work__rail-head">
-              <h2 id="work-attention-title" className="p-work__rail-title">
-                {t("work.attention.title")}
-              </h2>
-              <span className="p-work__count">{attention.length}</span>
-            </div>
-            {attention.length === 0 ? (
-              <p className="p-work__meta">{t("work.attention.quiet")}</p>
-            ) : (
-              <div className="p-work__attention">
-                {attention.map((card) => (
-                  <AttentionCard key={card.id} card={card} />
-                ))}
-              </div>
-            )}
-          </aside>
           <div className="p-work__main">
             <FilterBar
               segments={work.data.segments}
@@ -237,10 +220,30 @@ export const WorkHomePage = () => {
             ) : (
               <div className="p-work__rows">
                 {intents.map((intent) => (
-                  <IntentRow key={intent.id} intent={intent} editable={editable} />
+                  <IntentRow
+                    key={intent.id}
+                    intent={intent}
+                    editable={editable}
+                    attention={attention}
+                  />
                 ))}
               </div>
             )}
+          </div>
+          <aside className="p-work__rail" aria-labelledby="work-attention-title">
+            <div className="p-work__rail-head">
+              <h2 id="work-attention-title" className="p-work__rail-title">
+                {t("work.attention.title")}
+              </h2>
+              <span className="p-work__count">{attention.length}</span>
+            </div>
+            <div className="p-work__attention">
+              {attention.length === 0 ? (
+                <p className="p-work__meta">{t("work.attention.quiet")}</p>
+              ) : (
+                attention.map((card) => <AttentionCard key={card.id} card={card} />)
+              )}
+            </div>
             <QueueStrip queue={work.data.queue} visible={owner} />
             <SystemHealth
               health={work.data.health}
@@ -249,7 +252,7 @@ export const WorkHomePage = () => {
                 void work.refetch()
               }}
             />
-          </div>
+          </aside>
         </div>
       )}
     </div>

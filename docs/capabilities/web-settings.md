@@ -13,7 +13,8 @@ control, the three-mode theme control
 (`localStorage["intentra.motion"]`, applied as `data-motion` on `<html>`), the «Клавиатура» card
 with the persisted «Сочетания клавиш» switch (`localStorage["intentra.shortcuts"]`) and one link
 row «Настройки уведомлений» to `/settings/notifications`. User and organisation management is
-delegated to Pocket ID.
+delegated to Pocket ID. On the phone `/settings` and `/settings/notifications` are detail
+surfaces: the bottom bar is hidden and the top bar carries a back control.
 
 ## Entry points
 

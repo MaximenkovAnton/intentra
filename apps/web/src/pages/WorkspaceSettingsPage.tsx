@@ -23,6 +23,7 @@ import {
   Banner,
   Button,
   Card,
+  ConfirmDialog,
   DataTable,
   EmptyState,
   InlineEdit,
@@ -61,6 +62,11 @@ export const WorkspaceSettingsPage = () => {
   const apiErrorMessage = useApiErrorMessage()
   const [inviteOpen, setInviteOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | undefined>(undefined)
+  const [memberToRemove, setMemberToRemove] = useState<{
+    userId: string
+    name: string
+  } | null>(null)
+  const [invitationToRevoke, setInvitationToRevoke] = useState<{ id: string } | null>(null)
 
   const role = workspace.data?.role ?? null
   const roleLabel = role === null ? t("common.notAvailable") : t(`workspace.switcher.roles.${role}`)
@@ -121,6 +127,30 @@ export const WorkspaceSettingsPage = () => {
     { value: "editor", label: t("workspace.switcher.roles.editor") },
     { value: "viewer", label: t("workspace.switcher.roles.viewer") },
   ]
+
+  const confirmRemoveMember = () => {
+    if (memberToRemove === null) return
+    removeMember.mutate(
+      { key: workspaceKey, userId: memberToRemove.userId },
+      {
+        onSuccess: () => {
+          setMemberToRemove(null)
+        },
+      },
+    )
+  }
+
+  const confirmRevokeInvitation = () => {
+    if (invitationToRevoke === null) return
+    revokeInvitation.mutate(
+      { key: workspaceKey, invitationId: invitationToRevoke.id },
+      {
+        onSuccess: () => {
+          setInvitationToRevoke(null)
+        },
+      },
+    )
+  }
 
   return (
     <section className="p-screen" aria-labelledby="workspace-title">
@@ -288,7 +318,8 @@ export const WorkspaceSettingsPage = () => {
                         variant="danger"
                         size="sm"
                         onClick={() => {
-                          removeMember.mutate({ key: workspaceKey, userId: member.userId })
+                          removeMember.reset()
+                          setMemberToRemove({ userId: member.userId, name: member.name })
                         }}
                       >
                         {t("workspace.settings.members.remove")}
@@ -302,7 +333,7 @@ export const WorkspaceSettingsPage = () => {
             {updateMember.isError ? (
               <Banner severity="actionError">{apiErrorMessage(updateMember.error)}</Banner>
             ) : null}
-            {removeMember.isError ? (
+            {removeMember.isError && memberToRemove === null ? (
               <Banner severity="actionError">{apiErrorMessage(removeMember.error)}</Banner>
             ) : null}
           </Card>
@@ -360,10 +391,8 @@ export const WorkspaceSettingsPage = () => {
                             variant="danger"
                             size="sm"
                             onClick={() => {
-                              revokeInvitation.mutate({
-                                key: workspaceKey,
-                                invitationId: invitation.id,
-                              })
+                              revokeInvitation.reset()
+                              setInvitationToRevoke({ id: invitation.id })
                             }}
                           >
                             {t("workspace.settings.invitations.revoke")}
@@ -374,7 +403,7 @@ export const WorkspaceSettingsPage = () => {
                   />
                 )
               ) : null}
-              {revokeInvitation.isError ? (
+              {revokeInvitation.isError && invitationToRevoke === null ? (
                 <Banner severity="actionError">{apiErrorMessage(revokeInvitation.error)}</Banner>
               ) : null}
               {inviteOpen ? (
@@ -427,6 +456,48 @@ export const WorkspaceSettingsPage = () => {
               )
             ) : null}
           </Card>
+
+          {memberToRemove === null ? null : (
+            <ConfirmDialog
+              open
+              onOpenChange={(next) => {
+                if (!next) setMemberToRemove(null)
+              }}
+              title={t("workspace.settings.members.removeConfirm.title")}
+              closeLabel={t("common.close")}
+              confirmLabel={t("workspace.settings.members.removeConfirm.confirm")}
+              cancelLabel={t("workspace.settings.members.removeConfirm.cancel")}
+              onConfirm={confirmRemoveMember}
+              confirmVariant="danger"
+              pending={removeMember.isPending}
+              error={removeMember.isError ? apiErrorMessage(removeMember.error) : undefined}
+            >
+              <p>
+                {t("workspace.settings.members.removeConfirm.consequence", {
+                  name: memberToRemove.name,
+                })}
+              </p>
+            </ConfirmDialog>
+          )}
+
+          {invitationToRevoke === null ? null : (
+            <ConfirmDialog
+              open
+              onOpenChange={(next) => {
+                if (!next) setInvitationToRevoke(null)
+              }}
+              title={t("workspace.settings.invitations.revokeConfirm.title")}
+              closeLabel={t("common.close")}
+              confirmLabel={t("workspace.settings.invitations.revokeConfirm.confirm")}
+              cancelLabel={t("workspace.settings.invitations.revokeConfirm.cancel")}
+              onConfirm={confirmRevokeInvitation}
+              confirmVariant="danger"
+              pending={revokeInvitation.isPending}
+              error={revokeInvitation.isError ? apiErrorMessage(revokeInvitation.error) : undefined}
+            >
+              <p>{t("workspace.settings.invitations.revokeConfirm.consequence")}</p>
+            </ConfirmDialog>
+          )}
         </>
       )}
     </section>

@@ -9,13 +9,16 @@ The authenticated shell around every screen, with Work-first navigation: the ful
 bar with the wide search trigger and its `/` shortcut, the notification bell and the account menu
 (no brand on desktop), the 240 px sidebar with the Intentra brand at the top, «Новое намерение»
 above the sections, the Work, Projects, Runners, Memory and Settings sections, the instance-admin
-Agents section and the workspace switcher at the bottom, the 72 px icon rail at 768–1199 px in the
-left grid area with the same sections and the switcher at its bottom, the 64 px bottom bar plus
+Agents section and the workspace switcher pinned at the bottom above a live-status footer, the
+72 px icon rail at 768–1199 px in the left grid area with the same sections, the settings and
+account slots and the switcher at the bottom, the 64 px bottom bar plus
 `env(safe-area-inset-bottom)` below 768 px with five slots (Work, Projects, Runners, Memory and
-More), the phone «Ещё» sheet and the command palette, the skip link to `#main-content`, and exactly
+More) on root surfaces, the phone «Ещё» sheet and the command palette, the skip link to
+`#main-content`, and exactly
 three permanent polite live regions. The workspace switcher is the primary context control, with
 exactly one visible trigger per breakpoint: the bottom of the sidebar, the bottom of the rail and
-the phone top bar. The account menu carries the project switcher, the settings link, the «Пространство» entry, the
+the phone top bar. On the phone a detail surface hides the bottom bar and shows a back control in
+the top bar; the intent detail adds a sticky bar with the state primary action and "Детали". The account menu carries the project switcher, the settings link, the «Пространство» entry, the
 admin entry and the sign-out action; the «Ещё» sheet carries the same «Пространство» entry for the
 workspace settings page. Navigation stays in the sidebar, rail and bottom bar. Route titles,
 `h1` focus and scroll restoration are shell-wide. The composer follows the keyboard through
@@ -30,6 +33,7 @@ AC-13 (the Work-first navigation).
 entry points:
 - `apps/web/src/components/shell/AppShell.tsx`
 - `apps/web/src/components/shell/Sidebar.tsx`
+- `apps/web/src/components/shell/ShellLiveFooter.tsx`
 - `apps/web/src/components/shell/Rail.tsx`
 - `apps/web/src/components/shell/BottomBar.tsx`
 - `apps/web/src/components/shell/TopBar.tsx`
@@ -122,7 +126,8 @@ the attention targets, the queue and the health, and the page composes the block
 workspace comes from `useRouteWorkspace`, which accepts `?workspace=` only when the caller is a
 member and otherwise returns `me/context.activeWorkspace`.
 
-The header shows the workspace context `Пространство: <name> · <n> проект(ов)`, the status line
+The header shows the non-interactive workspace context label with the workspace mark
+`Пространство: <name> · <n> проект(ов)`, the status line
 `<n> ответа ждут · <n> исполнитель свободен`, and the create action. The create action and the shell
 «Новое намерение» action focus `#work-composer-statement`; the shell path uses `/work#create`.
 
@@ -150,26 +155,31 @@ a failed plan task, `/runners?runner={runnerId}` for an offline runner, and
 `/intents/{id}?panel=execution`. Opening a card mutates nothing; the card disappears when its
 source resolves.
 
-The intent row shows the title, the project chips, the status subtitle and the time, and the
-priority glyph. An editor sets the priority from the glyph menu and from the composer chip; a
+The intent row shows the title, the project chips, the status dot and word, the stage as its own
+label, the time, and the priority glyph. The status word comes from the intent status and the
+attention card for an open question, a failed check or acceptance ("Ждёт ответа", "Сбой", "Ждёт
+приёмки"); `building` reads "Идёт исполнение". An editor sets the priority from the glyph menu and
+from the composer chip; a
 viewer sees the glyph without a menu and sends no write. The row is the only block that calls the
 priority, pause, resume and retry mutations.
 
 The queue strip shows per project `<key> · <queued> в очереди · <active> в работе`, the slot line
 `<free> из <capacity> свободно · <reserved> зарезервировано`, the legend
 `пакетные · интерактивные · свободно` and the link `Открыть очередь` to `/runners`. It renders the
-same queue as `GET /api/workspaces/{key}/queue` and only a workspace owner sees it.
+same queue as `GET /api/workspaces/{key}/queue`, sits in the desktop rail below the attention
+cards, and only a workspace owner sees it.
 
 The system health block shows `Последние результаты`, `Проверки за сутки`,
 `<key> · <online> из <total> онлайн`, the as-of time `По состоянию на <time>` and the `Обновить`
-action that refetches `["work"]`. Health is workspace-scoped and is not narrowed by the project
-filter.
+action that refetches `["work"]`. It sits in the desktop rail below the attention cards and the
+queue strip. Health is workspace-scoped and is not narrowed by the project filter.
 
 The page has loading, error, empty and offline states: the skeleton while the read is pending, the
 error panel with «Повторить», the empty list copy «Пока ни одного намерения.», and the offline
 banner with the cached snapshot. A viewer reads every block and sends no write. At 1200 px and
-above the attention rail sits beside the list; on the tablet and the phone the rail stacks above
-the list in one column, and the phone layout has no horizontal overflow. Acceptance criteria AC-1
+above the desktop rail (attention cards, queue strip and health) sits beside the list; on the
+tablet and the phone the attention cards stack above the list, followed by the list, the queue
+strip and the health in one column, and the phone layout has no horizontal overflow. Acceptance criteria AC-1
 to AC-9 cover the home, the project filter, the attention targets, the priority writes, the
 redirects, the layout and axe runs, the workspace-scoped bell, the palette scope and the retired old
 surfaces.
@@ -180,10 +190,14 @@ At 1200 px and above the sidebar is 240 px and the work area takes the rest of t
 768–1199 px the shell grid is `"topbar topbar" "rail main"` with
 `grid-template-columns: var(--rail-width) minmax(0, 1fr)`; the rail occupies the left grid area
 with x 0 and width 72, and the main column starts at x 72. The rail never renders at the bottom
-right, and there is no bottom bar above 767 px. Below 768 px the bottom bar carries the five slots
-Work, Projects, Runners, Memory and More; a detail surface replaces it with the back row and the
-sticky action, and the composer sits above the safe area and the keyboard through
-`--visual-viewport-height` and `--keyboard-inset`.
+right, and there is no bottom bar above 767 px. The sidebar and rail are viewport-height sticky
+columns, so the switcher and the bottom cluster stay visible on tall pages. Below 768 px the bottom
+bar carries the five slots Work, Projects, Runners, Memory and More on root surfaces; a detail
+surface hides it and shows the back control in the top bar, and the intent detail adds the sticky
+bar. The composer sits above the safe area and the keyboard through `--visual-viewport-height` and
+`--keyboard-inset`. The command palette is a 640 px surface 15vh from the top, at most 70vh high.
+Dialogs use the 400 px small or 560 px default width; sheets use the 560 px maximum and the 480 px
+side width.
 
 ## Push worker and sign-out
 

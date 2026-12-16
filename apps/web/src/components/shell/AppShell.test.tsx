@@ -466,6 +466,50 @@ describe("AppShell", () => {
     }
   })
 
+  it("hides the phone bottom bar on detail routes and returns through the top-bar back arrow", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    const user = userEvent.setup()
+    const router = await renderMiniRouter("/projects/alpha", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    expect(document.querySelector(".p-shell")).toHaveClass("p-shell--detail")
+    expect(document.querySelector(".p-shell__bottom")).not.toBeNull()
+    expect(readStyles("shell.css")).toContain(".p-shell--detail .p-shell__bottom")
+    const back = screen.getByRole("button", { name: "Назад" })
+    expect(back).toHaveClass("p-topbar__back")
+
+    await user.click(back)
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/projects")
+    })
+  })
+
+  it("keeps the bottom bar on root routes and shows the live footer and rail slots", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    await renderMiniRouter("/work", () => <AppShell />, SHELL_ROUTES)
+    await screen.findByRole("button", { name: /Меню пользователя/ })
+
+    expect(document.querySelector(".p-shell")).not.toHaveClass("p-shell--detail")
+    expect(document.querySelector(".p-shell__bottom")).not.toBeNull()
+    expect(screen.queryByRole("button", { name: "Назад" })).toBeNull()
+
+    const live = document.querySelector(".p-shell__live") as HTMLElement
+    expect(live).toHaveAttribute("aria-label", "Живые обновления")
+    expect(live).toHaveTextContent("Живые обновления")
+    expect(live).toHaveTextContent("Подключаемся…")
+
+    const rail = document.querySelector(".p-shell__rail") as HTMLElement
+    expect(within(rail).getByRole("link", { name: "Настройки" })).toHaveAttribute(
+      "href",
+      "/settings",
+    )
+    expect(
+      within(rail).getByRole("link", { name: "AL — Профиль: Ada Lovelace" }),
+    ).toHaveAttribute("href", "/settings")
+  })
+
   it("clears the caches best-effort and still logs out when a clear rejects", async () => {
     const order: string[] = []
     const fetchMock = installApiMock({

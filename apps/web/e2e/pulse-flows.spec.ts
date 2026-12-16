@@ -31,8 +31,11 @@ test("Anton answers the escalation on a phone and accepts the same intent on a d
   await page.setViewportSize({ width: 1200, height: 900 })
   await page.getByRole("link", { name: "Открыть приёмку" }).click()
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=acceptance$`))
-  await expect(page.getByRole("dialog").getByText("1 из 1")).toBeVisible()
-  await page.getByRole("button", { name: "Принять", exact: true }).click()
+  const panel = page.getByRole("dialog")
+  await expect(panel.getByText("1 из 1")).toBeVisible()
+  await panel.getByRole("button", { name: "Принять", exact: true }).click()
+  const confirm = page.getByRole("dialog", { name: "Принять результат?" })
+  await confirm.getByRole("button", { name: "Принять результат" }).click()
   await expect.poll(() => state.acceptCalls).toBe(1)
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
 
@@ -65,10 +68,13 @@ test("Marina lands on the public page, signs in, follows the legacy tabs and acc
 
   await page.goto(`/intents/${intentId}/evidence`)
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=acceptance$`))
-  await expect(page.getByRole("dialog").getByText("AC-1")).toBeVisible()
-  await expect(page.getByRole("dialog").getByText("src/intents.test.ts")).toBeVisible()
+  const panel = page.getByRole("dialog")
+  await expect(panel.getByText("AC-1")).toBeVisible()
+  await expect(panel.getByText("src/intents.test.ts")).toBeVisible()
 
-  await page.getByRole("button", { name: "Принять", exact: true }).click()
+  await panel.getByRole("button", { name: "Принять", exact: true }).click()
+  const confirm = page.getByRole("dialog", { name: "Принять результат?" })
+  await confirm.getByRole("button", { name: "Принять результат" }).click()
   await expect.poll(() => state.acceptCalls).toBe(1)
   await expect(page.getByText("Принят", { exact: true })).toBeVisible()
 

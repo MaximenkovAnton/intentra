@@ -248,6 +248,27 @@ export const en: typeof ru = {
     emptyText: "Connect a machine to get work started.",
     connect: "Connect runner",
     connectTitle: "Connect runner",
+    connectSheet: {
+      intro:
+        "The code is valid for 15 minutes and only for your machine. A runner is the computer that holds the code; the centre never receives its contents.",
+      tokenTitle: "Registration code",
+      tokenHint: "The code is single-use. Do not share it in a group chat.",
+      commandTitle: "Command on the machine",
+      copyCommand: "Copy command",
+      commandCopied: "Command copied",
+      commandHint:
+        "Replace my-runner with the machine name. The machine needs access to the project repository: once connected, the runner appears in the list with a heartbeat.",
+      privacyTitle: "What leaves for the centre",
+      privacyText:
+        "Machine name, project, heartbeat, task status and the changed-files summary. Code, logs and keys stay on the runner.",
+      done: "Done",
+    },
+    revokeConfirm: {
+      title: "Revoke the runner?",
+      consequence: "“{{name}}” will lose access to the centre and stop receiving work.",
+      confirm: "Revoke runner",
+      cancel: "Keep",
+    },
     project: "Project",
     projectToken: "Create registration token",
     viewOnly: "View only",
@@ -366,7 +387,7 @@ export const en: typeof ru = {
       specified: "Spec ready",
       critiqued: "Spec reviewed",
       planned: "Plan ready",
-      building: "Building",
+      building: "In progress",
       verifying: "Verifying",
       awaiting_acceptance: "Awaiting acceptance",
       accepted: "Accepted",
@@ -650,7 +671,7 @@ export const en: typeof ru = {
       exitCode: "Exit code",
       empty: "No acceptance criteria yet.",
 
-      consequence: "If accepted, the front office will rely on these facts without asking again.",
+      consequence: "The episode is recorded in project memory, the branch stays on the runner, merge is a separate action.",
       accepted: "Accepted",
       acceptOnlyOwner: "Only the project owner can accept.",
       researchTitle: "Research result",
@@ -1115,6 +1136,29 @@ export const en: typeof ru = {
     conversation: "Discussion",
     openPanel: "Open: {{panel}}",
     openAcceptance: "Open acceptance",
+    primary: {
+      answer: "Answer",
+      accept: "Accept",
+      start: "Start",
+      pause: "Pause",
+      resume: "Resume",
+      retry: "Retry",
+    },
+    accept: {
+      title: "Accept the result?",
+      body: "Intent “{{title}}”. The episode is recorded in project memory, the branch {{branch}} stays on the runner. Merge is a separate action.",
+      bodyNoBranch:
+        "Intent “{{title}}”. The episode is recorded in project memory, the branch stays on the runner. Merge is a separate action.",
+      confirm: "Accept result",
+      cancel: "Not now",
+      files: {
+        one: "{{count}} file",
+        few: "{{count}} files",
+        many: "{{count}} files",
+      },
+      checks: "{{passed}} of {{total}} checks passed",
+      checksEmpty: "no checks yet",
+    },
     banner: {
       questions: "{{count}} questions await an answer. Answer all of them in one submit.",
       focus: "Go to questions",
@@ -1128,6 +1172,7 @@ export const en: typeof ru = {
       custom: "Custom answer",
       unsure: "Not sure, decide for me",
       unsureHint: "The system will decide from the recommendation or the default value.",
+      later: "Later",
       submitAll: "Answer all",
       incomplete: "Answer every question to submit.",
       offline: "No connection. Answers are kept and sent when the connection returns.",
@@ -1299,6 +1344,12 @@ export const en: typeof ru = {
   },
   shell: {
     newIntent: "New intent",
+    account: "Profile: {{name}}",
+    live: {
+      title: "Live updates",
+      connecting: "Connecting…",
+      paused: "Live updates are paused",
+    },
   },
   workspace: {
     switcher: {
@@ -1349,6 +1400,12 @@ export const en: typeof ru = {
         empty: "The workspace has no members yet.",
         changeRole: "Role of member {{name}}",
         remove: "Remove",
+        removeConfirm: {
+          title: "Remove the member?",
+          consequence: "{{name}} will lose access to the workspace and its projects.",
+          confirm: "Remove member",
+          cancel: "Keep",
+        },
       },
       invitations: {
         email: "Email",
@@ -1358,6 +1415,12 @@ export const en: typeof ru = {
         empty: "There are no invitations yet.",
         linkOnly: "Link",
         revoke: "Revoke",
+        revokeConfirm: {
+          title: "Revoke the invitation?",
+          consequence: "The link will stop working; the invitation stays in the list as revoked.",
+          confirm: "Revoke invitation",
+          cancel: "Keep",
+        },
         statuses: {
           pending: "Pending",
           accepted: "Accepted",
@@ -1486,6 +1549,10 @@ export const en: typeof ru = {
       projects: "Projects",
       changePriority: "Change priority: {{label}}",
       moreProjects: "+{{count}}",
+      states: {
+        question: "Waiting for answer",
+        gateFailed: "Failure",
+      },
       dots: "Progress {{done}} of 10",
       author: "Author: {{name}}",
       paused: "Paused",

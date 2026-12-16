@@ -8,6 +8,8 @@ import {
   resolveWorkSearch,
   segmentOf,
   titleFromStatement,
+  workRowState,
+  workspaceMarkOf,
 } from "./workHome"
 import { workView } from "../test/fixtures"
 
@@ -312,6 +314,70 @@ describe("workHome", () => {
       extraProjects: expected.extraProjects,
       timeIso: expected.timeIso,
     })
+  })
+
+  it("derives the Work row state from the status and the attention cards", () => {
+    const intent = (title: string) => {
+      const found = workView.intents.items.find((entry) => entry.title === title)
+      if (found === undefined) throw new Error(`missing ${title}`)
+      return found
+    }
+
+    expect(workRowState(intent("Alpha question"), workView.attention)).toEqual({
+      statusKey: "work.rows.states.question",
+      tone: "warning",
+      stageKey: "intent.rail.nodes.build",
+    })
+    expect(workRowState(intent("Beta failed"), workView.attention)).toEqual({
+      statusKey: "work.rows.states.gateFailed",
+      tone: "danger",
+      stageKey: "intent.rail.nodes.build",
+    })
+    expect(workRowState(intent("Alpha and api acceptance"), workView.attention)).toEqual({
+      statusKey: "intents.statuses.awaiting_acceptance",
+      tone: "warning",
+      stageKey: "intent.rail.nodes.build",
+    })
+    expect(workRowState(intent("Api accepted"), workView.attention)).toEqual({
+      statusKey: "intents.statuses.accepted",
+      tone: "success",
+      stageKey: "intent.rail.nodes.accept",
+    })
+  })
+
+  it("maps building to the live tone and keeps the stage separate", () => {
+    const building = workView.intents.items.find((entry) => entry.status === "building")
+    if (building === undefined) throw new Error("missing building intent")
+    expect(workRowState(building, [])).toEqual({
+      statusKey: "intents.statuses.building",
+      tone: "live",
+      stageKey: "intent.rail.nodes.build",
+    })
+  })
+
+  it("derives the stage label when the row has no active stage", () => {
+    const queued = workView.intents.items.find((entry) => entry.status === "planned")
+    if (queued === undefined) throw new Error("missing planned intent")
+    expect(workRowState(queued, []).stageKey).toBe("intent.rail.nodes.plan")
+  })
+
+  it("ignores attention cards that belong to another intent", () => {
+    const gamma = workView.intents.items.find((entry) => entry.title === "Gamma work")
+    if (gamma === undefined) throw new Error("missing gamma intent")
+    expect(workRowState(gamma, workView.attention)).toEqual({
+      statusKey: "intents.statuses.planned",
+      tone: "info",
+      stageKey: "intent.rail.nodes.plan",
+    })
+  })
+
+  it.each([
+    ["Платформа", "ПЛ"],
+    ["Дизайн-система", "ДС"],
+    ["alpha", "AL"],
+    ["  ", ""],
+  ])("renders the workspace mark for %j as %j", (name, expected) => {
+    expect(workspaceMarkOf(name)).toBe(expected)
   })
 
   it("counts the extra projects beyond the first three", () => {

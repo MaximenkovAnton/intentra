@@ -4,6 +4,7 @@ import { BrandLockup } from "../../ui/brand"
 import { PlusIcon } from "../../ui/icons"
 import { Button } from "../../ui/primitives"
 import { NAV_SECTIONS, visibleSections } from "./navigation"
+import { ShellLiveFooter } from "./ShellLiveFooter"
 import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
 type SidebarProps = {
@@ -40,7 +41,10 @@ export const Sidebar = ({ onNewIntent, isAdmin }: SidebarProps) => {
           ))}
         </ul>
       </nav>
-      <WorkspaceSwitcherHost />
+      <div className="p-shell__sidebar-bottom">
+        <WorkspaceSwitcherHost />
+        <ShellLiveFooter />
+      </div>
     </aside>
   )
 }

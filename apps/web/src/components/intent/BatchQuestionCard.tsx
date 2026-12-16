@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { Link } from "@tanstack/react-router"
 import { useApiErrorMessage } from "../../api/errorMessages"
 import { useAnswerBatch } from "../../api/queries"
 import type { Escalation } from "../../api/types"
 import { useOnline } from "../../components/LiveStatusBanner"
-import { Badge } from "../../ui/primitives/Badge"
 import { Button } from "../../ui/primitives/Button"
 import { ProjectChip } from "../../ui/primitives/ProjectChip"
 import { Textarea } from "../../ui/primitives/Field"
@@ -171,6 +171,46 @@ export const BatchQuestionCard = ({
     })
   }
 
+  const freeAnswerControls = (question: Escalation, draft: Draft) => (
+    <>
+      {canAnswer ? (
+        <div className="p-batch-question__actions">
+          <button
+            type="button"
+            className="p-batch-question__link"
+            onClick={() => {
+              setDraft(question.id, { customAnswer: draft.customAnswer ?? "" })
+            }}
+          >
+            {t("intentScreen.batch.custom")}
+          </button>
+          <button
+            type="button"
+            className="p-batch-question__link"
+            onClick={() => {
+              setDraft(question.id, { unsure: true })
+            }}
+          >
+            {t("intentScreen.batch.unsure")}
+          </button>
+        </div>
+      ) : null}
+      {draft.customAnswer === undefined ? null : (
+        <Textarea
+          label={t("intentScreen.batch.custom")}
+          value={draft.customAnswer}
+          disabled={!canAnswer}
+          onChange={(event) => {
+            setDraft(question.id, { customAnswer: event.target.value })
+          }}
+        />
+      )}
+      {draft.unsure === true ? (
+        <p className="muted">{t("intentScreen.batch.unsureHint")}</p>
+      ) : null}
+    </>
+  )
+
   return (
     <section className="p-intent-block p-batch-card" aria-labelledby="intent-batch-title">
       <h2 id="intent-batch-title" className="p-intent-block__title" tabIndex={-1}>
@@ -221,72 +261,46 @@ export const BatchQuestionCard = ({
                     />
                   ))}
                 </div>
-                {canAnswer ? (
-                  <div className="p-batch-question__actions">
-                    <button
-                      type="button"
-                      className="p-batch-question__link"
-                      onClick={() => {
-                        setDraft(question.id, { customAnswer: draft.customAnswer ?? "" })
-                      }}
-                    >
-                      {t("intentScreen.batch.custom")}
-                    </button>
-                    <button
-                      type="button"
-                      className="p-batch-question__link"
-                      onClick={() => {
-                        setDraft(question.id, { unsure: true })
-                      }}
-                    >
-                      {t("intentScreen.batch.unsure")}
-                    </button>
-                  </div>
-                ) : null}
-                {draft.customAnswer === undefined ? null : (
-                  <Textarea
-                    label={t("intentScreen.batch.custom")}
-                    value={draft.customAnswer}
-                    disabled={!canAnswer}
-                    onChange={(event) => {
-                      setDraft(question.id, { customAnswer: event.target.value })
-                    }}
-                  />
-                )}
-                {draft.unsure === true ? (
-                  <p className="muted">{t("intentScreen.batch.unsureHint")}</p>
-                ) : null}
+                {freeAnswerControls(question, draft)}
               </>
             ) : (
-              <div className="p-batch-question__options" role="radiogroup" aria-label={question.question}>
-                {question.options.map((option) => {
-                  const selected = draft.optionId === option.id
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={!canAnswer}
-                      className={`p-batch-option${selected ? " p-batch-option--selected" : ""}`}
-                      onClick={() => {
-                        setDraft(question.id, { optionId: option.id })
-                      }}
-                    >
-                      <span className="p-batch-option__label">
-                        {option.label}
-                        {option.id === question.recommendation ? (
-                          <Badge tone="info">{t("intentScreen.batch.recommended")}</Badge>
-                        ) : null}
-                      </span>
-                      {optionDetail(option).map((line) => (
-                        <span key={line} className="p-batch-option__detail">
-                          {line}
+              <>
+                <div
+                  className="p-batch-question__options"
+                  role="radiogroup"
+                  aria-label={question.question}
+                >
+                  {question.options.map((option) => {
+                    const selected = draft.optionId === option.id
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={!canAnswer}
+                        className={`p-batch-option${selected ? " p-batch-option--selected" : ""}`}
+                        onClick={() => {
+                          setDraft(question.id, { optionId: option.id })
+                        }}
+                      >
+                        <span className="p-batch-option__label">
+                          {option.label}
+                          {option.id === question.recommendation ? (
+                            <span className="p-batch-option__detail">
+                              {t("intentScreen.batch.recommended")}
+                            </span>
+                          ) : null}
                         </span>
-                      ))}
-                    </button>
-                  )
-                })}
+                        {optionDetail(option).map((line) => (
+                          <span key={line} className="p-batch-option__detail">
+                            {line}
+                          </span>
+                        ))}
+                      </button>
+                    )
+                  })}
+                </div>
                 {recommended === undefined ? null : (
                   <p className="p-batch-question__why">
                     {t("intentScreen.batch.whyRecommended", {
@@ -294,28 +308,34 @@ export const BatchQuestionCard = ({
                     })}
                   </p>
                 )}
-              </div>
+                {freeAnswerControls(question, draft)}
+              </>
             )}
           </fieldset>
         )
         return element
       })}
-      {canAnswer ? (
-        <div className="p-batch-card__submit">
-          <Button
-            variant="primary"
-            disabled={!complete || !online}
-            loading={answer.isPending}
-            onClick={submit}
-          >
-            {t("intentScreen.batch.submitAll")}
-          </Button>
-          {complete ? null : <p className="hint">{t("intentScreen.batch.incomplete")}</p>}
-          {online ? null : <p className="hint">{t("intentScreen.batch.offline")}</p>}
-        </div>
-      ) : (
-        <p className="hint">{t("intentScreen.batch.viewer")}</p>
-      )}
+      <div className="p-batch-card__submit">
+        {canAnswer ? (
+          <>
+            <Button
+              variant="primary"
+              disabled={!complete || !online}
+              loading={answer.isPending}
+              onClick={submit}
+            >
+              {t("intentScreen.batch.submitAll")}
+            </Button>
+            {complete ? null : <p className="hint">{t("intentScreen.batch.incomplete")}</p>}
+            {online ? null : <p className="hint">{t("intentScreen.batch.offline")}</p>}
+          </>
+        ) : (
+          <p className="hint">{t("intentScreen.batch.viewer")}</p>
+        )}
+        <Link className="p-button p-button--ghost p-button--sm" to="/work">
+          {t("intentScreen.batch.later")}
+        </Link>
+      </div>
       {answer.isError ? (
         <p className="field__error" role="alert">
           {apiErrorMessage(answer.error)}

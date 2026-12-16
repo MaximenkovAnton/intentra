@@ -19,7 +19,7 @@ import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
 import { CapacityHero } from "../components/runners/CapacityHero"
 import { QueueTable } from "../components/runners/QueueTable"
 import { useShellStream } from "../components/shell/ShellStreamContext"
-import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
+import { Banner, Button, ConfirmDialog, EmptyState, Skeleton } from "../ui/primitives"
 
 const SKELETON_CARDS = 3
 
@@ -44,6 +44,7 @@ export const RunnersPage = () => {
   const apiErrorMessage = useApiErrorMessage()
   const [detailId, setDetailId] = useState<string | null>(null)
   const [connectOpen, setConnectOpen] = useState(false)
+  const [runnerToRevoke, setRunnerToRevoke] = useState<{ id: string; name: string } | null>(null)
   const now = useHeartbeatClock(online)
 
   const user = context.data?.user
@@ -67,6 +68,15 @@ export const RunnersPage = () => {
 
   const closeDetail = () => {
     setDetailId(null)
+  }
+
+  const confirmRevokeRunner = () => {
+    if (runnerToRevoke === null) return
+    revokeRunner.mutate(runnerToRevoke.id, {
+      onSuccess: () => {
+        setRunnerToRevoke(null)
+      },
+    })
   }
 
   return (
@@ -115,7 +125,7 @@ export const RunnersPage = () => {
       {renameRunner.isError ? (
         <Banner severity="actionError">{apiErrorMessage(renameRunner.error)}</Banner>
       ) : null}
-      {revokeRunner.isError ? (
+      {revokeRunner.isError && runnerToRevoke === null ? (
         <Banner severity="actionError">{apiErrorMessage(revokeRunner.error)}</Banner>
       ) : null}
       {batchPause.isError ? (
@@ -224,7 +234,8 @@ export const RunnersPage = () => {
                         rotateToken.mutate(runner.id)
                       }}
                       onRevoke={() => {
-                        revokeRunner.mutate(runner.id)
+                        revokeRunner.reset()
+                        setRunnerToRevoke({ id: runner.id, name: runner.name })
                       }}
                     />
                   </div>
@@ -250,6 +261,24 @@ export const RunnersPage = () => {
           projects={connectProjects}
         />
       ) : null}
+      {runnerToRevoke === null ? null : (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setRunnerToRevoke(null)
+          }}
+          title={t("runners.revokeConfirm.title")}
+          closeLabel={t("common.close")}
+          confirmLabel={t("runners.revokeConfirm.confirm")}
+          cancelLabel={t("runners.revokeConfirm.cancel")}
+          onConfirm={confirmRevokeRunner}
+          confirmVariant="danger"
+          pending={revokeRunner.isPending}
+          error={revokeRunner.isError ? apiErrorMessage(revokeRunner.error) : undefined}
+        >
+          <p>{t("runners.revokeConfirm.consequence", { name: runnerToRevoke.name })}</p>
+        </ConfirmDialog>
+      )}
     </section>
   )
 }

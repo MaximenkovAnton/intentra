@@ -176,7 +176,8 @@ describe("ProjectWorkspace", () => {
     const alert = await screen.findByRole("alert")
     await user.click(within(alert).getByRole("button", { name: "Повторить" }))
 
-    expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument()
+    const table = await screen.findByRole("table")
+    expect(within(table).getByText("Ada Lovelace")).toBeInTheDocument()
     expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/members")).toHaveLength(2)
   })
 

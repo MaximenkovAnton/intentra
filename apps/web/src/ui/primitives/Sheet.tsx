@@ -43,6 +43,8 @@ export const Sheet = ({
     }
   }, [])
 
+  const isSideSheet = !isBottomSheet && side === "right"
+
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -51,12 +53,13 @@ export const Sheet = ({
           className={
             isBottomSheet
               ? "p-sheet p-sheet--bottom"
-              : side === "right"
+              : isSideSheet
                 ? "p-sheet p-sheet--side"
                 : "p-sheet"
           }
         >
           <DialogPrimitive.Content className="p-dialog__content" aria-modal={true}>
+            {isSideSheet ? null : <span className="p-sheet__handle" aria-hidden="true" />}
             <div className="p-dialog__header">
               <DialogPrimitive.Title className="p-dialog__title">{title}</DialogPrimitive.Title>
               <DialogPrimitive.Close className="p-dialog__close" aria-label={closeLabel}>

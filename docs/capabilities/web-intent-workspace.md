@@ -6,15 +6,17 @@ owner: pulse-intent-workspace
 ## What it is
 
 `/intents/:id` is the one intent screen. The header carries the workspace breadcrumb (`workspace.name`
-and a link to `/work?workspace=<key>`), the `h1`, the status badge, the time in state, the dots, one
+and a link to `/work?workspace=<key>`), the `h1`, a status dot plus the status word, the time in state, the dots, one
 scope chip per scoped project (or "всё пространство" for an empty scope), the priority chip, the
-derived participants and the lifecycle actions "Начать", "Пауза", "Продолжить" and "Повторить",
-with "Отменить" and "Удалить" behind an overflow and a dialog. The timeline holds the batch question
+derived participants and the state primary action ("Ответить", "Начать", "Пауза", "Продолжить",
+"Повторить" or "Принять"), with "Детали", the secondary lifecycle actions, and "Отменить" and
+"Удалить" behind an overflow and a dialog. The timeline holds the batch question
 card when questions are open, the conversation, a plan summary grouped by project, a progress card,
 a checks summary and an acceptance summary with the changed files. The "Сейчас" aside shows the
 current stage, the active project and task, the next step, the time in state, the queue position and
-the primary action; below 1200 px it moves above the timeline. The "Детали" sheet holds the six panel
-links and the advanced runner groups.
+the primary action; below 1200 px it moves above the timeline. On the phone the bottom bar is
+hidden, the top bar carries a back control, and a sticky bar repeats the state primary action and
+"Детали". The "Детали" sheet holds the six panel links and the advanced runner groups.
 
 Six panels open through `?panel=`: `spec`, `plan`, `execution`, `checks`, `files` and `acceptance`.
 One component renders each panel, 760 px wide on desktop and full screen on tablet and phone.
@@ -26,9 +28,10 @@ Opening a panel from the screen pushes history, so Back closes it; the close but
 without `panel` and `task`; an old intent URL redirects into the screen.
 
 The batch card renders one card per `batchId` in the server order: numbered questions, the progress
-line "Отвечено {k} из {n}", 2 to 4 options with consequence lines, one marked "Рекомендация" with
-its reason, the scope question as toggleable project chips with "Свой вариант" and "Не знаю, решите
-сами", and one "Ответить все" action. Nothing is preselected, there is no per-question submit, the
+line "Отвечено {k} из {n}", 2 to 4 options with consequence lines, one marked with the text label
+"Рекомендация" and its reason, the scope question as toggleable project chips, and every question
+with "Свой вариант" and its text field and "Не знаю, решите сами"; the card has one "Ответить все"
+action. The open batch also offers "Позже", which returns to Work with the draft kept. Nothing is preselected, there is no per-question submit, the
 draft survives a reload in `localStorage`, and one success sends one
 `POST /api/intents/:id/answers` with every answer and replaces the card with "Ответы отправлены ·
 этап продолжается".
@@ -50,6 +53,7 @@ entry points:
 - `apps/web/src/pages/IntentShellPage.tsx`
 - `apps/web/src/pages/intentScreen.ts`
 - `apps/web/src/components/intent/BatchQuestionCard.tsx`
+- `apps/web/src/components/intent/AcceptIntentDialog.tsx`
 - `apps/web/src/components/intent/RunnerGroupsBlock.tsx`
 - `apps/web/src/components/intent/NowAside.tsx`
 - `apps/web/src/components/intent/DetailsSheet.tsx`
@@ -72,6 +76,7 @@ tests:
 - `apps/web/src/pages/IntentShellPage.test.tsx`
 - `apps/web/src/components/intent/BatchQuestionCard.test.tsx`
 - `apps/web/src/components/intent/RunnerGroupsBlock.test.tsx`
+- `apps/web/src/pages/intentScreen.test.ts`
 - `apps/web/src/pages/intentScreen.boundary.test.ts`
 - `apps/web/src/router.test.tsx`
 - `apps/web/src/pages/screens.a11y.test.tsx`
@@ -89,16 +94,19 @@ The screen is a thin mapper over the existing read models: intent detail, `/over
 blocks, `/memory`, `/me/context`, `/workflows`, the runner groups and the workspace queue. It adds no
 endpoint. The panel registry covers every `INTENT_PANELS` key and a panel never imports another
 panel. `apps/web/src/pages/intentScreen.ts` holds the pure mappers `panelOf`, `panelLinks`,
-`scopeChips`, `nowView`, `projectGroups`, `acceptanceProjectText`, `queueLine` and
-`runnerGroupReason`.
+`scopeChips`, `nowView`, `projectGroups`, `acceptanceProjectText`, `intentPrimaryAction`,
+`queueLine` and `runnerGroupReason`.
 
 The batch contract is `POST /api/intents/:id/answers` with `{batchId, answers}` and one answer per
 open question; the API rejects a partial batch. The group contract is
 `GET`/`PUT /api/intents/:id/runner-groups` and
 `POST /api/intents/:id/runner-groups/:groupId/continue-on-auto`, and the server keeps the partition
 and the pin eligibility. The queue line reads `GET /api/workspaces/{key}/queue` filtered to the
-intent. The one accept action stays in the acceptance panel for an owner of an `awaiting_acceptance`
-intent (2026-11-30 decision 7); the header never carries it. `canEdit` gates answering, writing,
+intent. The accept action is available to an owner of an `awaiting_acceptance` intent in the header, the
+"Сейчас" aside, the acceptance panel and the phone sticky action. All of them open the "Принять
+результат?" confirmation dialog, which states the episode, branch and merge consequence, shows the
+changed-file and check summary, and focuses "Не сейчас"; only the confirm call accepts. `canEdit`
+gates answering, writing,
 starting, pausing, resuming, retrying and changing groups; `canManage` gates accept, rework and
 delete. The API enforces the same roles.
 
@@ -165,8 +173,8 @@ in [2026-12-06-intent-index-priority-author.md](../adr/2026-12-06-intent-index-p
 
 ## Intent controls
 
-The screen header carries the intent state: the status badge, the priority badge, a "На паузе" badge
-while `pausedAt` is not `null`, and the editor actions. A soft pause is a dispatcher brake, not a
+The screen header carries the intent state as a status dot plus the status word, the priority chip
+or badge, a "На паузе" dot plus word while `pausedAt` is not `null`, and the editor actions. A soft pause is a dispatcher brake, not a
 status: `POST /api/intents/:id/pause` sets `pausedAt` and the running job finishes while nothing new
 is offered; `POST /api/intents/:id/resume` clears it and the next dispatch offers the waiting job. The
 two buttons replace each other by state, and "Повторить стадию" appears when the latest stage is

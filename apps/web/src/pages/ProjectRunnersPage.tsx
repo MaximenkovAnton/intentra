@@ -9,7 +9,7 @@ import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
 import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
 import { formatDateTime } from "../i18n/format"
-import { Banner, Button, EmptyState, Skeleton } from "../ui/primitives"
+import { Banner, Button, ConfirmDialog, EmptyState, Skeleton } from "../ui/primitives"
 
 const SKELETON_CARDS = 3
 
@@ -24,6 +24,7 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
   const rotateToken = useRotateRunnerToken()
   const apiErrorMessage = useApiErrorMessage()
   const [detailId, setDetailId] = useState<string | null>(null)
+  const [runnerToRevoke, setRunnerToRevoke] = useState<{ id: string; name: string } | null>(null)
   const now = useHeartbeatClock(useOnline())
 
   const user = context.data?.user
@@ -33,6 +34,16 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
   const items = runners.data?.items ?? []
   const refresh = () => {
     void runners.refetch()
+  }
+
+  const confirmRevokeRunner = () => {
+    if (runnerToRevoke === null) return
+    revokeRunner.mutate(runnerToRevoke.id, {
+      onSuccess: () => {
+        setRunnerToRevoke(null)
+        refresh()
+      },
+    })
   }
 
   return (
@@ -91,7 +102,7 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
       {renameRunner.isError ? (
         <Banner severity="actionError">{apiErrorMessage(renameRunner.error)}</Banner>
       ) : null}
-      {revokeRunner.isError ? (
+      {revokeRunner.isError && runnerToRevoke === null ? (
         <Banner severity="actionError">{apiErrorMessage(revokeRunner.error)}</Banner>
       ) : null}
 
@@ -142,7 +153,8 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
                     rotateToken.mutate(runner.id)
                   }}
                   onRevoke={() => {
-                    revokeRunner.mutate(runner.id, { onSuccess: refresh })
+                    revokeRunner.reset()
+                    setRunnerToRevoke({ id: runner.id, name: runner.name })
                   }}
                 />
               )}
@@ -158,6 +170,24 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
             setDetailId(null)
           }}
         />
+      )}
+      {runnerToRevoke === null ? null : (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setRunnerToRevoke(null)
+          }}
+          title={t("runners.revokeConfirm.title")}
+          closeLabel={t("common.close")}
+          confirmLabel={t("runners.revokeConfirm.confirm")}
+          cancelLabel={t("runners.revokeConfirm.cancel")}
+          onConfirm={confirmRevokeRunner}
+          confirmVariant="danger"
+          pending={revokeRunner.isPending}
+          error={revokeRunner.isError ? apiErrorMessage(revokeRunner.error) : undefined}
+        >
+          <p>{t("runners.revokeConfirm.consequence", { name: runnerToRevoke.name })}</p>
+        </ConfirmDialog>
       )}
     </section>
   )

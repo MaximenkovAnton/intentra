@@ -10,7 +10,9 @@ Mobile web and the PWA are first-class targets: every screen ships with full par
 desktop and phone. At 1200 px and above the shell shows the 240 px sidebar; at 768 to 1199 px the
 72 px icon rail sits in the left grid area (rail x 0 with width 72, main column x 72 and the
 `"topbar topbar" "rail main"` template); below 768 px the bottom bar replaces both with five slots
-(«Работа», «Проекты», «Runner’ы», «Память», «Ещё»). The workspace switcher is the primary context
+(«Работа», «Проекты», «Runner’ы», «Память», «Ещё») on root surfaces. A detail surface hides the
+bottom bar on the phone and shows a back control in the top bar; the intent detail also has a
+sticky bar with the state primary action and «Детали». The workspace switcher is the primary context
 control and appears once per breakpoint: the bottom of the sidebar, the bottom of the rail and the
 phone top bar. The top bar is 56 px and `env(safe-area-inset-bottom)` sits under the bottom bar.
 The composer follows the phone keyboard through `apps/web/src/hooks/useVisualViewport.ts`, which
@@ -202,9 +204,10 @@ fails it.
 `AppShell` composes the full-width top bar (command palette trigger, notification
 bell, account menu), the
 sidebar (the brand lockup, «Новое намерение» above the sections, the Work, Projects, Runners,
-Memory and Settings sections plus Agents for an instance admin) with the workspace switcher at its
-bottom, the 72 px rail with icon tooltips in the left grid area
-carrying the same sections and the switcher at its bottom, the bottom bar with five slots
+Memory and Settings sections plus Agents for an instance admin) with the workspace switcher pinned
+at its bottom above the live-status footer, the 72 px rail with icon tooltips in the left grid area
+carrying the same sections, the settings and account slots and the switcher at its bottom, the
+bottom bar with five slots
 («Работа», «Проекты», «Runner’ы», «Память», «Ещё») and three permanent polite live regions. The
 workspace switcher is the primary context control: exactly one visible trigger per breakpoint (the
 bottom of the sidebar, the bottom of the rail and the phone top bar). It shows the workspace
@@ -581,9 +584,11 @@ the rail above the account and settings slots, and in the phone top bar, rendere
 `apps/web/src/components/shell/WorkspaceSwitcherHost.tsx` with the presentational
 `apps/web/src/ui/primitives/WorkspaceSwitcher.tsx`; exactly one is visible per breakpoint. At
 768–1199 px the rail occupies the left grid area: rail x 0 with width 72 and the main column at
-x 72 under `grid-template-areas: "topbar topbar" "rail main"`. The phone bottom bar has five slots
-(«Работа», «Проекты», «Runner’ы», «Память», «Ещё»), and a background event updates the bell and the
-badge only, with no toast. The composer follows the phone keyboard through
+x 72 under `grid-template-areas: "topbar topbar" "rail main"`. The sidebar and rail are
+viewport-height sticky columns. The phone bottom bar has five slots
+(«Работа», «Проекты», «Runner’ы», «Память», «Ещё») on root surfaces; detail surfaces hide it and
+show the back control in the top bar, and the intent detail adds the sticky bar. A background event
+updates the bell and the badge only, with no toast. The composer follows the phone keyboard through
 `apps/web/src/hooks/useVisualViewport.ts`, which writes `--visual-viewport-height` and
 `--keyboard-inset`. The wide search trigger shows the `/` shortcut (Ctrl+K stays an alias and is
 not displayed; `/` never hijacks an input, textarea, select, contenteditable or an open menu or

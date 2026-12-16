@@ -1,6 +1,8 @@
 import type { WorkAttention, WorkSegment, WorkView } from "@intentra/contracts"
-import type { IntentSummary } from "../api/types"
+import type { IntentStatus, IntentSummary, StageKindValue } from "../api/types"
 import type { PriorityLevel } from "../ui/primitives/PriorityIcon"
+import { intentTone } from "../ui/status"
+import type { Tone } from "../ui/status"
 import { groupOf } from "./intentList"
 import type { IntentGroup } from "./intentList"
 
@@ -94,6 +96,68 @@ export const intentBodyOf = (intent: IntentSummary): IntentBody => {
     extraProjects: Math.max(0, projectKeys.length - 3),
     timeIso: timeIsoOf(intent, group),
   }
+}
+
+const STAGE_BY_STATUS: Partial<Record<IntentStatus, StageKindValue>> = {
+  draft: "discuss",
+  clarifying: "discuss",
+  specified: "spec",
+  critiqued: "spec_critic",
+  planned: "plan",
+  building: "build",
+  verifying: "verify",
+  awaiting_acceptance: "accept",
+  accepted: "accept",
+}
+
+export type WorkRowState = {
+  statusKey: string
+  tone: Tone
+  stageKey: string | null
+}
+
+/**
+ * Work row state combines the intent status with the attention cards for that intent:
+ * an open question waits for an answer, a failed gate is a failure, and a ready
+ * acceptance is waiting for the human. The stage is rendered as a separate label.
+ */
+export const workRowState = (
+  intent: Pick<IntentSummary, "id" | "status" | "stage">,
+  attention: readonly WorkAttention[],
+): WorkRowState => {
+  const cards = attention.filter((card) => card.intentId === intent.id)
+  let statusKey = `intents.statuses.${intent.status}`
+  let tone = intentTone(intent.status)
+
+  if (cards.some((card) => card.kind === "question")) {
+    statusKey = "work.rows.states.question"
+    tone = "warning"
+  } else if (cards.some((card) => card.kind === "gate_failed")) {
+    statusKey = "work.rows.states.gateFailed"
+    tone = "danger"
+  } else if (cards.some((card) => card.kind === "acceptance")) {
+    statusKey = "intents.statuses.awaiting_acceptance"
+    tone = "warning"
+  }
+
+  const stageKind = intent.stage?.kind ?? STAGE_BY_STATUS[intent.status]
+  return {
+    statusKey,
+    tone,
+    stageKey: stageKind === undefined ? null : `intent.rail.nodes.${stageKind}`,
+  }
+}
+
+export const workspaceMarkOf = (name: string): string => {
+  const words = name
+    .trim()
+    .split(/[\s-]+/)
+    .filter((word) => word.length > 0)
+  const first = Array.from(words[0] ?? "")
+  if (words.length === 0) return ""
+  if (words.length === 1) return first.slice(0, 2).join("").toUpperCase()
+  const second = Array.from(words[1] ?? "")
+  return `${first[0] ?? ""}${second[0] ?? ""}`.toUpperCase()
 }
 
 export type HeaderStatus = {

@@ -57,6 +57,30 @@ export const acceptanceProjectText = (check: AcceptanceProjectCheck): LocalizedT
   return { key: "intentScreen.acceptance.verifyFailed", vars: {} }
 }
 
+export type IntentPrimaryAction = "answer" | "accept" | "start" | "pause" | "resume" | "retry"
+
+export type IntentPrimaryState = {
+  canAnswer: boolean
+  canManage: boolean
+  canStart: boolean
+  terminal: boolean
+  paused: boolean
+  awaitingAcceptance: boolean
+  stageFailed: boolean
+  openQuestions: number
+}
+
+export const intentPrimaryAction = (state: IntentPrimaryState): IntentPrimaryAction | null => {
+  if (state.terminal) return null
+  if (state.openQuestions > 0 && state.canAnswer) return "answer"
+  if (state.awaitingAcceptance && state.canManage) return "accept"
+  if (state.canStart) return "start"
+  if (!state.canAnswer) return null
+  if (state.paused) return "resume"
+  if (state.stageFailed) return "retry"
+  return "pause"
+}
+
 export type QueuePosition = { position: number; reason: string }
 
 export const queuePosition = (
