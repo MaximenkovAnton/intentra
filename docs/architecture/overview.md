@@ -134,7 +134,11 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `no_runner`, `no_source`, `study_running`; `study_running` is true when any study intent of
    the project has a pending or running stage or a queued, offered or running job, and
    `canRefresh` is true only when the list is empty. `POST /api/projects/{key}/memory/study/refresh`
-   creates a new study intent over the saved source set.
+   creates a new study intent over the saved source set. The project memory page renders the
+   latest study run state, the current stage and the failed reason, and it invalidates the study
+   overview and memory bundle queries on the `intent.updated`, `stage.updated`, `job.updated`,
+   `runner.updated` and `memory.updated` events so new state and claims appear without a page
+   reload.
    A project source set is stored in `projects.source_paths` and edited on the project memory
    page through `GET` and `PUT /api/projects/{key}/sources` (also served under
    `/api/projects/{key}/memory/sources`). A project without a repository resolves to an empty

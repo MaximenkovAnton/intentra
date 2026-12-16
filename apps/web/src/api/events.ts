@@ -31,14 +31,14 @@ export type NotificationArrival = {
 }
 
 const INVALIDATION_PREFIXES: Record<SseEvent["type"], readonly (readonly string[])[]> = {
-  "intent.updated": [["intents"], ["today"], ["notifications"]],
-  "stage.updated": [["intents"], ["today"], ["notifications"]],
-  "job.updated": [["intents"], ["today"], ["notifications"]],
+  "intent.updated": [["intents"], ["study"], ["today"], ["notifications"]],
+  "stage.updated": [["intents"], ["study"], ["today"], ["notifications"]],
+  "job.updated": [["intents"], ["study"], ["today"], ["notifications"]],
   "escalation.created": [["intents"], ["today"]],
   "escalation.answered": [["intents"], ["today"], ["notifications"]],
   "finding.created": [["intents"], ["today"]],
-  "runner.updated": [["runners"], ["projects", "runners"], ["today"]],
-  "memory.updated": [["memory"]],
+  "runner.updated": [["runners"], ["projects", "runners"], ["study"], ["today"]],
+  "memory.updated": [["memory"], ["study"]],
   "notification.created": [["notifications"]],
   "notification.read": [["notifications"]],
 }
