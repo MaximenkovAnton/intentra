@@ -21,7 +21,7 @@ export const queryKeys = {
   projects: ["projects"] as const,
   project: (key: string) => ["projects", "detail", key] as const,
   projectSources: (key: string) => ["projects", "sources", key] as const,
-  studyOverview: (key: string) => ["study", "overview", key] as const,
+  study: (key: string) => ["study", key] as const,
   members: (key: string) => ["projects", "members", key] as const,
   runners: ["runners"] as const,
   intents: ["intents"] as const,
@@ -108,19 +108,35 @@ export const useUpdateProjectSources = () => {
       ),
     onSuccess: (sources, variables) => {
       queryClient.setQueryData(queryKeys.projectSources(variables.key), sources)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.studyOverview(variables.key) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.study(variables.key) })
     },
   })
 }
 
 export const useStudyOverview = (key: string) =>
   useQuery({
-    queryKey: queryKeys.studyOverview(key),
+    queryKey: queryKeys.study(key),
     networkMode: "always",
     queryFn: () =>
       unwrapResponse(api.GET("/api/projects/{key}/study", { params: { path: { key } } })),
     enabled: key.length > 0,
   })
+
+export const useRefreshStudy = (key: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrapResponse(
+        api.POST("/api/projects/{key}/study/refresh", { params: { path: { key } } }),
+      ),
+    onSuccess: (result) => {
+      queryClient.setQueryData(queryKeys.study(key), result.overview)
+      void queryClient.invalidateQueries({ queryKey: ["study"] })
+      void queryClient.invalidateQueries({ queryKey: ["intents"] })
+      void queryClient.invalidateQueries({ queryKey: ["memory"] })
+    },
+  })
+}
 
 export const useMembers = (key: string, enabled = true) =>
   useQuery({

@@ -389,6 +389,7 @@ const resource = {
       bugfix: "Исправление ошибки",
       "project-setup": "Настройка проекта",
       research: "Исследование",
+      study: "Изучение",
       "feature-delivery": "Доставка фичи",
       "test-authoring": "Написание тестов",
       docs: "Документация",
@@ -845,6 +846,13 @@ const resource = {
     },
     study: {
       title: "Изучение проекта",
+      refresh: "Обновить изучение",
+      blocked: "Обновление изучения недоступно:",
+      reasons: {
+        no_runner: "Нет подключённого runner’а",
+        no_source: "Источники не настроены",
+        study_running: "Изучение уже выполняется",
+      },
       loading: "Загружаем состояние изучения…",
       states: {
         none: "Ещё не запускалось",

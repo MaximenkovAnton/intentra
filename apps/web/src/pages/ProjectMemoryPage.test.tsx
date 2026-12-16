@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { StudyOverview } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { member, project, user } from "../test/fixtures"
+import { intentDetail, member, project, user } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
 const claim = {
@@ -24,7 +25,7 @@ const claim = {
   updatedAt: "2026-11-26T10:00:00.000Z",
 }
 
-const studyOverview = {
+const studyOverview: StudyOverview = {
   run: {
     intentId: null,
     intentStatus: null,
@@ -46,6 +47,7 @@ const routes = {
   "GET /api/projects/alpha/members": () =>
     jsonResponse({ items: [member("editor")], nextCursor: null }),
   "GET /api/projects/alpha/memory/bundle": () => jsonResponse({ claims: [claim], decisions: [] }),
+  "GET /api/projects/alpha/sources": () => jsonResponse({ mode: "empty", paths: [] }),
   "GET /api/projects/alpha/memory/sources": () => jsonResponse({ mode: "empty", paths: [] }),
   "GET /api/projects/alpha/study": () => jsonResponse(studyOverview),
   "GET /api/projects/alpha/memory/graph": () =>
@@ -64,6 +66,11 @@ const routes = {
 describe("ProjectMemoryPage", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("ru")
+  })
+
+  afterEach(() => {
+    Object.defineProperty(window.navigator, "onLine", { configurable: true, value: true })
+    fireEvent(window, new Event("online"))
   })
 
   it("shows the project claims with their freshness and source", async () => {
@@ -94,6 +101,111 @@ describe("ProjectMemoryPage", () => {
     await waitFor(() => expect(document.querySelector(".p-memory-graph")).not.toBeNull())
     expect(screen.getAllByRole("heading", { name: "Граф связей" })).toHaveLength(1)
     expect(screen.getByRole("region", { name: "Граф связей" })).toBeInTheDocument()
+  })
+
+  it("hides the study refresh control from a viewer and shows it to an editor", async () => {
+    const available = { ...studyOverview, canRefresh: true, refreshBlockedBy: [] }
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha/members": () =>
+        jsonResponse({ items: [member("viewer")], nextCursor: null }),
+      "GET /api/projects/alpha/study": () => jsonResponse(available),
+    })
+
+    const viewer = renderApp("/projects/alpha/memory")
+    expect(await screen.findByText("Ещё не запускалось")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Обновить изучение" })).toBeNull()
+
+    Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false })
+    fireEvent(window, new Event("offline"))
+    expect(await screen.findByRole("button", { name: "Обновить" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Обновить изучение" })).toBeNull()
+
+    Object.defineProperty(window.navigator, "onLine", { configurable: true, value: true })
+    fireEvent(window, new Event("online"))
+    viewer.unmount()
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha/study": () => jsonResponse(available),
+    })
+
+    renderApp("/projects/alpha/memory")
+    expect(await screen.findByRole("button", { name: "Обновить изучение" })).toBeEnabled()
+  })
+
+  it("disables the study refresh control and lists every missing condition", async () => {
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha/study": () =>
+        jsonResponse({
+          ...studyOverview,
+          run: {
+            intentId: "00000000-0000-4000-8000-000000000031",
+            intentStatus: "building",
+            state: "researching",
+            stage: { kind: "research", status: "running" },
+            reason: null,
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+          canRefresh: false,
+          refreshBlockedBy: ["no_runner", "no_source", "study_running"],
+        }),
+    })
+
+    renderApp("/projects/alpha/memory")
+    expect(await screen.findByRole("button", { name: "Обновить изучение" })).toBeDisabled()
+    const reasons = screen.getByRole("list", { name: "Обновление изучения недоступно:" })
+    expect(within(reasons).getByText("Нет подключённого runner’а")).toBeInTheDocument()
+    expect(within(reasons).getByText("Источники не настроены")).toBeInTheDocument()
+    expect(within(reasons).getByText("Изучение уже выполняется")).toBeInTheDocument()
+    expect(within(reasons).getAllByRole("listitem")).toHaveLength(3)
+  })
+
+  it("starts a study refresh and invalidates the study, intent and memory queries", async () => {
+    const userInteraction = userEvent.setup()
+    let currentStudy: StudyOverview = {
+      ...studyOverview,
+      canRefresh: true,
+      refreshBlockedBy: [],
+    }
+    const refreshed: StudyOverview = {
+      ...studyOverview,
+      run: {
+        intentId: "00000000-0000-4000-8000-000000000031",
+        intentStatus: "clarifying",
+        state: "researching",
+        stage: { kind: "research", status: "pending" },
+        reason: null,
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+      canRefresh: false,
+      refreshBlockedBy: ["study_running"],
+    }
+    let resolveRefresh: (response: Response) => void = () => undefined
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha/study": () => jsonResponse(currentStudy),
+      "POST /api/projects/alpha/study/refresh": () =>
+        new Promise<Response>((resolve) => {
+          resolveRefresh = resolve
+        }),
+    })
+    const view = renderApp("/projects/alpha/memory")
+    const button = await screen.findByRole("button", { name: "Обновить изучение" })
+    expect(button).toBeEnabled()
+    const invalidate = vi.spyOn(view.queryClient, "invalidateQueries")
+
+    await userInteraction.click(button)
+    expect(button).toBeDisabled()
+    currentStudy = refreshed
+    resolveRefresh(jsonResponse({ intent: intentDetail.intent, overview: refreshed }))
+
+    expect(await screen.findByText("Изучает репозиторий")).toBeInTheDocument()
+    expect(screen.getByText("Изучение уже выполняется")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Обновить изучение" })).toBeDisabled()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["study"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["intents"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["memory"] })
   })
 
   it("saves a narrowed source set across a reload and defaults an older project to the whole repository", async () => {

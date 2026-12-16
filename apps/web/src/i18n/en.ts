@@ -391,6 +391,7 @@ export const en: typeof ru = {
       bugfix: "Bugfix",
       "project-setup": "Project setup",
       research: "Research",
+      study: "Study",
       "feature-delivery": "Feature delivery",
       "test-authoring": "Test authoring",
       docs: "Docs",
@@ -847,6 +848,13 @@ export const en: typeof ru = {
     },
     study: {
       title: "Project study",
+      refresh: "Refresh study",
+      blocked: "Study refresh is unavailable:",
+      reasons: {
+        no_runner: "No runner connected",
+        no_source: "No source configured",
+        study_running: "Study already running",
+      },
       loading: "Loading the study state…",
       states: {
         none: "Not started yet",
