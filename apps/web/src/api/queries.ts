@@ -91,7 +91,7 @@ export const useProjectSources = (key: string) =>
     queryKey: queryKeys.projectSources(key),
     queryFn: () =>
       unwrapResponse(
-        api.GET("/api/projects/{key}/memory/sources", { params: { path: { key } } }),
+        api.GET("/api/projects/{key}/sources", { params: { path: { key } } }),
       ),
     enabled: key.length > 0,
   })
@@ -101,14 +101,15 @@ export const useUpdateProjectSources = () => {
   return useMutation({
     mutationFn: ({ key, paths }: { key: string; paths: string[] | null }) =>
       unwrapResponse(
-        api.PUT("/api/projects/{key}/memory/sources", {
+        api.PUT("/api/projects/{key}/sources", {
           params: { path: { key } },
           body: { paths },
         }),
       ),
     onSuccess: (sources, variables) => {
       queryClient.setQueryData(queryKeys.projectSources(variables.key), sources)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.study(variables.key) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projectSources(variables.key) })
+      void queryClient.invalidateQueries({ queryKey: ["study"] })
     },
   })
 }

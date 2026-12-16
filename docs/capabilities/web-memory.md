@@ -8,9 +8,12 @@ owner: pulse-memory
 The memory surface: project memory and intent memory — hybrid search over claims, specs, ACs,
 decisions, escalations and episodes, the claim list with freshness/source/conflict, the bounded
 claim graph with node focus, the project source set, and the intent memory block on the workspace
-Context tab. The project detail shows the resolved source set (whole repository, selected paths or
-an empty set), and an editor or owner can add and remove repository paths there; a viewer reads the
-set without controls. The surface names a degraded service, keeps cached claims while offline, and
+Context tab. `SourceSetEditor` reads `GET /api/projects/:key/sources` and saves
+`PUT /api/projects/:key/sources` with `{ paths: string[] | null }`. It shows the whole repository, removable
+selected-path chips or an empty set; an editor or owner can add a trimmed path (an empty path is
+rejected client side), remove paths and save `null` to restore the whole repository. A server 400
+validation message is shown when the saved set is rejected. A viewer reads the set without add,
+remove or save controls. The surface names a degraded service, keeps cached claims while offline, and
 reports viewer read-only. `StudyPanel` shows the latest study run from
 `GET /api/projects/:key/study`: `none`, `waiting_runner`, `researching`, `reviewing`,
 `awaiting_acceptance`, `accepted`, `rejected` or `failed` with the reason, plus the current stage
@@ -27,6 +30,7 @@ entry points:
 - apps/web/src/pages/MemorySurfacePage.tsx
 - apps/web/src/pages/ProjectMemoryPage.tsx
 - apps/web/src/components/memory/StudyPanel.tsx
+- apps/web/src/components/memory/SourceSetEditor.tsx
 - apps/web/src/api/events.ts
 - apps/web/src/pages/IntentContextTab.tsx
 - apps/web/src/components/memory
@@ -56,7 +60,11 @@ truth (claims plus the newest decisions); `GET /api/memory/health` reports the p
 state. `GET /api/projects/:key/sources` (also served as `GET /api/projects/:key/memory/sources`)
 returns the resolved source set and `PUT /api/projects/:key/sources` (also served as
 `PUT /api/projects/:key/memory/sources`) replaces it for an editor or owner, with `null` restoring
-the whole repository. `GET /api/projects/:key/study` returns the latest study run state, current
+the whole repository. `SourceSetEditor` uses these two routes; a project with a repository and no
+stored set resolves to the whole repository, and a project without a repository resolves to an
+empty set. A successful save invalidates `["projects", "sources", key]` and `["study"]`, so the
+resolved set and the study refresh reasons update; the next GET after a remount returns the saved
+set. `GET /api/projects/:key/study` returns the latest study run state, current
 stage, failure reason, source set and `refreshBlockedBy`; `POST /api/projects/:key/study/refresh`
 creates a new study intent over the saved source set for an editor or owner and returns 201 with the
 new intent and overview. The web hooks use the query key `["study", key]`; a refresh success

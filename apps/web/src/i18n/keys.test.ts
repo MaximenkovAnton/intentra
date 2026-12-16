@@ -185,6 +185,23 @@ const STUDY_KEYS = [
   "memory.study.reasons.study_running",
 ]
 
+const SOURCE_SET_KEYS = [
+  "memory.sourcesTitle",
+  "memory.sources.whole",
+  "memory.sources.selected",
+  "memory.sources.empty",
+  "memory.sources.pathLabel",
+  "memory.sources.pathPlaceholder",
+  "memory.sources.add",
+  "memory.sources.remove",
+  "memory.sources.invalidPath",
+  "memory.sources.save",
+  "memory.sources.useWhole",
+  "memory.sources.noRepository",
+  "memory.sources.loadError",
+  "memory.sources.retry",
+]
+
 const RETIRED_FRONT_OFFICE_KEYS = [
   "intent.office.drawerTitle",
   "intent.office.roles.user",
@@ -249,6 +266,14 @@ describe("i18n resources", () => {
 
   it.each(locales)("carries the study keys in %s", (locale, resource) => {
     const missing = STUDY_KEYS.filter((key) => {
+      const value = read(resource, key)
+      return typeof value !== "string" || value.trim() === ""
+    })
+    expect(missing, locale).toEqual([])
+  })
+
+  it.each(locales)("carries the source set keys in %s", (locale, resource) => {
+    const missing = SOURCE_SET_KEYS.filter((key) => {
       const value = read(resource, key)
       return typeof value !== "string" || value.trim() === ""
     })

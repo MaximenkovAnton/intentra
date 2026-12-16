@@ -13,6 +13,7 @@ export type ButtonProps = {
   type?: "button" | "submit"
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void
   className?: string
+  "aria-label"?: string
 }
 
 export const Button = ({
@@ -25,6 +26,7 @@ export const Button = ({
   type = "button",
   onClick,
   className,
+  "aria-label": ariaLabel,
 }: ButtonProps) => {
   const classes = ["p-button", `p-button--${variant}`, `p-button--${size}`, className]
     .filter(Boolean)
@@ -43,6 +45,7 @@ export const Button = ({
       type={type}
       className={classes}
       aria-busy={loading || undefined}
+      aria-label={ariaLabel}
       disabled={disabled}
       onClick={handleClick}
     >
