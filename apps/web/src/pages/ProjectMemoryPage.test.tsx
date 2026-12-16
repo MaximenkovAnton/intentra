@@ -48,7 +48,6 @@ const routes = {
     jsonResponse({ items: [member("editor")], nextCursor: null }),
   "GET /api/projects/alpha/memory/bundle": () => jsonResponse({ claims: [claim], decisions: [] }),
   "GET /api/projects/alpha/sources": () => jsonResponse({ mode: "empty", paths: [] }),
-  "GET /api/projects/alpha/memory/sources": () => jsonResponse({ mode: "empty", paths: [] }),
   "GET /api/projects/alpha/study": () => jsonResponse(studyOverview),
   "GET /api/projects/alpha/memory/graph": () =>
     jsonResponse({ nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
@@ -212,13 +211,15 @@ describe("ProjectMemoryPage", () => {
     const userInteraction = userEvent.setup()
     type Sources = { mode: "whole" | "paths" | "empty"; paths: string[] }
     let saved: Sources = { mode: "whole", paths: [] }
+    const bodies: Array<{ paths: string[] | null }> = []
     installApiMock({
       ...routes,
       "GET /api/projects/alpha": () =>
         jsonResponse({ ...project, repoUrl: "https://example.com/acme/alpha.git" }),
-      "GET /api/projects/alpha/memory/sources": () => jsonResponse(saved),
-      "PUT /api/projects/alpha/memory/sources": async (request) => {
+      "GET /api/projects/alpha/sources": () => jsonResponse(saved),
+      "PUT /api/projects/alpha/sources": async (request) => {
         const body = (await request.json()) as { paths: string[] | null }
+        bodies.push(body)
         saved =
           body.paths === null
             ? { mode: "whole", paths: [] }
@@ -230,17 +231,107 @@ describe("ProjectMemoryPage", () => {
     const first = renderApp("/projects/alpha/memory")
     expect(await screen.findByText("Весь репозиторий")).toBeInTheDocument()
 
-    await userInteraction.type(screen.getByLabelText("Путь в репозитории"), "docs")
+    await userInteraction.type(screen.getByLabelText("Путь в репозитории"), " docs ")
     await userInteraction.click(screen.getByRole("button", { name: "Добавить" }))
     expect(screen.getByText("docs")).toBeInTheDocument()
     await userInteraction.click(screen.getByRole("button", { name: "Сохранить источники" }))
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Сохранить источники" })).toBeDisabled(),
     )
+    expect(bodies).toEqual([{ paths: ["docs"] }])
     first.unmount()
 
     renderApp("/projects/alpha/memory")
     expect(await screen.findByText("docs")).toBeInTheDocument()
     expect(screen.getByText("Выбранные пути: 1")).toBeInTheDocument()
+  })
+
+  it("removes every selected path, saves an empty source set and resets to the whole repository", async () => {
+    const userInteraction = userEvent.setup()
+    type Sources = { mode: "whole" | "paths" | "empty"; paths: string[] }
+    let saved: Sources = { mode: "paths", paths: ["README.md", "docs"] }
+    const bodies: Array<{ paths: string[] | null }> = []
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha": () =>
+        jsonResponse({ ...project, repoUrl: "https://example.com/acme/alpha.git" }),
+      "GET /api/projects/alpha/sources": () => jsonResponse(saved),
+      "PUT /api/projects/alpha/sources": async (request) => {
+        const body = (await request.json()) as { paths: string[] | null }
+        bodies.push(body)
+        saved =
+          body.paths === null
+            ? { mode: "whole", paths: [] }
+            : { mode: body.paths.length === 0 ? "empty" : "paths", paths: body.paths }
+        return jsonResponse(saved)
+      },
+    })
+
+    renderApp("/projects/alpha/memory")
+    expect(await screen.findByText("Выбранные пути: 2")).toBeInTheDocument()
+    await userInteraction.click(screen.getByRole("button", { name: "Удалить README.md" }))
+    await userInteraction.click(screen.getByRole("button", { name: "Удалить docs" }))
+    expect(screen.getByText("Набор источников пуст")).toBeInTheDocument()
+    await userInteraction.click(screen.getByRole("button", { name: "Сохранить источники" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Сохранить источники" })).toBeDisabled(),
+    )
+    expect(bodies).toEqual([{ paths: [] }])
+
+    await userInteraction.click(
+      screen.getByRole("button", { name: "Использовать весь репозиторий" }),
+    )
+    expect(await screen.findByText("Весь репозиторий")).toBeInTheDocument()
+    expect(bodies).toEqual([{ paths: [] }, { paths: null }])
+  })
+
+  it("shows the server validation message when saving an invalid path is rejected", async () => {
+    const userInteraction = userEvent.setup()
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha": () =>
+        jsonResponse({ ...project, repoUrl: "https://example.com/acme/alpha.git" }),
+      "GET /api/projects/alpha/sources": () => jsonResponse({ mode: "whole", paths: [] }),
+      "PUT /api/projects/alpha/sources": () =>
+        jsonResponse({ code: "VALIDATION", message: "Validation failed" }, 400),
+    })
+
+    renderApp("/projects/alpha/memory")
+    expect(await screen.findByText("Весь репозиторий")).toBeInTheDocument()
+    const input = screen.getByLabelText("Путь в репозитории")
+    await userInteraction.type(input, "   ")
+    await userInteraction.click(screen.getByRole("button", { name: "Добавить" }))
+    expect(
+      screen.getByText(
+        "Укажите относительный путь без ведущего слэша, сегмента .. и обратной косой черты.",
+      ),
+    ).toBeInTheDocument()
+
+    await userInteraction.clear(input)
+    await userInteraction.type(input, "docs")
+    await userInteraction.click(screen.getByRole("button", { name: "Добавить" }))
+    await userInteraction.click(screen.getByRole("button", { name: "Сохранить источники" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("Проверьте введённые данные.")
+  })
+
+  it("shows the source set read-only to a viewer", async () => {
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha": () =>
+        jsonResponse({ ...project, repoUrl: "https://example.com/acme/alpha.git" }),
+      "GET /api/projects/alpha/members": () =>
+        jsonResponse({ items: [member("viewer")], nextCursor: null }),
+      "GET /api/projects/alpha/sources": () =>
+        jsonResponse({ mode: "paths", paths: ["docs"] }),
+    })
+
+    renderApp("/projects/alpha/memory")
+    expect(await screen.findByText("docs")).toBeInTheDocument()
+    expect(screen.getByText("Выбранные пути: 1")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox", { name: "Путь в репозитории" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Добавить" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Сохранить источники" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Использовать весь репозиторий" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Удалить docs" })).toBeNull()
   })
 })

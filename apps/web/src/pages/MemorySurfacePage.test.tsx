@@ -55,7 +55,6 @@ const baseRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
   "GET /api/projects/alpha/sources": () => jsonResponse({ mode: "empty", paths: [] }),
-  "GET /api/projects/alpha/memory/sources": () => jsonResponse({ mode: "empty", paths: [] }),
   "GET /api/projects/alpha/study": () => jsonResponse(studyOverview),
   "GET /api/projects/alpha/memory/graph": () =>
     jsonResponse({ nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),

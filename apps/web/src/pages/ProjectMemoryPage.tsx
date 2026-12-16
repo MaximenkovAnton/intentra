@@ -1,194 +1,23 @@
 import { useEffect, useState } from "react"
-import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { SourcePathSchema } from "@intentra/contracts"
-import { useApiErrorMessage } from "../api/errorMessages"
 import {
   useMemoryBundle,
   useMemoryGraph,
   useMemoryHealth,
   useMyProjectRole,
   useProject,
-  useProjectSources,
-  useUpdateProjectSources,
 } from "../api/queries"
-import type { ProjectSources } from "../api/types"
-import type { ProjectAccess } from "../auth/permissions"
-import { canEdit } from "../auth/permissions"
 import { ClaimList, DecisionList } from "../components/memory/ClaimList"
 import { MemoryGraph } from "../components/memory/MemoryGraph"
 import { MemorySearch } from "../components/memory/MemorySearch"
+import { SourceSetEditor } from "../components/memory/SourceSetEditor"
 import { StudyPanel } from "../components/memory/StudyPanel"
 import { useOnline } from "../components/memory/useOnline"
 import { announce } from "../components/shell/LiveRegions"
-import { Banner, Button, Input, Listbox, Skeleton } from "../ui/primitives"
+import { Banner, Button, Listbox, Skeleton } from "../ui/primitives"
 
 const STATUS_FILTERS = ["fresh", "stale", "contradicted", "unverified"] as const
 const SERVICES = ["falkordb", "qdrant", "ollama"] as const
-
-const toDraft = (sources: ProjectSources): ProjectSources => ({
-  mode: sources.mode,
-  paths: [...sources.paths],
-})
-
-const sameSources = (left: ProjectSources, right: ProjectSources): boolean =>
-  left.mode === right.mode &&
-  left.paths.length === right.paths.length &&
-  left.paths.every((path, index) => path === right.paths[index])
-
-const ProjectSourcesSection = ({
-  projectKey,
-  role,
-  repoUrl,
-}: {
-  projectKey: string
-  role: ProjectAccess | null
-  repoUrl: string | null
-}) => {
-  const { t } = useTranslation()
-  const apiErrorMessage = useApiErrorMessage()
-  const sources = useProjectSources(projectKey)
-  const update = useUpdateProjectSources()
-  const [draft, setDraft] = useState<ProjectSources | null>(null)
-  const [path, setPath] = useState("")
-  const [pathError, setPathError] = useState<string | undefined>(undefined)
-
-  useEffect(() => {
-    if (sources.data !== undefined) setDraft(toDraft(sources.data))
-  }, [sources.data])
-
-  const current = draft ?? (sources.data === undefined ? null : toDraft(sources.data))
-  const editable = canEdit(role) && repoUrl !== null
-  const dirty =
-    current !== null && sources.data !== undefined && !sameSources(current, toDraft(sources.data))
-
-  const save = (paths: string[] | null): void => {
-    update.mutate(
-      { key: projectKey, paths },
-      {
-        onSuccess: (data) => {
-          setDraft(toDraft(data))
-          setPathError(undefined)
-        },
-      },
-    )
-  }
-
-  const addPath = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault()
-    const parsed = SourcePathSchema.safeParse(path)
-    if (!parsed.success) {
-      setPathError(t("memory.sources.invalidPath"))
-      return
-    }
-    const value = parsed.data.replace(/\/+$/, "")
-    const paths = current?.mode === "paths" ? current.paths : []
-    setDraft({ mode: "paths", paths: [...new Set([...paths, value])].sort() })
-    setPath("")
-    setPathError(undefined)
-  }
-
-  const removePath = (value: string): void => {
-    const paths = (current?.paths ?? []).filter((item) => item !== value)
-    setDraft({ mode: paths.length === 0 ? "empty" : "paths", paths })
-  }
-
-  const modeLabel = ((): string => {
-    if (current === null) return ""
-    switch (current.mode) {
-      case "whole":
-        return t("memory.sources.whole")
-      case "empty":
-        return t("memory.sources.empty")
-      case "paths":
-        return t("memory.sources.selected", { count: current.paths.length })
-    }
-  })()
-
-  return (
-    <section className="p-memory-sources" aria-labelledby="memory-sources-title">
-      <header className="p-memory__section-header">
-        <h2 id="memory-sources-title" className="p-memory__section-title">
-          {t("memory.sourcesTitle")}
-        </h2>
-        {current === null ? null : <span className="p-memory__muted">{modeLabel}</span>}
-      </header>
-      {sources.isPending ? (
-        <div role="status" className="p-memory__loading">
-          <span className="p-memory__muted">{t("common.loading")}</span>
-          <Skeleton lines={2} />
-        </div>
-      ) : null}
-      {sources.isError ? (
-        <div className="p-memory__error" role="alert">
-          <p>{t("memory.sources.loadError")}</p>
-          <Button variant="secondary" onClick={() => void sources.refetch()}>
-            {t("memory.sources.retry")}
-          </Button>
-        </div>
-      ) : null}
-      {current !== null && current.mode === "paths" ? (
-        <ul className="p-memory-sources__list">
-          {current.paths.map((item) => (
-            <li key={item} className="p-memory-sources__item">
-              <code>{item}</code>
-              {editable ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`${t("memory.sources.remove")} ${item}`}
-                  onClick={() => removePath(item)}
-                >
-                  {t("memory.sources.remove")}
-                </Button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {canEdit(role) && repoUrl === null ? (
-        <p className="p-memory__hint">{t("memory.sources.noRepository")}</p>
-      ) : null}
-      {current !== null && editable ? (
-        <>
-          <form className="p-memory-sources__form" onSubmit={addPath}>
-            <Input
-              label={t("memory.sources.pathLabel")}
-              placeholder={t("memory.sources.pathPlaceholder")}
-              value={path}
-              error={pathError}
-              onChange={(event) => {
-                setPath(event.target.value)
-                setPathError(undefined)
-              }}
-            />
-            <Button type="submit" variant="secondary">
-              {t("memory.sources.add")}
-            </Button>
-          </form>
-          <div className="p-memory-sources__actions">
-            <Button
-              type="button"
-              onClick={() => save(current?.mode === "whole" ? null : (current?.paths ?? []))}
-              disabled={!dirty || update.isPending}
-            >
-              {t("memory.sources.save")}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => save(null)}
-              disabled={update.isPending || current?.mode === "whole"}
-            >
-              {t("memory.sources.useWhole")}
-            </Button>
-          </div>
-        </>
-      ) : null}
-      {update.isError ? <Banner severity="actionError">{apiErrorMessage(update.error)}</Banner> : null}
-    </section>
-  )
-}
 
 export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
   const { t } = useTranslation()
@@ -243,7 +72,7 @@ export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
 
       <StudyPanel projectKey={projectKey} role={role} />
 
-      <ProjectSourcesSection
+      <SourceSetEditor
         projectKey={projectKey}
         role={role}
         repoUrl={project.data?.repoUrl ?? null}

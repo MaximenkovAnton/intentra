@@ -100,7 +100,6 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/projects/alpha/runners": () =>
     jsonResponse({ items: [], nextCursor: null }),
   "GET /api/projects/alpha/sources": () => jsonResponse({ mode: "empty", paths: [] }),
-  "GET /api/projects/alpha/memory/sources": () => jsonResponse({ mode: "empty", paths: [] }),
   "GET /api/projects/alpha/study": () => jsonResponse(studyOverview),
   "GET /api/runners": () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}`]: () => jsonResponse(intentDetail),
