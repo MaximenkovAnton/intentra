@@ -25,11 +25,17 @@ tests:
 ## Data
 
 The shell reads `GET /api/me/context` for the workspace role and counts, `GET /api/projects/:key`
-for the project and opens one project-scoped SSE stream. Overview uses
-`GET /api/intents?project=:key&limit=5`. Settings use `PATCH /api/projects/:key` for the owner and
-are read-only for everybody else. The runners tab uses `GET /api/projects/:key/runners`, groups the
-runners by owner with the shared `RunnerOwnerGroups` header and keeps revoked project runners
-read-only in one collapsed «Отозванные» section.
+for the project, `GET /api/projects/:key/runners` for the runner binding and opens one
+project-scoped SSE stream. Its header shows the repository key, branch, runner health proxy, role
+and the actions «Открыть раннер», «Настройки» (owner) and «Обновить»; the tabs are the shared
+segmented control. Overview uses `GET /api/intents?project=:key&limit=5` and shows «Нужен раннер
+проекта {key}» with a link to the runners tab when the project has no runner. Settings use
+`PATCH /api/projects/:key` for the owner and are read-only for everybody else; the settings
+section also shows the project runner binding from `GET /api/projects/:key/runners`, links to the
+runners tab and, for an owner, opens the connect runner sheet. The runners tab uses
+`GET /api/projects/:key/runners`, groups the runners by project with the shared
+`RunnerOwnerGroups` module (`RunnerProjectGroups`), shows each runner's owner and project state,
+and keeps revoked project runners read-only in one collapsed «Отозванные» section.
 
 The members tab reads `GET /api/projects/:key/members`, which serves the inherited members from the
 derived `project_members` view. It renders the inherited list, the line

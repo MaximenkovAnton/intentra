@@ -22,10 +22,10 @@ export const SHELL_ROUTES: readonly MiniRoute[] = [
   { path: "/intents", element: <h1>Интенты</h1> },
   { path: "/projects", element: <h1>Проекты</h1> },
   { path: "/projects/$key", element: <h1>Alpha</h1> },
-  { path: "/runners", element: <h1>Runner’ы</h1> },
+  { path: "/runners", element: <h1>Раннеры</h1> },
   { path: "/memory", element: <h1>Память</h1> },
   { path: "/settings", element: <h1>Настройки</h1> },
-  { path: "/agents", element: <h1>Команда агентов</h1> },
+  { path: "/agents", element: <h1>Агенты</h1> },
   { path: "/notifications", element: <h1>Уведомления</h1> },
 ]
 

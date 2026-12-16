@@ -153,7 +153,7 @@ const routes: ReadonlyArray<{ path: string; heading: string; dialog?: string }> 
   { path: "/projects/alpha/members", heading: "Alpha" },
   { path: "/projects/alpha/settings", heading: "Alpha" },
   { path: "/projects/alpha/runners", heading: "Alpha" },
-  { path: "/runners", heading: "Runner’ы" },
+  { path: "/runners", heading: "Раннеры" },
   { path: "/workspace", heading: "Пространство «Платформа»" },
   { path: "/notifications", heading: "Журнал" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
@@ -168,7 +168,7 @@ const routes: ReadonlyArray<{ path: string; heading: string; dialog?: string }> 
     heading: "Хранить интенты",
     dialog: "Приёмка",
   },
-  { path: "/agents", heading: "Команда агентов" },
+  { path: "/agents", heading: "Агенты" },
   { path: "/invite", heading: "Приглашение" },
   { path: "/cli", heading: "CLI" },
 ]
@@ -249,7 +249,7 @@ describe("owned surfaces", () => {
     })
     const view = renderApp("/agents")
 
-    await screen.findByRole("heading", { name: "Команда агентов", level: 1 })
+    await screen.findByRole("heading", { name: "Агенты", level: 1 })
     await screen.findByText("Java dev")
     expect(document.querySelectorAll("h1")).toHaveLength(1)
 

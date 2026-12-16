@@ -7,6 +7,7 @@ import { LiveStatusBanner, useOnline } from "../components/LiveStatusBanner"
 import { useShellStream } from "../components/shell/ShellStreamContext"
 import { useRouteWorkspace } from "../components/shell/useRouteWorkspace"
 import { AttentionCard } from "../components/work/AttentionCard"
+import { AttentionSummary } from "../components/work/AttentionSummary"
 import { Composer } from "../components/work/Composer"
 import { FilterBar } from "../components/work/FilterBar"
 import { IntentRow } from "../components/work/IntentRow"
@@ -14,8 +15,11 @@ import { QueueStrip } from "../components/work/QueueStrip"
 import { SystemHealth } from "../components/work/SystemHealth"
 import { WorkHeader } from "../components/work/WorkHeader"
 import { canEdit } from "../auth/permissions"
+import { useMediaQuery } from "../hooks/useMediaQuery"
+import { PlusIcon } from "../ui/icons"
 import { Banner } from "../ui/primitives/Banner"
 import { Button } from "../ui/primitives/Button"
+import { CountBadge } from "../ui/primitives/CountBadge"
 import { EmptyState } from "../ui/primitives/EmptyState"
 import { Skeleton } from "../ui/primitives/Skeleton"
 import { headerStatus, resolveWorkSearch, segmentOf } from "./workHome"
@@ -32,7 +36,9 @@ export const WorkHomePage = () => {
   const online = useOnline()
   const stream = useShellStream()
   const [query, setQuery] = useState("")
+  const [attentionExpanded, setAttentionExpanded] = useState(false)
   const projectFallback = useRef<string | null>(null)
+  const isDesktop = useMediaQuery("(min-width: 1200px)")
 
   const workspaceKey = route.workspace?.key ?? null
   const workspaceName = route.workspace?.name ?? ""
@@ -40,10 +46,12 @@ export const WorkHomePage = () => {
   const segment = segmentOf(search.segment)
   const work = useWork(workspaceKey, project, segment)
 
-  const role = work.data?.workspace.role ?? null
+  const role = work.data?.workspace.role ?? route.workspace?.role ?? null
   const editable = canEdit(role)
   const owner = role === "owner"
-  const projects = work.data?.projects ?? []
+  const projects =
+    work.data?.projects ??
+    (route.context?.projects.map(({ id, key, name }) => ({ id, key, name })) ?? [])
   const status = work.data === undefined ? null : headerStatus(work.data)
   const projectFilterLabel =
     project === undefined
@@ -130,27 +138,175 @@ export const WorkHomePage = () => {
   const failed = work.isError && work.data === undefined
   const stale = work.isError && work.data !== undefined
   const attention = work.data?.attention ?? []
+  const loaded = work.data
+
+  const attentionContent =
+    loaded === undefined ? null : (
+      <>
+        <div className="p-work__rail-head">
+          <h2 id="work-attention-title" className="p-work__rail-title">
+            {t("work.attention.title")}
+          </h2>
+          <CountBadge count={attention.length} />
+        </div>
+        {attention.length === 0 ? (
+          <p className="p-work__meta">{t("work.attention.quiet")}</p>
+        ) : (
+          <>
+            <AttentionSummary
+              attention={attention}
+              workspaceName={workspaceName || loaded.workspace.name}
+              expanded={attentionExpanded}
+              onToggle={() => {
+                setAttentionExpanded(true)
+              }}
+            />
+            <div className="p-work__attention">
+              {attention.map((card) => (
+                <AttentionCard
+                  key={card.id}
+                  card={card}
+                  workspaceName={workspaceName || loaded.workspace.name}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </>
+    )
+
+  const mainContent =
+    loaded === undefined ? null : (
+      <div className="p-work__main">
+        <FilterBar
+          segments={loaded.segments}
+          segment={segment}
+          project={project}
+          projects={projects}
+          query={query}
+          onQueryChange={setQuery}
+          onSegmentChange={(next) => {
+            void navigate({
+              to: "/work",
+              search: {
+                ...(search.workspace === undefined ? {} : { workspace: search.workspace }),
+                ...(project === undefined ? {} : { project }),
+                ...(next === "all" ? {} : { segment: next }),
+              },
+              replace: true,
+            })
+          }}
+          onProjectChange={(next) => {
+            void navigate({
+              to: "/work",
+              search: {
+                ...(search.workspace === undefined ? {} : { workspace: search.workspace }),
+                ...(next === undefined ? {} : { project: next }),
+                ...(segment === "all" ? {} : { segment }),
+              },
+              replace: true,
+            })
+          }}
+        />
+        {intents.length === 0 ? (
+          <EmptyState
+            title={query.trim() === "" ? t("work.list.emptyTitle") : t("work.list.noMatch")}
+            description={query.trim() === "" ? t("work.list.emptyText") : ""}
+            action={
+              query.trim() === "" && editable ? (
+                <Button size="sm" icon={<PlusIcon />} onClick={focusComposer}>
+                  {t("work.list.emptyAction")}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="p-work__rows">
+            {intents.map((intent) => (
+              <IntentRow
+                key={intent.id}
+                intent={intent}
+                editable={editable}
+                attention={attention}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    )
+
+  const queueContent =
+    loaded === undefined ? null : <QueueStrip queue={loaded.queue} visible={owner} />
+
+  const healthContent =
+    loaded === undefined ? null : (
+      <SystemHealth
+        health={loaded.health}
+        generatedAt={loaded.generatedAt}
+        onRefresh={() => {
+          void work.refetch()
+        }}
+      />
+    )
+
+  const workGrid = loaded === undefined ? null : (
+    <div
+      className="p-work__grid"
+      key={workspaceKey ?? "none"}
+      data-attention-expanded={attentionExpanded ? "true" : undefined}
+    >
+      {isDesktop ? (
+        <>
+          {mainContent}
+          <aside
+            className="p-work__rail"
+            aria-labelledby="work-attention-title"
+            data-attention-expanded={attentionExpanded ? "true" : undefined}
+          >
+            {attentionContent}
+            {queueContent}
+            {healthContent}
+          </aside>
+        </>
+      ) : (
+        <>
+          <section
+            className="p-work__attention-section"
+            aria-labelledby="work-attention-title"
+            data-attention-expanded={attentionExpanded ? "true" : undefined}
+          >
+            {attentionContent}
+          </section>
+          {mainContent}
+          {queueContent}
+          {healthContent}
+        </>
+      )}
+    </div>
+  )
 
   return (
     <div className="p-screen p-work">
       <LiveStatusBanner stream={stream} online={online} />
       <WorkHeader
-        workspace={work.data?.workspace ?? (route.workspace === null ? null : {
-          ...route.workspace,
-          projectCount: projects.length,
-          reservedInteractiveShare: 0,
-        })}
+        workspace={
+          work.data?.workspace ??
+          (route.workspace === null
+            ? null
+            : { ...route.workspace, reservedInteractiveShare: 0 })
+        }
         status={status}
         projectFilterLabel={projectFilterLabel}
         canCreate={editable}
         onCreate={focusComposer}
       />
-      {workspaceKey === null || !editable ? null : (
+      {workspaceKey === null ? null : (
         <Composer
           workspaceKey={workspaceKey}
           workspaceName={workspaceName}
           projects={projects}
           offline={!online}
+          readOnly={!editable}
         />
       )}
       {failed ? (
@@ -172,89 +328,15 @@ export const WorkHomePage = () => {
         </Banner>
       ) : null}
       {stale ? <Banner severity="warning">{t("work.list.stale")}</Banner> : null}
-      {work.data === undefined ? (
-        work.isPending ? (
-          <section className="p-work__loading" aria-busy="true" aria-label={t("work.list.loading")}>
-            <Skeleton lines={6} />
-          </section>
-        ) : null
-      ) : (
-        <div className="p-work__grid">
-          <div className="p-work__main">
-            <FilterBar
-              segments={work.data.segments}
-              segment={segment}
-              project={project}
-              projects={projects}
-              query={query}
-              onQueryChange={setQuery}
-              onSegmentChange={(next) => {
-                void navigate({
-                  to: "/work",
-                  search: {
-                    ...(search.workspace === undefined ? {} : { workspace: search.workspace }),
-                    ...(project === undefined ? {} : { project }),
-                    ...(next === "all" ? {} : { segment: next }),
-                  },
-                  replace: true,
-                })
-              }}
-              onProjectChange={(next) => {
-                void navigate({
-                  to: "/work",
-                  search: {
-                    ...(search.workspace === undefined ? {} : { workspace: search.workspace }),
-                    ...(next === undefined ? {} : { project: next }),
-                    ...(segment === "all" ? {} : { segment }),
-                  },
-                  replace: true,
-                })
-              }}
-            />
-            {!editable ? <p className="p-work__meta">{t("work.list.viewer")}</p> : null}
-            {intents.length === 0 ? (
-              <EmptyState
-                title={query.trim() === "" ? t("work.list.emptyTitle") : t("work.list.noMatch")}
-                description={query.trim() === "" ? t("work.list.emptyText") : ""}
-              />
-            ) : (
-              <div className="p-work__rows">
-                {intents.map((intent) => (
-                  <IntentRow
-                    key={intent.id}
-                    intent={intent}
-                    editable={editable}
-                    attention={attention}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-          <aside className="p-work__rail" aria-labelledby="work-attention-title">
-            <div className="p-work__rail-head">
-              <h2 id="work-attention-title" className="p-work__rail-title">
-                {t("work.attention.title")}
-              </h2>
-              <span className="p-work__count">{attention.length}</span>
-            </div>
-            <div className="p-work__attention">
-              {attention.length === 0 ? (
-                <p className="p-work__meta">{t("work.attention.quiet")}</p>
-              ) : (
-                attention.map((card) => <AttentionCard key={card.id} card={card} />)
-              )}
-            </div>
-            <QueueStrip queue={work.data.queue} visible={owner} />
-            <SystemHealth
-              health={work.data.health}
-              generatedAt={work.data.generatedAt}
-              onRefresh={() => {
-                void work.refetch()
-              }}
-            />
-          </aside>
-        </div>
-      )}
+      {loaded === undefined
+        ? work.isPending
+          ? (
+              <section className="p-work__loading" aria-busy="true" aria-label={t("work.list.loading")}>
+                <Skeleton lines={6} />
+              </section>
+            )
+          : null
+        : workGrid}
     </div>
   )
 }

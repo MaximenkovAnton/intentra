@@ -22,9 +22,10 @@ describe("ProjectChip", () => {
       </>,
     )
 
-    const plain = screen.getByRole("button", { name: "alpha" })
+    const plain = screen.getByText("alpha")
     const selected = screen.getByRole("button", { name: "beta" })
-    expect(plain).not.toHaveAttribute("aria-pressed")
+    expect(plain.tagName).toBe("SPAN")
+    expect(plain).toHaveClass("p-project-chip--static")
     expect(selected).toHaveAttribute("aria-pressed", "true")
     expect(selected).toHaveClass("p-project-chip--selected")
 

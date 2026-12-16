@@ -422,10 +422,10 @@ fails when a mapped operation disappeared, when a mapped command path is not in 
 when a command description cites an operation the document does not have. The two lists are
 `COVERAGE` and `EXCLUDED` in `crates/runner/src/cli/coverage.rs`.
 
-`intentra schema --tree` prints the command set grouped for a page: one group per first path
+`intentra schema --tree` prints the command set grouped for tooling: one group per first path
 token, the top-level commands under `general`, and each command reduced to `path` and `summary`.
-The `/cli` page reads `apps/web/src/generated/cli-catalogue.json`, which
-`scripts/cli-catalogue.sh` writes from the real binary:
+The committed `apps/web/src/generated/cli-catalogue.json` is a CLI and test artifact.
+`scripts/cli-catalogue.sh` writes it from the real binary:
 
 ```bash
 scripts/cli-catalogue.sh
@@ -434,7 +434,9 @@ cargo test -p intentra-runner --test cli_catalogue
 
 The committed file is not generated at build time. `cli_catalogue` compares it with
 `catalog::tree()` as a JSON value, so a command rename or a new command fails until the script
-runs again and the file is committed.
+runs again and the file is committed. The `/cli` web page does not read that file. It is an
+authenticated page with a four-job transcript and command cards that use the shipped command
+names and flags.
 
 ## Not in the CLI
 

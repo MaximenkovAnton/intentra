@@ -86,6 +86,7 @@ export const BatchQuestionCard = ({
   const [drafts, setDrafts] = useState<DraftMap>(() => readDraft(storageKey))
   const [sent, setSent] = useState(false)
   const questionRefs = useRef(new Map<string, HTMLFieldSetElement>())
+  const optionRefs = useRef(new Map<string, HTMLButtonElement>())
 
   useEffect(() => {
     if (Object.keys(drafts).length === 0) return
@@ -270,18 +271,54 @@ export const BatchQuestionCard = ({
                   role="radiogroup"
                   aria-label={question.question}
                 >
-                  {question.options.map((option) => {
+                  {question.options.map((option, optionIndex) => {
                     const selected = draft.optionId === option.id
+                    const selectedIndex = question.options.findIndex(
+                      (entry) => entry.id === draft.optionId,
+                    )
+                    const tabIndex =
+                      canAnswer && optionIndex === (selectedIndex >= 0 ? selectedIndex : 0)
+                        ? 0
+                        : -1
+                    const selectOptionAt = (index: number) => {
+                      const next = question.options[index]
+                      if (next === undefined) return
+                      setDraft(question.id, { optionId: next.id })
+                      optionRefs.current.get(`${question.id}:${next.id}`)?.focus()
+                    }
                     return (
                       <button
                         key={option.id}
+                        ref={(node) => {
+                          const key = `${question.id}:${option.id}`
+                          if (node === null) optionRefs.current.delete(key)
+                          else optionRefs.current.set(key, node)
+                        }}
                         type="button"
                         role="radio"
                         aria-checked={selected}
+                        tabIndex={tabIndex}
                         disabled={!canAnswer}
                         className={`p-batch-option${selected ? " p-batch-option--selected" : ""}`}
                         onClick={() => {
                           setDraft(question.id, { optionId: option.id })
+                        }}
+                        onKeyDown={(event) => {
+                          if (!canAnswer) return
+                          const total = question.options.length
+                          if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+                            event.preventDefault()
+                            selectOptionAt((optionIndex + 1) % total)
+                          } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+                            event.preventDefault()
+                            selectOptionAt((optionIndex - 1 + total) % total)
+                          } else if (event.key === "Home") {
+                            event.preventDefault()
+                            selectOptionAt(0)
+                          } else if (event.key === "End") {
+                            event.preventDefault()
+                            selectOptionAt(total - 1)
+                          }
                         }}
                       >
                         <span className="p-batch-option__label">

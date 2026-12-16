@@ -6,23 +6,36 @@ owner: pulse-intent-workspace
 ## What it is
 
 `/intents/:id` is the one intent screen. The header carries the workspace breadcrumb (`workspace.name`
-and a link to `/work?workspace=<key>`), the `h1`, a status dot plus the status word, the time in state, the dots, one
-scope chip per scoped project (or "всё пространство" for an empty scope), the priority chip, the
-derived participants and the state primary action ("Ответить", "Начать", "Пауза", "Продолжить",
+and a link to `/work?workspace=<key>`), the `h1`, a status dot plus the status word, the time in state, the dots, static
+scope text per scoped project (or "всё пространство" for an empty scope), the priority chip, the
+derived participants as a compact avatar list, and the state primary action ("Ответить", "Начать", "Пауза", "Продолжить",
 "Повторить" or "Принять"), with "Детали", the secondary lifecycle actions, and "Отменить" and
-"Удалить" behind an overflow and a dialog. The timeline holds the batch question
-card when questions are open, the conversation, a plan summary grouped by project, a progress card,
-a checks summary and an acceptance summary with the changed files. The "Сейчас" aside shows the
-current stage, the active project and task, the next step, the time in state, the queue position and
-the primary action; below 1200 px it moves above the timeline. On the phone the bottom bar is
+"Удалить" behind an overflow and a dialog. Below 768 px the header actions are hidden, so the
+"Детали" sheet also carries the applicable secondary lifecycle actions and the confirmation-backed
+cancel and drop actions; it never repeats the current primary action. The timeline opens with the statement card carrying
+the statement, its author and creation date, then the warning reply banner when questions are
+open, the batch question card, the collapsible conversation, a plan summary grouped by project, a progress card,
+a checks summary and an acceptance summary with the changed files; the composer is the last element. The "Сейчас" aside shows the
+current stage (falling back to the workflow rail), the active project and task, what is happening,
+the next step, the time in state, the queue position and reason, the interactive-lane promise, the
+primary action and links to the five panels; below 1200 px the aside precedes the timeline in DOM
+order and moves above it, and the composer follows both. From 1200 px the timeline precedes the
+aside in DOM order in a two-column grid and the composer spans below them. On the phone the bottom bar is
 hidden, the top bar carries a back control, and a sticky bar repeats the state primary action and
-"Детали". The "Детали" sheet holds the six panel links and the advanced runner groups.
+"Детали". The "Детали" sheet holds the six panel links, the secondary actions and the advanced runner groups.
 
 Six panels open through `?panel=`: `spec`, `plan`, `execution`, `checks`, `files` and `acceptance`.
 One component renders each panel, 760 px wide on desktop and full screen on tablet and phone.
-`execution` renders the jobs grouped by project and, when `?task=` is set, `TaskView` with the task's
+`spec` shows the spec body with version and sha, acceptance criteria grouped by project with counts,
+the "Что должно быть готово" block with its test references and probes, the spec review section,
+decisions and versions. `plan` groups tasks by project with progress and check counts per group.
+`execution` renders the jobs grouped by project with progress and checks, and, when `?task=` is set, `TaskView` with the task's
 workflow title, steps, spec, dependencies, paths, review lens, acceptance criteria and findings, plus
-the report path and result link for a research task. `files` is an alias for the execution panel at
+the report path and result link for a research task. `checks` shows per-project checks and task
+verify states, gates grouped by project from job verify reports with a fallback for unmapped or
+evidence-level gates, and jobs grouped by project with relative timestamps. `acceptance` shows
+summary stats, per-project checks, criteria and changed files, the same grouped gates, verdicts, the
+spec version, the consequence and the one decision. `files` is an alias for the execution panel at
 its changed-files block. `?q=<questionId>` scrolls to one question in the batch card and focuses it.
 Opening a panel from the screen pushes history, so Back closes it; the close button replaces the URL
 without `panel` and `task`; an old intent URL redirects into the screen.
@@ -31,10 +44,12 @@ The batch card renders one card per `batchId` in the server order: numbered ques
 line "Отвечено {k} из {n}", 2 to 4 options with consequence lines, one marked with the text label
 "Рекомендация" and its reason, the scope question as toggleable project chips, and every question
 with "Свой вариант" and its text field and "Не знаю, решите сами"; the card has one "Ответить все"
-action. The open batch also offers "Позже", which returns to Work with the draft kept. Nothing is preselected, there is no per-question submit, the
+action, and the options support roving tabindex with arrow keys and Space. The open batch also offers "Позже", which returns to Work with the draft kept. Nothing is preselected, there is no per-question submit, the
 draft survives a reload in `localStorage`, and one success sends one
 `POST /api/intents/:id/answers` with every answer and replaces the card with "Ответы отправлены ·
-этап продолжается".
+этап продолжается". The conversation card collapses to a one-line summary on a working intent and
+keeps the full history on expansion; the composer sits last and sends on Enter or Cmd/Ctrl+Enter,
+keeps Shift+Enter for a newline, and keeps the text with "Повторить" on failure.
 
 The advanced runner groups render in "Детали": one group per project partition, each group with its
 projects, its pinned runner or "Авто", and its state. The block splits the scope into groups, moves
@@ -61,6 +76,8 @@ entry points:
 - `apps/web/src/ui/primitives/StageRail.tsx`
 - `apps/web/src/components/intent/panels/`
 - `apps/web/src/components/intent/FrontOfficePanel.tsx`
+- `apps/web/src/components/intent/GateGroups.tsx`
+- `apps/web/src/components/intent/IntentComposer.tsx`
 - `apps/web/src/components/intent/IntentParticipants.tsx`
 - `apps/web/src/pages/intentWorkspace.ts`
 - `apps/web/src/pages/intentWorkflow.ts`
@@ -75,6 +92,7 @@ entry points:
 tests:
 - `apps/web/src/pages/IntentShellPage.test.tsx`
 - `apps/web/src/components/intent/BatchQuestionCard.test.tsx`
+- `apps/web/src/components/intent/IntentComposer.test.tsx`
 - `apps/web/src/components/intent/RunnerGroupsBlock.test.tsx`
 - `apps/web/src/pages/intentScreen.test.ts`
 - `apps/web/src/pages/intentScreen.boundary.test.ts`
@@ -113,7 +131,11 @@ delete. The API enforces the same roles.
 Project summary text: `passed` reads "проверки пройдены"; `waiting` with `no_runner` reads "Нужен
 раннер проекта {key}"; `waiting` with `verify_pending` reads "Проверка идёт"; `failed` with
 `verify_failed` reads "Проверка не прошла". Plan tasks group by `projectId` with the anchor as the
-fallback, and an intent without an anchor falls back to the workspace role for `projectRole`.
+fallback, and an intent without an anchor falls back to the workspace role for `projectRole`. Criteria
+and changed files are grouped by project through `plan.tasks[].projectId`, `plan.tasks[].acceptance`
+and `job.payload.projectId`/`taskId`; criteria no plan task names fall under "Без проекта". The Now
+card derives "what is happening" from status, the active job, the active task and the workflow rail.
+The reply banner uses the warning `Banner`, an icon and plural keys for the question count.
 
 The batch wire is recorded in
 [2026-12-11: Batched questions and the runner protocol](../adr/2026-12-11-batched-questions-and-runner-protocol.md),
@@ -127,6 +149,15 @@ pipelines behind the rail, the task steps and the start and drop actions are rec
 
 ## Shortcuts
 
+- `Requirement` and the DoD rows have no `projectId`; criteria grouping in the spec and acceptance
+  panels is derived from `plan.tasks[].acceptance` and `plan.tasks[].projectId`. Upgrade: a typed
+  project field on requirements and DoD rows.
+- Gates are grouped from `job.result.report.gates` (or `job.result.gates`) and mapped through the
+  job payload's `projectId` or `taskId`; gates from jobs without that mapping and evidence-level
+  gates fall under "Общие проверки". Upgrade: a direct `projectId` on a gate read model.
+- `GET /api/intents/:id/messages` returns the newest page with a `nextCursor` and no total; the
+  collapsed conversation counts the loaded messages and adds "+" when older pages exist. Upgrade: a
+  total count in the message list read model.
 - `files` is an alias: it renders the execution panel at the changed-files block. Upgrade: a typed
   file-level read model.
 - A panel close replaces the URL without `panel` and `task`; opening from the screen pushes history.

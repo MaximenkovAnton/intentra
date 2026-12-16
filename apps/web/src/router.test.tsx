@@ -87,7 +87,17 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
     jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
   "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
   "GET /api/intents": () => jsonResponse({ items: [intentSummary], nextCursor: null }),
-  "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+  "GET /api/projects": () =>
+    jsonResponse({
+      items: [
+        {
+          ...project,
+          workspaceId: "00000000-0000-4000-8000-000000000010",
+          workspaceKey: "platform",
+        },
+      ],
+      nextCursor: null,
+    }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
   "GET /api/projects/alpha/intents": () =>
@@ -232,7 +242,7 @@ describe("public entry", () => {
         name: "Расскажите Intentra, чего вы хотите достичь.",
       }),
     ).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Перейти к содержимому" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "К содержимому" })).toBeInTheDocument()
     expectNoShell()
     landing.unmount()
 
@@ -250,7 +260,7 @@ describe("public entry", () => {
 
     const login = renderApp("/login")
     expect(await screen.findByRole("heading", { name: "Вход в Intentra" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Перейти к содержимому" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "К содержимому" })).toBeInTheDocument()
     expectNoShell()
     login.unmount()
 
@@ -338,6 +348,19 @@ describe("auth guard", () => {
     expectNoShell()
   })
 
+  it("sends a signed-out visitor from /cli to /login with the path as returnTo", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": AUTH_REQUIRED })
+    const view = renderApp("/cli")
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/login")
+    })
+    expect((view.router.state.location.search as { returnTo?: string }).returnTo).toBe("/cli")
+    expect(await screen.findByRole("heading", { name: "Вход в Intentra" })).toBeInTheDocument()
+    expectNoShell()
+  })
+
   it("shows an error screen instead of redirecting on a non-401 session failure", async () => {
     await i18n.changeLanguage("ru")
     installApiMock({
@@ -385,8 +408,8 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?
   { path: "/projects/alpha", heading: "Alpha" },
   { path: "/projects/alpha/members", heading: "Участники" },
   { path: "/projects/alpha/settings", heading: "Настройки проекта" },
-  { path: "/projects/alpha/runners", heading: "Runner’ы" },
-  { path: "/runners", heading: "Runner’ы" },
+  { path: "/projects/alpha/runners", heading: "Раннеры проекта" },
+  { path: "/runners", heading: "Раннеры" },
   { path: "/memory", heading: "Память" },
   { path: "/settings", heading: "Настройки" },
   { path: "/notifications", heading: "Журнал" },
@@ -395,7 +418,8 @@ const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?
     heading: "Настройки уведомлений",
     title: "Настройки уведомлений — Intentra",
   },
-  { path: "/agents", heading: "Команда агентов" },
+  { path: "/agents", heading: "Агенты" },
+  { path: "/cli", heading: "CLI" },
 ]
 
 describe("authenticated routes", () => {
@@ -456,7 +480,7 @@ describe("authenticated routes", () => {
         `${path} must render the shell navigation`,
       ).toBeGreaterThanOrEqual(3)
       expect(document.getElementById("main-content")?.tagName).toBe("MAIN")
-      for (const label of ["Работа", "Проекты", "Runner’ы", "Память", "Настройки"]) {
+      for (const label of ["Работа", "Проекты", "Раннеры", "Память", "Настройки"]) {
         expect(screen.getAllByText(label).length, `${path} must show ${label}`).toBeGreaterThan(0)
       }
       view.unmount()
@@ -481,19 +505,15 @@ describe("authenticated routes", () => {
     expect(screen.queryByRole("heading", { name: "Alpha" })).toBeNull()
     intentsView.unmount()
 
-    installApiMock({
-      ...appRoutes(),
-      "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
-    })
+    installApiMock(appRoutes())
     const memoryView = renderApp("/projects/alpha/memory")
     await waitFor(() => {
       expect(memoryView.router.state.location.pathname).toBe("/memory")
     })
     expect((memoryView.router.state.location.search as { project?: string }).project).toBe("alpha")
-    expect(await screen.findByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
-    expect(
-      within(screen.getByRole("navigation", { name: "Навигационная цепочка" })).getByText("Alpha"),
-    ).toBeInTheDocument()
+    const crumbs = await screen.findByRole("navigation", { name: "Навигационная цепочка" })
+    expect(screen.getByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
+    expect(await within(crumbs).findByText("Alpha")).toBeInTheDocument()
   })
 
   it("redirects every legacy intent URL to the one screen", async () => {
@@ -538,12 +558,12 @@ describe("authenticated routes", () => {
     })
 
     await view.router.navigate({ to: "/runners" })
-    expect(await screen.findByRole("heading", { name: "Runner’ы" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Раннеры" })).toBeInTheDocument()
     await waitFor(() => {
-      expect(document.title).toBe("Runner’ы — Intentra")
+      expect(document.title).toBe("Раннеры — Intentra")
       const active = document.activeElement
       expect(active?.tagName).toBe("H1")
-      expect(active?.textContent).toBe("Runner’ы")
+      expect(active?.textContent).toBe("Раннеры")
       expect(active?.getAttribute("tabindex")).toBe("-1")
     })
     expect(view.router.options.scrollRestoration).toBe(true)

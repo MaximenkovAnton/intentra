@@ -1,14 +1,15 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useCreateRegistrationToken, useRevokeRunner, useRotateRunnerToken } from "../api/queries"
-import { useMeContext, useProjectRunners, useRenameRunner } from "../api/readModels"
+import { useCreateRegistrationToken, useProject, useRevokeRunner, useRotateRunnerToken } from "../api/queries"
+import { useMeContext, useRenameRunner } from "../api/readModels"
 import { manageRunner } from "../auth/permissions"
 import { useHeartbeatClock, useOnline } from "../components/LiveStatusBanner"
 import { RunnerCard } from "../components/RunnerCard"
 import { RunnerDetailSheet } from "../components/RunnerDetailSheet"
-import { RunnerOwnerGroups } from "../components/RunnerOwnerGroups"
+import { RunnerProjectGroups } from "../components/RunnerOwnerGroups"
 import { formatDateTime } from "../i18n/format"
+import { useProjectRunnersQuery } from "./ProjectShellPage"
 import { Banner, Button, ConfirmDialog, EmptyState, Skeleton } from "../ui/primitives"
 
 const SKELETON_CARDS = 3
@@ -16,7 +17,8 @@ const SKELETON_CARDS = 3
 export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
-  const runners = useProjectRunners(projectKey)
+  const runners = useProjectRunnersQuery()
+  const projectQuery = useProject(projectKey)
   const context = useMeContext()
   const createToken = useCreateRegistrationToken(projectKey)
   const renameRunner = useRenameRunner()
@@ -32,6 +34,13 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
     context.data?.projects.find((project) => project.key === projectKey)?.role ?? null
   const canManageProject = projectRole === "owner"
   const items = runners.data?.items ?? []
+  const groupProjects = [
+    {
+      key: projectKey,
+      name: projectQuery.data?.name ?? projectKey,
+      branch: projectQuery.data?.defaultBranch,
+    },
+  ]
   const refresh = () => {
     void runners.refetch()
   }
@@ -50,13 +59,10 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
     <section className="p-screen__section" aria-labelledby="project-runners-title">
       <header className="p-screen__header">
         <div className="p-screen__heading">
-          <h2 id="project-runners-title">{t("runners.title")}</h2>
+          <h2 id="project-runners-title">{t("runners.projectTitle")}</h2>
           <p className="p-screen__meta">{t("runners.subtitle", { key: projectKey })}</p>
         </div>
         <div className="p-screen__toolbar">
-          <Button size="sm" variant="secondary" onClick={refresh}>
-            {t("runners.refresh")}
-          </Button>
           {canManageProject ? (
             <Button
               size="sm"
@@ -130,14 +136,15 @@ export const ProjectRunnersPage = ({ projectKey }: { projectKey: string }) => {
           items.length === 0 ? (
             <EmptyState title={t("runners.emptyTitle")} description={t("runners.emptyText")} />
           ) : (
-            <RunnerOwnerGroups
+            <RunnerProjectGroups
+              projects={groupProjects}
               items={items}
-              currentUserId={user?.id}
               renderRunner={(runner) => (
                 <RunnerCard
                   key={runner.id}
                   runner={runner}
                   activeJob={runner.activeJob}
+                  ownerName={runner.ownerName}
                   now={now}
                   locale={locale}
                   canManage={

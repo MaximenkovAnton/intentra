@@ -449,7 +449,7 @@ test("signs in, creates an intent, answers the batch and accepts on the acceptan
   })
   await expect(page.getByText("Ответы отправлены · этап продолжается")).toBeVisible()
 
-  await expect(page.getByRole("region", { name: "Участники" })).toBeVisible()
+  await expect(page.getByRole("list", { name: "Участники" })).toBeVisible()
   await page.getByRole("link", { name: "Открыть приёмку" }).click()
   await expect(page).toHaveURL(new RegExp(`/intents/${intentId}\\?panel=acceptance$`))
   const panel = page.getByRole("dialog")

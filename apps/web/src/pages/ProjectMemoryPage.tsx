@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useMemoryBundle, useMemoryGraph, useMemoryHealth, useMyProjectRole } from "../api/queries"
 import { ClaimList, DecisionList } from "../components/memory/ClaimList"
+import { FreshnessLegend } from "../components/memory/FreshnessLegend"
 import { MemoryGraph } from "../components/memory/MemoryGraph"
 import { MemorySearch } from "../components/memory/MemorySearch"
 import { useOnline } from "../components/memory/useOnline"
@@ -59,73 +60,80 @@ export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
       ) : null}
       {role === "viewer" ? <p className="p-memory__readonly">{t("memory.readOnly")}</p> : null}
 
-      <MemorySearch projectKey={projectKey} />
+      <div className="p-memory__layout">
+        <div className="p-memory__main">
+          <MemorySearch projectKey={projectKey} />
 
-      <section className="p-memory-claims-section" aria-labelledby="memory-claims-title">
-        <header className="p-memory__section-header">
-          <h2 id="memory-claims-title" className="p-memory__section-title">
-            {t("memory.claimsTitle")}
-          </h2>
-          <Listbox
-            label={t("memory.freshnessLabel")}
-            value={status}
-            onValueChange={setStatus}
-            options={[
-              { value: "", label: t("memory.allFreshness") },
-              ...STATUS_FILTERS.map((value) => ({
-                value,
-                label: t(`memory.statuses.${value}`),
-              })),
-            ]}
-          />
-        </header>
-        {bundle.isPending ? (
-          <div role="status" className="p-memory__loading">
-            <span className="p-memory__muted">{t("common.loading")}</span>
-            <Skeleton lines={3} />
-          </div>
-        ) : null}
-        {bundle.isError ? (
-          <div className="p-memory__error" role="alert">
-            <p>{t("memory.loadError")}</p>
-            <Button variant="secondary" onClick={() => void bundle.refetch()}>
-              {t("memory.retry")}
-            </Button>
-          </div>
-        ) : null}
-        {bundle.data === undefined ? null : <ClaimList claims={bundle.data.claims} />}
-        {bundle.data !== undefined && bundle.data.decisions.length > 0 ? (
-          <section aria-labelledby="memory-decisions-title" className="p-memory-decisions-section">
-            <h2 id="memory-decisions-title" className="p-memory__section-title">
-              {t("memory.decisionsTitle")}
-            </h2>
-            <DecisionList decisions={bundle.data.decisions} />
+          <section className="p-memory-claims-section" aria-labelledby="memory-claims-title">
+            <header className="p-memory__section-header">
+              <h2 id="memory-claims-title" className="p-memory__section-title">
+                {t("memory.claimsTitle")}
+              </h2>
+              <Listbox
+                label={t("memory.freshnessLabel")}
+                value={status}
+                onValueChange={setStatus}
+                options={[
+                  { value: "", label: t("memory.allFreshness") },
+                  ...STATUS_FILTERS.map((value) => ({
+                    value,
+                    label: t(`memory.statuses.${value}`),
+                  })),
+                ]}
+              />
+            </header>
+            {bundle.isPending ? (
+              <div role="status" className="p-memory__loading">
+                <span className="p-memory__muted">{t("common.loading")}</span>
+                <Skeleton lines={3} />
+              </div>
+            ) : null}
+            {bundle.isError ? (
+              <div className="p-memory__error" role="alert">
+                <p>{t("memory.loadError")}</p>
+                <Button variant="secondary" onClick={() => void bundle.refetch()}>
+                  {t("memory.retry")}
+                </Button>
+              </div>
+            ) : null}
+            {bundle.data === undefined ? null : <ClaimList claims={bundle.data.claims} />}
+            {bundle.data !== undefined && bundle.data.decisions.length > 0 ? (
+              <section aria-labelledby="memory-decisions-title" className="p-memory-decisions-section">
+                <h2 id="memory-decisions-title" className="p-memory__section-title">
+                  {t("memory.decisionsTitle")}
+                </h2>
+                <DecisionList decisions={bundle.data.decisions} />
+              </section>
+            ) : null}
           </section>
-        ) : null}
-      </section>
 
-      <section className="p-memory-graph-section" aria-labelledby="memory-graph-title">
-        <h2 id="memory-graph-title" className="p-memory__section-title">
-          {t("memory.graph.title")}
-        </h2>
-        {graph.isPending ? (
-          <div role="status" className="p-memory__loading">
-            <span className="p-memory__muted">{t("common.loading")}</span>
-            <Skeleton lines={2} />
-          </div>
-        ) : null}
-        {graph.isError ? (
-          <div className="p-memory__error" role="alert">
-            <p>{t("memory.graphError")}</p>
-            <Button variant="secondary" onClick={() => void graph.refetch()}>
-              {t("memory.retry")}
-            </Button>
-          </div>
-        ) : null}
-        {graph.data === undefined ? null : (
-          <MemoryGraph nodes={graph.data.nodes} edges={graph.data.edges} />
-        )}
-      </section>
+          <section className="p-memory-graph-section" aria-labelledby="memory-graph-title">
+            <h2 id="memory-graph-title" className="p-memory__section-title">
+              {t("memory.graph.title")}
+            </h2>
+            {graph.isPending ? (
+              <div role="status" className="p-memory__loading">
+                <span className="p-memory__muted">{t("common.loading")}</span>
+                <Skeleton lines={2} />
+              </div>
+            ) : null}
+            {graph.isError ? (
+              <div className="p-memory__error" role="alert">
+                <p>{t("memory.graphError")}</p>
+                <Button variant="secondary" onClick={() => void graph.refetch()}>
+                  {t("memory.retry")}
+                </Button>
+              </div>
+            ) : null}
+            {graph.data === undefined ? null : (
+              <MemoryGraph nodes={graph.data.nodes} edges={graph.data.edges} />
+            )}
+          </section>
+        </div>
+        <aside className="p-memory__aside">
+          <FreshnessLegend />
+        </aside>
+      </div>
     </div>
   )
 }

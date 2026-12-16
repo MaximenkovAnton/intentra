@@ -148,7 +148,7 @@ const inviteRoute = createRoute({
 })
 
 const cliRoute = createRoute({
-  getParentRoute: () => publicLayoutRoute,
+  getParentRoute: () => authenticatedRoute,
   path: "/cli",
   staticData: { titleKey: "titles.cli" },
   component: lazyRouteComponent(() => import("./pages/CliPage"), "CliPage"),
@@ -435,7 +435,6 @@ export const routeTree = rootRoute.addChildren([
     loginRoute,
     authErrorRoute,
     inviteRoute,
-    cliRoute,
     notFoundRoute,
     ...(designRoute === undefined ? [] : [designRoute]),
   ]),
@@ -473,6 +472,7 @@ export const routeTree = rootRoute.addChildren([
     agentsRoute,
     workspaceSettingsRoute,
     notificationChannelsRoute,
+    cliRoute,
   ]),
 ])
 

@@ -360,9 +360,28 @@ describe("tokens.css", () => {
       "--dialog-sm": "400px",
       "--dialog-md": "560px",
       "--sheet-max-width": "560px",
+      "--sheet-side-width": "480px",
       "--content-max-width": "1200px",
       "--keyboard-inset": "0px",
       "--visual-viewport-height": "100dvh",
+      "--logo-lockup-width": "214px",
+      "--logo-lockup-height": "54px",
+      "--logo-lockup-width-sm": "160px",
+      "--logo-lockup-height-sm": "40px",
+      "--logo-mark-size": "32px",
+      "--logo-mark-size-sm": "28px",
+      "--layer-content": "0",
+      "--layer-sticky": "10",
+      "--layer-popover": "15",
+      "--layer-scrim": "20",
+      "--layer-sheet": "21",
+      "--layer-dialog": "30",
+      "--layer-toast": "40",
+      "--layer-panel": "45",
+      "--layer-palette": "50",
+      "--layer-tooltip": "60",
+      "--layer-top-overlay": "109",
+      "--layer-top-dialog": "110",
     }
     for (const [name, value] of Object.entries(layout)) {
       expect(lightRule.declarations.get(name), name).toBe(value)
@@ -394,18 +413,17 @@ describe("tokens.css", () => {
     expect(tokensCss).toContain("--color-orb-highlight: #FFFFFFF2")
   })
 
-  it("exposes the landing hero, section and lede type roles", () => {
-    const roles: Record<string, string> = {
-      "--font-hero-size": "clamp(2.5rem, 5.2vw, 4.25rem)",
-      "--font-hero-line": "1.02",
-      "--font-hero-tracking": "-0.035em",
-      "--font-section-size": "clamp(1.75rem, 3.2vw, 2.5rem)",
-      "--font-section-line": "1.1",
-      "--font-section-tracking": "-0.03em",
-      "--font-lede-size": "clamp(1.0625rem, 1.6vw, 1.25rem)",
-    }
-    for (const [name, value] of Object.entries(roles)) {
-      expect(lightRule.declarations.get(name), name).toBe(value)
+  it("keeps the landing on the shared type roles", () => {
+    for (const name of [
+      "--font-hero-size",
+      "--font-hero-line",
+      "--font-hero-tracking",
+      "--font-section-size",
+      "--font-section-line",
+      "--font-section-tracking",
+      "--font-lede-size",
+    ]) {
+      expect(lightRule.declarations.has(name), name).toBe(false)
     }
   })
 

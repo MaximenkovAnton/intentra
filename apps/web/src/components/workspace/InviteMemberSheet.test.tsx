@@ -109,6 +109,35 @@ describe("InviteMemberSheet", () => {
     ).toHaveLength(0)
   })
 
+  it("renders as a side sheet with room for every role at desktop width", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({})
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(min-width: 1200px)",
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    )
+    renderWithProviders(
+      <InviteMemberSheet open workspaceKey="platform" onClose={vi.fn()} />,
+    )
+
+    const dialog = await screen.findByRole("dialog", { name: "Пригласить участника" })
+    expect(within(dialog).getByRole("button", { name: "Владелец" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Редактор" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Наблюдатель" })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(document.querySelector(".p-sheet--side")).not.toBeNull()
+    })
+  })
+
   it("closes on Escape", async () => {
     await i18n.changeLanguage("ru")
     installApiMock({})

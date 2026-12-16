@@ -5,6 +5,7 @@ import { useMarkNotificationRead } from "../../api/readModels"
 import { formatDateTime } from "../../i18n/format"
 import { formatRelativeTime } from "../../i18n/time"
 import { pluralCategory } from "../../i18n/plural"
+import { NotificationKindIcon } from "./notificationKind"
 
 const kindLabelKey = (kind: ActiveNotificationItem["kind"]): string => {
   switch (kind) {
@@ -21,12 +22,14 @@ const kindLabelKey = (kind: ActiveNotificationItem["kind"]): string => {
 
 export type ActiveNotificationRowProps = {
   item: ActiveNotificationItem
+  workspaceName?: string
   onActivate?: () => void
   className?: string
 }
 
 export const ActiveNotificationRow = ({
   item,
+  workspaceName,
   onActivate,
   className,
 }: ActiveNotificationRowProps) => {
@@ -36,6 +39,10 @@ export const ActiveNotificationRow = ({
   const now = new Date()
   const age = formatRelativeTime(new Date(now.getTime() - item.ageMs), now, locale)
   const projects = item.projectKeys.join(", ")
+  const scope =
+    workspaceName === undefined || workspaceName === ""
+      ? projects
+      : [workspaceName, projects].filter((part) => part !== "").join(" · ")
 
   return (
     <a
@@ -48,11 +55,12 @@ export const ActiveNotificationRow = ({
         onActivate?.()
       }}
     >
+      <NotificationKindIcon kind={item.kind} />
       <span className="p-notification-row__body">
         <span className="p-notification-row__title">{item.title}</span>
         <span className="p-notification-row__meta">
           <span className="p-notification-row__kind">{t(kindLabelKey(item.kind))}</span>
-          {projects === "" ? null : <span className="p-notification-row__scope">{projects}</span>}
+          {scope === "" ? null : <span className="p-notification-row__scope">{scope}</span>}
           {item.questionCount > 0 ? (
             <span className="p-notification-row__questions">
               {t(`notifications.active.questions.${pluralCategory(item.questionCount)}`, {

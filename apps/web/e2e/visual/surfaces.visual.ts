@@ -109,13 +109,34 @@ const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "priority-sheet-390-dark",
+    path: "/work",
+    viewport: "phone",
+    interact: async (page) => {
+      await page.locator(".p-work-row__priority").first().click()
+      await expect(page.getByRole("dialog", { name: "Приоритет" })).toBeVisible()
+    },
+  },
+  {
     name: "command-palette-1440-dark",
     path: "/work",
     interact: async (page) => {
       await page.locator(".p-palette-trigger").click()
       await expect(
-        page.getByRole("dialog", { name: "Команда или переход" }),
+        page.getByRole("dialog", { name: "Поиск или команда" }),
       ).toBeVisible()
+    },
+  },
+  {
+    name: "command-palette-390-dark",
+    path: "/work",
+    viewport: "phone",
+    interact: async (page) => {
+      await page.locator(".p-palette-trigger").click()
+      await expect(
+        page.getByRole("dialog", { name: "Поиск или команда" }),
+      ).toBeVisible()
+      await expect(page.getByRole("button", { name: "Закрыть" })).toBeVisible()
     },
   },
   {
@@ -196,7 +217,7 @@ const SCENARIOS: readonly Scenario[] = [
   {
     name: "cli-1440-dark",
     path: "/cli",
-    options: { signedIn: false },
+    options: { signedIn: true },
   },
   {
     name: "agents-admin-1440-light",
@@ -206,11 +227,11 @@ const SCENARIOS: readonly Scenario[] = [
   },
   {
     name: "memory-1440-dark",
-    path: "/memory?workspace=platform&project=alpha",
+    path: "/memory?workspace=platform",
   },
   {
     name: "memory-390-dark",
-    path: "/memory?workspace=platform&project=alpha",
+    path: "/memory?workspace=platform",
     viewport: "phone",
   },
 ]

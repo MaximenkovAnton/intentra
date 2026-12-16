@@ -383,9 +383,9 @@ const activeJob = {
   startedAt: isoNow,
 } as const
 
-export const platformWorkspace = { key: "platform", name: "Платформа", role: "owner" }
+export const platformWorkspace = { key: "platform", name: "Платформа", role: "owner", projectCount: 2 }
 
-export const designWorkspace = { key: "design", name: "Дизайн-система", role: "editor" }
+export const designWorkspace = { key: "design", name: "Дизайн-система", role: "editor", projectCount: 3 }
 
 export const alphaContextProject = {
   id: projectId,

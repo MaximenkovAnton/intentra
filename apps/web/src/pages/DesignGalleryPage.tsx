@@ -279,6 +279,8 @@ const PriorityChipDemo = () => {
       menuLabel={`Приоритет: ${priorityLabel(level)}. Нажмите, чтобы изменить.`}
       options={priorityOptions}
       onChange={setLevel}
+      sheetTitle="Приоритет"
+      sheetCloseLabel="Закрыть"
     />
   )
 }
@@ -290,10 +292,12 @@ const PriorityMenuDemo = () => {
       value={level}
       options={priorityOptions}
       onChange={setLevel}
+      sheetTitle="Приоритет"
+      sheetCloseLabel="Закрыть"
       trigger={
-        <Button variant="secondary">
+        <button type="button" className="p-button p-button--secondary p-button--md">
           {`Приоритет: ${priorityLabel(level)}`}
-        </Button>
+        </button>
       }
     />
   )
@@ -781,7 +785,7 @@ export const DesignGalleryPage = () => (
         <ToastStack
           toasts={[
             { severity: "warning", message: "Раннер офлайн", onDismiss: () => undefined },
-            { severity: "danger", message: "Гейт не пройден", onDismiss: () => undefined },
+            { severity: "danger", message: "Проверка не прошла", onDismiss: () => undefined },
           ]}
           onDismiss={() => undefined}
         />

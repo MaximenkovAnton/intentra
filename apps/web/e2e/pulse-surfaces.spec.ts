@@ -32,7 +32,7 @@ const OWNER_ROUTES: readonly RouteRow[] = [
     id: "S1",
     path: "/work",
     heading: "Работа",
-    primary: { kind: "button", name: "Новое намерение" },
+    primary: { kind: "button", name: "Новый интент" },
   },
   {
     id: "S2",
@@ -70,7 +70,7 @@ const OWNER_ROUTES: readonly RouteRow[] = [
   {
     id: "S7",
     path: "/runners?workspace=platform&project=alpha",
-    heading: "Runner’ы",
+    heading: "Раннеры",
     primary: { kind: "button", name: "Обновить" },
     ownerControl: "Пауза сборок",
   },
@@ -233,16 +233,6 @@ test("renders every surface and overlay at 1440, 1024 and 390 px in both themes"
       await setWidth(page, width)
       await setTheme(page, theme)
 
-      await page.goto("/cli")
-      await expect(page.getByRole("heading", { name: "CLI", level: 1 })).toBeVisible()
-      await expect(page.getByText("Терминал · тот же продукт")).toBeVisible()
-      const webTarget = new URL("/work", page.url()).toString()
-      await expect(main(page).getByRole("link", { name: webTarget })).toHaveAttribute(
-        "href",
-        webTarget,
-      )
-      await audit(page, `S13 CLI at ${String(width)} px in the ${theme} theme`)
-
       for (const surface of PUBLIC_ROUTES) {
         await page.goto(surface.path)
         await expect(page.getByRole("heading", { name: surface.heading, level: 1 })).toBeVisible()
@@ -257,13 +247,30 @@ test("renders every surface and overlay at 1440, 1024 and 390 px in both themes"
     }
   }
 
+  await installPulseApi(page, { signedIn: true })
+  for (const width of OWNER_WIDTHS) {
+    for (const theme of THEMES) {
+      await setWidth(page, width)
+      await setTheme(page, theme)
+      await page.goto("/cli")
+      await expect(page.getByRole("heading", { name: "CLI", level: 1 })).toBeVisible()
+      await expect(page.getByText("Терминал · тот же продукт")).toBeVisible()
+      const webTarget = new URL("/work", page.url()).toString()
+      await expect(main(page).getByRole("link", { name: webTarget })).toHaveAttribute(
+        "href",
+        webTarget,
+      )
+      await audit(page, `S13 CLI at ${String(width)} px in the ${theme} theme`)
+    }
+  }
+
   await installPulseApi(page, { role: "owner", signedIn: true, queueMode: "surface" })
   for (const width of ROLE_WIDTHS) {
     for (const theme of THEMES) {
       await setWidth(page, width)
       await setTheme(page, theme)
       await page.goto("/runners?workspace=platform")
-      await expect(page.getByRole("heading", { name: "Runner’ы", level: 1 })).toBeVisible()
+      await expect(page.getByRole("heading", { name: "Раннеры", level: 1 })).toBeVisible()
       await expect(page.getByText(NEEDS_RUNNER)).toBeVisible()
       await audit(page, `S7 queue at ${String(width)} px in the ${theme} theme`)
     }
@@ -319,12 +326,10 @@ test("shows owner controls and hides mutation controls from a viewer", async ({ 
       await page.goto("/work")
       await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
       if (role === "viewer") {
-        await expect(main(page).getByRole("button", { name: "Новое намерение" })).toHaveCount(0)
-        await expect(
-          page.getByText("Вы наблюдатель: читайте и открывайте, изменения недоступны."),
-        ).toBeVisible()
+        await expect(main(page).getByRole("button", { name: "Новый интент" })).toHaveCount(0)
+        await expect(page.getByText("Вы наблюдатель: создание недоступно.")).toBeVisible()
       } else {
-        await expect(main(page).getByRole("button", { name: "Новое намерение" })).toBeVisible()
+        await expect(main(page).getByRole("button", { name: "Новый интент" })).toBeVisible()
       }
 
       await page.goto(`/intents/${intentId}`)
@@ -360,7 +365,7 @@ test("shows owner controls and hides mutation controls from a viewer", async ({ 
       }
 
       await page.goto("/runners?workspace=platform&project=alpha")
-      await expect(page.getByRole("heading", { name: "Runner’ы", level: 1 })).toBeVisible()
+      await expect(page.getByRole("heading", { name: "Раннеры", level: 1 })).toBeVisible()
       await expect(main(page).getByRole("button", { name: "Пауза сборок" })).toBeVisible()
       if (role === "owner") {
         await expect(main(page).getByRole("button", { name: "Подключить раннер" })).toBeVisible()
@@ -380,9 +385,9 @@ test("shows owner controls and hides mutation controls from a viewer", async ({ 
     await setWidth(page, width)
     await setTheme(page, "light")
     await page.goto("/agents")
-    await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Агенты", level: 1 })).toBeVisible()
     await expect(page.getByText("Каталог · только администраторы")).toBeVisible()
-    await expect(main(page).getByRole("button", { name: "Создать агента" })).toBeVisible()
+    await expect(main(page).getByRole("button", { name: "Добавить агента" })).toBeVisible()
     await audit(page, `S11 agents as admin at ${String(width)} px`)
   }
 
@@ -391,9 +396,9 @@ test("shows owner controls and hides mutation controls from a viewer", async ({ 
     await setWidth(page, width)
     await setTheme(page, "light")
     await page.goto("/agents")
-    await expect(page.getByRole("heading", { name: "Команда агентов", level: 1 })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Агенты", level: 1 })).toBeVisible()
     await expect(page.getByText("Нужны права администратора интентра.")).toBeVisible()
-    await expect(main(page).getByRole("button", { name: "Создать агента" })).toHaveCount(0)
+    await expect(main(page).getByRole("button", { name: "Добавить агента" })).toHaveCount(0)
     await audit(page, `S11 agents as non-admin at ${String(width)} px`)
   }
 })

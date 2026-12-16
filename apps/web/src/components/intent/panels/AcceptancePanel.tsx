@@ -1,11 +1,13 @@
 import { useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
+import type { ProjectRef } from "@intentra/contracts"
 import { useApiErrorMessage } from "../../../api/errorMessages"
 import {
   useEvidence,
   useFindings,
   useIntent,
+  usePlan,
   useReworkIntent,
   useSpec,
 } from "../../../api/queries"
@@ -14,16 +16,22 @@ import { StatusBadge } from "../../StatusBadge"
 import { AcceptanceRowBadge } from "../AcceptanceRowBadge"
 import { Disclosure } from "../Disclosure"
 import { formatDuration, formatNumber } from "../../../i18n/format"
-import { formatElapsedClock, formatRelativeTime } from "../../../i18n/time"
+import { formatRelativeTime } from "../../../i18n/time"
 import { Button } from "../../../ui/primitives/Button"
 import { CodeChip } from "../../../ui/primitives/CodeChip"
 import { EmptyState } from "../../../ui/primitives/EmptyState"
 import { Textarea } from "../../../ui/primitives/Field"
 import { Listbox } from "../../../ui/primitives/Listbox"
-import { findingTone, gateTone } from "../../../ui/status"
-import { acceptanceProjectText } from "../../../pages/intentScreen"
-import { acceptanceView } from "../../../pages/intentWorkspace"
+import { findingTone } from "../../../ui/status"
+import {
+  acceptanceProjectText,
+  criteriaGroups,
+  jobProjectId,
+  projectKeyOf,
+} from "../../../pages/intentScreen"
+import { acceptanceView, groupedGates } from "../../../pages/intentWorkspace"
 import { readDiffSummary } from "../../../api/results"
+import { GateGroups } from "../GateGroups"
 
 const SPEC_TONE: Record<SpecBundle["spec"]["status"], "neutral" | "warning" | "success"> = {
   draft: "neutral",
@@ -100,12 +108,16 @@ const ReworkForm = ({ intentId, onClose }: { intentId: string; onClose: () => vo
 
 export type AcceptancePanelProps = {
   intentId: string
+  projects: readonly ProjectRef[]
+  anchorProjectId: string | null
   canManage: boolean
   onRequestAccept: () => void
 }
 
 export const AcceptancePanel = ({
   intentId,
+  projects,
+  anchorProjectId,
   canManage,
   onRequestAccept,
 }: AcceptancePanelProps) => {
@@ -115,6 +127,7 @@ export const AcceptancePanel = ({
   const evidence = useEvidence(intentId)
   const spec = useSpec(intentId)
   const findings = useFindings(intentId)
+  const plan = usePlan(intentId)
   const apiErrorMessage = useApiErrorMessage()
   const [isReworking, setIsReworking] = useState(false)
 
@@ -149,13 +162,54 @@ export const AcceptancePanel = ({
   }
   const findingsItems = findings.data?.items ?? data.findings
   const research = data.research
+  const planTasks = plan.data?.tasks ?? []
+  const grouped = groupedGates(data.gates, data.jobs, planTasks, anchorProjectId)
+  const projectLabel = (projectId: string | null): string => {
+    if (projectId === null) return t("intentScreen.unassigned")
+    const known = acceptance?.projects.find((project) => project.projectId === projectId)
+    return known?.projectKey ?? (projectKeyOf(projects, projectId) || t("intentScreen.unassigned"))
+  }
+  const criteria = criteriaGroups(view.rows, planTasks, anchorProjectId)
   const fileEntries = data.jobs.flatMap((job) => {
     const diff = readDiffSummary(job.result)
-    return diff === null ? [] : diff.entries.map((entry) => ({ ...entry, jobId: job.id }))
+    const projectId = jobProjectId(job, planTasks, anchorProjectId)
+    return diff === null
+      ? []
+      : diff.entries.map((entry) => ({ ...entry, jobId: job.id, projectId }))
   })
+  const fileGroups = new Map<string, typeof fileEntries>()
+  for (const entry of fileEntries) {
+    const key = entry.projectId ?? "unassigned"
+    const bucket = fileGroups.get(key)
+    if (bucket === undefined) fileGroups.set(key, [entry])
+    else bucket.push(entry)
+  }
+  const readyProjects =
+    acceptance?.projects.filter((project) => project.state === "passed").length ?? 0
+  const totalProjects = acceptance?.projects.length ?? 0
+  const taskChecks = acceptance?.projects.flatMap((project) => project.tasks) ?? []
+  const passedTaskChecks = taskChecks.filter((task) => task.verify === "passed").length
 
   return (
     <div className="p-intent-panel">
+      <dl className="p-intent-panel__stats">
+        <div className="p-intent-panel__stat">
+          <dt>{t("intentScreen.acceptance.readyProjects")}</dt>
+          <dd>
+            {readyProjects} / {totalProjects}
+          </dd>
+        </div>
+        <div className="p-intent-panel__stat">
+          <dt>{t("intentScreen.acceptance.statsChecks")}</dt>
+          <dd>
+            {passedTaskChecks} / {taskChecks.length}
+          </dd>
+        </div>
+        <div className="p-intent-panel__stat">
+          <dt>{t("intentScreen.acceptance.statsFiles")}</dt>
+          <dd>{fileEntries.length}</dd>
+        </div>
+      </dl>
       {research === null ? null : (
         <section className="p-intent-block" aria-labelledby="acceptance-research-title">
           <h4 className="p-intent-block__subtitle" id="acceptance-research-title">
@@ -188,6 +242,9 @@ export const AcceptancePanel = ({
           <h4 className="p-intent-block__subtitle" id="acceptance-projects-title">
             {t("intentScreen.acceptance.projects")}
           </h4>
+          {acceptance.projects.length === 0 ? (
+            <p className="muted">{t("intentScreen.checks.empty")}</p>
+          ) : (
           <ul className="list">
             {acceptance.projects.map((project) => {
               const text = acceptanceProjectText(project)
@@ -220,6 +277,7 @@ export const AcceptancePanel = ({
               )
             })}
           </ul>
+          )}
         </section>
       )}
       <section className="p-intent-block" aria-labelledby="acceptance-dod-title">
@@ -239,54 +297,68 @@ export const AcceptancePanel = ({
             description={t("intent.spec.notReadyHint")}
           />
         ) : (
-          <ul className="p-acceptance__rows">
-            {view.rows.map((row) => (
-              <li key={row.acId} className="p-acceptance__row">
-                <code data-cell>{row.acId}</code>
-                <span className="p-acceptance__text" data-cell>
-                  {row.text}
-                </span>
-                {row.testRef === null ? null : (
-                  <CodeChip
-                    value={row.testRef}
-                    copyLabel={t("common.copy")}
-                    copiedLabel={t("common.copied")}
-                  />
-                )}
-                <span data-cell>
-                  <AcceptanceRowBadge status={row.status} />
-                </span>
-              </li>
-            ))}
-          </ul>
+          criteria.map((group) => {
+            const met = group.rows.filter(
+              (row) => row.status === "passed" || row.status === "waived",
+            ).length
+            const label = projectLabel(group.projectId)
+            return (
+              <section
+                key={group.projectId ?? "unassigned"}
+                className="p-acceptance__group"
+                aria-labelledby={`acceptance-criteria-${group.projectId ?? "unassigned"}`}
+              >
+                <div className="p-acceptance__header">
+                  <h5
+                    className="p-intent-block__subtitle"
+                    id={`acceptance-criteria-${group.projectId ?? "unassigned"}`}
+                  >
+                    {label}
+                  </h5>
+                  <span className="muted">
+                    {t("intent.acceptance.metOfTotal", { met, total: group.rows.length })}
+                  </span>
+                </div>
+                <ul className="p-acceptance__rows">
+                  {group.rows.map((row) => (
+                    <li key={row.acId} className="p-acceptance__row">
+                      <code data-cell>{row.acId}</code>
+                      <span className="p-acceptance__text" data-cell>
+                        {row.text}
+                      </span>
+                      {row.testRef === null ? null : (
+                        <CodeChip
+                          value={row.testRef}
+                          copyLabel={t("common.copy")}
+                          copiedLabel={t("common.copied")}
+                        />
+                      )}
+                      <span data-cell>
+                        <AcceptanceRowBadge status={row.status} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          })
         )}
       </section>
       <section className="p-intent-block" aria-labelledby="acceptance-gates-title">
         <h4 id="acceptance-gates-title" className="p-intent-block__subtitle">
           {t("intent.acceptance.gatesTitle")}
         </h4>
-        {data.gates.length === 0 ? (
-          <p className="muted">{t("intent.evidence.gatesEmpty")}</p>
-        ) : (
-          <ul className="p-acceptance__rows">
-            {data.gates.map((gate) => (
-              <li key={`${gate.criterion}-${String(gate.durationMs)}`} className="p-acceptance__row">
-                <span className="p-intent-acceptance-row__time" data-cell>
-                  {formatElapsedClock(gate.durationMs)}
-                </span>
-                <code className="p-acceptance__text" data-cell>
-                  {gate.criterion}
-                </code>
-                <span data-cell>
-                  <StatusBadge
-                    label={t(`intent.evidence.gateStatuses.${gate.status}`)}
-                    tone={gateTone(gate.status)}
-                  />
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <GateGroups
+          groups={grouped.groups.map((group) => ({
+            projectId: group.projectId,
+            label: projectLabel(group.projectId),
+            gates: group.gates,
+          }))}
+          fallback={grouped.fallback}
+          fallbackLabel={t("intentScreen.checks.fallback")}
+          emptyLabel={t("intent.evidence.gatesEmpty")}
+          idPrefix="acceptance-gates"
+        />
       </section>
       <section className="p-intent-block" aria-labelledby="acceptance-verdicts-title">
         <h4 id="acceptance-verdicts-title" className="p-intent-block__subtitle">
@@ -339,18 +411,40 @@ export const AcceptancePanel = ({
         <h4 id="acceptance-files-title" className="p-intent-block__subtitle">
           {t("intent.overview.filesTitle")}
         </h4>
-        {fileEntries.length === 0 ? (
+        {fileGroups.size === 0 ? (
           <p className="muted">{t("intent.overview.filesEmpty")}</p>
         ) : (
-          <ul className="list">
-            {fileEntries.map((entry) => (
-              <li key={`${entry.jobId}-${entry.path}`} className="list__item">
-                <code>{entry.path}</code>
-                <span className="badge badge--success">+{entry.additions}</span>
-                <span className="badge badge--danger">−{entry.deletions}</span>
-              </li>
-            ))}
-          </ul>
+          [...fileGroups].map(([projectKey, entries]) => {
+            const projectId = projectKey === "unassigned" ? null : projectKey
+            return (
+              <section
+                key={projectKey}
+                className="p-acceptance__group"
+                aria-labelledby={`acceptance-files-${projectKey}`}
+              >
+                <div className="p-acceptance__header">
+                  <h5
+                    className="p-intent-block__subtitle"
+                    id={`acceptance-files-${projectKey}`}
+                  >
+                    {projectLabel(projectId)}
+                  </h5>
+                  <span className="muted">
+                    {t(`intentScreen.acceptance.changedFiles`, { count: entries.length })}
+                  </span>
+                </div>
+                <ul className="list">
+                  {entries.map((entry) => (
+                    <li key={`${entry.jobId}-${entry.path}`} className="list__item">
+                      <code>{entry.path}</code>
+                      <span className="badge badge--success">+{entry.additions}</span>
+                      <span className="badge badge--danger">−{entry.deletions}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          })
         )}
         <p className="muted">{t("intent.build.diffPrivacy")}</p>
       </section>
@@ -390,6 +484,11 @@ export const AcceptancePanel = ({
           <Button variant="primary" onClick={onRequestAccept}>
             {t("intent.actions.accept")}
           </Button>
+        ) : null}
+        {awaiting && canManage && findings.isError ? (
+          <p className="field__error" role="alert">
+            {apiErrorMessage(findings.error)}
+          </p>
         ) : null}
         {awaiting && !canManage ? (
           <p className="hint">{t("intent.acceptance.acceptOnlyOwner")}</p>

@@ -11,6 +11,8 @@ export type PriorityChipProps = {
   menuLabel: string
   options: readonly PriorityOption[]
   onChange: (level: PriorityLevel) => void
+  sheetTitle: string
+  sheetCloseLabel: string
 }
 
 export const PriorityChip = ({
@@ -19,6 +21,8 @@ export const PriorityChip = ({
   menuLabel,
   options,
   onChange,
+  sheetTitle,
+  sheetCloseLabel,
 }: PriorityChipProps) => {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -34,6 +38,8 @@ export const PriorityChip = ({
       }}
       open={open}
       onOpenChange={setOpen}
+      sheetTitle={sheetTitle}
+      sheetCloseLabel={sheetCloseLabel}
       trigger={
         <button
           ref={triggerRef}

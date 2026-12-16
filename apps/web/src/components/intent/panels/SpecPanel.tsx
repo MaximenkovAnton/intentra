@@ -1,7 +1,8 @@
 import { Fragment } from "react"
 import { useTranslation } from "react-i18next"
+import type { ProjectRef } from "@intentra/contracts"
 import { useApiErrorMessage } from "../../../api/errorMessages"
-import { useEvidence, useFindings, useSpec } from "../../../api/queries"
+import { useEvidence, useFindings, usePlan, useSpec } from "../../../api/queries"
 import { useSpecVersions } from "../../../api/readModels"
 import type { Finding, SpecBundle, Verdict } from "../../../api/types"
 import { StatusBadge } from "../../StatusBadge"
@@ -10,6 +11,7 @@ import { CodeChip } from "../../../ui/primitives/CodeChip"
 import { findingTone } from "../../../ui/status"
 import { AcceptanceRowBadge } from "../AcceptanceRowBadge"
 import { acceptanceView } from "../../../pages/intentWorkspace"
+import { criteriaGroups, projectKeyOf } from "../../../pages/intentScreen"
 
 const SPEC_TONE: Record<SpecBundle["spec"]["status"], "neutral" | "warning" | "success"> = {
   draft: "neutral",
@@ -24,23 +26,47 @@ const VERDICT_TONE: Record<Verdict["decision"], "success" | "warning" | "danger"
   block: "danger",
 }
 
+const DOD_TONE: Record<SpecBundle["dodRows"][number]["status"], "neutral" | "success" | "danger"> = {
+  pending: "neutral",
+  pass: "success",
+  fail: "danger",
+}
+
 const SEVERITY_KEY: Record<Finding["severity"], string> = {
   blocking: "intent.findings.severityBlocking",
   nit: "intent.findings.severityNit",
 }
 
-export const SpecPanel = ({ intentId }: { intentId: string }) => {
+export type SpecPanelProps = {
+  intentId: string
+  projects: readonly ProjectRef[]
+  anchorProjectId: string | null
+}
+
+export const SpecPanel = ({ intentId, projects, anchorProjectId }: SpecPanelProps) => {
   const { t } = useTranslation()
   const spec = useSpec(intentId)
   const versions = useSpecVersions(intentId)
   const evidence = useEvidence(intentId)
   const findings = useFindings(intentId)
+  const plan = usePlan(intentId)
   const apiErrorMessage = useApiErrorMessage()
 
   const rows = acceptanceView(evidence.data, spec.data).rows
+  const planTasks = plan.data?.tasks ?? []
+  const groups = criteriaGroups(rows, planTasks, anchorProjectId)
+  const requirementsById = new Map(
+    (spec.data?.requirements ?? []).map((requirement) => [requirement.id, requirement]),
+  )
+  const dodRows = spec.data?.dodRows ?? []
   const specFindings = evidence.data?.findings ?? findings.data?.items ?? []
   const verdicts = evidence.data?.verdicts ?? []
   const decisions = evidence.data?.decisions ?? []
+
+  const projectLabel = (projectId: string | null): string => {
+    if (projectId === null) return t("intentScreen.unassigned")
+    return projectKeyOf(projects, projectId) || t("intentScreen.unassigned")
+  }
 
   return (
     <div className="p-intent-panel">
@@ -87,25 +113,90 @@ export const SpecPanel = ({ intentId }: { intentId: string }) => {
         {rows.length === 0 ? (
           <p className="muted">{t("intent.spec.notReady")}</p>
         ) : (
+          groups.map((group) => {
+            const met = group.rows.filter(
+              (row) => row.status === "passed" || row.status === "waived",
+            ).length
+            const label = projectLabel(group.projectId)
+            return (
+              <section
+                key={group.projectId ?? "unassigned"}
+                className="p-acceptance__group"
+                aria-labelledby={`spec-criteria-${group.projectId ?? "unassigned"}`}
+              >
+                <div className="p-acceptance__header">
+                  <h5
+                    className="p-intent-block__subtitle"
+                    id={`spec-criteria-${group.projectId ?? "unassigned"}`}
+                  >
+                    {label}
+                  </h5>
+                  <span className="muted">
+                    {t("intent.acceptance.metOfTotal", { met, total: group.rows.length })}
+                  </span>
+                </div>
+                <ul className="p-acceptance__rows">
+                  {group.rows.map((row) => (
+                    <li key={row.acId} className="p-acceptance__row">
+                      <code data-cell>{row.acId}</code>
+                      <span className="p-acceptance__text" data-cell>
+                        {row.text}
+                      </span>
+                      {row.testRef === null ? null : (
+                        <CodeChip
+                          value={row.testRef}
+                          copyLabel={t("common.copy")}
+                          copiedLabel={t("common.copied")}
+                        />
+                      )}
+                      <span data-cell>
+                        <AcceptanceRowBadge status={row.status} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          })
+        )}
+      </section>
+      <section className="p-intent-block" aria-labelledby="spec-panel-ready">
+        <h4 className="p-intent-block__subtitle" id="spec-panel-ready">
+          {t("intent.spec.readyTitle")}
+        </h4>
+        {dodRows.length === 0 ? (
+          <p className="muted">{t("intent.spec.dodEmpty")}</p>
+        ) : (
           <ul className="p-acceptance__rows">
-            {rows.map((row) => (
-              <li key={row.acId} className="p-acceptance__row">
-                <code data-cell>{row.acId}</code>
-                <span className="p-acceptance__text" data-cell>
-                  {row.text}
-                </span>
-                {row.testRef === null ? null : (
-                  <CodeChip
-                    value={row.testRef}
-                    copyLabel={t("common.copy")}
-                    copiedLabel={t("common.copied")}
-                  />
-                )}
-                <span data-cell>
-                  <AcceptanceRowBadge status={row.status} />
-                </span>
-              </li>
-            ))}
+            {dodRows.map((row) => {
+              const requirement = requirementsById.get(row.requirementId)
+              return (
+                <li key={row.id} className="p-acceptance__row">
+                  <code data-cell>{requirement?.acId ?? row.requirementId}</code>
+                  <span className="p-acceptance__text" data-cell>
+                    {requirement?.text ?? ""}
+                  </span>
+                  {row.testRef === null ? null : (
+                    <CodeChip
+                      value={row.testRef}
+                      copyLabel={t("common.copy")}
+                      copiedLabel={t("common.copied")}
+                    />
+                  )}
+                  {row.probe === null ? null : (
+                    <span className="muted" data-cell>
+                      {row.probe}
+                    </span>
+                  )}
+                  <span data-cell>
+                    <StatusBadge
+                      label={t(`intent.spec.dodStatuses.${row.status}`)}
+                      tone={DOD_TONE[row.status]}
+                    />
+                  </span>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>

@@ -8,8 +8,9 @@ owner: pulse-today-intents
 The runners surface: every runner the user can see, registration tokens, token rotation and
 revocation, live runner status, the workspace capacity and per-project queue, the owner-only batch
 pause and the project bindings of each runner. Both the global page and the project tab group the
-runners by owner and keep a collapsed "Отозванные" section. The global page opens a runner's detail
-sheet on demand, and `/runners?runner=<id>` deep-links one row without opening the sheet.
+runners by project and keep a collapsed "Отозванные" section; each runner row names its owner. The
+global page opens a runner's detail sheet on demand, and `/runners?runner=<id>` deep-links one row
+without opening the sheet.
 
 ## Entry points
 
@@ -35,17 +36,19 @@ tests:
 
 ## Data and RBAC
 
-Both surfaces group runners by owner with one `RunnerOwnerGroups` header component: the caller's
-group is labelled "Вы" and rendered first, then the other owners by `ownerName`; inside a group
-online runners come before offline ones and each subgroup is ordered by name. The global page
-reads exactly one `GET /api/runners` summary list (`RunnerSummary`: `ownerName`, caller-visible
+The shared `RunnerOwnerGroups` module exports `RunnerProjectGroups`: it groups runner rows by
+project, shows each project's name, key, branch and state badge («Раннер есть», «Раннер офлайн»,
+«Нужен раннер»), and leaves a project without runners visible with a connect action for its owner.
+Each runner row names its owner (`ownerName`) as well as its status and heartbeat. The global page
+reads one `GET /api/runners` summary list (`RunnerSummary`: `ownerName`, caller-visible
 `projectKeys` and `staleProjectKeys`, `activeJob`, `adapters` and the reported telemetry
 `maxConcurrentJobs`, `cpuCores`, `cpuLoadPercent`, `memoryUsedBytes`, `memoryTotalBytes`) and loads
-`GET /api/runners/:id` only when the detail sheet opens; the project tab reads one
+`GET /api/runners/:id` only when the detail sheet opens; it reads `GET /api/projects` to list the
+workspace projects, including those without a runner. The project tab reads one
 `GET /api/projects/:key/runners` summary list that carries the same fields; that tab row belongs to
 `web-project-workspace`. The detail shows the owner, the reported telemetry with "Пока недоступно"
 for any missing value, the adapter labels under "Среды" and the "Когда какой агент" memo (codex,
-Claude, DeepSeek). Revoked runners stay out of the owner groups: one collapsed "Отозванные" section
+Claude, DeepSeek). Revoked runners stay out of the project groups: one collapsed "Отозванные" section
 at the bottom lists them read-only, so a revoked runner is read-only even for its owner. The card
 and the detail offer rename, token rotation, revocation and the "Обновление" disclosure (version pin
 and auto-update); no job-transfer or separate disable control exists. Revoking a runner from the

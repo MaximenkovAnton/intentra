@@ -5,6 +5,7 @@ import type { MemoryGraphEdge, MemoryGraphNode } from "../../api/types"
 import { Badge } from "../../ui/primitives"
 import { claimTone } from "../../ui/status"
 import { layoutGraph } from "./graphLayout"
+import { memoryKindKey } from "./memoryKind"
 
 const CAP = 500
 
@@ -84,7 +85,9 @@ export const MemoryGraph = ({ nodes, edges }: MemoryGraphProps) => {
         <dl className="p-memory-graph__detail">
           <dt>{t("memory.graph.type")}</dt>
           <dd>
-            <span className="p-badge p-badge--memory">{selected.kind}</span>
+            <span className="p-badge p-badge--memory">
+              {t(memoryKindKey(selected.kind))}
+            </span>
           </dd>
           <dt>{t("memory.graph.degree")}</dt>
           <dd>{layout.degree.get(selected.id) ?? 0}</dd>

@@ -1,19 +1,23 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
+import { pluralCategory } from "../../i18n/plural"
 import { Logo } from "../../ui/brand"
 import { PlusIcon, SettingsIcon } from "../../ui/icons"
-import { Avatar, initialsOf, Tooltip } from "../../ui/primitives"
-import { RAIL_SECTIONS, visibleSections } from "./navigation"
+import { Avatar, CountBadge, initialsOf, Tooltip } from "../../ui/primitives"
+import { countForSection, RAIL_SECTIONS, visibleSections } from "./navigation"
+import type { NavCounts } from "./useNavCounts"
 import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
 type RailProps = {
   onNewIntent: () => void
   isAdmin: boolean
   accountName?: string
+  counts?: NavCounts
 }
 
-export const Rail = ({ onNewIntent, isAdmin, accountName }: RailProps) => {
+export const Rail = ({ onNewIntent, isAdmin, accountName, counts }: RailProps) => {
   const { t } = useTranslation()
+  const navCounts = counts ?? { work: 0, runners: 0 }
 
   return (
     <nav className="p-shell__rail" aria-label={t("nav.primary")}>
@@ -31,23 +35,34 @@ export const Rail = ({ onNewIntent, isAdmin, accountName }: RailProps) => {
         </button>
       </Tooltip>
       <ul className="p-rail-nav">
-        {visibleSections(RAIL_SECTIONS, isAdmin).map((section) => (
-          <li key={section.to}>
-            <Tooltip content={t(section.labelKey)}>
-              <Link
-                to={section.to}
-                className="p-rail-nav__link"
-                aria-label={t(section.labelKey)}
-                activeProps={{ "aria-current": "page" }}
-              >
-                <section.Icon />
-              </Link>
-            </Tooltip>
-          </li>
-        ))}
+        {visibleSections(RAIL_SECTIONS, isAdmin).map((section) => {
+          const count = countForSection(section.to, navCounts)
+          const label =
+            count > 0
+              ? t(`nav.countLabel.${pluralCategory(count)}`, {
+                  label: t(section.labelKey),
+                  count,
+                })
+              : t(section.labelKey)
+          return (
+            <li key={section.to}>
+              <Tooltip content={label}>
+                <Link
+                  to={section.to}
+                  className="p-rail-nav__link"
+                  aria-label={label}
+                  activeProps={{ "aria-current": "page" }}
+                >
+                  <section.Icon />
+                  <CountBadge count={count} />
+                </Link>
+              </Tooltip>
+            </li>
+          )
+        })}
       </ul>
       <div className="p-shell__rail-bottom">
-        <WorkspaceSwitcherHost />
+        <WorkspaceSwitcherHost showTriggerTitle />
         <Tooltip content={t("nav.settings")}>
           <Link
             to="/settings"

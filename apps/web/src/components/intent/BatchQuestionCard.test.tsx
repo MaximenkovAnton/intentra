@@ -183,6 +183,33 @@ describe("BatchQuestionCard", () => {
     })
   })
 
+  it("moves through options with arrow keys and selects with Space", async () => {
+    installAnswers()
+    const user = userEvent.setup()
+    await renderCard(
+      <BatchQuestionCard
+        intentId={intentId}
+        questions={[decisionEscalation] as unknown as Escalation[]}
+        canAnswer
+        onAnswered={vi.fn()}
+      />,
+    )
+    const radios = screen.getAllByRole("radio")
+    expect(radios[0]).toHaveAttribute("tabindex", "0")
+    expect(radios[1]).toHaveAttribute("tabindex", "-1")
+
+    radios[0]!.focus()
+    await user.keyboard("{ArrowDown}")
+    expect(radios[1]).toHaveAttribute("aria-checked", "true")
+    expect(radios[1]).toHaveFocus()
+    expect(radios[0]).toHaveAttribute("tabindex", "-1")
+    expect(radios[1]).toHaveAttribute("tabindex", "0")
+
+    radios[0]!.focus()
+    await user.keyboard(" ")
+    expect(radios[0]).toHaveAttribute("aria-checked", "true")
+  })
+
   it("returns to Work from the later link", async () => {
     installAnswers()
     const user = userEvent.setup()

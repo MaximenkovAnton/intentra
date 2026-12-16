@@ -19,6 +19,7 @@ entry points:
 - `apps/web/src/pages/WorkspaceSettingsPage.tsx`
 - `apps/web/src/components/projects/CreateProjectSheet.tsx`
 - `apps/web/src/components/workspace/InviteMemberSheet.tsx`
+- `apps/web/src/components/ProjectRunnersTable.tsx`
 - `apps/web/src/components/shell/ProjectSwitcher.tsx`
 - `apps/web/src/api/readModels.ts`
 - `apps/web/src/router.tsx`
@@ -28,6 +29,8 @@ tests:
 - `apps/web/src/components/projects/CreateProjectSheet.test.tsx`
 - `apps/web/src/components/workspace/InviteMemberSheet.test.tsx`
 - `apps/web/src/components/shell/ProjectSwitcher.test.tsx`
+- `apps/web/src/pages/ProjectWorkspace.test.tsx`
+- `apps/web/src/pages/ProjectSettingsPage.test.tsx`
 - `apps/web/src/router.test.tsx`
 
 ## Data
@@ -50,12 +53,34 @@ carry the last-owner guard, and the page shows the server `409` instead of guess
 Removing a member and revoking a pending invitation open the shared confirmation dialog with the
 safe action focused, and only the confirm sends the `DELETE`.
 
+The Projects header shows the workspace eyebrow «Пространство «Платформа»» and the purpose
+«Репозитории пространства и их раннеры.». The list reads `GET /api/me/context` for the role and
+counts, `GET /api/projects` for the repository path and default branch, and `GET /api/runners` for
+the runner health proxy. Each row shows the project name with the project key badge, the repository
+path derived from `repoUrl` (scheme, host and an optional `.git` are stripped; the fallback is
+«Не указан»), branch, runner count or «нет раннера», open intents, the caller role and the health
+proxy (runner online, offline, no runner or no data); the source search carries
+`data-surface-search`. Last activity and a project-level health field are not in the API,
+so the row reports the runner proxy instead. The search and filters `Все`, `С раннером`,
+`Без раннера` and `Есть открытые интенты` are still present; below 768 the table becomes cards with
+`data-label` captions. The empty state uses the contract copy and offers create to an owner or a
+read-only line to a viewer.
+
 `CreateProjectSheet` takes the name, the key, `repoUrl` and the branch, and the mutation sends the
-active `workspaceKey`. The create control renders only for `canManage(context.role)`. The list
-gains a title search and the filters `Все`, `С раннером`, `Без раннера` and
-`Есть открытые интенты`. The project switcher persists the chosen project with `PATCH /api/auth/me`
-and global surfaces re-read their read models. The project list reads the shared context, so the
-list itself makes no per-project request.
+active `workspaceKey`. The create control renders only for `canManage(context.role)`. On success the
+sheet closes, the new project opens at `/projects/:key`, and the project overview shows «Нужен
+раннер проекта {key}» with a connect path to `/projects/:key/runners`; the sheet itself carries the
+runner-after-creation hint. The project shell header shows the repository key, branch, runner
+health proxy, role, «Открыть раннер», «Настройки» (owner) and «Обновить», and its tabs are the
+shared segmented control. Project settings includes the project runner binding from
+`GET /api/projects/:key/runners`, a link to the runners tab and, for an owner, «Подключить
+раннер» opening the connect sheet. The project switcher persists the chosen project with
+`PATCH /api/auth/me` and global surfaces re-read their read models.
+
+Create-project and invite-member sheets are the shared `Sheet`: bottom below 768, centered at
+tablet width and a 480 px side sheet from 1200 px. The invite role segmented control wraps inside a
+sheet at desktop widths so every label stays visible. Workspace member rows on phone show their
+`data-label` captions.
 
 ## Acceptance
 

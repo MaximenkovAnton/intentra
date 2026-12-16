@@ -44,6 +44,7 @@ export const QueueStrip = ({ queue, visible }: QueueStripProps) => {
         })}
       </p>
       <p className="p-work-queue__legend">{t("work.queue.legend")}</p>
+      <p className="p-work-queue__promise">{t("work.queue.promise")}</p>
     </section>
   )
 }

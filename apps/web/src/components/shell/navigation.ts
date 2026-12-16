@@ -36,6 +36,9 @@ export const visibleSections = (
 
 export const MOBILE_SECTIONS: readonly NavSection[] = NAV_SECTIONS.slice(0, 4)
 
+export const countForSection = (to: NavTarget, counts: { work: number; runners: number }): number =>
+  to === "/work" ? counts.work : to === "/runners" ? counts.runners : 0
+
 export const RAIL_SECTIONS: readonly NavSection[] = NAV_SECTIONS.filter(
   (section) => section.to !== "/settings",
 )

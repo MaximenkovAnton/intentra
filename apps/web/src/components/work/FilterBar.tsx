@@ -64,6 +64,7 @@ export const FilterBar = ({
         label={t("work.filters.searchLabel")}
         placeholder={t("work.filters.searchPlaceholder")}
         value={query}
+        data-surface-search=""
         onChange={(event) => {
           onQueryChange(event.target.value)
         }}

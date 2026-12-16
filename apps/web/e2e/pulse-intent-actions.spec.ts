@@ -24,7 +24,7 @@ test("starts and drops the intent from its screen", async ({ page }) => {
   await page.getByRole("button", { name: "Ещё" }).click()
   await page.getByRole("menuitem", { name: "Удалить" }).click()
   const dialog = page.getByRole("dialog")
-  await expect(dialog.getByRole("heading", { name: "Отбросить намерение" })).toBeVisible()
+  await expect(dialog.getByRole("heading", { name: "Отбросить интент" })).toBeVisible()
   await dialog.getByRole("textbox", { name: "Причина" }).fill("Не нужно")
   await dialog.getByRole("button", { name: "Отбросить" }).click()
   await expect.poll(() => state.dropBody).toEqual({ reason: "Не нужно" })

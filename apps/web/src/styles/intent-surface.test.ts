@@ -32,24 +32,27 @@ const mediaBlocks = (source: string): { header: string; body: string }[] => {
 }
 
 describe("intent surface styles", () => {
-  it("stacks the timeline above the aside and splits them from 1200px", () => {
+  it("stacks the layout by DOM order below 1200px and splits it into a grid from 1200px", () => {
     expect(blockOf(screens, ".p-intent-layout {")).toContain("flex-direction: column")
 
     const grids = mediaBlocks(screens).filter((block) => block.body.includes(".p-intent-layout"))
     expect(grids.map((block) => block.header)).toEqual(["(min-width: 1200px)"])
     expect(grids[0]?.body).toContain("grid-template-columns: minmax(0, 1fr) 320px")
+    expect(grids[0]?.body).toContain(".p-intent-composer-slot")
+    expect(grids[0]?.body).toContain("grid-column: 1 / -1")
   })
 
-  it("keeps the Сейчас aside a stretched column and sticks it only from 1200px", () => {
+  it("keeps the Сейчас aside a stretched column and sticks it only from 1200px without CSS order", () => {
     const base = blockOf(screens, ".p-intent-now {")
     expect(base).toContain("flex-direction: column")
     expect(base).toContain("align-items: stretch")
+    expect(base).not.toMatch(/\border:/)
     expect(base).not.toContain("position: sticky")
 
     const sticky = mediaBlocks(screens).filter((block) => block.body.includes(".p-intent-now"))
     expect(sticky.map((block) => block.header)).toEqual(["(min-width: 1200px)"])
     expect(sticky[0]?.body).toContain("position: sticky")
-    expect(sticky[0]?.body).toContain("inset-block-start")
+    expect(sticky[0]?.body).not.toMatch(/\border:/)
   })
 
   it("drops the retired tab, sticky-action and tab-page selectors", () => {

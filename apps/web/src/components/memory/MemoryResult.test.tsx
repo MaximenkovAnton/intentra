@@ -34,7 +34,7 @@ describe("MemoryResult", () => {
     )
 
     expect(screen.getByText("The runbook names bubblewrap as a runner prerequisite")).toBeInTheDocument()
-    expect(screen.getByText("claim")).toBeInTheDocument()
+    expect(screen.getByText("Утверждение")).toBeInTheDocument()
     expect(screen.getByText("Устарело")).toBeInTheDocument()
     expect(screen.getByText("apps/api/src/memory/search.ts")).toBeInTheDocument()
     expect(screen.getByText("Почему так")).toBeInTheDocument()
@@ -62,8 +62,19 @@ describe("MemoryResult", () => {
       </ul>,
     )
 
-    expect(screen.getByText("decision")).toBeInTheDocument()
+    expect(screen.getByText("Решение")).toBeInTheDocument()
     expect(screen.queryByText("accepted")).toBeNull()
     expect(screen.queryByText("Принято")).toBeNull()
+  })
+
+  it("falls back to a human label for an unknown kind", () => {
+    render(
+      <ul>
+        <MemoryResult hit={hit({ kind: "mystery" })} />
+      </ul>,
+    )
+
+    expect(screen.getByText("Другое")).toBeInTheDocument()
+    expect(screen.queryByText("mystery")).toBeNull()
   })
 })

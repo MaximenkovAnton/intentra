@@ -15,6 +15,7 @@ import {
 } from "../channels/api"
 import { pushPermission, requestPushPermission, subscribeChannelPush } from "../channels/push"
 import type { PushPermissionState } from "../channels/push"
+import { SettingsNav } from "./SettingsPage"
 import {
   Banner,
   Button,
@@ -136,12 +137,18 @@ export const NotificationSettingsPage = () => {
       : CHANNELS.filter((channel) => !settings.channels[channel].available)
 
   return (
-    <section className="page" aria-labelledby="channels-title">
-      <header className="page__header">
-        <h1 id="channels-title">{t("channels.title")}</h1>
-        <p className="page__subtitle">{t("channels.subtitle")}</p>
+    <section className="p-screen" aria-labelledby="channels-title">
+      <header className="p-screen__header">
+        <div className="p-screen__heading">
+          <p className="p-screen__meta">{t("channels.eyebrow")}</p>
+          <h1 id="channels-title">{t("channels.title")}</h1>
+          <p className="p-screen__meta">{t("channels.subtitle")}</p>
+        </div>
       </header>
 
+      <div className="p-settings-layout">
+        <SettingsNav />
+        <div className="p-settings-content">
       {settingsQuery.isPending ? <Skeleton lines={8} /> : null}
       {settingsQuery.isError ? (
         <Banner
@@ -327,6 +334,8 @@ export const NotificationSettingsPage = () => {
           </a>
         </>
       )}
+        </div>
+      </div>
     </section>
   )
 }

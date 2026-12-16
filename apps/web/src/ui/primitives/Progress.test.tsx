@@ -6,6 +6,7 @@ import { ProgressBar } from "./ProgressBar"
 import { Skeleton } from "./Skeleton"
 
 const primitivesCss = readFileSync(resolve(process.cwd(), "src/styles/primitives.css"), "utf8")
+const baseCss = readFileSync(resolve(process.cwd(), "src/styles/base.css"), "utf8")
 
 describe("Progress", () => {
   it("exposes determinate and indeterminate progress and hides skeletons", async () => {
@@ -50,5 +51,12 @@ describe("Progress", () => {
 
     expect(primitivesCss).toContain("prefers-reduced-motion")
     expect(primitivesCss).toMatch(/animation:\s*none/)
+    expect(primitivesCss).toMatch(
+      /\.p-progress\s*\{[^}]*border:\s*1px solid var\(--color-border-strong\)/,
+    )
+    expect(primitivesCss).toMatch(
+      /\.p-skeleton\s*\{[^}]*border:\s*1px solid var\(--color-border-strong\)/,
+    )
+    expect(baseCss).toMatch(/\.p-progress,\s*\.p-skeleton\s*\{[^}]*border-color:\s*CanvasText/s)
   })
 })

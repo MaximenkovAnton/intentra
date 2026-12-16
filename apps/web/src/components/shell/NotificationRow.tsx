@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next"
 import { notificationTargetPath } from "@intentra/contracts"
 import type { NotificationItem } from "../../api/types"
 import { formatDateTime } from "../../i18n/format"
+import { NotificationKindIcon } from "./notificationKind"
 
 const kindLabelKey = (kind: NotificationItem["kind"]): string => {
   switch (kind) {
@@ -63,6 +64,7 @@ export const NotificationRow = ({
       data-kind={notification.kind}
       onClick={onActivate}
     >
+      <NotificationKindIcon kind={notification.kind} />
       <span className="p-notification-row__body">
         <span className="p-notification-row__title">{notification.title}</span>
         <span className="p-notification-row__meta">

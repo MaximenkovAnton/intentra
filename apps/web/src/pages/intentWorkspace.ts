@@ -222,8 +222,7 @@ const VERIFY_REPORT_ARRAYS = ["gates", "claims", "dodRows"] as const
 
 const verifyReportOf = (result: Record<string, unknown> | null): Record<string, unknown> | null => {
   if (result === null) return null
-  const report = result.report
-  if (!isRecord(report)) return null
+  const report = isRecord(result.report) ? result.report : result
   return VERIFY_REPORT_ARRAYS.every((key) => Array.isArray(report[key])) ? report : null
 }
 
@@ -256,6 +255,89 @@ export const verifyFailureReasons = (
   if (verify === null || !failedJob(verify)) return []
   const report = verifyReportOf(verify.result)
   return report === null ? [] : verifyProblemsOf(report)
+}
+
+export const jobGates = (job: Job): readonly GateStatus[] => {
+  const report = verifyReportOf(job.result)
+  if (report === null) return []
+  return reportRecords(report, "gates").flatMap((raw): GateStatus[] => {
+    const criterion = readText(raw.criterion)
+    const status = raw.status
+    if (criterion === null) return []
+    if (status !== "pass" && status !== "fail" && status !== "skipped") return []
+    const durationMs = typeof raw.durationMs === "number" ? raw.durationMs : 0
+    return [
+      {
+        criterion,
+        status,
+        durationMs,
+        ...(typeof raw.exitCode === "number" ? { exitCode: raw.exitCode } : {}),
+        ...(typeof raw.outputSha256 === "string" ? { outputSha256: raw.outputSha256 } : {}),
+      },
+    ]
+  })
+}
+
+export type GateGroup = {
+  projectId: string
+  gates: GateStatus[]
+}
+
+export type GroupedGates = {
+  groups: GateGroup[]
+  fallback: GateStatus[]
+}
+
+const gateSignature = (gate: GateStatus): string =>
+  [gate.criterion, gate.status, gate.durationMs, gate.exitCode ?? "", gate.outputSha256 ?? ""].join(
+    "|",
+  )
+
+export const groupedGates = (
+  evidenceGates: readonly GateStatus[],
+  jobs: readonly Job[],
+  tasks: readonly PlanTask[],
+  anchorProjectId: string | null,
+): GroupedGates => {
+  const groups = new Map<string, GateGroup>()
+  const fallback: GateStatus[] = []
+  const seen = new Map<string, number>()
+  const note = (gate: GateStatus) => {
+    const key = gateSignature(gate)
+    seen.set(key, (seen.get(key) ?? 0) + 1)
+  }
+  const projectOfJob = (job: Job): string | null => {
+    const payloadProjectId = job.payload.projectId
+    if (typeof payloadProjectId === "string" && payloadProjectId !== "") return payloadProjectId
+    const taskId = readJobTaskId(job.payload)
+    if (taskId === null) return null
+    const task = tasks.find((entry) => entry.id === taskId)
+    if (task === undefined) return null
+    return task.projectId ?? anchorProjectId ?? null
+  }
+  for (const job of jobs) {
+    const gates = jobGates(job)
+    if (gates.length === 0) continue
+    for (const gate of gates) note(gate)
+    const projectId = projectOfJob(job)
+    if (projectId === null) {
+      fallback.push(...gates)
+      continue
+    }
+    const bucket = groups.get(projectId)
+    if (bucket === undefined) groups.set(projectId, { projectId, gates: [...gates] })
+    else bucket.gates.push(...gates)
+  }
+  for (const gate of evidenceGates) {
+    const key = gateSignature(gate)
+    const count = seen.get(key) ?? 0
+    if (count > 0) {
+      seen.set(key, count - 1)
+      continue
+    }
+    fallback.push(gate)
+  }
+  return { groups: [...groups.values()], fallback }
 }
 
 export const taskState = (

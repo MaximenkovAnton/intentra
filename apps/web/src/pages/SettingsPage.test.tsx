@@ -1,4 +1,11 @@
 import { configure, screen, waitFor, within } from "@testing-library/react"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../i18n"
@@ -13,6 +20,23 @@ import { SettingsPage } from "./SettingsPage"
 configure({ asyncUtilTimeout: 5_000 })
 
 type FetchMock = ReturnType<typeof installApiMock>
+
+const renderSettings = (initialPath = "/settings") => {
+  const rootRoute = createRootRoute()
+  const routeTree = rootRoute.addChildren([
+    createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: SettingsPage }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings/notifications",
+      component: SettingsPage,
+    }),
+  ])
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
+  })
+  return { ...renderWithProviders(<RouterProvider router={router} />), router }
+}
 
 const requestCalls = (fetchMock: FetchMock, method: string, path: string): Request[] =>
   fetchMock.mock.calls
@@ -47,6 +71,8 @@ const chooseTimeZone = async (
 describe("SettingsPage", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    window.localStorage.removeItem("intentra.density")
+    delete document.documentElement.dataset.density
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
   })
 
@@ -54,10 +80,25 @@ describe("SettingsPage", () => {
     await i18n.changeLanguage("ru")
     installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
     const view = userEvent.setup()
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument()
     expect(screen.getByText("ada@example.com")).toBeInTheDocument()
+    expect(screen.getByText("Профиль из Pocket ID")).toBeInTheDocument()
+    expect(screen.getByText("Тема, язык, время и поведение приложения.")).toBeInTheDocument()
+    const nav = screen.getByRole("navigation", { name: "Разделы настроек" })
+    expect(within(nav).getByRole("link", { name: "Общие" })).toHaveAttribute("href", "/settings")
+    expect(within(nav).getByRole("link", { name: "Уведомления" })).toHaveAttribute(
+      "href",
+      "/settings/notifications",
+    )
+    expect(within(nav).getByRole("link", { name: "Общие" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    )
+    expect(within(nav).getByRole("link", { name: "Уведомления" })).not.toHaveAttribute(
+      "aria-current",
+    )
     expect(screen.getByText("Администратор интентра")).toBeInTheDocument()
     expect(screen.getByText("Язык")).toBeInTheDocument()
     expect(screen.getByText("Тема")).toBeInTheDocument()
@@ -80,7 +121,7 @@ describe("SettingsPage", () => {
     await i18n.changeLanguage("ru")
     installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
     const events = userEvent.setup()
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     const toggle = await screen.findByRole("switch", { name: "Сочетания клавиш" })
     expect(toggle).toHaveAttribute("aria-checked", "true")
@@ -92,10 +133,29 @@ describe("SettingsPage", () => {
     expect(window.localStorage.getItem("intentra.shortcuts")).toBe("on")
   })
 
+  it("persists and applies the density preference", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
+    const events = userEvent.setup()
+    renderSettings()
+
+    const group = await screen.findByRole("group", { name: "Плотность" })
+    expect(within(group).getByRole("button", { name: "Комфортная" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    )
+    await events.click(within(group).getByRole("button", { name: "Компактная" }))
+    expect(window.localStorage.getItem("intentra.density")).toBe("compact")
+    expect(document.documentElement.dataset.density).toBe("compact")
+    await events.click(within(group).getByRole("button", { name: "Комфортная" }))
+    expect(window.localStorage.getItem("intentra.density")).toBe("comfortable")
+    expect(document.documentElement.dataset.density).toBe("comfortable")
+  })
+
   it("renders the time zone from the profile", async () => {
     await i18n.changeLanguage("ru")
     installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     const control = await screen.findByRole("button", { name: /Часовой пояс/ })
     expect(control).toHaveTextContent("UTC")
@@ -112,7 +172,7 @@ describe("SettingsPage", () => {
       },
     })
     const events = userEvent.setup()
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     await chooseTimeZone(events, "Asia/Tokyo")
 
@@ -130,7 +190,7 @@ describe("SettingsPage", () => {
       "PATCH /api/auth/me": () => jsonResponse({ code: "INTERNAL", message: "boom" }, 500),
     })
     const events = userEvent.setup()
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     await chooseTimeZone(events, "Asia/Tokyo")
 
@@ -153,7 +213,7 @@ describe("SettingsPage", () => {
     vi.spyOn(window, "matchMedia").mockImplementation(phoneMediaQuery)
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
     const events = userEvent.setup()
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Часовой пояс/ })).toHaveAttribute(
@@ -177,10 +237,32 @@ describe("SettingsPage", () => {
   it("links to the notification settings", async () => {
     await i18n.changeLanguage("ru")
     installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     const link = await screen.findByRole("link", { name: "Настройки уведомлений" })
     expect(link).toHaveAttribute("href", "/settings/notifications")
+  })
+
+  it("navigates between settings sections inside the router", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": () => jsonResponse(user) })
+    const events = userEvent.setup()
+    const view = renderSettings()
+
+    const nav = await screen.findByRole("navigation", { name: "Разделы настроек" })
+    await events.click(within(nav).getByRole("link", { name: "Уведомления" }))
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/settings/notifications")
+    })
+    const active = screen.getByRole("navigation", { name: "Разделы настроек" })
+    expect(within(active).getByRole("link", { name: "Уведомления" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    )
+    expect(within(active).getByRole("link", { name: "Общие" })).not.toHaveAttribute(
+      "aria-current",
+    )
   })
 
   it("shows the install row in settings", async () => {
@@ -195,7 +277,7 @@ describe("SettingsPage", () => {
         preventDefault: vi.fn(),
       }),
     )
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     expect(
       await screen.findByRole("button", { name: "Установить приложение" }),
@@ -212,7 +294,7 @@ describe("SettingsPage", () => {
     } as unknown as ServiceWorkerRegistration
     updateManager.noteWaiting(registration)
     updateManager.dismiss()
-    renderWithProviders(<SettingsPage />)
+    renderSettings()
 
     expect(await screen.findByText("Доступно обновление")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Обновить" })).toBeInTheDocument()

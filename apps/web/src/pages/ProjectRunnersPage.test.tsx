@@ -151,7 +151,7 @@ describe("ProjectRunnersPage", () => {
     })
   })
 
-  it("groups the project runners by owner and keeps the active job", async () => {
+  it("shows the project group with each runner owner and the active job", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     installApiMock({
@@ -181,9 +181,12 @@ describe("ProjectRunnersPage", () => {
     renderApp("/projects/alpha/runners")
 
     expect(await screen.findByText("Marina")).toBeInTheDocument()
+    expect(screen.getByText("Яна")).toBeInTheDocument()
     expect(
-      [...document.querySelectorAll(".runner-owner-group__title")].map((element) => element.textContent),
-    ).toEqual(["Вы", "Marina"])
+      [...document.querySelectorAll(".runner-project-group > .p-screen__header h3")].map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(["Alpha"])
     expect(screen.getByText("Хранить интенты")).toBeInTheDocument()
   })
 
@@ -228,7 +231,7 @@ describe("ProjectRunnersPage", () => {
     expect(revokedDetails.open).toBe(false)
     expect(revokedDetails.querySelector("summary")?.textContent).toBe("Отозванные")
 
-    const groups = document.querySelectorAll(".runner-owner-group")
+    const groups = document.querySelectorAll(".runner-project-group")
     const groupText = [...groups].map((element) => element.textContent ?? "").join(" ")
     for (const name of ["old-alpha", "old-alpha-2", "old-marina"]) {
       expect(groupText).not.toContain(name)
@@ -237,7 +240,7 @@ describe("ProjectRunnersPage", () => {
     expect(
       lastGroup.compareDocumentPosition(revokedDetails) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    expect(revokedDetails.closest(".runner-owner-group")).toBeNull()
+    expect(revokedDetails.closest(".runner-project-group")).toBeNull()
     expect(within(revokedDetails).getAllByText("Отозван")).toHaveLength(3)
     const revokedText = revokedDetails.textContent ?? ""
     for (const literal of ["old-alpha", "old-alpha-2", "old-marina", "Детали", "Только просмотр"]) {

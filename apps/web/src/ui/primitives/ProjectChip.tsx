@@ -12,17 +12,34 @@ export const ProjectChip = ({
   selected,
   disabled,
   onSelect,
-}: ProjectChipProps) => (
-  <button
-    type="button"
-    className={["p-project-chip", selected === true ? "p-project-chip--selected" : undefined]
-      .filter(Boolean)
-      .join(" ")}
-    aria-pressed={onSelect === undefined ? undefined : selected === true}
-    disabled={disabled}
-    onClick={onSelect}
-  >
-    {projectKey}
-    {count === undefined ? null : <span className="p-project-chip__count">{count}</span>}
-  </button>
-)
+}: ProjectChipProps) => {
+  const className = [
+    "p-project-chip",
+    selected === true ? "p-project-chip--selected" : undefined,
+    onSelect === undefined ? "p-project-chip--static" : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ")
+  const content = (
+    <>
+      {projectKey}
+      {count === undefined ? null : <span className="p-project-chip__count">{count}</span>}
+    </>
+  )
+
+  if (onSelect === undefined) {
+    return <span className={className}>{content}</span>
+  }
+
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-pressed={selected === true}
+      disabled={disabled}
+      onClick={onSelect}
+    >
+      {content}
+    </button>
+  )
+}

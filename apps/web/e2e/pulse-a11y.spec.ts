@@ -169,7 +169,7 @@ test("walks the keyboard from the skip link through the palette and back to the 
   await expect(page.getByRole("heading", { name: "Проекты" })).toBeVisible()
 
   await page.keyboard.press("Tab")
-  await expect(page.getByRole("link", { name: "Перейти к содержимому" })).toBeFocused()
+  await expect(page.getByRole("link", { name: "К содержимому" })).toBeFocused()
   const ring = await page.evaluate(() => {
     const style = getComputedStyle(document.activeElement ?? document.body)
     return { width: style.outlineWidth, style: style.outlineStyle }
@@ -181,7 +181,7 @@ test("walks the keyboard from the skip link through the palette and back to the 
     .toBe("main-content")
 
   await page.keyboard.press("Control+k")
-  const palette = page.getByRole("dialog", { name: "Команда или переход" })
+  const palette = page.getByRole("dialog", { name: "Поиск или команда" })
   await expect(palette).toBeVisible()
   for (let index = 0; index < 6; index += 1) {
     await page.keyboard.press("Tab")
@@ -192,10 +192,10 @@ test("walks the keyboard from the skip link through the palette and back to the 
   await page.keyboard.press("Escape")
   await expect(palette).toBeHidden()
   await expect(
-    page.getByRole("button", { name: "Поиск по Intentra и её возможностям…" }).first(),
+    page.getByRole("button", { name: /^Поиск или команда/ }).first(),
   ).toBeFocused()
 
-  await page.getByRole("link", { name: "Работа", exact: true }).click()
+  await page.getByRole("link", { name: /^Работа/ }).click()
   await expect(page.getByRole("heading", { name: "Работа", level: 1 })).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.tagName ?? ""))
@@ -276,7 +276,7 @@ test("does not re-ask for a notification permission the browser denied", async (
   expect(await page.evaluate(() => Notification.permission)).toBe("denied")
 
   const push = page
-    .getByRole("group", { name: "Требуется ответ" })
+    .getByRole("group", { name: "Вопрос" })
     .getByRole("checkbox", { name: "Push" })
   await push.click()
 

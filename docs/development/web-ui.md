@@ -7,10 +7,11 @@ the generated `openapi-fetch` client (`src/api/schema.d.ts`), keeps server state
 and subscribes to `/api/events` for live updates.
 
 Mobile web and the PWA are first-class targets: every screen ships with full parity between
-desktop and phone. At 1200 px and above the shell shows the 240 px sidebar; at 768 to 1199 px the
-72 px icon rail sits in the left grid area (rail x 0 with width 72, main column x 72 and the
-`"topbar topbar" "rail main"` template); below 768 px the bottom bar replaces both with five slots
-(«Работа», «Проекты», «Runner’ы», «Память», «Ещё») on root surfaces. A detail surface hides the
+desktop and phone. At 1200 px and above the shell shows the 240 px sidebar as a full-height column
+and the top bar starts at the content column under `"sidebar topbar" "sidebar main"`; at 768 to
+1199 px the 72 px icon rail sits in the left grid area (rail x 0 with width 72, main column x 72 and
+the `"rail topbar" "rail main"` template); below 768 px the bottom bar replaces both with five slots
+(«Работа», «Проекты», «Раннеры», «Память», «Ещё») on root surfaces. A detail surface hides the
 bottom bar on the phone and shows a back control in the top bar; the intent detail also has a
 sticky bar with the state primary action and «Детали». The workspace switcher is the primary context
 control and appears once per breakpoint: the bottom of the sidebar, the bottom of the rail and the
@@ -22,16 +23,16 @@ writes `--visual-viewport-height` and `--keyboard-inset` on the document root.
 
 The router (`src/router.tsx`) has exactly two layout branches:
 
-- **public** (`PublicLayout`): `/`, `/register`, `/login`, `/auth/error`, `/invite`, `/cli`, `/$`
+- **public** (`PublicLayout`): `/`, `/register`, `/login`, `/auth/error`, `/invite`, `/$`
   (public 404). `/` and `/login`
   redirect a signed-in visitor to `/work`; `/login` carries `?returnTo=` into the Pocket ID link.
 - **authenticated** (`AuthenticatedShell`, guarded by `beforeLoad` on `GET /api/auth/me`): every
-  product route. A `401` becomes `/login?returnTo=<path+search+hash>`; a non-auth failure renders
-  the boot error screen on the same path.
+  product route, including `/cli`. A `401` becomes `/login?returnTo=<path+search+hash>`; a non-auth
+  failure renders the boot error screen on the same path.
 
 Authenticated pages are lazy route components. The landing, registration, login and callback error
-pages stay eager; `/invite`, `/cli` and the public 404 load on demand, and `/invite` and `/cli` are
-registered before the `/$` catch-all. `staticData.titleKey`
+pages stay eager; `/invite` and the public 404 load on demand, and `/invite` is registered before
+the `/$` catch-all. `staticData.titleKey`
 feeds one `RouteMetadata` component that writes `«{Поверхность} — Intentra»`, moves focus to the
 surface `h1` (`tabindex="-1"`) and restores scroll (`scrollRestoration: true`).
 
@@ -41,18 +42,18 @@ These are the routes registered in `src/router.tsx`:
 
 | Route | Screen | Data |
 |---|---|---|
-| `/` | public landing: hero with the illustrative product demo, problem, a new way to work, four steps, five ambition levels, trust and the final CTA | — (signed-in → `/work`); no new API call |
+| `/` | public one-screen landing: hero with the Pocket ID sign-in, the three guarantees and the illustrative product demo, followed by the four-step explanation | — (signed-in → `/work`); no new API call |
 | `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/work`) |
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
 | `/invite` (`#<token>`) | public invitation accept page, registered before `/$`: moves the token from the link fragment to `sessionStorage["intentra.invite.token"]`, clears the fragment with `history.replaceState`, redirects to `/login?returnTo=%2Finvite` when the session probe answers `401`, accepts, switches the workspace and opens `/work`; invalid, wrong-address and already-member answers render the matching message and no retry loop | `GET /api/auth/me`, `POST /api/invitations/accept`, `PATCH /api/me/context` |
-| `/cli` | public static command tree page, registered before `/$`: the tree generated from the real binary, one heading per command group and one row per command with its path, its summary and a copy button, the exit codes and the exact web target; it imports no API module and makes no request | — |
+| `/cli` | authenticated CLI transcript page in the app shell: the four-job transcript of `intentra work --workspace platform`, `intentra intent show <id>`, `intentra intent answer <id> --escalation <id> --option <option>` (or `--text`) and `intentra intent retry <id>` with status words and colours, the command cards for create, see, answer, recover, remember, more and machine use, the exit codes and the exact web targets; the copyable examples use fixed UUID-shaped intent and escalation IDs; the page imports no API module and makes no request of its own | — |
 | `/$` | public not-found surface | — |
 | `/work` (`?workspace=`, `?project=`, `?segment=`) | workspace-scoped Work home: the header with the workspace context line, the status line and the create action; the composer («Что нужно сделать?», the optional title, the scope chip, the priority chip and «Создать»); the filter bar with five segments and their server counts (Все, Ждёт меня, В работе, В очереди, Завершённые), the project chip row and a title search of the loaded page; the attention rail of decision cards with exact targets; the intent list of `IntentSummary` rows with project chips, the priority glyph and the time; the queue strip with per-project counts, the slot line and «Открыть очередь» to `/runners`; and the system health block (latest results, checks in the last day, runners online, «Обновить»); loading, error, empty and offline states; `/work#create` and the header action focus the composer | one `GET /api/workspaces/{key}/work` (server counts, targets, queue and health), `POST /api/workspaces/{key}/intents`, `PATCH /api/intents/{id}` |
 | `/overview` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=` | — |
 | `/today` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=` | — |
 | `/intents` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=`; the old `?q=`, `?status=`, `?stage=` and `?author=` are dropped | — |
-| `/intents/:id` (`?panel=`, `?task=`, `?q=`) | one intent screen: the header with the workspace breadcrumb, the scope chips, the priority chip, the participants and the lifecycle actions; the attention banner while questions are open; the timeline (the batch question card, the conversation, the plan summary grouped by project, the progress card, the checks summary and the acceptance summary with the changed files); the «Сейчас» aside with the current stage, the active project and task, the next step, the time in state, the queue position and the primary action; and the «Детали» sheet with the six panel links and the advanced runner groups. `?panel=` takes `spec`, `plan`, `execution`, `checks`, `files` or `acceptance`; `?task=<id>` renders one task inside the execution panel; `?q=<id>` scrolls to one question. Opening a panel from the screen pushes history, so Back closes it; the close button replaces the URL without `panel` and `task`; a viewer gets disabled question options, read-only runner groups and «Вы наблюдатель: можно смотреть, но не менять.» with no mutation | intent detail, `GET /api/intents/:id/overview`, `/messages`, `/spec`, `/findings`, `/plan`, `/evidence`, `/memory`, `/runner-groups`, `/me/context`, `GET /api/workflows`, `GET /api/workspaces/{key}/queue`; the answer, start, pause, resume, retry, accept, rework and drop mutations; `PUT /api/intents/:id/runner-groups` |
+| `/intents/:id` (`?panel=`, `?task=`, `?q=`) | one intent screen: the header with the workspace breadcrumb, static scope text, the priority chip, compact participants and the lifecycle actions; the statement card carrying the statement, author and creation date; the warning reply banner with a plural count while questions are open; the timeline (the batch question card, the collapsible conversation, the plan summary grouped by project, the progress card, the checks summary, the acceptance summary with the changed files, and the composer last); the «Сейчас» aside with the stage (falling back to the workflow rail), the active project and task, what is happening, the next step, the time in state, the queue position and reason, the interactive-lane promise, the primary action and panel links; and the «Детали» sheet with the six panel links, the applicable lifecycle and cancel/drop actions, and the advanced runner groups. `?panel=` takes `spec`, `plan`, `execution`, `checks`, `files` or `acceptance`; `?task=<id>` renders one task inside the execution panel; `?q=<id>` scrolls to one question. Opening a panel from the screen pushes history, so Back closes it; the close button replaces the URL without `panel` and `task`; a viewer gets disabled question options, read-only runner groups and «Вы наблюдатель: можно смотреть, но не менять.» with no mutation | intent detail, `GET /api/intents/:id/overview`, `/messages`, `/spec`, `/findings`, `/plan`, `/evidence`, `/memory`, `/runner-groups`, `/me/context`, `GET /api/workflows`, `GET /api/workspaces/{key}/queue`; the answer, start, pause, resume, retry, accept, rework and drop mutations; `PUT /api/intents/:id/runner-groups` |
 | `/projects` | project list and creation from the shared context, with role and counts | `GET /api/me/context`, `POST /api/projects` |
 | `/projects/:key` | project shell, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
@@ -63,10 +64,10 @@ These are the routes registered in `src/router.tsx`:
 | `/workspace` | workspace settings: the header, three `InlineEdit` forms for the name, the key and `reservedInteractiveShare`, the member table with role change and removal under the last-owner guard, the invitation list with status, expiry and the owner's revoke action on pending rows, the project list from `GET /api/projects` filtered by `workspaceKey`, and the invite button that opens `InviteMemberSheet`; member reads, owner edits | `GET /api/workspaces/{key}`, `GET /api/workspaces/{key}/members`, `GET /api/workspaces/{key}/invitations`, `GET /api/projects`, `PATCH /api/workspaces/{key}`, `POST /api/workspaces/{key}/invitations`, `DELETE /api/workspaces/{key}/invitations/{id}`, `PATCH/DELETE /api/workspaces/{key}/members/{userId}` |
 | `/runners` (`?workspace=`, `?project=`, `?runner=`) | all runners available to the user grouped by owner with a collapsed «Отозванные» section; the capacity hero from `QueueView.totals`, one queue table section per project with position, reason, wait or unknown and lane, the active `projectKeys` and the `staleProjectKeys` with a stale mark on each runner row, and the owner-only batch pause with the legend «сборки на паузе · ответы идут»; detail loads on demand from the card's «Детали»; `?runner=<id>` scrolls that runner row into view and highlights it, and does not open the sheet | `GET /api/runners` (summary with `ownerName`, `projectKeys` and `staleProjectKeys`, and telemetry), `GET /api/runners/:id`, `GET /api/workspaces/{key}/queue`, `PUT /api/runners/:id/batch-pause`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | the Journal: only read or resolved rows, the filters «Все / Решённые / Прочитанные», date grouping, the final state on every row and the exact target, no action and no mark-read mutation; workspace from `?workspace=`; authenticated shell route, lazy chunk | `GET /api/notifications` with `status=history|resolved|read`, `workspace` and `limit=50`; the bell reads the grouped active route; user-scoped SSE |
-| `/memory` (`?workspace=`, `?project=`) | memory entry: the workspace and project scope row over the accessible project list, project rows through the shared `IntentRow`, then per-project search, the claim rows with their freshness/source and a «Почему так» detail sheet, and a breadcrumb «Память › проект» on the project detail; search and claim rows stay project-scoped | `GET /api/projects` filtered by `workspaceKey`, `GET /api/projects/:key` (the detail heading), `GET /api/projects/:key/memory/search` |
-| `/settings` | profile, the IANA time zone, language, theme, the animation preference, the «Клавиатура» card with the persisted «Сочетания клавиш» switch (`localStorage["intentra.shortcuts"]`; off disables `/` and `?`, `Cmd/Ctrl+K` stays) and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
-| `/settings/notifications` | notification settings: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
-| `/agents` | instance-admin agent team catalogue: Agents/Skills tabs of shared `IntentRow` rows with an expandable detail (slug, stages, skills, description, goal or body) and a row enable switch, CRUD sheets and delete confirmation; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
+| `/memory` (`?workspace=`, `?project=`) | workspace memory by default: the workspace eyebrow, the project chip row with «Все» and each accessible project, workspace claims and decisions fanning out the project bundles, claim dates, freshness, conflict and source link, the freshness legend and a «Почему так» detail sheet; `?project=` shows the project view with the breadcrumb «Память › проект», the project claim list, search and the graph. Search fans out across the scoped projects and shows at most 12 hits with project labels; the search input carries `data-surface-search` | `GET /api/projects` filtered by `workspaceKey`, `GET /api/projects/:key/memory/bundle`, `GET /api/projects/:key/memory/search`, `GET /api/projects/:key/memory/graph` on the project view, `GET /api/memory/health` |
+| `/settings` | settings header with «Профиль из Pocket ID», the shared «Общие / Уведомления» navigation, profile, the IANA time zone, language, theme, the animation preference, the persisted density preference (`localStorage["intentra.density"]`, `data-density`), the «Клавиатура» card with the persisted «Сочетания клавиш» switch (`localStorage["intentra.shortcuts"]`; off disables `/` and `?`, `Cmd/Ctrl+K` stays) and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
+| `/settings/notifications` | notification settings in the same shared navigation with the context eyebrow «Настройки / уведомления»: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
+| `/agents` | instance-admin «Агенты» catalogue with the eyebrow «Каталог · только администраторы» and the purpose «Кто выполняет работу и какие навыки включены.»: Agents/Skills tabs of shared `IntentRow` rows showing name, description, stages, skill titles, the enabled switch, the updated time and the «Изменить» action, with an expandable detail (slug, stages, skills, goal or body), CRUD sheets and delete confirmation; the AgentSchema has no role or run-count field, so the row shows neither; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
 
 The project subtree is `/projects/:key` plus `members`, `settings` and `runners`; `intents` and
 `memory` moved to the global surfaces and keep old links alive through redirects: `/projects/:key/intents`
@@ -101,30 +102,51 @@ An unknown route stays the public 404.
 ### Intent screen panels
 
 The «Детали» sheet links one panel per question; opening one from the screen pushes history, so Back
-closes it, and the close button replaces the URL without `panel` and `task`. A panel never imports
-another panel, and the registry covers every `INTENT_PANELS` key.
+closes it, and the close button replaces the URL without `panel` and `task`. The sheet also carries
+the secondary lifecycle actions and the confirmation-backed cancel and drop actions, which keeps
+them reachable on the phone where the header actions are hidden; it excludes the current primary
+action. A panel never imports another panel, and the registry covers every `INTENT_PANELS` key.
 
 | `?panel=` | Content | Data |
 |---|---|---|
-| `spec` | the spec body, acceptance criteria, DoD, version and sha256, findings and verdicts under `id="spec-check"`, and decisions | `useSpec`, `useSpecVersions`, `useFindings`, `useEvidence` |
-| `plan` | tasks grouped by `projectId` with the anchor fallback, dependencies, statuses and runner | `usePlan`, `useEvidence`, `useMeContext` |
-| `execution` | jobs grouped by project, live statuses, findings, changed files and task links; `?task=` renders `TaskView` | `usePlan`, `useEvidence`, `useIntentOverview` |
-| `checks` | per-project checks, task verify states and gates | `useEvidence` |
+| `spec` | the spec body with version and sha256, acceptance criteria grouped by project with counts, the «Что должно быть готово» block with test references and probes, findings and verdicts under `id="spec-check"`, decisions and versions | `useSpec`, `useSpecVersions`, `useFindings`, `useEvidence`, `usePlan` |
+| `plan` | tasks grouped by `projectId` with the anchor fallback, progress and check counts per group, dependencies, statuses and runner | `usePlan`, `useEvidence`, `useMeContext`, `useWorkflows` |
+| `execution` | tasks and jobs grouped by project with progress and check counts, live statuses, changed files and task links; `?task=` renders `TaskView` | `usePlan`, `useEvidence`, `useIntentOverview` |
+| `checks` | per-project checks and task verify states, gates grouped by project from job verify reports with a fallback, and jobs grouped by project with relative timestamps | `useEvidence`, `usePlan` |
 | `files` | an alias for the execution panel at its changed-files block | `execution` |
-| `acceptance` | per-project summary, DoD, gates, verdicts, changed files, privacy line, the single «Принять» action for an owner, and rework | `useEvidence`, `useMeContext` |
+| `acceptance` | summary stats, per-project checks, criteria and changed files, gates grouped by project with a fallback, verdicts, the spec version, the privacy line, the single «Принять» action for a workspace owner, and rework | `useEvidence`, `useMeContext`, `usePlan` |
+
+Criteria and changed files are grouped by project through `plan.tasks[].acceptance`,
+`plan.tasks[].projectId` and `job.payload.projectId`/`taskId`; criteria no plan task names fall
+under «Без проекта». Gates are grouped by project from `job.result.report.gates` (or
+`job.result.gates`), mapped through the job payload's `projectId` or `taskId`; jobs without that
+mapping and evidence-level gates fall under «Общие проверки». The API does not yet return a
+`projectId` on `Requirement` or the DoD rows. `GET /api/intents/:id/messages` returns the newest
+page with a `nextCursor` and no total, so the collapsed conversation counts the loaded messages and
+adds «+» when older pages exist.
 
 ### Conversation and questions
 
-The timeline starts with the batch question card while questions are open and then the conversation
-through `FrontOfficePanel`. The conversation renders oldest-first, every message with its author
-(`Intentra` for the assistant, «Автор не указан» for a legacy row with no author, «это я» on the
-viewer's own), the «Показать более ранние» cursor history, an editor composer and the intent
-participants. The batch card answers every open question of one batch with one submit: numbered
-questions, the progress line, 2 to 4 options with consequence lines, one «Рекомендация» with its
-reason, the scope question as project chips, «Свой вариант» and «Не знаю, решите сами», and one
-«Ответить все» enabled only when every question is answered. Nothing is preselected, there is no
-per-question submit, and one success sends one `POST /api/intents/:id/answers` with the whole batch
-and replaces the card with «Ответы отправлены · этап продолжается». A viewer sees the options
+The timeline starts with the statement card carrying the statement, its author and creation date,
+then the batch question card while questions are open and the conversation through
+`FrontOfficePanel`. The header carries the compact participants list instead of the conversation
+card. The conversation renders oldest-first, every message with its author (`Intentra` for the
+assistant, «Автор не указан» for a legacy row with no author, «это я» on the viewer's own), the
+«Показать более ранние» cursor history, and collapses to a one-line summary with the message count
+and the last time on a working intent; a draft keeps it open. The composer is a separate
+`IntentComposer` element at the end of the timeline: Enter or Cmd/Ctrl+Enter sends, Shift+Enter adds
+a newline, a failed send keeps the text with «Повторить», and a viewer gets the viewer line. The
+batch card answers every open question of one batch with one submit: numbered questions, the
+progress line, 2 to 4 options with consequence lines, one «Рекомендация» with its reason, the scope
+question as project chips, «Свой вариант» and «Не знаю, решите сами», and one «Ответить все» enabled
+only when every question is answered. The non-scope options support roving tabindex with arrow keys
+and Space; the open batch also offers «Позже» and keeps the draft in `localStorage`. Nothing is
+preselected, there is no per-question submit, and one success sends one
+`POST /api/intents/:id/answers` with the whole batch and replaces the card with «Ответы отправлены ·
+этап продолжается». The reply banner is the warning `Banner` with an icon and a plural question
+count. Below 1200 px the aside precedes the timeline in DOM order and the composer follows both,
+matching the visual order; from 1200 px the timeline precedes the aside and the composer spans
+below them, so the composer is the last focusable block in both layouts. A viewer sees the options
 disabled and gets no submit.
 
 ### Execution hierarchy and the task page
@@ -201,26 +223,36 @@ fails it.
 
 ## Shell and preferences
 
-`AppShell` composes the full-width top bar (command palette trigger, notification
-bell, account menu), the
-sidebar (the brand lockup, «Новое намерение» above the sections, the Work, Projects, Runners,
-Memory and Settings sections plus Agents for an instance admin) with the workspace switcher pinned
-at its bottom above the live-status footer, the 72 px rail with icon tooltips in the left grid area
-carrying the same sections, the settings and account slots and the switcher at its bottom, the
-bottom bar with five slots
-(«Работа», «Проекты», «Runner’ы», «Память», «Ещё») and three permanent polite live regions. The
-workspace switcher is the primary context control: exactly one visible trigger per breakpoint (the
-bottom of the sidebar, the bottom of the rail and the phone top bar). It shows the workspace
-avatar, name, role and project count from `GET /api/me/context` (`WorkspaceRef.projectCount`); a
-choice is persisted with `PATCH /api/me/context` `{ workspaceKey }`, replaces the
-cached context, closes the layer and returns focus to the trigger. On `/work` the choice is written
-into `?workspace=`, and the Work home, the bell and the palette read the effective workspace through
-`useRouteWorkspace`. The command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
-`Ctrl+Enter` new-tab, `Escape` and a Tab trap; it stays closed while the «Ещё» sheet or the avatar
-menu is open. The top bar carries the notification bell with the `99+` badge and a 360 px popover
-at every breakpoint; on the phone the «Ещё» sheet also lists the inbox. The account menu holds the
-project switcher, the settings link, the instance-admin «Команда агентов» entry and sign-out;
-language and theme are configured on `/settings` only (see Notifications).
+`AppShell` composes the top bar aligned with the content column (the compact «Поиск или команда»
+trigger, notification bell and account menu), the 240 px sidebar with the brand lockup in its top
+row, «Новый интент» above the sections, the Work, Projects, Runners, Memory and Settings sections
+plus «Агенты» for an instance admin, and the workspace switcher pinned at its bottom above the
+live-status footer; the 72 px rail with icon tooltips in the left grid area carrying the same
+sections, its settings and account slots and the switcher at the bottom; the bottom bar with five
+slots («Работа», «Проекты», «Раннеры», «Память», «Ещё»); and three permanent polite live regions.
+Navigation count badges use the shared `CountBadge`: Work shows `WorkView.attention.length` and
+Runners show the offline runners from `WorkView.queue.runners`, hidden at zero and refreshed when
+SSE invalidates `["work"]`. The workspace switcher is the primary context control: exactly one
+visible trigger per breakpoint (the bottom of the sidebar, the bottom of the rail and the phone top
+bar). Its accessible name carries the workspace avatar, name, key, role and project count from
+`GET /api/me/context` (`WorkspaceRef.projectCount`) in the visible order for each placement; the
+sidebar trigger shows all of them, the phone chip keeps the name and chevron visible, names that
+name first and keeps the hidden project count, key and role in the accessible name and popover,
+while the rail keeps the avatar and its accessible label carries the full name, key, role and
+project count. A choice is persisted
+with `PATCH /api/me/context` `{ workspaceKey }`, replaces the cached context, closes the layer and
+returns focus to the trigger. On `/work` the choice is written into `?workspace=`, and the Work
+home, the bell and the palette read the effective workspace through `useRouteWorkspace`. The
+command palette handles `⌘K`/`Ctrl+K`, groups «Действия» and «Перейти», arrow navigation,
+`Ctrl+Enter` new-tab, `Escape` and a Tab trap; `/` focuses the visible `[data-surface-search]`
+input on the current surface when one exists and otherwise opens the palette. The top bar carries
+the notification bell with the shared count badge (and the matching overflow accessible name above
+99) and a 360 px popover at every breakpoint; bell rows name the active workspace, show a kind
+icon and call an escalation «Вопрос». On the phone the
+«Ещё» sheet lists Work, Projects and Journal (with the bell's unseen count), Settings,
+«Пространство», «Агенты» for admins, language, theme, install and sign-out. The account menu holds
+the settings link, «Пространство», the admin entry, language and theme controls and sign-out; it
+does not carry a project switcher, because the project filter stays inside Work.
 
 Preferences are local: `localStorage["intentra.theme"]` (`light`, `dark`, `system`; dark default,
 written before paint), `localStorage["intentra.language"]` (`ru`, `en`) and
@@ -459,14 +491,14 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   `src/components/shell/NotificationRow.test.tsx`, `src/motion/motion.test.tsx`, and the
   doc/design gates `src/docs/{docs,capabilities,deploy}.test.ts`,
   `src/styles/{landing,token-hygiene,tokens}.test.ts`.
-  The landing unit suite holds one `h1`, both CTAs, the seven-section order, the 4/5/3 counts, the
-  illustrative chip and footnote, the header controls, the landmarks and the zero `aria-live`.
+  The landing unit suite holds one `h1`, the sign-in CTA, the one-screen order, the four steps, the
+  illustrative chip, the header controls, the landmarks and the zero `aria-live`.
 - End-to-end (Playwright, mocked API and mocked Pocket ID redirect): `e2e/smoke.spec.ts` proves the
   public landing, the 401 `returnTo` round-trip, the shell at 1280/900/390 px, scroll restoration,
-  language switch and logout; `e2e/landing.spec.ts` proves the hero and both CTAs, the seven
-  sections, the 1280 container with a dominant hero, six viewport widths in both themes and
-  languages (with the 24 `landing-<width>-<theme>-<locale>.png` attachments), the aligned header
-  switches, `Get started` → `/register`, the signed-in redirects and reduced motion;
+  language switch and logout; `e2e/landing.spec.ts` proves the one-screen landing with the sign-in
+  CTA and four steps, the 1280 container with a dominant hero, six viewport widths in both themes
+  and languages (with the 24 `landing-<width>-<theme>-<locale>.png` attachments), the aligned
+  header switches, the sign-in redirect to `/work`, the signed-in redirects and reduced motion;
   `e2e/full-flow.spec.ts` covers login → `/intents?project=alpha` →
   intent creation → escalation answer → the one intent screen and its panels → accept on the
   acceptance panel, the legacy URL redirect, and the viewer read-only checks, asserting no console
@@ -549,7 +581,7 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 | `e2e/pulse-layout.spec.ts` | the layout audit on the Work home at 1440, 1280, 1024, 768, 390 and 720 px: no page-level horizontal scroll, no overlapping interactive elements and at least 8 px between neighbouring interactive elements |
 | `e2e/pulse-surfaces.spec.ts` | the surface proof matrix: every owned surface and overlay at 1440, 1024 and 390 px in both themes, the owner, editor and viewer controls, no page-level horizontal scroll, no overlapping interactive elements and at least 8 px between neighbouring interactive elements |
 | `e2e/pulse-invite.spec.ts` | the public `/invite` accept page: the fragment token moves to `sessionStorage` and leaves the URL, the `returnTo` login round-trip, the accept with the workspace switch, and the invalid-invitation message with no token in the page |
-| `e2e/pulse-cli.spec.ts` | the public `/cli` command tree generated from the real binary: every group and path, the copy button of a real command, the exit codes and the exact web target, with no API request |
+| `e2e/pulse-cli.spec.ts` | the authenticated `/cli` transcript: the four job commands, the command cards, the copy button of a command, the exit codes and the exact web targets, with no memory or project request from the page |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
 | `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/the one screen and its panels/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
@@ -558,16 +590,17 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 
 The visual gate is separate from the dev-server suite. `apps/web/playwright.visual.config.ts`
 starts `vite preview` on the production build and runs `apps/web/e2e/visual/surfaces.visual.ts`
-with `installPulseApi`; the dev-server config ignores that directory. The 49 committed Linux
+with `installPulseApi`; the dev-server config ignores that directory. The 51 committed Linux
 baselines in `apps/web/e2e/visual/__screenshots__/linux/` cover Work, Intent, Runners, Workspace,
 Projects and Settings at 1440x1000, 1024x1000 and 390x844, both themes for the main surfaces, Work
 empty and error, Intent building and accepted, the spec, plan, execution, checks and acceptance
-panels, the accept dialog, priority menu, command palette, connect-runner, runner detail, invite,
-project create and phone More sheets, landing, CLI, Agents admin and Memory. `pnpm -w e2e:visual`
-builds the contracts and web app, then runs the suite; `pnpm --filter @intentra/web visual:update`
-regenerates baselines after a build. The baselines represent the reviewed accepted state: the
-final mock is the visual target and differences follow the contract and the UX audit. A UI change
-without a reviewed baseline update fails the `web-visual` CI job. See
+panels, the accept dialog, priority menu and phone priority sheet, command palette at desktop and
+phone, connect-runner, runner detail, invite, project create and phone More sheets, landing, CLI,
+Agents admin and Memory in workspace scope. `pnpm -w e2e:visual` builds the contracts and web app,
+then runs the suite; `pnpm --filter @intentra/web visual:update` regenerates baselines after a
+build. The baselines represent the reviewed accepted state: the final mock is the visual target and
+differences follow the contract and the UX audit. A UI change without a reviewed baseline update
+fails the `web-visual` CI job. See
 `apps/web/e2e/visual/README.md`.
 
 Screenshots of the scanned surfaces at every width and theme are attached to each axe test and
@@ -589,27 +622,31 @@ skeleton gate is delivered, so the state matrix is a pass and not a gap.
 
 ## Shell contract (UX refresh)
 
-The authenticated shell keeps the Intentra brand at the top of the sidebar (desktop lockup, the
-768–1199 px rail uses the mark), puts «Новое намерение» above the sections in the sidebar and the
-rail, and has no brand in the desktop topbar; the phone topbar carries the mark and the workspace
-chip first. The sections are Work, Projects, Runners, Memory and Settings, plus Agents for an
-instance admin; `/overview`, `/today` and `/intents` redirect to `/work` and leave the primary
-navigation. The
-workspace switcher sits at the bottom of the sidebar, at the bottom of
-the rail above the account and settings slots, and in the phone top bar, rendered from
-`apps/web/src/components/shell/WorkspaceSwitcherHost.tsx` with the presentational
-`apps/web/src/ui/primitives/WorkspaceSwitcher.tsx`; exactly one is visible per breakpoint. At
-768–1199 px the rail occupies the left grid area: rail x 0 with width 72 and the main column at
-x 72 under `grid-template-areas: "topbar topbar" "rail main"`. The sidebar and rail are
-viewport-height sticky columns. The phone bottom bar has five slots
-(«Работа», «Проекты», «Runner’ы», «Память», «Ещё») on root surfaces; detail surfaces hide it and
-show the back control in the top bar, and the intent detail adds the sticky bar. A background event
-updates the bell and the badge only, with no toast. The composer follows the phone keyboard through
-`apps/web/src/hooks/useVisualViewport.ts`, which writes `--visual-viewport-height` and
-`--keyboard-inset`. The wide search trigger shows the `/` shortcut (Ctrl+K stays an alias and is
-not displayed; `/` never hijacks an input, textarea, select, contenteditable or an open menu or
-combobox). `?` opens the «Сочетания клавиш» dialog from the same guard, and the «Сочетания
-клавиш» switch on `/settings` turns both single-letter shortcuts off and survives a reload. The design foundation is recorded in
+The authenticated shell keeps the Intentra brand lockup in the sidebar top row (the 768–1199 px
+rail and the phone topbar use the mark); the phone topbar also shows the workspace chip. The top
+bar starts at the content column, is 56 px high and carries the compact «Поиск или команда»
+trigger with the ⌘K hint, the bell and the account menu; it has no brand on desktop. «Новый
+интент» sits above the sections in the sidebar and the rail. The sections are Work, Projects,
+Runners, Memory and Settings, plus «Агенты» for an instance admin; `/overview`, `/today` and
+`/intents` redirect to `/work` and leave the primary navigation. The workspace switcher sits at the
+bottom of the sidebar, at the bottom of the rail above the account and settings slots, and in the
+phone top bar, rendered from `apps/web/src/components/shell/WorkspaceSwitcherHost.tsx` with the
+presentational `apps/web/src/ui/primitives/WorkspaceSwitcher.tsx`; exactly one is visible per
+breakpoint. At 1200 px and above the grid is `"sidebar topbar" "sidebar main"`; at 768–1199 px the
+rail occupies the left grid area: rail x 0 with width 72 and the main column at x 72 under
+`grid-template-areas: "rail topbar" "rail main"`. The sidebar and rail are viewport-height sticky
+columns. The phone bottom bar has five slots («Работа», «Проекты», «Раннеры», «Память», «Ещё») on
+root surfaces; detail surfaces hide it and show the back control in the top bar, and the intent
+detail adds the sticky bar. A background event updates the bell and the badge only, with no toast.
+The composer follows the phone keyboard through `apps/web/src/hooks/useVisualViewport.ts`, which
+writes `--visual-viewport-height` and `--keyboard-inset`. `/` focuses the visible
+`[data-surface-search]` input on the current surface and otherwise opens the palette; it never
+hijacks an input, textarea, select, contenteditable or an open menu or combobox, and ⌘K/Ctrl+K
+opens the palette from anywhere. `?` opens the «Сочетания клавиш» dialog from the same guard, and
+the «Сочетания клавиш» switch on `/settings` turns both single-letter shortcuts off and survives a
+reload. The More sheet lists Work, Projects and Journal with the bell's unseen count, Settings,
+«Пространство», «Агенты», search, language, theme, install and sign-out. The account menu carries
+language and theme controls, not a project switcher. The design foundation is recorded in
 [`docs/adr/2026-12-10-light-palette-and-token-inventory.md`](../adr/2026-12-10-light-palette-and-token-inventory.md),
 the toast removal in
 [`docs/adr/2026-12-10-arrival-toasts-removed.md`](../adr/2026-12-10-arrival-toasts-removed.md)

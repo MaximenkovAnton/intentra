@@ -45,7 +45,7 @@ describe("MemoryGraph", () => {
     fireEvent.keyDown(buttons[1]!, { key: "Enter" })
     expect(buttons[1]).toHaveAttribute("aria-pressed", "true")
     expect(buttons[0]).toHaveAttribute("aria-pressed", "false")
-    expect(screen.getByText("Связей").closest("dl")?.textContent).toContain("decision")
+    expect(screen.getByText("Связей").closest("dl")?.textContent).toContain("Решение")
     expect(screen.queryByText("accepted")).toBeNull()
     expect(screen.queryByText("Принято")).toBeNull()
     expect(screen.queryByText("Свежо")).toBeNull()

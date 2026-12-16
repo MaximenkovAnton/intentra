@@ -2,7 +2,7 @@ import type { Finding, GateStatus, IntentPriority, Job, Runner, Stage } from "..
 
 export type Tone = "neutral" | "live" | "success" | "danger" | "warning" | "info" | "memory"
 
-export const PRIORITY_LEVELS: readonly IntentPriority[] = ["low", "normal", "high", "urgent"]
+export const PRIORITY_LEVELS: readonly IntentPriority[] = ["urgent", "high", "normal", "low"]
 
 export const priorityTone = (priority: string): Tone => {
   switch (priority) {

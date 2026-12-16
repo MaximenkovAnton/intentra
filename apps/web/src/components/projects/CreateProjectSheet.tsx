@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../../api/errorMessages"
 import { useCreateProject } from "../../api/queries"
 import { useMeContext } from "../../api/readModels"
+import type { Project } from "../../api/types"
 import { Banner, Button, Input, Sheet } from "../../ui/primitives"
 
 const PROJECT_KEY_PATTERN = /^[a-z][a-z0-9-]{1,31}$/
@@ -17,9 +18,11 @@ type FormErrors = {
 export const CreateProjectSheet = ({
   open,
   onClose,
+  onCreated,
 }: {
   open: boolean
   onClose: () => void
+  onCreated?: (project: Project) => void
 }) => {
   const { t } = useTranslation()
   const context = useMeContext()
@@ -64,7 +67,12 @@ export const CreateProjectSheet = ({
         defaultBranch: trimmedBranch === "" ? "main" : trimmedBranch,
         ...(workspaceKey === undefined ? {} : { workspaceKey }),
       },
-      { onSuccess: () => onClose() },
+      {
+        onSuccess: (created) => {
+          onClose()
+          onCreated?.(created)
+        },
+      },
     )
   }
 
@@ -110,6 +118,7 @@ export const CreateProjectSheet = ({
           value={defaultBranch}
           onChange={(event) => setDefaultBranch(event.target.value)}
         />
+        <p className="p-screen__meta">{t("projects.createRunnerHint")}</p>
         {createProject.isError ? (
           <Banner severity="actionError">{apiErrorMessage(createProject.error)}</Banner>
         ) : null}

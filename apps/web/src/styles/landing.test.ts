@@ -12,15 +12,22 @@ describe("landing.css", () => {
     expect(landingCss).not.toMatch(/drop-shadow\(/)
     expect(landingCss).not.toMatch(/#[0-9a-fA-F]{3,8}|\brgba?\(|\bhsla?\(/)
     for (const token of [
-      "--font-hero-size",
-      "--font-hero-line",
-      "--font-hero-tracking",
-      "--font-section-size",
-      "--font-section-line",
-      "--font-section-tracking",
-      "--font-lede-size",
+      "--font-display-size",
+      "--font-display-weight",
+      "--font-display-line",
+      "--font-display-tracking",
+      "--font-h1-size",
+      "--font-h2-size",
+      "--font-body-size",
     ]) {
       expect(landingCss, token).toContain(`var(${token})`)
+    }
+    for (const token of [
+      "--font-hero-size",
+      "--font-section-size",
+      "--font-lede-size",
+    ]) {
+      expect(landingCss, token).not.toContain(`var(${token})`)
     }
   })
 })

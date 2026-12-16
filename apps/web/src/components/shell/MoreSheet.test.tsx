@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
 import { startInstallCapture } from "../../pwa/install"
+import { installApiMock, jsonResponse } from "../../test/apiMock"
+import { meContext, today, user as fixtureUser } from "../../test/fixtures"
 import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { createInstallEnvironment, installPromptEvent } from "../../test/pwaUpdate"
 import { AppShell } from "./AppShell"
@@ -22,7 +24,7 @@ describe("MoreSheet", () => {
     expect(within(bottom).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Работа",
       "Проекты",
-      "Runner’ы",
+      "Раннеры",
       "Память",
     ])
     const moreButton = within(bottom).getByRole("button", { name: "Ещё" })
@@ -42,7 +44,9 @@ describe("MoreSheet", () => {
     await user.click(moreButton)
     const sheet = await screen.findByRole("dialog", { name: "Ещё" })
     const scope = within(sheet)
-    expect(scope.queryByRole("link", { name: "Проекты" })).toBeNull()
+    expect(scope.getByRole("link", { name: "Работа" })).toHaveAttribute("href", "/work")
+    expect(scope.getByRole("link", { name: "Проекты" })).toHaveAttribute("href", "/projects")
+    expect(scope.getByRole("link", { name: "Журнал" })).toHaveAttribute("href", "/notifications")
     expect(scope.getByRole("link", { name: "Настройки" })).toHaveAttribute("href", "/settings")
     expect(scope.getByRole("button", { name: "Поиск" })).toBeInTheDocument()
     expect(scope.getByText("Язык")).toBeInTheDocument()
@@ -72,7 +76,7 @@ describe("MoreSheet", () => {
 
     await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
     const sheet = await screen.findByRole("dialog", { name: "Ещё" })
-    expect(within(sheet).getByRole("link", { name: "Команда агентов" })).toHaveAttribute(
+    expect(within(sheet).getByRole("link", { name: "Агенты" })).toHaveAttribute(
       "href",
       "/agents",
     )
@@ -88,7 +92,7 @@ describe("MoreSheet", () => {
     expect(regularRail.querySelectorAll(".p-rail-nav__link")).toHaveLength(5)
     await regular.click(within(regularBottom).getByRole("button", { name: "Ещё" }))
     const regularSheet = await screen.findByRole("dialog", { name: "Ещё" })
-    expect(within(regularSheet).queryByRole("link", { name: "Команда агентов" })).toBeNull()
+    expect(within(regularSheet).queryByRole("link", { name: "Агенты" })).toBeNull()
   })
 
   it("lists the notification inbox in the phone sheet", async () => {
@@ -101,13 +105,37 @@ describe("MoreSheet", () => {
     await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
 
     const sheet = await screen.findByRole("dialog", { name: "Ещё" })
-    const link = within(sheet).getByRole("link", { name: "Уведомления" })
+    const link = within(sheet).getByRole("link", { name: "Журнал" })
     expect(link).toHaveAttribute("href", "/notifications")
 
     await user.click(link)
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Ещё" })).toBeNull()
     })
+  })
+
+  it("shows the bell unseen count on the Journal link", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      "GET /api/me/context": () => jsonResponse(meContext),
+      "GET /api/auth/me": () => jsonResponse(fixtureUser),
+      "GET /api/today": () => jsonResponse(today),
+      "GET /api/notifications": () =>
+        jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+      "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+      "GET /api/workspaces/platform/notifications/active": () =>
+        jsonResponse({ items: [], total: 2, generatedAt: "2026-12-12T09:30:00.000Z" }),
+    })
+    const user = userEvent.setup()
+    await renderMiniRouter("/overview", () => <AppShell />, SHELL_ROUTES)
+
+    const bottom = document.querySelector(".p-shell__bottom") as HTMLElement
+    await user.click(within(bottom).getByRole("button", { name: "Ещё" }))
+    const sheet = await screen.findByRole("dialog", { name: "Ещё" })
+    expect(await within(sheet).findByRole("link", { name: "Журнал 2" })).toHaveAttribute(
+      "href",
+      "/notifications",
+    )
   })
 
   it("offers installation from the more sheet without an automatic banner", async () => {

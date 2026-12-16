@@ -187,6 +187,9 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
   await page.route("**/api/projects", (route) =>
     json(route, { items: manyProjects, nextCursor: null }),
   )
+  await page.route("**/api/runners", (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
   await page.route(/\/api\/projects\/[^/]+\/members$/, (route) =>
     json(route, { items: [], nextCursor: null }),
   )
@@ -229,7 +232,7 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
     .poll(async () => page.evaluate(() => window.scrollY))
     .toBeGreaterThan(0)
   await page
-    .locator(".p-card", { hasText: "Project 12" })
+    .locator("table.p-table tbody tr", { hasText: "Project 12" })
     .getByRole("link", { name: "Project 12" })
     .click()
   await expect(page).toHaveURL(/\/projects\/project-12/)

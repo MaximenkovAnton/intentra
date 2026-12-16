@@ -64,12 +64,21 @@ export type ConnectRunnerDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   projects: MeContextProject[]
+  initialProjectKey?: string
 }
 
-export const ConnectRunnerDialog = ({ open, onOpenChange, projects }: ConnectRunnerDialogProps) => {
+export const ConnectRunnerDialog = ({
+  open,
+  onOpenChange,
+  projects,
+  initialProjectKey,
+}: ConnectRunnerDialogProps) => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
-  const [projectKey, setProjectKey] = useState(projects[0]?.key ?? "")
+  const [projectKey, setProjectKey] = useState(() => {
+    const initial = initialProjectKey ?? projects[0]?.key ?? ""
+    return projects.some((project) => project.key === initial) ? initial : (projects[0]?.key ?? "")
+  })
   const createToken = useCreateRegistrationToken(projectKey)
   const apiErrorMessage = useApiErrorMessage()
   const token = createToken.data?.token
@@ -85,7 +94,6 @@ export const ConnectRunnerDialog = ({ open, onOpenChange, projects }: ConnectRun
       onOpenChange={onOpenChange}
       title={t("runners.connectTitle")}
       closeLabel={t("common.close")}
-      side="right"
       footer={
         createToken.data === undefined ? (
           <Button

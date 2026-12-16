@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../../i18n"
@@ -41,7 +41,9 @@ describe("PwaUpdateToast", () => {
     expect(window.sessionStorage.getItem("intentra.pwa.update-reload")).toBeNull()
 
     await user.click(screen.getByRole("button", { name: "Закрыть" }))
-    expect(manager.getState()).toEqual({ status: "deferred", dismissed: true })
+    await waitFor(() => {
+      expect(manager.getState()).toEqual({ status: "deferred", dismissed: true })
+    })
   })
 
   it("defers the update while a dialog layer is open", async () => {

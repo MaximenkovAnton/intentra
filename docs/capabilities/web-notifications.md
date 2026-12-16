@@ -8,13 +8,15 @@ owner: pulse-notifications-inapp
 The in-app notification surface: one durable per-user row per produced decision — an open
 escalation, an intent that reached `awaiting_acceptance`, a verify job that failed a gate, and a
 runner that went offline while holding jobs. The shell carries the bell in the top bar at every
-breakpoint with the `99+` badge and a 360 px popover, and the "Ещё" sheet also lists the bell on the
-phone. `/notifications` is the Journal: the read-only history of read and resolved rows, grouped by
+breakpoint with the shared `CountBadge` (capped at `99+`) and a 360 px popover whose accessible
+name switches to the overflow form above 99, and the "Ещё" sheet lists Work,
+Projects and Journal and shows the same unseen count on the Journal link. `/notifications` is the Journal: the read-only history of read and resolved rows, grouped by
 date, with the filters "Все / Решённые / Прочитанные", the final state on every row and the exact
 target, and no action at all. The bell keeps the active decisions: it reads the grouped active
 read model (`GET /api/workspaces/{key}/notifications/active`), so one unseen decision occupies one
-slot even when it carries several rows, and opening a group marks every underlying row read. The
-bell and the Journal are the only arrival surfaces: a `notification.created` frame updates the bell
+slot even when it carries several rows, and opening a group marks every underlying row read. Each
+bell row names the active workspace, shows a kind icon and labels an escalation as «Вопрос»; the
+Journal rows start with the same kind icon. The bell and the Journal are the only arrival surfaces: a `notification.created` frame updates the bell
 and the badge only, and the shell hosts no background toast. The `Toast`/`ToastStack` primitive
 stays for user-initiated feedback and the PWA update prompt.
 
@@ -39,6 +41,7 @@ entry points:
 - `apps/web/src/components/shell/NotificationBell.tsx`
 - `apps/web/src/components/shell/NotificationRow.tsx`
 - `apps/web/src/components/shell/ActiveNotificationRow.tsx`
+- `apps/web/src/components/shell/notificationKind.tsx`
 - `apps/api/src/routes/notifications.ts`
 - `apps/api/src/read-models/notifications.ts`
 - `apps/api/src/notifications/service.ts`
@@ -107,7 +110,8 @@ accessible non-archived projects and the 90-day window:
 
 A missing pointer falls back to `/notifications`. `/runners?runner=<id>` scrolls the runner row into
 view and highlights it without opening the sheet. The Journal row is an anchor to the target: it
-carries the kind, `workspace · project(s)` and the final state "Решённое" or "Прочитанное", and it
+carries the kind icon, the kind label, `workspace · project(s)` and the final state "Решённое" or
+"Прочитанное", and it
 renders no button and calls no mark-read mutation. The empty state reads "Здесь пусто. В журнал
 попадают решённые уведомления." with a link to the active work. The row and the push renderer both
 call `notificationTargetPath`; the push payload stays kind, project, title and deep link.

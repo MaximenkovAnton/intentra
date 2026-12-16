@@ -3,6 +3,7 @@ import type { WorkAttention } from "@intentra/contracts"
 import {
   attentionActionKey,
   attentionHref,
+  attentionSummaryOf,
   headerStatus,
   intentBodyOf,
   resolveWorkSearch,
@@ -316,6 +317,21 @@ describe("workHome", () => {
     })
   })
 
+  it("summarises attention for the compact tablet and phone card", () => {
+    const summary = attentionSummaryOf(workView.attention)
+    expect(summary.primary?.kind).toBe("question")
+    expect(summary.questionCount).toBe(2)
+    expect(summary.remaining).toBe(workView.attention.length - 1)
+    expect(summary.remainingKinds).toContain("acceptance")
+    expect(summary.remainingKinds).toContain("gate_failed")
+    expect(attentionSummaryOf([])).toEqual({
+      primary: null,
+      questionCount: 0,
+      remaining: 0,
+      remainingKinds: [],
+    })
+  })
+
   it("derives the Work row state from the status and the attention cards", () => {
     const intent = (title: string) => {
       const found = workView.intents.items.find((entry) => entry.title === title)
@@ -365,9 +381,36 @@ describe("workHome", () => {
     const gamma = workView.intents.items.find((entry) => entry.title === "Gamma work")
     if (gamma === undefined) throw new Error("missing gamma intent")
     expect(workRowState(gamma, workView.attention)).toEqual({
-      statusKey: "intents.statuses.planned",
+      statusKey: "work.rows.states.queued",
       tone: "info",
       stageKey: "intent.rail.nodes.plan",
+    })
+  })
+
+  it("uses the queued and paused state words", () => {
+    const planned = workView.intents.items.find((entry) => entry.status === "planned")
+    if (planned === undefined) throw new Error("missing planned intent")
+    expect(workRowState(planned, [])).toEqual({
+      statusKey: "work.rows.states.queued",
+      tone: "info",
+      stageKey: "intent.rail.nodes.plan",
+    })
+    expect(workRowState({ ...planned, pausedAt: "2026-01-01T06:30:00.000Z" }, [])).toEqual({
+      statusKey: "work.rows.states.paused",
+      tone: "neutral",
+      stageKey: "intent.rail.nodes.plan",
+    })
+  })
+
+  it("keeps attention precedence over a paused row", () => {
+    const waiting = workView.intents.items.find((entry) => entry.title === "Alpha question")
+    if (waiting === undefined) throw new Error("missing question intent")
+    expect(
+      workRowState({ ...waiting, pausedAt: "2026-01-01T06:30:00.000Z" }, workView.attention),
+    ).toEqual({
+      statusKey: "work.rows.states.question",
+      tone: "warning",
+      stageKey: "intent.rail.nodes.build",
     })
   })
 

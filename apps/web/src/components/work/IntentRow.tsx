@@ -85,9 +85,6 @@ export const IntentRow = ({ intent, editable, attention = [] }: IntentRowProps) 
           {time}
         </time>
         <span className="p-work-row__author">{t("work.rows.author", { name: intent.author.name })}</span>
-        {intent.pausedAt === null ? null : (
-          <span className="p-work-row__paused">{t("work.rows.paused")}</span>
-        )}
         <span className="p-work-row__actions">
           {editable ? (
             <PriorityMenu
@@ -98,6 +95,8 @@ export const IntentRow = ({ intent, editable, attention = [] }: IntentRowProps) 
               }}
               open={priorityOpen}
               onOpenChange={setPriorityOpen}
+              sheetTitle={t("priority.menuTitle")}
+              sheetCloseLabel={t("common.close")}
               trigger={
                 <button
                   type="button"

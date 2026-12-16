@@ -6,12 +6,9 @@ import { ChevronLeftIcon, SearchIcon } from "../../ui/icons"
 import { NotificationBell } from "./NotificationBell"
 import { UserMenu } from "./UserMenu"
 import type { UserSummary } from "./UserMenu"
-import type { ProjectSummary } from "./ProjectSwitcher"
 import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
 type TopBarProps = {
-  projects: ProjectSummary[]
-  currentKey?: string
   user: UserSummary | undefined
   isAdmin: boolean
   paletteOpen: boolean
@@ -25,8 +22,6 @@ type TopBarProps = {
 }
 
 export const TopBar = ({
-  projects,
-  currentKey,
   user,
   isAdmin,
   paletteOpen,
@@ -62,13 +57,14 @@ export const TopBar = ({
         className="p-palette-trigger"
         aria-haspopup="dialog"
         aria-expanded={paletteOpen}
-        aria-label={t("palette.trigger")}
+        aria-label={`${t("palette.trigger")} ${t("palette.shortcut")}`}
+        aria-keyshortcuts="Control+K Meta+K"
         onClick={onOpenPalette}
       >
         <SearchIcon />
-        <span className="p-palette-trigger__label">{t("palette.trigger")}</span>
+        <span className="p-palette-trigger__label">{t("palette.trigger")}</span>{" "}
         <span className="p-palette-trigger__shortcut" aria-hidden="true">
-          /
+          {t("palette.shortcut")}
         </span>
       </button>
       <div className="p-topbar__tools">
@@ -77,8 +73,6 @@ export const TopBar = ({
           <UserMenu
             user={user}
             isAdmin={isAdmin}
-            projects={projects}
-            currentKey={currentKey}
             open={userMenuOpen}
             onOpenChange={onUserMenuOpenChange}
             onLogout={onLogout}

@@ -60,13 +60,6 @@
   --font-mono-sm-weight: 400;
   --font-mono-sm-line: 1.4;
   --font-mono-sm-tracking: 0;
-  --font-hero-size: clamp(2.5rem, 5.2vw, 4.25rem);
-  --font-hero-line: 1.02;
-  --font-hero-tracking: -0.035em;
-  --font-section-size: clamp(1.75rem, 3.2vw, 2.5rem);
-  --font-section-line: 1.1;
-  --font-section-tracking: -0.03em;
-  --font-lede-size: clamp(1.0625rem, 1.6vw, 1.25rem);
 
   --radius-xs: 6px;
   --radius-sm: 10px;
@@ -104,9 +97,30 @@
   --dialog-sm: 400px;
   --dialog-md: 560px;
   --sheet-max-width: 560px;
+  --sheet-side-width: 480px;
   --content-max-width: 1200px;
   --keyboard-inset: 0px;
   --visual-viewport-height: 100dvh;
+
+  --logo-lockup-width: 214px;
+  --logo-lockup-height: 54px;
+  --logo-lockup-width-sm: 160px;
+  --logo-lockup-height-sm: 40px;
+  --logo-mark-size: 32px;
+  --logo-mark-size-sm: 28px;
+
+  --layer-content: 0;
+  --layer-sticky: 10;
+  --layer-popover: 15;
+  --layer-scrim: 20;
+  --layer-sheet: 21;
+  --layer-dialog: 30;
+  --layer-toast: 40;
+  --layer-panel: 45;
+  --layer-palette: 50;
+  --layer-tooltip: 60;
+  --layer-top-overlay: 109;
+  --layer-top-dialog: 110;
 
   --duration-fast: 120ms;
   --duration-base: 200ms;
