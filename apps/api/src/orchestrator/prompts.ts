@@ -552,7 +552,7 @@ export function studyPrompt(options: StudyPromptOptions): string {
     `## Project\n${options.project.name} (${options.project.key})`,
     `## Repository\n${options.repository}`,
     `## Source set\n${studySourceLines(options.sources)}`,
-    `## Existing claims\n${claims}`,
+    `## Existing claims (key: codeRef path)\n${claims}`,
     '',
     '## What to read',
     'Read the repository structure, the README, AGENTS.md, the documentation directory and the key source files.',

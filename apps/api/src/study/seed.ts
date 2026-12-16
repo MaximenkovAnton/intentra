@@ -1,8 +1,7 @@
-import { JobPayloadSchema, type IntentCard, type JobPayload, type ProjectSources } from '@intentra/contracts';
+import type { IntentCard, ProjectSources } from '@intentra/contracts';
 import type { QueryExecutor } from '../db/client.js';
 import {
   intents,
-  jobs,
   stages,
   type IntentRow,
   type JobRow,
@@ -11,7 +10,8 @@ import {
 } from '../db/schema.js';
 import { writeArtifact } from '../intents/artifacts.js';
 import { INTENT_CARD_ARTIFACT, type Actor } from '../intents/service.js';
-import { resolveAgentContext } from '../orchestrator/agent-context.js';
+import { resolveAgentContext, withJobAgent } from '../orchestrator/agent-context.js';
+import { insertJob } from '../orchestrator/jobs.js';
 import { studyPrompt, type StudyClaimRef } from '../orchestrator/prompts.js';
 import { recordAudit } from '../services/audit.js';
 
@@ -35,7 +35,10 @@ export interface StudySeed {
 
 const studyCard = (project: StudyProject): IntentCard => ({
   kind: 'research',
-  purpose: `Seed project memory for ${project.name} from its repository so the next intent starts with context.`,
+  purpose:
+    project.repoUrl === null
+      ? `Seed project memory for ${project.name} so the next intent starts with context.`
+      : `Seed project memory for ${project.name} from its repository so the next intent starts with context.`,
   expectedOutcome: `Source-linked claims about ${project.name}, each pointing at a file in the source set.`,
   alternatives: [
     'write the first claims by hand',
@@ -109,35 +112,25 @@ export async function createStudyIntent(
   let job: JobRow | null = null;
   if (repository !== null) {
     const agent = await resolveAgentContext(executor, { stage: 'research' });
-    const payload: JobPayload = {
-      kind: 'research',
-      prompt: studyPrompt({
-        project,
-        repository,
-        sources,
-        existingClaims,
-        agentSection: agent.agentSection,
-      }),
-      context: '',
-      limits: { timeoutSeconds: 3600 },
-      isolation: 'shared',
-      dependsOn: [],
-      gateCriteria: [],
-      ...agent.payload,
-    };
-    const [created] = await executor
-      .insert(jobs)
-      .values({
-        intentId: intent.id,
-        stageId: stage.id,
-        runtime: 'auto',
-        status: 'queued',
-        payload: JobPayloadSchema.parse(payload),
-        nextAttemptAt: now,
-      })
-      .returning();
-    if (!created) throw new Error('study job insert returned no row');
-    job = created;
+    const payload = withJobAgent(
+      {
+        kind: 'research',
+        prompt: studyPrompt({
+          project,
+          repository,
+          sources,
+          existingClaims,
+          agentSection: agent.agentSection,
+        }),
+        context: '',
+        limits: { timeoutSeconds: 3600 },
+        isolation: 'shared',
+        dependsOn: [],
+        gateCriteria: [],
+      },
+      agent,
+    );
+    job = await insertJob(executor, intent, stage, payload, now);
   }
 
   await recordAudit(executor, {
