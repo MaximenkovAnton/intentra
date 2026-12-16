@@ -24,6 +24,7 @@ import {
   type ReleaseArtifacts,
 } from '../src/services/release-artifacts.js';
 import { FakeArtifactSource, TEST_PUBLIC_KEY } from './release-helpers.js';
+import { HttpStudyClaimsClient, type StudyClaimsClient } from '../src/study/claims-client.js';
 
 export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 export const hasDatabase = TEST_DATABASE_URL !== undefined && TEST_DATABASE_URL.length > 0;
@@ -55,6 +56,7 @@ export interface Harness {
   readonly releases: ReturnType<typeof createReleaseService>;
   readonly releaseArtifacts: ReleaseArtifacts;
   readonly releaseCacheDir: string;
+  readonly studyClaims: StudyClaimsClient;
   close(): Promise<void>;
 }
 
@@ -68,6 +70,11 @@ export interface HarnessOptions {
   readonly releaseCacheDir?: string;
   readonly releaseFetchTimeoutMs?: number;
   readonly queryLog?: (query: string) => void;
+  readonly studyClaims?: (
+    db: Database,
+    memory: MemoryApi,
+    now: () => Date,
+  ) => StudyClaimsClient;
 }
 
 export async function createHarness(
@@ -102,6 +109,13 @@ export async function createHarness(
     timeoutMs: options.releaseFetchTimeoutMs ?? 30_000,
     source: options.releaseArtifactSource ?? new FakeArtifactSource(),
   });
+  const studyClaims =
+    options.studyClaims === undefined
+      ? new HttpStudyClaimsClient({
+          baseUrl: config.internalApiUrl,
+          token: config.memory.internalToken,
+        })
+      : options.studyClaims(db, memory, now);
   const base = {
     config,
     db,
@@ -113,6 +127,7 @@ export async function createHarness(
     releases,
     releaseArtifacts,
     now,
+    studyClaims,
     sseHeartbeatMs: options.sseHeartbeatMs,
   };
   const channels = createChannels(base, { transports: options.channels });
@@ -130,6 +145,7 @@ export async function createHarness(
     releases,
     releaseArtifacts,
     releaseCacheDir,
+    studyClaims,
     async close() {
       await app.close();
       if (owned !== null) await owned.stop();

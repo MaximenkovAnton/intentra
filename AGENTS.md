@@ -7,7 +7,10 @@ Repository guide for coding agents working on Intentra. Read
 ## Layout
 
 - `apps/api` — control-plane API: Fastify 5, Node 24, TypeScript strict, Zod, Drizzle + `pg`,
-  pino, `openid-client` (OIDC), sessions in Postgres.
+  pino, `openid-client` (OIDC), sessions in Postgres. The project memory study lives in
+  `apps/api/src/study` (`sources.ts`, `policy.ts`, `execution.ts`, `claims-client.ts`, `seed.ts`,
+  `read-model.ts`) and writes claims through the internal HTTP API with `MEMORY_INTERNAL_TOKEN` and
+  `INTERNAL_API_URL`.
 - `apps/web` — React 19 SPA: Vite 7, TanStack Router/Query, react-i18next (ru/en), CSS tokens.
 - `packages/contracts` — Zod REST schemas, OpenAPI 3.1 generation, WS runner protocol and adapter
   types; consumed by api and web.
