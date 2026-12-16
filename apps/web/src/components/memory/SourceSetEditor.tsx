@@ -3,6 +3,7 @@ import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { SourcePathSchema } from "@intentra/contracts"
 import { useApiErrorMessage } from "../../api/errorMessages"
+import { ApiRequestError } from "../../api/errors"
 import { useProjectSources, useUpdateProjectSources } from "../../api/queries"
 import type { ProjectSources } from "../../api/types"
 import type { ProjectAccess } from "../../auth/permissions"
@@ -184,7 +185,13 @@ export const SourceSetEditor = ({
           </div>
         </>
       ) : null}
-      {update.isError ? <Banner severity="actionError">{apiErrorMessage(update.error)}</Banner> : null}
+      {update.isError ? (
+        <Banner severity="actionError">
+          {update.error instanceof ApiRequestError && update.error.status === 400
+            ? update.error.message
+            : apiErrorMessage(update.error)}
+        </Banner>
+      ) : null}
     </section>
   )
 }
