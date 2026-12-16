@@ -84,6 +84,11 @@ export const invitation = {
   acceptedAt: null,
 }
 
+export const registrationToken = {
+  token: "reg-token-123",
+  expiresAt: "2026-01-05T12:15:00.000Z",
+}
+
 export const activeNotifications = {
   items: [
     {
@@ -1220,6 +1225,9 @@ export const installPulseApi = async (
   )
   await page.route("**/api/projects/alpha/runners", (route) =>
     json(route, { items: [runner, revokedRunner], nextCursor: null }),
+  )
+  await page.route("**/api/projects/*/runners/registration-token", (route) =>
+    json(route, registrationToken),
   )
   await page.route("**/api/projects/alpha", (route) => json(route, project))
   await page.route("**/api/projects", (route) =>

@@ -481,7 +481,8 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   layout (including the phone create sheet) and the axe scan.
 
 Commands: `pnpm --filter @intentra/web test`, `pnpm --filter @intentra/web e2e`,
-`pnpm --filter @intentra/web build`, and `pnpm --filter @intentra/web budget` (run after `build`).
+`pnpm -w e2e:visual`, `pnpm --filter @intentra/web build`, and `pnpm --filter @intentra/web budget`
+(run after `build`).
 
 ## PWA, offline and install
 
@@ -555,6 +556,20 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 | `e2e/intent-workspace.spec.ts` | the one intent screen at 390 px with the bottom navigation, a deep-linked panel opened on load and closed by browser Back, the batch answered in one submit, and the execution tree → task view → browser Back round-trip |
 | `e2e/pulse-notifications.spec.ts` | the Journal grouped by date with no action, the exact question target opened from the bell, and the runner deep link that highlights the row without opening the sheet |
 
+The visual gate is separate from the dev-server suite. `apps/web/playwright.visual.config.ts`
+starts `vite preview` on the production build and runs `apps/web/e2e/visual/surfaces.visual.ts`
+with `installPulseApi`; the dev-server config ignores that directory. The 49 committed Linux
+baselines in `apps/web/e2e/visual/__screenshots__/linux/` cover Work, Intent, Runners, Workspace,
+Projects and Settings at 1440x1000, 1024x1000 and 390x844, both themes for the main surfaces, Work
+empty and error, Intent building and accepted, the spec, plan, execution, checks and acceptance
+panels, the accept dialog, priority menu, command palette, connect-runner, runner detail, invite,
+project create and phone More sheets, landing, CLI, Agents admin and Memory. `pnpm -w e2e:visual`
+builds the contracts and web app, then runs the suite; `pnpm --filter @intentra/web visual:update`
+regenerates baselines after a build. The baselines represent the reviewed accepted state: the
+final mock is the visual target and differences follow the contract and the UX audit. A UI change
+without a reviewed baseline update fails the `web-visual` CI job. See
+`apps/web/e2e/visual/README.md`.
+
 Screenshots of the scanned surfaces at every width and theme are attached to each axe test and
 land in `apps/web/test-results`; the Playwright config also keeps `trace: on-first-retry` and
 `screenshot: only-on-failure`. The failing spec must not log application console errors or
@@ -563,9 +578,10 @@ helper ignores, because the login redirect is asserted directly.
 
 Token contrast is its own gate: `apps/web/src/styles/tokens.test.ts` computes the 26 AA pairs of
 `tokens.css` bidirectionally in both themes (and the documented exclusions) and fails when a value
-or a pair ratio moves; it reruns on every token change. CI carries two jobs: `web-e2e` runs the
-contrast gate and `pnpm -w e2e` on Chromium and uploads `test-results`/`playwright-report`, and
-`web-pwa` builds `infra/compose/Dockerfile.web` and runs `pnpm -w e2e:pwa`.
+or a pair ratio moves; it reruns on every token change. CI carries `web-e2e`, which runs the
+contrast gate and `pnpm -w e2e` on Chromium and uploads `test-results`/`playwright-report`;
+`web-visual`, which builds the contracts and web app, runs the visual suite and uploads the same
+paths; and `web-pwa`, which builds `infra/compose/Dockerfile.web` and runs `pnpm -w e2e:pwa`.
 
 Known gaps, not claimed as passes: SSE escalation throttling is covered by the shell unit tests
 rather than an e2e stream, and the iOS install remains the documented manual checklist. The 120 ms

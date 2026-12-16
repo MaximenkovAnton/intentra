@@ -27,7 +27,8 @@ pnpm install
 | `pnpm db:generate` | Generates Drizzle SQL migrations in `apps/api` from the schema. |
 | `pnpm db:migrate` | Applies migrations (`apps/api`, `tsx src/db/migrate.ts`; needs `DATABASE_URL`). |
 | `pnpm openapi` | Emits `packages/contracts/openapi.json` from the Zod schemas. |
-| `pnpm e2e` | Runs the Playwright suite in `apps/web`. |
+| `pnpm e2e` | Runs the Playwright dev-server suite in `apps/web`. |
+| `pnpm e2e:visual` | Builds the contracts and web app, then runs the production-build visual regression suite. |
 
 ## Package scripts
 
@@ -36,8 +37,10 @@ Run a package script from the root with `pnpm --filter <name> <script>`, for exa
 
 - `@intentra/api`: `dev` (`tsx watch src/server.ts`), `build` (`tsc -p tsconfig.build.json`),
   `start` (`node dist/server.js`), `typecheck`, `test` (`vitest run`), `db:generate`, `db:migrate`.
-- `@intentra/web`: `dev` (Vite), `build`, `preview`, `typecheck`, `test`, `e2e` (Playwright),
-  `api:types` (`openapi-typescript` against `packages/contracts/openapi.json`).
+- `@intentra/web`: `dev` (Vite), `build`, `preview`, `typecheck`, `test`, `e2e` (Playwright dev
+  server), `visual` (Playwright on the production preview), `visual:update` (the same suite with
+  `--update-snapshots`), `api:types` (`openapi-typescript` against
+  `packages/contracts/openapi.json`).
 - `@intentra/contracts`: `build`, `dev` (watch), `typecheck`, `test`, `openapi`.
 
 ## API tests against Postgres
@@ -168,20 +171,27 @@ only when the release pipeline, the centre update channel or the runner update c
 pnpm -w typecheck && pnpm -w lint && pnpm -w test && pnpm -w build
 cargo fmt --check && cargo clippy -- -D warnings && cargo test
 pnpm -w e2e
+pnpm -w e2e:visual
 pnpm -w e2e:pwa
 ```
 
-`pnpm -w e2e` runs the Playwright suites in `apps/web/e2e` (mocked API and the full mock flow).
-`pnpm -w e2e:pwa` builds the web Docker image, serves it on localhost and runs
+`pnpm -w e2e` runs the Playwright dev-server suites in `apps/web/e2e` (mocked API and the full
+mock flow). `pnpm -w e2e:visual` builds the contracts and web app, serves the production build with
+`vite preview` and compares the UI with the committed visual baselines. The maintainer guide is
+`apps/web/e2e/visual/README.md`. `pnpm -w e2e:pwa` builds the web Docker image, serves it on
+localhost and runs
 `apps/web/e2e/pwa.spec.ts` against it (installability, offline reload, headers/CSP, update toast,
 cross-tab sign-out); it also needs `docker`.
 The API integration tests use `TEST_DATABASE_URL` and are skipped without it.
 
 ## CI
 
-`.github/workflows/ci.yml` runs two jobs: `node` (pnpm install with `--frozen-lockfile`, then
-typecheck, lint, test and build, with a PostgreSQL 18 service and `TEST_DATABASE_URL`) and `rust`
-(`cargo fmt --check`, `cargo clippy`, `cargo test`). A `vX.Y.Z` tag on `main` runs
+`.github/workflows/ci.yml` runs the `node` job (pnpm install with `--frozen-lockfile`, then
+typecheck, lint, test and build, with a PostgreSQL 18 service and `TEST_DATABASE_URL`), the
+`web-e2e`, `web-visual` and `web-pwa` web jobs, and the `rust` job (`cargo fmt --check`,
+`cargo clippy`, `cargo test`). The `web-visual` job builds the contracts and web app, installs
+Chromium, runs the visual suite and uploads `apps/web/test-results` and
+`apps/web/playwright-report` even on failure. A `vX.Y.Z` tag on `main` runs
 `.github/workflows/release.yml`, which repeats both gate jobs, adds `pnpm -w test:release`, builds
 the five release targets and publishes the signed release
 ([`docs/operations/releases.md`](../operations/releases.md)).

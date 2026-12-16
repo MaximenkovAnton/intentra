@@ -4,7 +4,7 @@ const PORT = 4173
 
 export default defineConfig({
   testDir: "./e2e",
-  testIgnore: ["pwa.spec.ts", "pwa-push.spec.ts"],
+  testIgnore: ["pwa.spec.ts", "pwa-push.spec.ts", "visual/**"],
   fullyParallel: true,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
