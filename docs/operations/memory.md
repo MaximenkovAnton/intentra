@@ -115,7 +115,19 @@ error. The token never appears in an error message or log.
 The study resolves the project source set (a repository file path or directory
 path; the whole repository when no set is stored, empty when the project has no
 repository). It writes claims inside that set by project and key, so a repeat run
-updates an existing key instead of adding a duplicate row. A claim is protected
+updates an existing key instead of adding a duplicate row.
+
+`POST /api/projects/:key/study/refresh` starts a new study intent over the saved
+source set. An editor or owner calls it. In one transaction it locks the project
+row with `SELECT ... FOR UPDATE`, re-reads the project and its resolved source
+set, and returns 409 with `details.reasons` when the set is empty (`no_source`)
+or a study stage of the project is `pending` or `running`, or a study job is
+`queued`, `offered` or `running` (`study_running`). The new intent uses
+`workflowId='study'` and status `clarifying`, has its research card, research stage
+and queued job, and records a `study.refresh` audit row. The response is 201 with
+`{intent, overview}` for the new run, and `intent.updated`, `stage.updated` and
+`job.updated` are published after commit. A claim path outside the saved source
+set fails the run before any claim is written. A claim is protected
 when it has `verifiedAt` set by a verifier other than `study`, when its `intentId`
 is null, or when its intent workflow is not `study`. Protected claims keep their
 statement, status, verifier and verification time. An unprotected claim that the

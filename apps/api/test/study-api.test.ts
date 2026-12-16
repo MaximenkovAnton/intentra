@@ -14,6 +14,7 @@ import {
   auditLog,
   intents,
   jobs,
+  memoryClaims,
   projectMembers,
   projectRunners,
   projects,
@@ -511,4 +512,209 @@ describe.skipIf(!hasDatabase)('project study state and source set API', () => {
       run: { intentId: sameTime.id, state: 'accepted' },
     });
   });
+
+  it('starts a refresh run for an editor with the saved sources and existing claims', async () => {
+    const { project } = await seedProjectWith({ sourcePaths: ['docs'] });
+    const editor = await seedUser(harness.db, { name: 'Study Editor' });
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: project.id, userId: editor.id, role: 'editor' });
+    const editorHeaders = authCookie(await seedSession(harness.db, editor.id));
+    await harness.db.insert(memoryClaims).values({
+      id: '11111111-1111-4111-8111-111111111111',
+      projectId: project.id,
+      key: 'existing-key',
+      statement: 'An existing claim.',
+      probe: { type: 'file-exists', spec: 'docs/old.md' },
+      expected: 'docs/old.md exists',
+      status: 'fresh',
+      codeRef: { path: 'docs/old.md', blobSha: 'sha-old' },
+    });
+
+    const seen: string[] = [];
+    const unsubscribe = harness.events.subscribe((event) => seen.push(event.type));
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: '/api/projects/acme/study/refresh',
+      headers: editorHeaders,
+    });
+    unsubscribe();
+
+    expect(response.statusCode).toBe(201);
+    const body = response.json<{
+      intent: { id: string; workflowId: string; status: string };
+      overview: { run: { intentId: string; state: string; stage: { kind: string; status: string } } };
+    }>();
+    expect(body.intent).toMatchObject({ workflowId: 'study', status: 'clarifying' });
+    expect(body.overview.run).toMatchObject({
+      intentId: body.intent.id,
+      state: 'waiting_runner',
+      stage: { kind: 'research', status: 'pending' },
+    });
+
+    const studyIntents = await harness.db
+      .select()
+      .from(intents)
+      .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
+    expect(studyIntents).toHaveLength(1);
+    const stageRows = await harness.db
+      .select()
+      .from(stages)
+      .where(eq(stages.intentId, body.intent.id));
+    expect(stageRows).toHaveLength(1);
+    expect(stageRows[0]).toMatchObject({ kind: 'research', status: 'pending' });
+    const jobRows = await harness.db.select().from(jobs).where(eq(jobs.intentId, body.intent.id));
+    expect(jobRows).toHaveLength(1);
+    expect(jobRows[0]?.status).toBe('queued');
+    const prompt = (jobRows[0]?.payload as { prompt?: string }).prompt ?? '';
+    expect(prompt).toContain('- docs');
+    expect(prompt).toContain('- existing-key: docs/old.md');
+
+    const [audit] = await harness.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'study.refresh'));
+    expect(audit).toMatchObject({
+      actorKind: 'user',
+      actorId: editor.id,
+      target: 'acme',
+      meta: { intentId: body.intent.id },
+    });
+    expect(seen).toEqual(
+      expect.arrayContaining(['intent.updated', 'stage.updated', 'job.updated']),
+    );
+  });
+
+  it('rejects a viewer refresh with 403 and creates no study intent', async () => {
+    const { project } = await seedProjectWith();
+    const viewer = await seedUser(harness.db, { name: 'Study Viewer' });
+    await harness.db
+      .insert(projectMembers)
+      .values({ projectId: project.id, userId: viewer.id, role: 'viewer' });
+    const viewerHeaders = authCookie(await seedSession(harness.db, viewer.id));
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: '/api/projects/acme/study/refresh',
+      headers: viewerHeaders,
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: 'FORBIDDEN' });
+    const rows = await harness.db
+      .select()
+      .from(intents)
+      .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
+    expect(rows).toEqual([]);
+  });
+
+  it('rejects a refresh with no_source when the source set is empty', async () => {
+    const cases = [
+      { key: 'empty-repo', options: { repoUrl: null } },
+      { key: 'empty-paths', options: { sourcePaths: [] as string[] } },
+    ];
+    for (const testCase of cases) {
+      const { project, headers } = await seedProjectWith({
+        key: testCase.key,
+        ...testCase.options,
+      });
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: `/api/projects/${testCase.key}/study/refresh`,
+        headers,
+      });
+      expect(response.statusCode, testCase.key).toBe(409);
+      expect(response.json<{ code: string; details: { reasons: string[] } }>()).toMatchObject({
+        code: 'CONFLICT',
+        details: { reasons: ['no_source'] },
+      });
+      const rows = await harness.db
+        .select()
+        .from(intents)
+        .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
+      expect(rows, testCase.key).toEqual([]);
+    }
+  });
+
+  it('rejects a refresh with study_running while a study stage or job is active', async () => {
+    const cases = [
+      { key: 'active-stage-pending', stageStatus: 'pending' as const },
+      { key: 'active-stage-running', stageStatus: 'running' as const },
+      { key: 'active-job-queued', jobStatus: 'queued' as const },
+      { key: 'active-job-offered', jobStatus: 'offered' as const },
+      { key: 'active-job-running', jobStatus: 'running' as const },
+    ];
+    for (const testCase of cases) {
+      const { user, project, headers } = await seedProjectWith({ key: testCase.key });
+      const study = await seedStudy(project.id, user.id);
+      if ('jobStatus' in testCase) {
+        await seedStage(study.id, 'research', 'succeeded');
+        await harness.db
+          .insert(jobs)
+          .values({ intentId: study.id, runtime: 'dsh', status: testCase.jobStatus });
+      } else {
+        await seedStage(study.id, 'research', testCase.stageStatus);
+      }
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: `/api/projects/${testCase.key}/study/refresh`,
+        headers,
+      });
+      expect(response.statusCode, testCase.key).toBe(409);
+      expect(response.json<{ code: string; details: { reasons: string[] } }>()).toMatchObject({
+        code: 'CONFLICT',
+        details: { reasons: ['study_running'] },
+      });
+      const rows = await harness.db
+        .select()
+        .from(intents)
+        .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
+      expect(rows, testCase.key).toHaveLength(1);
+    }
+  });
+
+  it('creates exactly one study intent for two concurrent refresh requests', async () => {
+    const { project, headers } = await seedProjectWith({ sourcePaths: ['docs'] });
+    const responses = await Promise.all([
+      harness.app.inject({
+        method: 'POST',
+        url: '/api/projects/acme/study/refresh',
+        headers,
+      }),
+      harness.app.inject({
+        method: 'POST',
+        url: '/api/projects/acme/study/refresh',
+        headers,
+      }),
+    ]);
+    const statuses = responses.map((response) => response.statusCode).sort();
+    expect(statuses).toEqual([201, 409]);
+    const conflict = responses.find((response) => response.statusCode === 409);
+    expect(conflict?.json()).toMatchObject({
+      code: 'CONFLICT',
+      details: { reasons: ['study_running'] },
+    });
+
+    const studyIntents = await harness.db
+      .select()
+      .from(intents)
+      .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
+    expect(studyIntents).toHaveLength(1);
+    const stageRows = await harness.db
+      .select()
+      .from(stages)
+      .where(eq(stages.intentId, studyIntents[0]?.id ?? ''));
+    expect(stageRows).toHaveLength(1);
+    const jobRows = await harness.db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.intentId, studyIntents[0]?.id ?? ''));
+    expect(jobRows).toHaveLength(1);
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'study.refresh'));
+    expect(audits).toHaveLength(1);
+  }, 15_000);
+
 });

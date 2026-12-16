@@ -114,6 +114,14 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     expect(denied.statusCode).toBe(403);
     expect(denied.json()).toMatchObject({ code: 'FORBIDDEN' });
 
+    const viewerRefresh = await harness.app.inject({
+      method: 'POST',
+      url: '/api/projects/acme/study/refresh',
+      headers: viewerHeaders,
+    });
+    expect(viewerRefresh.statusCode).toBe(403);
+    expect(viewerRefresh.json()).toMatchObject({ code: 'FORBIDDEN' });
+
     const editorHeaders = authCookie(await seedSession(harness.db, editor.id));
     const saved = await harness.app.inject({
       method: 'PUT',
@@ -123,6 +131,17 @@ describe.skipIf(!hasDatabase)('RBAC', () => {
     });
     expect(saved.statusCode).toBe(200);
     expect(saved.json()).toEqual({ mode: 'paths', paths: ['docs'] });
+
+    const editorRefresh = await harness.app.inject({
+      method: 'POST',
+      url: '/api/projects/acme/study/refresh',
+      headers: editorHeaders,
+    });
+    expect(editorRefresh.statusCode).toBe(201);
+    expect(editorRefresh.json<{ intent: { workflowId: string; status: string } }>().intent).toMatchObject({
+      workflowId: 'study',
+      status: 'clarifying',
+    });
   });
 
   it('requires owner for settings and editor for nothing in this increment', async () => {

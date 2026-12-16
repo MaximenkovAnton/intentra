@@ -11,6 +11,7 @@ export type AuditAction =
   | 'project.sources.update'
   | 'project.archive'
   | 'study.create'
+  | 'study.refresh'
   | 'member.add'
   | 'member.remove'
   | 'runner.registration_token.create'

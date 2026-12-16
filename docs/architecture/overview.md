@@ -155,8 +155,13 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    running review stage. `refreshBlockedBy` lists every applicable reason in the order
    `no_runner`, `no_source`, `study_running`; `study_running` is true when any study intent of
    the project has a pending or running stage or a queued, offered or running job, and
-   `canRefresh` is true only when the list is empty. `POST /api/projects/{key}/memory/study/refresh`
-   creates a new study intent over the saved source set. The project memory page renders the
+   `canRefresh` is true only when the list is empty. `POST /api/projects/{key}/study/refresh`
+   creates a new study intent over the saved source set for an editor or owner. It locks the
+   project row in one transaction, re-reads the project and its resolved source set, and answers
+   409 with `details.reasons` (`no_source` or `study_running`) when the set is empty or a study
+   stage is pending or running or a study job is queued, offered or running. It writes the
+   `study.refresh` audit row, returns 201 with the new intent and its overview, and publishes
+   `intent.updated`, `stage.updated` and `job.updated` after commit. The project memory page renders the
    latest study run state, the current stage and the failed reason, and it invalidates the study
    overview and memory bundle queries on the `intent.updated`, `stage.updated`, `job.updated`,
    `runner.updated` and `memory.updated` events so new state and claims appear without a page

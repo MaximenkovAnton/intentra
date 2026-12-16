@@ -6,7 +6,7 @@ import type {
   StudyRun,
   StudyRunState,
 } from '@intentra/contracts';
-import type { Database } from '../db/client.js';
+import type { Database, QueryExecutor } from '../db/client.js';
 import {
   intents,
   jobs,
@@ -35,8 +35,27 @@ export async function latestStudyIntent(
   return row ?? null;
 }
 
-async function latestStage(db: Database, intentId: string): Promise<StageRow | null> {
+async function studyIntentById(
+  db: Database,
+  projectId: string,
+  intentId: string,
+): Promise<IntentRow | null> {
   const [row] = await db
+    .select()
+    .from(intents)
+    .where(
+      and(
+        eq(intents.projectId, projectId),
+        eq(intents.id, intentId),
+        eq(intents.workflowId, 'study'),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+async function latestStage(executor: QueryExecutor, intentId: string): Promise<StageRow | null> {
+  const [row] = await executor
     .select()
     .from(stages)
     .where(eq(stages.intentId, intentId))
@@ -55,8 +74,8 @@ async function runnerOnline(db: Database, projectId: string): Promise<boolean> {
   return row !== undefined;
 }
 
-async function studyStageActive(db: Database, projectId: string): Promise<boolean> {
-  const [row] = await db
+async function studyStageActive(executor: QueryExecutor, projectId: string): Promise<boolean> {
+  const [row] = await executor
     .select({ id: stages.id })
     .from(stages)
     .innerJoin(intents, eq(stages.intentId, intents.id))
@@ -71,8 +90,8 @@ async function studyStageActive(db: Database, projectId: string): Promise<boolea
   return row !== undefined;
 }
 
-async function studyJobActive(db: Database, projectId: string): Promise<boolean> {
-  const [row] = await db
+async function studyJobActive(executor: QueryExecutor, projectId: string): Promise<boolean> {
+  const [row] = await executor
     .select({ id: jobs.id })
     .from(jobs)
     .innerJoin(intents, eq(jobs.intentId, intents.id))
@@ -87,12 +106,12 @@ async function studyJobActive(db: Database, projectId: string): Promise<boolean>
   return row !== undefined;
 }
 
-async function studyRunning(db: Database, projectId: string): Promise<boolean> {
-  const [stageActive, jobActive] = await Promise.all([
-    studyStageActive(db, projectId),
-    studyJobActive(db, projectId),
-  ]);
-  return stageActive || jobActive;
+export async function studyRunActive(
+  executor: QueryExecutor,
+  projectId: string,
+): Promise<boolean> {
+  if (await studyStageActive(executor, projectId)) return true;
+  return studyJobActive(executor, projectId);
 }
 
 const runState = (
@@ -127,6 +146,7 @@ const runState = (
 export interface StudyOverviewInput {
   readonly db: Database;
   readonly project: ProjectRow;
+  readonly intentId?: string;
 }
 
 export async function buildStudyOverview(
@@ -134,11 +154,14 @@ export async function buildStudyOverview(
 ): Promise<StudyOverview> {
   const { db, project } = input;
   const sources: ProjectSources = resolveProjectSources(project);
-  const intent = await latestStudyIntent(db, project.id);
+  const intent =
+    input.intentId === undefined
+      ? await latestStudyIntent(db, project.id)
+      : await studyIntentById(db, project.id, input.intentId);
   const stage = intent === null ? null : await latestStage(db, intent.id);
   const [online, active] = await Promise.all([
     runnerOnline(db, project.id),
-    studyRunning(db, project.id),
+    studyRunActive(db, project.id),
   ]);
   const state = runState(intent, stage, online);
   const run: StudyRun = {
