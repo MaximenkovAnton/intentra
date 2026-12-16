@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { IntentCardSchema, JobPayloadSchema } from '@intentra/contracts';
@@ -17,6 +20,10 @@ import {
 import { INTENT_CARD } from './fixtures.js';
 import { submitIntentCard, type IntentDeps } from '../src/intents/service.js';
 import { encodeCursor } from '../src/pagination.js';
+import { createLogger } from '../src/logger.js';
+import { onJobResult } from '../src/orchestrator/flow.js';
+import type { OrchestratorDeps } from '../src/orchestrator/jobs.js';
+import { StudyClaimsError, type StudyClaimsClient } from '../src/study/claims-client.js';
 
 describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
   let harness: Harness;
@@ -202,6 +209,107 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
     expect(card.objective).toContain('Plain');
     expect(card.objective).not.toContain('http');
   });
+
+  it('creates the project and records a failed study when claim writes are rejected', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-reject-'));
+    const rejecting: StudyClaimsClient = {
+      create: async () => {
+        throw new StudyClaimsError('the internal memory claims API rejected the memory token (401)');
+      },
+      markStale: async () => {
+        throw new StudyClaimsError('the internal memory claims API rejected the memory token (401)');
+      },
+    };
+    const isolated = await createHarness({}, { studyClaims: () => rejecting });
+    try {
+      await resetDatabase(isolated.db);
+      await writeFile(join(repo, 'README.md'), '# Acme\n');
+      const user = await seedUser(isolated.db, { name: 'Owner' });
+      const cookie = authCookie(await seedSession(isolated.db, user.id));
+      const created = await isolated.app.inject({
+        method: 'POST',
+        url: '/api/projects',
+        headers: cookie,
+        payload: { key: 'acme', name: 'Acme', repoUrl: repo },
+      });
+      expect(created.statusCode).toBe(201);
+      const projectId = created.json<{ id: string }>().id;
+      const list = await isolated.app.inject({
+        method: 'GET',
+        url: '/api/projects',
+        headers: cookie,
+      });
+      expect(list.statusCode).toBe(200);
+      expect(list.json<{ items: { key: string }[] }>().items.map((item) => item.key)).toContain('acme');
+
+      const [study] = await isolated.db
+        .select()
+        .from(intents)
+        .where(and(eq(intents.projectId, projectId), eq(intents.workflowId, 'study')));
+      if (study === undefined) throw new Error('study intent missing');
+      const [queued] = await isolated.db.select().from(jobs).where(eq(jobs.intentId, study.id));
+      if (queued === undefined) throw new Error('study job missing');
+      await isolated.db
+        .update(jobs)
+        .set({ status: 'running', attempt: 1, startedAt: isolated.now() })
+        .where(eq(jobs.id, queued.id));
+      const [running] = await isolated.db.select().from(jobs).where(eq(jobs.id, queued.id));
+      if (running === undefined) throw new Error('running study job missing');
+
+      const deps: OrchestratorDeps = {
+        db: isolated.db,
+        events: isolated.events,
+        memory: isolated.memory,
+        now: isolated.now,
+        logger: createLogger('silent'),
+        studyClaims: rejecting,
+      };
+      await onJobResult(deps, running, 'succeeded', {
+        summary: 'Read the README.',
+        study: {
+          summary: 'Read the README.',
+          claims: [
+            {
+              key: 'readme-exists',
+              statement: 'The repository has a README.',
+              probe: { type: 'file-exists', spec: 'README.md' },
+              expected: 'README.md exists',
+              codeRef: { path: 'README.md', blobSha: 'sha-readme' },
+            },
+          ],
+          missingPaths: [],
+        },
+      });
+
+      const [stage] = await isolated.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, study.id), eq(stages.kind, 'research')));
+      expect(stage?.status).toBe('failed');
+      expect(stage?.error).toContain('memory token');
+      const [failedJob] = await isolated.db.select().from(jobs).where(eq(jobs.id, queued.id));
+      expect(failedJob?.status).toBe('failed');
+      const claims = await isolated.db
+        .select()
+        .from(memoryClaims)
+        .where(eq(memoryClaims.projectId, projectId));
+      expect(claims).toEqual([]);
+      const [stored] = await isolated.db.select().from(intents).where(eq(intents.id, study.id));
+      expect(stored?.status).toBe('clarifying');
+      const listAfter = await isolated.app.inject({
+        method: 'GET',
+        url: '/api/projects',
+        headers: cookie,
+      });
+      expect(listAfter.statusCode).toBe(200);
+      expect(listAfter.json<{ items: { key: string }[] }>().items.map((item) => item.key)).toContain(
+        'acme',
+      );
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+      await isolated.close();
+    }
+  }, 30_000);
 
   it('creates a project, makes the creator owner and audits it', async () => {
     const { user, cookie } = await sessionFor();

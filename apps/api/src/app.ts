@@ -28,9 +28,20 @@ import { registerEmailUnsubscribeRoutes } from './routes/email-unsubscribe.js';
 import { registerReadModelRoutes } from './routes/read-models.js';
 import { registerWorkflowRoutes } from './routes/workflows.js';
 import { createOrchestrator } from './orchestrator/service.js';
+import { HttpStudyClaimsClient } from './study/claims-client.js';
 
 export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstance> {
-  const deps: AppDeps = 'channels' in input ? input : { ...input, channels: createChannels(input) };
+  const studyClaims =
+    input.studyClaims ??
+    new HttpStudyClaimsClient({
+      baseUrl: input.config.internalApiUrl,
+      token: input.config.memory.internalToken,
+    });
+  const deps: AppDeps = {
+    ...input,
+    channels: 'channels' in input ? input.channels : createChannels(input),
+    studyClaims,
+  };
   const app = Fastify({
     loggerInstance: deps.logger,
     trustProxy: true,
@@ -82,7 +93,7 @@ export async function buildApp(input: BaseDeps | AppDeps): Promise<FastifyInstan
 
   const guards = createGuards(deps.db, deps.config, deps.now);
   app.decorate('channels', deps.channels);
-  app.decorate('orchestrator', createOrchestrator(deps, app));
+  app.decorate('orchestrator', createOrchestrator(deps));
   app.addHook('onClose', async () => {
     app.channels.stop();
     app.orchestrator.close();

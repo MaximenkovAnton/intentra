@@ -8,6 +8,7 @@ import type { MemoryApi } from './memory/index.js';
 import type { Channels } from './channels/service.js';
 import type { ReleaseService } from './services/releases.js';
 import type { ReleaseArtifacts } from './services/release-artifacts.js';
+import type { StudyClaimsClient } from './study/claims-client.js';
 
 export interface BaseDeps {
   readonly config: AppConfig;
@@ -20,9 +21,11 @@ export interface BaseDeps {
   readonly releases: ReleaseService;
   readonly releaseArtifacts: ReleaseArtifacts;
   readonly now: () => Date;
+  readonly studyClaims?: StudyClaimsClient;
   readonly sseHeartbeatMs?: number;
 }
 
 export interface AppDeps extends BaseDeps {
   readonly channels: Channels;
+  readonly studyClaims: StudyClaimsClient;
 }

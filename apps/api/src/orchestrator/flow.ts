@@ -3,7 +3,6 @@ import {
   IntentCardSchema,
   PlanSchema,
   ResearchReportPathSchema,
-  StudyResultSchema,
   VerifyReportSchema,
   type IntentStatus,
   type JobPayload,
@@ -128,7 +127,12 @@ import {
   type OrchestratorDeps,
 } from './jobs.js';
 import { escalationAnswers, loadCard, onDiscussResult } from './discussion.js';
-import { applyStudyResult, StudyResultError } from '../study/result.js';
+import {
+  executeStudy,
+  StudyExecutionError,
+  verifyStudyExecution,
+  type StudyExecutionHandle,
+} from '../study/execution.js';
 
 const ORCHESTRATOR: Actor = { kind: 'system', id: 'orchestrator' };
 // A card with open questions sends the intake job back to the user instead of the spec stage.
@@ -2162,6 +2166,12 @@ async function failStudyStage(
   await cancelStageJobs(deps, intent, stage.id);
 }
 
+const studyFailureReason = (error: unknown, fallback: string): string => {
+  if (error instanceof StudyExecutionError) return error.message;
+  if (error instanceof Error && error.message.trim() !== '') return error.message;
+  return fallback;
+};
+
 async function onStudyResult(
   deps: OrchestratorDeps,
   job: JobRow,
@@ -2169,11 +2179,6 @@ async function onStudyResult(
   intent: IntentRow,
   result: Record<string, unknown> | undefined,
 ): Promise<void> {
-  const parsed = StudyResultSchema.safeParse(result?.study);
-  if (!parsed.success) {
-    await failStudyStage(deps, job, stage, intent, 'the study result has no valid study object', result);
-    return;
-  }
   const claims = deps.studyClaims;
   if (claims === undefined) {
     await failStudyStage(
@@ -2186,39 +2191,54 @@ async function onStudyResult(
     );
     return;
   }
+  let handle: StudyExecutionHandle;
   try {
-    await applyStudyResult({
+    handle = await executeStudy({
       db: deps.db,
+      memory: deps.memory,
+      studyClaims: claims,
       intentId: intent.id,
       projectId: intent.projectId,
-      result: parsed.data,
-      claims,
+      jobId: job.id,
+      study: result?.study,
       commit: stringOrNull(result?.commit),
+      branch: stringOrNull(result?.branch),
     });
   } catch (error: unknown) {
-    const reason =
-      error instanceof StudyResultError || error instanceof Error
-        ? error.message
-        : 'the study result could not be written';
-    await failStudyStage(deps, job, stage, intent, reason, result);
+    await failStudyStage(
+      deps,
+      job,
+      stage,
+      intent,
+      studyFailureReason(error, 'the study result could not be written'),
+      result,
+    );
     return;
   }
-  await writeArtifact(deps.db, {
-    intentId: intent.id,
-    kind: 'research',
-    jobId: job.id,
-    meta: {
-      summary: parsed.data.summary,
-      study: true,
-      files: [],
-      branch: stringOrNull(result?.branch),
-      commit: stringOrNull(result?.commit),
-      prUrl: stringOrNull(result?.link),
-    },
-  });
   if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
   if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
-  await startNext(deps, intent.id, 'research', job.id);
+  const review = await startStageRow(deps, intent, 'review');
+  try {
+    await verifyStudyExecution({ memory: deps.memory, handle });
+  } catch (error: unknown) {
+    await finishStageRow(
+      deps,
+      intent,
+      review,
+      'failed',
+      studyFailureReason(error, 'the study claims could not be verified'),
+    );
+    return;
+  }
+  if ((await finishStageRow(deps, intent, review, 'succeeded')) === null) return;
+  const awaiting = await advance(deps, intent, 'awaiting_acceptance');
+  await notifyVerifyOutcome(deps, {
+    intentId: awaiting.id,
+    projectId: awaiting.projectId,
+    title: awaiting.title,
+    outcome: 'awaiting_acceptance',
+    jobId: job.id,
+  });
 }
 
 async function onResearchResult(
@@ -2333,6 +2353,13 @@ export async function onJobResult(
   const stage = await loadStage(deps.db, job.stageId);
   if (!stage || (stage.status !== 'pending' && stage.status !== 'running')) return;
   if (status !== 'succeeded') {
+    if (intent.workflowId === 'study' && payload.kind === 'research') {
+      const reason = error?.trim() || `the study job ${status}`;
+      await finishJob(deps, job, 'failed', result);
+      await finishStageRow(deps, intent, stage, 'failed', reason);
+      await cancelStageJobs(deps, intent, stage.id);
+      return;
+    }
     const failedVerify =
       stage.kind === 'build' && payload.kind === 'verify' && payload.taskId !== undefined
         ? await taskRunOfJob(deps.db, job.id)

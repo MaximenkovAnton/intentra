@@ -11,7 +11,7 @@ import {
 import type { Database, QueryExecutor } from '../db/client.js';
 import type { EventBus } from '../events/bus.js';
 import type { MemoryApi } from '../memory/index.js';
-import type { StudyClaimsClient } from '../study/result.js';
+import type { StudyClaimsClient } from '../study/claims-client.js';
 import {
   findings,
   intents,
@@ -436,6 +436,20 @@ export async function failStageForJob(deps: OrchestratorDeps, job: JobRow, error
   await cancelStageJobs(deps, intent, stage.id);
 }
 
+const isStudyResearchJob = async (
+  deps: OrchestratorDeps,
+  job: JobRow,
+): Promise<boolean> => {
+  const payload = JobPayloadSchema.safeParse(job.payload);
+  if (!payload.success || payload.data.kind !== 'research') return false;
+  const [row] = await deps.db
+    .select({ workflowId: intents.workflowId })
+    .from(intents)
+    .where(eq(intents.id, job.intentId))
+    .limit(1);
+  return row?.workflowId === 'study';
+};
+
 export async function requeueJob(
   deps: OrchestratorDeps,
   job: JobRow,
@@ -443,6 +457,12 @@ export async function requeueJob(
   reason: string,
   immediate = false,
 ): Promise<'requeued' | 'expired'> {
+  if (await isStudyResearchJob(deps, job)) {
+    await finishJob(deps, job, 'failed');
+    await failStageForJob(deps, job, reason);
+    releaseClaim(deps, job, reason);
+    return 'expired';
+  }
   if (job.attempt >= MAX_JOB_ATTEMPTS) {
     await finishJob(deps, job, 'expired');
     await failStageForJob(deps, job, reason);

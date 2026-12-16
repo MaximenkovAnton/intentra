@@ -116,12 +116,34 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    repository` and no job. The route publishes `intent.updated`, `stage.updated` and, when the
    job exists, `job.updated` after the transaction commits, and the seed writes a `study.create`
    audit row with the project key and intent id. `apps/api/src/study/seed.ts` exposes
-   `createStudyIntent` for the refresh run to reuse. A successful study research job applies
-   `job.result.study` through the internal claims API with `MEMORY_INTERNAL_TOKEN`: claims outside
-   the saved source set fail the stage, an empty source set or an empty claim list fails the stage
-   with the reported reason, a protected claim is left unchanged, and a claim whose source path is
-   missing or outside the set becomes stale. The study then runs its review stage and stops at
-   `awaiting_acceptance`. `GET /api/projects/{key}/study` and
+   `createStudyIntent` for the refresh run to reuse. The study modules keep HTTP and Fastify out of
+   the policy and execution code. `apps/api/src/study/claims-client.ts` defines
+   `StudyClaimsClient` (`create` and `markStale`) and `HttpStudyClaimsClient`: it reads
+   `MEMORY_INTERNAL_TOKEN` and `INTERNAL_API_URL` (default `http://127.0.0.1:${PORT}`), posts to
+   `/api/internal/memory/claims` and `/api/internal/memory/claims/:id/validate`, validates every
+   response with `ClaimSchema`, times out after 10 s, and throws `StudyClaimsError` with a safe
+   reason on a missing token, 401, another non-2xx response or a network error; the token never
+   appears in a message or log. `apps/api/src/study/policy.ts` decides whether a claim is protected
+   (verified with `verifiedAt` by a verifier other than `study`, no `intentId`, or an intent workflow
+   other than `study`) and whether its source is outside the resolved source set or listed in
+   `missingPaths`. `apps/api/src/study/execution.ts` parses `job.result.study` with
+   `StudyResultSchema`: a missing or invalid result, a present `reason`, zero claims, a claim path
+   outside the source set or a claim path listed in `missingPaths` fails with a reason. It snapshots
+   `memory.claims.list(projectId, { limit: 50 })`, resolves the claim intent workflows in one query,
+   skips drafts whose key belongs to a protected claim, writes every other draft with
+   `studyClaims.create` (an upsert on project and key), and marks every unprotected claim that the
+   run did not rewrite and whose `codeRef.path` is outside the set or in `missingPaths` stale unless
+   it is already stale, passing the job commit or `study:<intentId>` as the run reference. It writes
+   a `study` artifact with the summary, written keys, skipped protected keys, stale keys, source
+   set, commit and branch. The orchestrator studies review is deterministic: after a successful
+   study result it finishes the job and research stage, opens a `review` stage, reloads the
+   protected claims and compares statement, status, verifiedBy and verifiedAt, reloads the written
+   claims and checks intentId, key, statement and a codeRef path inside the set, then finishes the
+   review as succeeded, moves the intent to `awaiting_acceptance` and notifies through
+   `notifyVerifyOutcome`. A failed check finishes the review as failed with the reason. A failed
+   study result finishes the job and research stage as failed with the reason and is not retried; a
+   study job that ends failed or would be requeued fails the research stage immediately without a
+   retry. `GET /api/projects/{key}/study` and
    `GET /api/projects/{key}/memory/study` return the study overview: the latest study intent of
    the project ordered by `createdAt` and `id`, its latest stage kind and status, the run state,
    `runnerOnline`, the resolved source set and `refreshBlockedBy`. The run state is `none`

@@ -64,7 +64,7 @@ describe('module boundaries', () => {
     expect(appImports.map((source) => source.path)).toEqual([]);
   });
 
-  it('keeps Fastify and routes out of the study module and contracts independent of apps', async () => {
+  it('keeps Fastify and routes out of the study module and only the claims client uses fetch', async () => {
     const study = await readSources(STUDY);
     const contracts = await readSources(CONTRACTS);
     // A scan over zero files would pass vacuously, so pin the module sets.
@@ -75,6 +75,8 @@ describe('module boundaries', () => {
       (source) => source.text.includes("from 'fastify'") || source.text.includes('routes/'),
     );
     expect(offenders.map((source) => source.path)).toEqual([]);
+    const fetchers = study.filter((source) => /\bfetch\s*\(/.test(source.text));
+    expect(fetchers.map((source) => source.path)).toEqual(['apps/api/src/study/claims-client.ts']);
     expect(findAppImports(contracts)).toEqual([]);
   });
 
