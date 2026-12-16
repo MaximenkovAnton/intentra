@@ -311,7 +311,7 @@ describe("ProjectMemoryPage", () => {
     await userInteraction.type(input, "docs")
     await userInteraction.click(screen.getByRole("button", { name: "Добавить" }))
     await userInteraction.click(screen.getByRole("button", { name: "Сохранить источники" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent("Проверьте введённые данные.")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Validation failed")
   })
 
   it("shows the source set read-only to a viewer", async () => {
