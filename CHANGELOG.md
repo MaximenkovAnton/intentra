@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-17
+
 ### Changed
 
 - Task verify is light: it runs the linters, the typecheck, the unit tests that cover the changed
@@ -22,6 +24,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   task, with the tests and documents inside the task that changes the behaviour.
 - The seeded verifier goal and the plan and build prompts describe the light task verify and the
   full intent verify.
+- The landing page uses the approved eyebrow, headline, lead and step copy, with four steps in one
+  row on desktop and a stack on phone. The desktop live footer shows the current workspace's online
+  and offline runner counts. The intent message composer sits inside the open discussion card,
+  below the scrolling messages, and spans the card width.
 
 ### Fixed
 
@@ -32,6 +38,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   manager caches out of the worktree.
 - The intent verify job has a two-hour budget, and a base sync conflict is resolved by the runner
   before the full verify starts.
+- Browser Back closes the top dialog or sheet without leaving the route; panels keep their
+  `?panel=` history, and a nested confirmation closes before the sheet below it.
+- Deleting a workspace removes queued node, point and edge outbox rows and calls the memory
+  adapters to delete the FalkorDB nodes and Qdrant points after the commit. Cleanup is best effort
+  and the delete still returns 204; graph-edge rows without a project id remain replayable.
 
 ## [0.12.0] - 2026-12-16
 
