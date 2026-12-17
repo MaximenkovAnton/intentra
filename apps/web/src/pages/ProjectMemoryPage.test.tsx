@@ -40,8 +40,23 @@ const studyOverview: StudyOverview = {
   refreshBlockedBy: ["no_runner", "no_source"],
 }
 
+const contextFor = (role: "owner" | "editor" | "viewer") => ({
+  user,
+  activeProject: { key: "alpha", name: "Alpha", role },
+  projects: [
+    {
+      id: project.id,
+      key: "alpha",
+      name: "Alpha",
+      role,
+      counts: { intents: 1, members: 2, runners: 0, openEscalations: 0 },
+    },
+  ],
+})
+
 const routes = {
   "GET /api/auth/me": () => jsonResponse(user),
+  "GET /api/me/context": () => jsonResponse(contextFor("editor")),
   "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () =>
@@ -106,8 +121,7 @@ describe("ProjectMemoryPage", () => {
     const available = { ...studyOverview, canRefresh: true, refreshBlockedBy: [] }
     installApiMock({
       ...routes,
-      "GET /api/projects/alpha/members": () =>
-        jsonResponse({ items: [member("viewer")], nextCursor: null }),
+      "GET /api/me/context": () => jsonResponse(contextFor("viewer")),
       "GET /api/projects/alpha/study": () => jsonResponse(available),
     })
 
@@ -355,13 +369,32 @@ describe("ProjectMemoryPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Validation failed")
   })
 
+  it("shows the study refresh control when the current user is not on the first members page", async () => {
+    installApiMock({
+      ...routes,
+      "GET /api/me/context": () => jsonResponse(contextFor("editor")),
+      "GET /api/projects/alpha/members": () =>
+        jsonResponse({
+          items: Array.from({ length: 50 }, (_, index) => ({
+            ...member("viewer"),
+            userId: `00000000-0000-4000-8000-${String(index + 100).padStart(12, "0")}`,
+          })),
+          nextCursor: "cursor-page-2",
+        }),
+      "GET /api/projects/alpha/study": () =>
+        jsonResponse({ ...studyOverview, canRefresh: true, refreshBlockedBy: [] }),
+    })
+
+    renderApp("/projects/alpha/memory")
+    expect(await screen.findByRole("button", { name: "Обновить изучение" })).toBeEnabled()
+  })
+
   it("shows the source set read-only to a viewer", async () => {
     installApiMock({
       ...routes,
+      "GET /api/me/context": () => jsonResponse(contextFor("viewer")),
       "GET /api/projects/alpha": () =>
         jsonResponse({ ...project, repoUrl: "https://example.com/acme/alpha.git" }),
-      "GET /api/projects/alpha/members": () =>
-        jsonResponse({ items: [member("viewer")], nextCursor: null }),
       "GET /api/projects/alpha/sources": () =>
         jsonResponse({ mode: "paths", paths: ["docs"] }),
     })

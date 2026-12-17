@@ -4,9 +4,9 @@ import {
   useMemoryBundle,
   useMemoryGraph,
   useMemoryHealth,
-  useMyProjectRole,
   useProject,
 } from "../api/queries"
+import { useMyProjectRole } from "../api/readModels"
 import { ClaimList, DecisionList } from "../components/memory/ClaimList"
 import { MemoryGraph } from "../components/memory/MemoryGraph"
 import { MemorySearch } from "../components/memory/MemorySearch"

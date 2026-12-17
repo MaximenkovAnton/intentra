@@ -58,9 +58,8 @@ tests:
 `GET /api/projects/:key/memory/search` and `GET /api/projects/:key/memory/graph` are the derived
 reads; `GET /api/projects/:key/memory/bundle` and `GET /api/intents/:id/memory` read the Postgres
 truth (claims plus the newest decisions); `GET /api/memory/health` reports the per-service degraded
-state. `GET /api/projects/:key/sources` (also served as `GET /api/projects/:key/memory/sources`)
-returns the resolved source set and `PUT /api/projects/:key/sources` (also served as
-`PUT /api/projects/:key/memory/sources`) replaces it for an editor or owner, with `null` restoring
+state. `GET /api/projects/:key/sources` returns the resolved source set and
+`PUT /api/projects/:key/sources` replaces it for an editor or owner, with `null` restoring
 the whole repository. `SourceSetEditor` uses these two routes; a project with a repository and no
 stored set resolves to `whole`, including a project created before this change, and a project
 without a repository resolves to `empty`. A successful save invalidates

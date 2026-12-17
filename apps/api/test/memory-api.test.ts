@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { MemoryStage } from '@intentra/contracts';
 import {
   authCookie,
@@ -603,7 +603,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
 
       const saved = await harness.app.inject({
         method: 'PUT',
-        url: '/api/projects/study-repo/memory/sources',
+        url: '/api/projects/study-repo/sources',
         headers: studyCookie,
         payload: { paths: ['docs'] },
       });
@@ -710,6 +710,486 @@ describe.skipIf(!hasDatabase)('memory API', () => {
         sources: { mode: 'paths', paths: ['docs'] },
         commit: null,
         branch: null,
+      });
+      const overview = await harness.app.inject({
+        method: 'GET',
+        url: '/api/projects/study-repo/study',
+        headers: studyCookie,
+      });
+      expect(overview.statusCode).toBe(200);
+      expect(overview.json()).toMatchObject({
+        run: {
+          intentId: body.intent.id,
+          state: 'awaiting_acceptance',
+          stage: { kind: 'review', status: 'succeeded' },
+        },
+      });
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('keeps the saved source set when the project source set changes before the study result', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-snapshot-'));
+    try {
+      await mkdir(join(repo, 'docs'));
+      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
+      await mkdir(join(repo, 'src'));
+      await writeFile(join(repo, 'src', 'app.ts'), 'export const app = true;\n');
+      const user = await seedUser(harness.db, { name: 'Snapshot Owner' });
+      const [project] = await harness.db
+        .insert(projects)
+        .values({
+          key: 'snapshot-study',
+          name: 'Snapshot Study',
+          repoUrl: repo,
+          sourcePaths: ['docs'],
+          defaultBranch: 'main',
+          createdBy: user.id,
+        })
+        .returning();
+      if (project === undefined) throw new Error('project insert returned no row');
+      await harness.db
+        .insert(projectMembers)
+        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const cookie = authCookie(await seedSession(harness.db, user.id));
+
+      const refreshed = await harness.app.inject({
+        method: 'POST',
+        url: '/api/projects/snapshot-study/study/refresh',
+        headers: cookie,
+      });
+      expect(refreshed.statusCode).toBe(201);
+      const body = refreshed.json<{ intent: { id: string } }>();
+      const [researchJob] = await harness.db
+        .select()
+        .from(jobs)
+        .where(eq(jobs.intentId, body.intent.id));
+      if (researchJob === undefined) throw new Error('refresh study job missing');
+
+      const changed = await harness.app.inject({
+        method: 'PUT',
+        url: '/api/projects/snapshot-study/sources',
+        headers: cookie,
+        payload: { paths: ['src'] },
+      });
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json()).toEqual({ mode: 'paths', paths: ['src'] });
+
+      await harness.db
+        .update(jobs)
+        .set({ status: 'running', attempt: 1, startedAt: harness.now() })
+        .where(eq(jobs.id, researchJob.id));
+      const [running] = await harness.db.select().from(jobs).where(eq(jobs.id, researchJob.id));
+      if (running === undefined) throw new Error('running study job missing');
+      await onJobResult(studyDeps(), running, 'succeeded', {
+        summary: 'Read docs/guide.md.',
+        study: {
+          summary: 'Read docs/guide.md.',
+          claims: [
+            {
+              key: 'guide-exists',
+              statement: 'The documentation has a guide.',
+              probe: { type: 'file-exists', spec: 'docs/guide.md' },
+              expected: 'docs/guide.md exists',
+              codeRef: { path: 'docs/guide.md', blobSha: 'sha-guide' },
+            },
+          ],
+          missingPaths: [],
+        },
+      });
+
+      const [intent] = await harness.db
+        .select()
+        .from(intents)
+        .where(eq(intents.id, body.intent.id));
+      expect(intent?.status).toBe('awaiting_acceptance');
+      const [artifact] = await harness.db
+        .select()
+        .from(artifacts)
+        .where(and(eq(artifacts.intentId, body.intent.id), eq(artifacts.kind, 'study')));
+      expect(artifact?.meta).toMatchObject({ sources: { mode: 'paths', paths: ['docs'] } });
+      const claims = await harness.db
+        .select()
+        .from(memoryClaims)
+        .where(eq(memoryClaims.projectId, project.id));
+      expect(claims.map((claim) => claim.key)).toEqual(['guide-exists']);
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('protects and marks stale claims outside the newest 50', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-over-50-'));
+    try {
+      await mkdir(join(repo, 'docs'));
+      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
+      const user = await seedUser(harness.db, { name: 'Large Owner' });
+      const [project] = await harness.db
+        .insert(projects)
+        .values({
+          key: 'over-50-study',
+          name: 'Over 50 Study',
+          repoUrl: repo,
+          sourcePaths: ['docs'],
+          defaultBranch: 'main',
+          createdBy: user.id,
+        })
+        .returning();
+      if (project === undefined) throw new Error('project insert returned no row');
+      const [previousStudy] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title: 'Previous study',
+          statement: 'Study the repository',
+          status: 'accepted',
+          workflowId: 'study',
+          createdBy: user.id,
+        })
+        .returning();
+      if (previousStudy === undefined) throw new Error('previous study insert returned no row');
+
+      const claimsService = new ClaimService({
+        db: harness.db,
+        repository: { upsertClaim: async () => '' },
+        now: harness.now,
+      });
+      const protectedOld = await claimsService.create({
+        projectId: project.id,
+        key: 'manual-old',
+        statement: 'A human claim kept.',
+        probe: { type: 'file-exists', spec: 'docs/guide.md' },
+        expected: 'docs/guide.md exists',
+        codeRef: { path: 'docs/guide.md', blobSha: 'manual' },
+      });
+      await claimsService.validate(project.id, protectedOld.id, {
+        projectId: project.id,
+        outcome: 'passed',
+        verifiedBy: 'human',
+        commit: 'human-commit',
+        blobSha: 'manual',
+      });
+      const goneOld = await claimsService.create({
+        projectId: project.id,
+        intentId: previousStudy.id,
+        key: 'gone-old',
+        statement: 'An old missing source.',
+        probe: { type: 'file-exists', spec: 'docs/gone.md' },
+        expected: 'docs/gone.md exists',
+        codeRef: { path: 'docs/gone.md', blobSha: 'gone' },
+      });
+      await harness.db.insert(memoryClaims).values(
+        Array.from({ length: 55 }, (_, index) => ({
+          id: memoryId(project.id, 'claim', `filler-${index}`),
+          projectId: project.id,
+          intentId: previousStudy.id,
+          key: `filler-${String(index).padStart(2, '0')}`,
+          statement: `Filler claim ${index}`,
+          probe: { type: 'file-exists' as const, spec: `docs/filler-${index}.md` },
+          expected: `docs/filler-${index}.md exists`,
+          status: 'unverified' as const,
+          codeRef: { path: `docs/filler-${index}.md`, blobSha: `sha-${index}` },
+          updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+        })),
+      );
+      await harness.db
+        .update(memoryClaims)
+        .set({ updatedAt: new Date('2020-01-01T00:00:00.000Z') })
+        .where(inArray(memoryClaims.id, [protectedOld.id, goneOld.id]));
+
+      const run = await seedStudyRun(project.id, user.id, 'Large study');
+      await onJobResult(studyDeps(), run.job, 'succeeded', {
+        study: {
+          summary: 'Refreshed the guide.',
+          claims: [
+            {
+              key: 'manual-old',
+              statement: 'The study tried to overwrite the old manual claim.',
+              probe: { type: 'file-exists', spec: 'docs/guide.md' },
+              expected: 'docs/guide.md exists',
+              codeRef: { path: 'docs/guide.md', blobSha: 'study' },
+            },
+            {
+              key: 'guide-exists',
+              statement: 'The guide is present.',
+              probe: { type: 'file-exists', spec: 'docs/guide.md' },
+              expected: 'docs/guide.md exists',
+              codeRef: { path: 'docs/guide.md', blobSha: 'guide' },
+            },
+          ],
+          missingPaths: ['docs/gone.md'],
+        },
+      });
+
+      const afterRows = await harness.db
+        .select()
+        .from(memoryClaims)
+        .where(eq(memoryClaims.projectId, project.id));
+      const byId = new Map(afterRows.map((row) => [row.id, row]));
+      expect(afterRows).toHaveLength(58);
+      expect(byId.get(protectedOld.id)).toMatchObject({
+        statement: 'A human claim kept.',
+        status: 'fresh',
+        verifiedBy: 'human',
+      });
+      expect(byId.get(goneOld.id)?.status).toBe('stale');
+      const [artifact] = await harness.db
+        .select()
+        .from(artifacts)
+        .where(and(eq(artifacts.intentId, run.intent.id), eq(artifacts.kind, 'study')));
+      expect(artifact?.meta).toMatchObject({
+        skippedProtectedKeys: ['manual-old'],
+        staleKeys: ['gone-old'],
+      });
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('skips a study write when a claim is verified between the snapshot and the write', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-atomic-'));
+    try {
+      await mkdir(join(repo, 'docs'));
+      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
+      const user = await seedUser(harness.db, { name: 'Atomic Owner' });
+      const [project] = await harness.db
+        .insert(projects)
+        .values({
+          key: 'atomic-study',
+          name: 'Atomic Study',
+          repoUrl: repo,
+          sourcePaths: ['docs'],
+          defaultBranch: 'main',
+          createdBy: user.id,
+        })
+        .returning();
+      if (project === undefined) throw new Error('project insert returned no row');
+      const [previousStudy] = await harness.db
+        .insert(intents)
+        .values({
+          projectId: project.id,
+          title: 'Previous study',
+          statement: 'Study the repository',
+          status: 'accepted',
+          workflowId: 'study',
+          createdBy: user.id,
+        })
+        .returning();
+      if (previousStudy === undefined) throw new Error('previous study insert returned no row');
+
+      const claimsService = new ClaimService({
+        db: harness.db,
+        repository: { upsertClaim: async () => '' },
+        now: harness.now,
+      });
+      const toProtect = await claimsService.create({
+        projectId: project.id,
+        intentId: previousStudy.id,
+        key: 'race-create',
+        statement: 'The claim before the race.',
+        probe: { type: 'file-exists', spec: 'docs/guide.md' },
+        expected: 'docs/guide.md exists',
+        codeRef: { path: 'docs/guide.md', blobSha: 'old' },
+      });
+      const toProtectStale = await claimsService.create({
+        projectId: project.id,
+        intentId: previousStudy.id,
+        key: 'race-stale',
+        statement: 'The missing claim before the race.',
+        probe: { type: 'file-exists', spec: 'docs/gone.md' },
+        expected: 'docs/gone.md exists',
+        codeRef: { path: 'docs/gone.md', blobSha: 'old-gone' },
+      });
+
+      const base = studyClaimWriter(harness.db, harness.now);
+      const interleaved: StudyClaimsClient = {
+        create: async (input) => {
+          if (input.key === 'race-create') {
+            const validated = await harness.app.inject({
+              method: 'POST',
+              url: `/api/internal/memory/claims/${toProtect.id}/validate`,
+              headers: auth,
+              payload: {
+                projectId: project.id,
+                outcome: 'passed',
+                verifiedBy: 'human',
+                commit: 'human-race',
+                blobSha: 'human-race-sha',
+              },
+            });
+            expect(validated.statusCode).toBe(200);
+          }
+          return base.create(input);
+        },
+        markStale: async (input) => {
+          if (input.claimId === toProtectStale.id) {
+            const validated = await harness.app.inject({
+              method: 'POST',
+              url: `/api/internal/memory/claims/${toProtectStale.id}/validate`,
+              headers: auth,
+              payload: {
+                projectId: project.id,
+                outcome: 'passed',
+                verifiedBy: 'human',
+                commit: 'human-race-stale',
+                blobSha: 'human-race-stale-sha',
+              },
+            });
+            expect(validated.statusCode).toBe(200);
+          }
+          return base.markStale(input);
+        },
+      };
+
+      const run = await seedStudyRun(project.id, user.id, 'Race study');
+      await onJobResult({ ...studyDeps(), studyClaims: interleaved }, run.job, 'succeeded', {
+        study: {
+          summary: 'Race.',
+          claims: [
+            {
+              key: 'race-create',
+              statement: 'The study overwrite.',
+              probe: { type: 'file-exists', spec: 'docs/guide.md' },
+              expected: 'docs/guide.md exists',
+              codeRef: { path: 'docs/guide.md', blobSha: 'study' },
+            },
+          ],
+          missingPaths: ['docs/gone.md'],
+        },
+      });
+
+      const afterRows = await harness.db
+        .select()
+        .from(memoryClaims)
+        .where(eq(memoryClaims.projectId, project.id));
+      const byId = new Map(afterRows.map((row) => [row.id, row]));
+      expect(byId.get(toProtect.id)).toMatchObject({
+        statement: 'The claim before the race.',
+        status: 'fresh',
+        verifiedBy: 'human',
+        commit: 'human-race',
+      });
+      expect(byId.get(toProtectStale.id)).toMatchObject({
+        statement: 'The missing claim before the race.',
+        status: 'fresh',
+        verifiedBy: 'human',
+        commit: 'human-race-stale',
+      });
+      const [artifact] = await harness.db
+        .select()
+        .from(artifacts)
+        .where(and(eq(artifacts.intentId, run.intent.id), eq(artifacts.kind, 'study')));
+      expect(artifact?.meta).toMatchObject({
+        writtenKeys: [],
+        skippedProtectedKeys: ['race-create'],
+        staleKeys: [],
+      });
+      const [intentRow] = await harness.db
+        .select()
+        .from(intents)
+        .where(eq(intents.id, run.intent.id));
+      expect(intentRow?.status).toBe('awaiting_acceptance');
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('reports a failed review stage with the verification reason in the study overview', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-verify-fail-'));
+    try {
+      await mkdir(join(repo, 'docs'));
+      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
+      const user = await seedUser(harness.db, { name: 'Verify Owner' });
+      const [project] = await harness.db
+        .insert(projects)
+        .values({
+          key: 'verify-failure',
+          name: 'Verify Failure',
+          repoUrl: repo,
+          sourcePaths: ['docs'],
+          defaultBranch: 'main',
+          createdBy: user.id,
+        })
+        .returning();
+      if (project === undefined) throw new Error('project insert returned no row');
+      await harness.db
+        .insert(projectMembers)
+        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const cookie = authCookie(await seedSession(harness.db, user.id));
+
+      const claimsService = new ClaimService({
+        db: harness.db,
+        repository: { upsertClaim: async () => '' },
+        now: harness.now,
+      });
+      const manual = await claimsService.create({
+        projectId: project.id,
+        key: 'manual-verify',
+        statement: 'A human claim.',
+        probe: { type: 'file-exists', spec: 'docs/guide.md' },
+        expected: 'docs/guide.md exists',
+        codeRef: { path: 'docs/guide.md', blobSha: 'manual' },
+      });
+      await claimsService.validate(project.id, manual.id, {
+        projectId: project.id,
+        outcome: 'passed',
+        verifiedBy: 'human',
+        commit: 'human-1',
+        blobSha: 'manual',
+      });
+
+      const base = studyClaimWriter(harness.db, harness.now);
+      const mutating: StudyClaimsClient = {
+        create: async (input) => {
+          const validated = await harness.app.inject({
+            method: 'POST',
+            url: `/api/internal/memory/claims/${manual.id}/validate`,
+            headers: auth,
+            payload: {
+              projectId: project.id,
+              outcome: 'passed',
+              verifiedBy: 'human-2',
+              commit: 'human-2',
+              blobSha: 'manual',
+            },
+          });
+          expect(validated.statusCode).toBe(200);
+          return base.create(input);
+        },
+        markStale: (input) => base.markStale(input),
+      };
+
+      const run = await seedStudyRun(project.id, user.id, 'Verify failure');
+      await onJobResult({ ...studyDeps(), studyClaims: mutating }, run.job, 'succeeded', {
+        study: {
+          summary: 'Study.',
+          claims: [
+            {
+              key: 'guide-exists',
+              statement: 'The guide is present.',
+              probe: { type: 'file-exists', spec: 'docs/guide.md' },
+              expected: 'docs/guide.md exists',
+              codeRef: { path: 'docs/guide.md', blobSha: 'guide' },
+            },
+          ],
+          missingPaths: [],
+        },
+      });
+
+      const overview = await harness.app.inject({
+        method: 'GET',
+        url: '/api/projects/verify-failure/study',
+        headers: cookie,
+      });
+      expect(overview.statusCode).toBe(200);
+      expect(overview.json()).toMatchObject({
+        run: {
+          intentId: run.intent.id,
+          state: 'failed',
+          stage: { kind: 'review', status: 'failed' },
+          reason: expect.stringContaining('protected claim manual-verify changed during the study'),
+        },
       });
     } finally {
       await rm(repo, { recursive: true, force: true });

@@ -191,9 +191,12 @@ describe('OpenAPI 3.1 document', () => {
       expect.arrayContaining(['StudyOverview', 'StudyRun', 'StudyRunStage']),
     );
     const webTypes = read('apps/web/src/api/schema.d.ts');
+    expect(document.paths?.['/api/projects/{key}/memory/sources']).toBeUndefined();
+    expect(document.paths?.['/api/projects/{key}/memory/study']).toBeUndefined();
     expect(webTypes).toContain('"/api/projects/{key}/sources"');
     expect(webTypes).toContain('"/api/projects/{key}/study"');
     expect(webTypes).toContain('"/api/projects/{key}/study/refresh"');
+    expect(webTypes).not.toContain('"/api/projects/{key}/memory/sources"');
     expect(webTypes).toContain('StudyOverview: {');
   });
 
@@ -466,7 +469,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(77);
+    expect(sessionOperations).toHaveLength(75);
     expect(document.paths?.['/api/intents/{id}']?.patch).toBeDefined();
     expect(document.components?.schemas?.IntentPriority).toBeDefined();
     expect(document.components?.schemas?.UpdateIntentInput).toBeDefined();

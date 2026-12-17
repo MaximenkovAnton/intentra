@@ -111,11 +111,13 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    source set and the existing claims by key and codeRef path. It tells the agent to read the
    repository structure, README, AGENTS.md, the documentation directory and the key source
    files, to write and verify source-linked claims, to change no file, and to return the study
-   result through `submit_study` or a `study` result field. A project without a repository
-   still returns 201 and inserts a `failed` research stage with the error `the project has no
-   repository` and no job. The route publishes `intent.updated`, `stage.updated` and, when the
-   job exists, `job.updated` after the transaction commits, and the seed writes a `study.create`
-   audit row with the project key and intent id. `apps/api/src/study/seed.ts` exposes
+   result through `submit_study` or a `study` result field. The seed also writes a
+   `study_sources` artifact that captures the resolved source set for the run, and execution
+   validates every claim against that snapshot rather than a later project edit. A project
+   without a repository still returns 201 and inserts a `failed` research stage with the error
+   `the project has no repository` and no job. The route publishes `intent.updated`,
+   `stage.updated` and, when the job exists, `job.updated` after the transaction commits, and the
+   seed writes a `study.create` audit row with the project key and intent id. `apps/api/src/study/seed.ts` exposes
    `createStudyIntent` for the refresh run to reuse. The study modules keep HTTP and Fastify out of
    the policy and execution code. `apps/api/src/study/claims-client.ts` defines
    `StudyClaimsClient` (`create` and `markStale`) and `HttpStudyClaimsClient`: it reads
@@ -129,24 +131,30 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `missingPaths`. `apps/api/src/study/execution.ts` parses `job.result.study` with
    `StudyResultSchema`: a missing or invalid result, a present `reason`, zero claims, a claim path
    outside the source set or a claim path listed in `missingPaths` fails with a reason. It snapshots
-   `memory.claims.list(projectId, { limit: 50 })`, resolves the claim intent workflows in one query,
-   skips drafts whose key belongs to a protected claim, writes every other draft with
+   every project claim with `memory.claims.listAll(projectId)`, resolves the claim intent workflows
+   in one query, skips drafts whose key belongs to a protected claim, writes every other draft with
    `studyClaims.create` (an upsert on project and key), and marks every unprotected claim that the
    run did not rewrite and whose `codeRef.path` is outside the set or in `missingPaths` stale unless
-   it is already stale, passing the job commit or `study:<intentId>` as the run reference. It writes
-   a `study` artifact with the summary, written keys, skipped protected keys, stale keys, source
-   set, commit and branch. The orchestrator studies review is deterministic: after a successful
-   study result it finishes the job and research stage, opens a `review` stage, reloads the
-   protected claims and compares statement, status, verifiedBy and verifiedAt, reloads the written
-   claims and checks intentId, key, statement and a codeRef path inside the set, then finishes the
-   review as succeeded, moves the intent to `awaiting_acceptance` and notifies through
+   it is already stale, passing the job commit or `study:<intentId>` as the run reference. The
+   claim store locks the row and checks protection atomically on study create and study stale
+   updates, so a claim verified between the snapshot and the write is skipped and reported in
+   skipped protected keys instead of overwritten. It writes a `study` artifact with the summary,
+   written keys, skipped protected keys, stale keys, source set, commit and branch. The
+   orchestrator study review is deterministic and is the only study review path: `startReview`
+   rejects the study workflow and no study review job row is created. After a successful study
+   result it finishes the job and research stage, opens a `review` stage, reloads the protected
+   claims and compares statement, status, verifiedBy and verifiedAt, reloads the written claims
+   and checks intentId, key, statement and a codeRef path inside the set, then finishes the review
+   as succeeded, moves the intent to `awaiting_acceptance` and notifies through
    `notifyVerifyOutcome`. A failed check finishes the review as failed with the reason. A failed
    study result finishes the job and research stage as failed with the reason and is not retried; a
    study job that ends failed or would be requeued fails the research stage immediately without a
-   retry. `GET /api/projects/{key}/study` and
-   `GET /api/projects/{key}/memory/study` return the study overview: the latest study intent of
-   the project ordered by `createdAt` and `id`, its latest stage kind and status, the run state,
-   `runnerOnline`, the resolved source set and `refreshBlockedBy`. The run state is `none`
+   retry, and a requeue ignores a job that has already finished succeeded. `GET
+   /api/projects/{key}/study` returns the study overview: the latest study intent of the project
+   ordered by `createdAt` and `id`, its latest stage kind and status (ordered by `startedAt` with
+   nulls last, then `finishedAt` and `id`, so a later review stage is visible and a failed review
+   exposes its reason), the run state, `runnerOnline`, the resolved source set and
+   `refreshBlockedBy`. The run state is `none`
    without a study intent, `accepted` for an accepted intent, `rejected` for a rejected, dropped
    or cancelled intent, `failed` with the stage error as reason for a failed or blocked stage,
    `awaiting_acceptance` for an intent awaiting acceptance, `waiting_runner` for a pending
@@ -156,10 +164,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `no_runner`, `no_source`, `study_running`; `study_running` is true when any study intent of
    the project has a pending or running stage or a queued, offered or running job, and
    `canRefresh` is true only when the list is empty. `POST /api/projects/{key}/study/refresh`
-   creates a new study intent over the saved source set for an editor or owner. It locks the
-   project row in one transaction, re-reads the project and its resolved source set, and answers
-   409 with `details.reasons` (`no_source` or `study_running`) when the set is empty or a study
-   stage is pending or running or a study job is queued, offered or running. It writes the
+   creates a new study intent over the saved source set for an editor or owner. It reads the
+   existing claims before opening the transaction, then locks the project row in one transaction,
+   re-reads the project and its resolved source set, and answers 409 with `details.reasons`
+   (`no_source` or `study_running`) when the set is empty or a study stage is pending or running or
+   a study job is queued, offered or running. Each refresh request holds at most one pooled
+   connection. It writes the
    `study.refresh` audit row, returns 201 with the new intent and its overview, and publishes
    `intent.updated`, `stage.updated` and `job.updated` after commit. The project memory page renders the
    latest study run state, the current stage and the failed reason, and it invalidates the study
@@ -167,16 +177,18 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `runner.updated` and `memory.updated` events so new state and claims appear without a page
    reload.
    A project source set is stored in `projects.source_paths` and edited on the project memory
-   page through `GET` and `PUT /api/projects/{key}/sources` (also served under
-   `/api/projects/{key}/memory/sources`). A project without a repository resolves to an empty
-   set, a project with a repository and no stored set resolves to the whole repository, an
-   empty stored array resolves to an empty set, and a non-empty array resolves to those sorted
-   paths. A repository file belongs to the set when its path equals a selected file path or lies
-   under a selected directory path. A viewer reads the set and the study overview; an editor or
-   owner replaces the set. `PUT` validates `UpdateProjectSourcesInputSchema`, normalizes the
-   paths, stores `null` for the whole repository and a sorted `string[]` otherwise, writes the
+   page through `GET` and `PUT /api/projects/{key}/sources`. A project without a repository
+   resolves to an empty set, a project with a repository and no stored set resolves to the whole
+   repository, an empty stored array resolves to an empty set, and a non-empty array resolves to
+   those sorted paths. A repository file belongs to the set when its path equals a selected file
+   path or lies under a selected directory path. A viewer reads the set and the study overview;
+   an editor or owner replaces the set. `PUT` validates `UpdateProjectSourcesInputSchema`
+   (relative POSIX paths without parent segments, backslashes or control characters), normalizes
+   the paths, stores `null` for the whole repository and a sorted `string[]` otherwise, writes the
    `project.sources.update` audit row with the resolved mode and path count, and returns the
-   resolved set.
+   resolved set. The memory page resolves the current user's project role from
+   `GET /api/me/context`, so editors and owners keep the study refresh control regardless of the
+   member page size.
    The orchestrator takes each next stage from the workflow
    (`apps/api/src/workflows/navigation.ts`), and the human never picks a pipeline.
    Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build then verify),

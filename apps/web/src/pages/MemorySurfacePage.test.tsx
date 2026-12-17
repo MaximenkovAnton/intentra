@@ -49,8 +49,23 @@ const studyOverview = {
   refreshBlockedBy: ["no_runner", "no_source"],
 }
 
+const contextFor = (role: "owner" | "editor" | "viewer") => ({
+  user,
+  activeProject: { key: "alpha", name: "Alpha", role },
+  projects: [
+    {
+      id: project.id,
+      key: "alpha",
+      name: "Alpha",
+      role,
+      counts: { intents: 1, members: 2, runners: 0, openEscalations: 0 },
+    },
+  ],
+})
+
 const baseRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/auth/me": () => jsonResponse(user),
+  "GET /api/me/context": () => jsonResponse(contextFor(role)),
   "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),

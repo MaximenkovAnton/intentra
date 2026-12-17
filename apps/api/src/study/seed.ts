@@ -16,6 +16,7 @@ import { studyPrompt, type StudyClaimRef } from '../orchestrator/prompts.js';
 import { recordAudit } from '../services/audit.js';
 
 const NO_REPOSITORY = 'the project has no repository';
+export const STUDY_SOURCES_ARTIFACT = 'study_sources';
 
 type StudyProject = Pick<ProjectRow, 'id' | 'key' | 'name' | 'repoUrl'>;
 
@@ -94,6 +95,11 @@ export async function createStudyIntent(
     intentId: intent.id,
     kind: INTENT_CARD_ARTIFACT,
     meta: { ...studyCard(project) },
+  });
+  await writeArtifact(executor, {
+    intentId: intent.id,
+    kind: STUDY_SOURCES_ARTIFACT,
+    meta: { sources },
   });
 
   const [stage] = await executor
