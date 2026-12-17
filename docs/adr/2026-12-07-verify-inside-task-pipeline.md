@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted.
+Accepted, revised by [2026-12-17: Light task verify and full intent verify](2026-12-17-light-task-verify-and-full-intent-verify.md). The task verify is now light and the full suite runs at the intent verify.
 
 ## Context
 

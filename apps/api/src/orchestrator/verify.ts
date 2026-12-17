@@ -96,6 +96,7 @@ export async function assertAcceptable(
     taskWorkflowStages(task.workflow).includes('verify'),
   );
   const taskVerifies = await latestTaskVerifyReports(db, intent.id);
+  let taskJob: JobRow | null = null;
   if (required.length > 0 && taskVerifies.size > 0) {
     const checks = await projectChecksOf(db, intent.id);
     const blocked = checks.filter((check) => check.state !== 'passed');
@@ -134,25 +135,43 @@ export async function assertAcceptable(
     }
     const entries = [...taskVerifies.values()];
     const latest = entries.reduce((left, right) => (left.job.createdAt > right.job.createdAt ? left : right));
-    return { job: latest.job };
+    taskJob = latest.job;
   }
+  // The intent verify is the full gate on the merged branch. An intent awaiting acceptance from
+  // before this split has no intent verify job and keeps the task report fallback; an older
+  // intent that has a single intent-level verify report keeps that check.
   const verify = await latestVerifyJob(db, intent.id);
-  if (!verify) return { job: null };
-  const failed = (verify.report?.gates ?? []).filter((gate) => gate.status === 'fail');
-  const contradicted = (verify.report?.claims ?? []).filter((claim) => claim.status === 'contradicted');
-  if (failed.length > 0 || contradicted.length > 0) {
-    throw new HttpError('CONFLICT', 'Accept is blocked by a failed gate or a contradicted claim', {
-      gates: failed.map((gate) => gate.criterion),
-      claims: contradicted.map((claim) => claim.statement),
-    });
+  if (verify !== null) {
+    if (verify.report === null) {
+      throw new HttpError('CONFLICT', 'Accept is blocked: the intent verify returned no report', {
+        jobId: verify.job.id,
+      });
+    }
+    const problems = verifyReportProblems(verify.report);
+    if (problems.length > 0) {
+      throw new HttpError('CONFLICT', 'Accept is blocked by the intent verify', {
+        jobId: verify.job.id,
+        problems,
+        gates: verify.report.gates
+          .filter((gate) => gate.status === 'fail')
+          .map((gate) => gate.criterion),
+        claims: verify.report.claims
+          .filter((claim) => claim.status === 'contradicted')
+          .map((claim) => claim.statement),
+        dodRows: verify.report.dodRows
+          .filter((row) => row.status === 'fail')
+          .map((row) => row.dodRowId),
+      });
+    }
+    if (verify.job.status !== 'succeeded') {
+      throw new HttpError('CONFLICT', 'Accept is blocked: the intent verify stage did not succeed', {
+        jobId: verify.job.id,
+        status: verify.job.status,
+      });
+    }
+    return { job: verify.job };
   }
-  if (verify.job.status !== 'succeeded') {
-    throw new HttpError('CONFLICT', 'Accept is blocked: the verify stage did not succeed', {
-      jobId: verify.job.id,
-      status: verify.job.status,
-    });
-  }
-  return { job: verify.job };
+  return { job: taskJob };
 }
 
 export interface AcceptResult {

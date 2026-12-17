@@ -292,6 +292,21 @@ describe('plan validation', () => {
     ]);
   });
 
+  it('keeps a quick-fix plan to one task', () => {
+    const plan = planOf(
+      task({ id: 'api', acceptance: ['AC-1'] }),
+      task({ id: 'web', acceptance: ['AC-2'] }),
+    );
+    const findings = validatePlan(plan, acIds, [], 'quick-fix');
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      class: 'scope',
+      severity: 'blocking',
+      requirement: expect.stringContaining('quick-fix stays one task'),
+    });
+    expect(validatePlan(plan, acIds)).toEqual([]);
+  });
+
   it('rejects a task outside the intent scope and a project with no task', () => {
     const scope = [
       { id: '00000000-0000-4000-8000-0000000000a1', key: 'alpha' },

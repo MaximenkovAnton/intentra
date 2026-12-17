@@ -639,7 +639,7 @@ export async function submitPlan(
   const requirementRows = await deps.db.select().from(requirements).where(eq(requirements.specId, spec.id));
   const acIds = new Set(requirementRows.map((row) => row.acId));
   const scope = await intentScopeProjects(deps.db, intent.id);
-  const draft = validatePlan(plan, acIds, scope);
+  const draft = validatePlan(plan, acIds, scope, intent.workflowId ?? undefined);
 
   await writeArtifact(deps.db, { intentId: intent.id, kind: PLAN_ARTIFACT, meta: { ...plan } });
   const round = await nextRound(deps.db, intent.id, PLAN_CRITIC_ROLE);

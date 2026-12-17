@@ -47,8 +47,9 @@ pub enum GitError {
     },
 }
 
-/// A merge left in progress in the temporary worktree. The caller resolves the conflicted files
-/// there and then calls `finish_conflict`, or calls `abort_conflict` when resolution fails.
+/// A merge left in progress in the temporary worktree. `task_branch` names the incoming side, which
+/// is either a task branch or the base commit of a base sync. The caller resolves the conflicted
+/// files there and then calls `finish_conflict`, or calls `abort_conflict` when resolution fails.
 #[derive(Debug, Clone)]
 pub struct MergeConflict {
     pub path: PathBuf,
@@ -178,7 +179,8 @@ impl Repo {
         Ok(Repo { root })
     }
 
-    fn head(&self) -> Result<String, GitError> {
+    /// The commit of the primary checkout, which is the workspace base a job starts from.
+    pub fn head(&self) -> Result<String, GitError> {
         Ok(git_ok(&self.root, &["rev-parse", "HEAD"])?
             .trim()
             .to_string())
@@ -564,6 +566,12 @@ impl Worktree {
         Ok(git_ok(&self.path, &["rev-parse", "HEAD"])?
             .trim()
             .to_string())
+    }
+
+    /// True when the worktree has uncommitted changes, tracked or untracked. `git status` honours
+    /// `.gitignore`, and the runner's own `.intentra/` directory is filtered out.
+    pub fn has_uncommitted_changes(&self) -> Result<bool, GitError> {
+        Ok(!status_entries(&self.path)?.is_empty())
     }
 
     pub fn commit_all(&self, task: &str) -> Result<Option<String>, GitError> {

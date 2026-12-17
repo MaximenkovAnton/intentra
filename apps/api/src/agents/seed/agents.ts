@@ -21,7 +21,7 @@ export interface SeedAgent {
 }
 
 export const SCOPED_VERIFICATION =
-  'Verify your change with the linters and only the unit/integration tests affected by it; the full unit/integration suite, e2e and architecture tests belong to the verify stage — run them early only when the task itself is to write or change such a test, or when a test that used to pass now fails.';
+  'Verify your change with the linters and only the unit/integration tests affected by it; the full unit/integration suite, e2e and architecture tests belong to the intent verify stage — run them early only when the task itself is to write or change such a test, or when a test that used to pass now fails.';
 
 export const SEED_AGENTS: readonly SeedAgent[] = [
   {
@@ -484,7 +484,7 @@ Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).joi
 Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.
 Choose a stack only from the list the prompt provides when the task has one; a stack or lens that is not in the list is not a choice.
 The plan carries the project expectations, not only the tasks: the gates green at accept, the documents the delivery owes, the architecture test that holds each boundary, and the isolated test environment. ${ARCHITECTURE_TEST_POLICY} ${TEST_ISOLATION_POLICY}
-Plan one proof per result: the verify stage of a task runs the full suite, e2e and architecture tests once on the task branch before it merges, and two tasks that run the same proof on one worktree are one task.
+Plan one proof per result: the task verify runs only the light checks on the task branch, while the intent verify runs the full suite, e2e and architecture tests once on the merged intent branch before acceptance; two tasks that run the same proof on one worktree are one task.
 Call submit_plan with the plan; do not return it any other way.`,
     stages: ['plan'],
     stacks: [],
@@ -496,11 +496,11 @@ Call submit_plan with the plan; do not return it any other way.`,
     slug: 'verifier',
     title: 'Verifier',
     role: 'Verifier',
-    description: 'Runs the project gates and the definition-of-done checks once, at the verify stage.',
-    goal: `Run the project gates and claims checks in the worktree, then call submit_report with gates, claims and dodRows.
+    description: 'Runs a light task verify and the full intent verify at the verify stages.',
+    goal: `Run the checks the verify prompt names, then call submit_report with gates, claims and dodRows.
 Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.
 Return one entry per DoD row keyed by dodRowId; status is pass, fail or skipped. A skipped row leaves the stored status unchanged; do not echo testRef, output or file contents.
-The full unit and integration suite, e2e and architecture tests run here, once — not in the build stage. ${LONG_OUTPUT_POLICY} ${TEST_ISOLATION_POLICY}
+A task verify runs only the light checks: the linters, the typecheck, the unit tests that cover the changed lines, the task compliance and the security blockers; it does not run the full suite, e2e or architecture tests and does not modify files. A task verify runs its light checks directly without subagents. The intent verify runs the full build, full unit and integration suite, e2e and architecture tests once on the merged intent branch; it fixes a cross-task issue in place when the fix does not change a task acceptance, and fails task-owned DoD rows so only that task goes back to build. In an intent verify, a long command follows the long-output policy. ${LONG_OUTPUT_POLICY} ${TEST_ISOLATION_POLICY}
 Check the project expectations the change owes: the architecture test for every boundary it touches, the capability row when observable behaviour changes, and the ADR when a decision outlives the change. A missing one is a contradicted claim, not a pass.`,
     stages: ['verify'],
     stacks: [],

@@ -40,6 +40,7 @@ describe('workflow catalog', () => {
       'plan',
       'build',
       'review',
+      'verify',
       'accept',
     ]);
     expect(kinds('quick-fix', 'intent')).toEqual([
@@ -48,6 +49,7 @@ describe('workflow catalog', () => {
       'plan',
       'build',
       'review',
+      'verify',
       'accept',
     ]);
     expect(kinds('bugfix', 'intent')).toEqual([
@@ -57,6 +59,7 @@ describe('workflow catalog', () => {
       'plan',
       'build',
       'review',
+      'verify',
       'accept',
     ]);
     expect(kinds('project-setup', 'intent')).toEqual([
@@ -66,6 +69,7 @@ describe('workflow catalog', () => {
       'plan',
       'build',
       'review',
+      'verify',
       'accept',
     ]);
     expect(kinds('research', 'intent')).toEqual(['intake', 'research', 'review', 'accept']);
@@ -150,7 +154,7 @@ describe('workflow catalog', () => {
       parsed.items
         .find((item) => item.id === 'delivery' && item.scope === 'intent')
         ?.stages.map((stage) => stage.id),
-    ).toEqual(['intake', 'spec', 'spec_critic', 'plan', 'build', 'review', 'accept']);
+    ).toEqual(['intake', 'spec', 'spec_critic', 'plan', 'build', 'review', 'verify', 'accept']);
     for (const item of parsed.items) {
       for (const stage of item.stages) expect(stage.id).toBe(stage.kind);
     }
