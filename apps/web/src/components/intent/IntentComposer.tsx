@@ -71,9 +71,6 @@ export const IntentComposer = ({ intentId, canWrite }: IntentComposerProps) => {
         }}
         onKeyDown={onKeyDown}
       />
-      <span className="p-intent-composer__counter">
-        {t("intent.office.counter", { value: draft.length })}
-      </span>
       {validation === null ? null : (
         <p className="field__error" role="alert">
           {validation}
@@ -87,9 +84,14 @@ export const IntentComposer = ({ intentId, canWrite }: IntentComposerProps) => {
           </Button>
         </span>
       ) : null}
-      <Button type="submit" variant="primary" size="sm" loading={send.isPending}>
-        {t("intent.office.send")}
-      </Button>
+      <div className="p-intent-composer__footer">
+        <span className="p-intent-composer__counter">
+          {t("intent.office.counter", { value: draft.length })}
+        </span>
+        <Button type="submit" variant="primary" size="sm" loading={send.isPending}>
+          {t("intent.office.send")}
+        </Button>
+      </div>
     </form>
   )
 }

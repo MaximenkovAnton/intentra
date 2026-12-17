@@ -19,14 +19,14 @@ The front office never starts the intent itself. Start stays available once the 
 scope while only a stage-less front-office job is active. The timeline opens with the statement card carrying
 the statement, its author and creation date, then the warning reply banner when questions are
 open, the batch question card, the collapsible conversation (a bounded scroll region that opens at
-the newest message; the viewer's own messages align right without an author row), a plan summary
-grouped by project, a progress card,
-a checks summary and an acceptance summary with the changed files; the composer is the last element. The "Сейчас" aside shows the
+the newest message; the viewer's own messages align right without an author row; the full-width
+composer sits at the bottom of the open card), a plan summary grouped by project, a progress card,
+a checks summary and an acceptance summary with the changed files. The "Сейчас" aside shows the
 current stage (falling back to the workflow rail), the active project and task, what is happening,
 the next step, the time in state, the queue position and reason, the interactive-lane promise, the
 primary action and links to the five panels; below 1200 px the aside precedes the timeline in DOM
-order and moves above it, and the composer follows both. From 1200 px the timeline precedes the
-aside in DOM order in a two-column grid and the composer spans below them. On the phone the bottom bar is
+order and moves above it; from 1200 px the timeline precedes the aside in a two-column grid. The
+composer stays inside the discussion card in both layouts. On the phone the bottom bar is
 hidden, the top bar carries a back control, and a sticky bar repeats the state primary action and
 "Детали". The "Детали" sheet holds the six panel links, the secondary actions and the advanced runner groups.
 
@@ -54,8 +54,9 @@ action, and the options support roving tabindex with arrow keys and Space. The o
 draft survives a reload in `localStorage`, and one success sends one
 `POST /api/intents/:id/answers` with every answer and replaces the card with "Ответы отправлены ·
 этап продолжается". The conversation card collapses to a one-line summary on a working intent and
-keeps the full history on expansion; the composer sits last and sends on Enter or Cmd/Ctrl+Enter,
-keeps Shift+Enter for a newline, and keeps the text with "Повторить" on failure.
+keeps the full history on expansion; the full-width composer sits at the bottom of the open card
+below the scrolling messages and sends on Enter or Cmd/Ctrl+Enter, keeps Shift+Enter for a newline,
+and keeps the text with "Повторить" on failure.
 
 The advanced runner groups render in "Детали": one group per project partition, each group with its
 projects, its pinned runner or "Авто", and its state. The block splits the scope into groups, moves
@@ -64,8 +65,8 @@ a waiting group on auto and merges adjacent groups, and saves the whole partitio
 `/api/intents/:id/runner-groups`. A waiting group names its reason and keeps its actions.
 
 A viewer reads the same screen: question options are visible and disabled, the runner groups are
-read-only, and the composer and the details block show "Вы наблюдатель: можно смотреть, но не
-менять." A viewer sends no mutation. Every read and every pure mapper is documented in
+read-only, and the discussion composer and the details block show "Вы наблюдатель: можно смотреть,
+но не менять." A viewer sends no mutation. Every read and every pure mapper is documented in
 [2026-12-12: Single intent screen and the Journal](../adr/2026-12-12-single-intent-screen-and-journal.md).
 
 ## Entry points

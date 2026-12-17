@@ -239,7 +239,7 @@ describe("public entry", () => {
     const landing = renderApp("/")
     expect(
       await screen.findByRole("heading", {
-        name: "Расскажите Intentra, чего вы хотите достичь.",
+        name: "Скажите, что нужно. Получите проверенный код.",
       }),
     ).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "К содержимому" })).toBeInTheDocument()
@@ -286,7 +286,7 @@ describe("public entry", () => {
     const view = renderApp("/")
 
     expect(
-      await screen.findByRole("heading", { name: "Расскажите Intentra, чего вы хотите достичь." }),
+      await screen.findByRole("heading", { name: "Скажите, что нужно. Получите проверенный код." }),
     ).toBeInTheDocument()
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
     const paths = fetchMock.mock.calls.map(

@@ -14,7 +14,10 @@ live-status footer, and navigation count badges; the 72 px icon rail at 768–11
 sections, the settings and account slots and the switcher at the bottom; the 64 px bottom bar plus
 `env(safe-area-inset-bottom)` below 768 px with five slots (Work, Projects, Runners, Memory and
 More) on root surfaces; the phone «Ещё» sheet and the command palette; the skip link to
-`#main-content`; and exactly three permanent polite live regions. The workspace switcher is the primary context control, with
+`#main-content`; and exactly three permanent polite live regions. The desktop live-status footer
+reports the SSE state and the current workspace's online and offline runner count. Browser Back
+closes an open dialog, sheet, or panel instead of leaving the surface; dialogs and sheets add no
+history entry, while a panel consumes its `?panel=` entry. The workspace switcher is the primary context control, with
 exactly one visible trigger per breakpoint: the bottom of the sidebar, the bottom of the rail and
 the phone top bar. On the phone a detail surface hides the bottom bar and shows a back control in
 the top bar; the intent detail adds a sticky bar with the state primary action and "Детали". The account menu carries the settings link, the «Пространство» entry, the admin entry, language
@@ -33,6 +36,8 @@ AC-13 (the Work-first navigation).
 
 entry points:
 - `apps/web/src/components/shell/AppShell.tsx`
+- `apps/web/src/components/shell/OverlayHistoryRoot.tsx`
+- `apps/web/src/ui/primitives/overlayHistory.ts`
 - `apps/web/src/components/shell/Sidebar.tsx`
 - `apps/web/src/components/shell/ShellLiveFooter.tsx`
 - `apps/web/src/components/shell/Rail.tsx`
@@ -64,6 +69,8 @@ entry points:
 - `apps/web/src/styles/shell.css`
 tests:
 - `apps/web/src/components/shell/AppShell.test.tsx`
+- `apps/web/src/ui/primitives/overlayHistory.test.tsx`
+- `apps/web/e2e/overlay-history.spec.ts`
 - `apps/web/src/components/shell/TopBar.test.tsx`
 - `apps/web/src/components/shell/BottomBar.test.tsx`
 - `apps/web/src/components/shell/WorkspaceSwitcherHost.test.tsx`

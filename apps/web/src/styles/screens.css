@@ -421,17 +421,21 @@
   font-size: var(--font-body-sm-size);
 }
 
-.p-intent-composer-slot {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
 .p-intent-composer {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  align-items: flex-start;
+  align-items: stretch;
+  inline-size: 100%;
+}
+
+.p-intent-composer__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  inline-size: 100%;
 }
 
 .p-intent-composer__counter {
@@ -456,6 +460,13 @@
 
 .p-intent-conversation__details[open] > .p-intent-office {
   margin-block-start: var(--space-3);
+}
+
+.p-intent-conversation__composer {
+  inline-size: 100%;
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
 }
 
 .p-intent-office {
@@ -765,10 +776,6 @@
   text-transform: uppercase;
 }
 
-
-.p-intent-composer {
-  padding-block-end: var(--keyboard-inset, 0px);
-}
 
 .p-work {
   display: flex;
@@ -1762,11 +1769,6 @@ button.p-work-row__priority:hover {
     grid-row: 1;
     position: sticky;
     inset-block-start: var(--space-4);
-  }
-
-  .p-intent-composer-slot {
-    grid-column: 1 / -1;
-    grid-row: 2;
   }
 }
 

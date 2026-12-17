@@ -50,7 +50,7 @@ test("Marina lands on the public page, signs in, follows the legacy tabs and acc
 
   await page.goto("/")
   await expect(
-    page.getByRole("heading", { name: "Расскажите Intentra, чего вы хотите достичь." }),
+    page.getByRole("heading", { name: "Скажите, что нужно. Получите проверенный код." }),
   ).toBeVisible()
 
   await page.goto(`/intents/${intentId}/spec`)

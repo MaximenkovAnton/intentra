@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MemoryStage } from '@intentra/contracts';
 import {
   addWorkspaceMember,
@@ -16,6 +16,7 @@ import { buildContextPack } from '../src/memory/context-pack.js';
 import { DegradedRegistry } from '../src/memory/degraded.js';
 import { memoryId } from '../src/memory/id.js';
 import { DbOutboxStore, OutboxWorker } from '../src/memory/outbox.js';
+import type { MemoryServices } from '../src/memory/index.js';
 import type { GraphNodeView, GraphWriter } from '../src/memory/types.js';
 import { createLogger } from '../src/logger.js';
 
@@ -227,6 +228,25 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     expect(kinds).toContain('qdrant.point');
     const node = rows.find((row) => row.kind === 'graph.node');
     expect(node?.payload).toMatchObject({ type: 'graph.node', node: { kind: 'claim', key: 'outbox' } });
+    const edge = rows.find((row) => row.kind === 'graph.edge');
+    expect(edge?.payload).toMatchObject({
+      type: 'graph.edge',
+      edge: { relation: 'ON', projectId: PROJECT_ID },
+    });
+  });
+
+  it('deletes project memory through both adapters', async () => {
+    const services = harness.memory as MemoryServices;
+    const graph = vi.spyOn(services.graph, 'deleteProjects').mockResolvedValue(undefined);
+    const qdrant = vi.spyOn(services.qdrant, 'deleteProjects').mockResolvedValue(undefined);
+    try {
+      await services.deleteProjects([PROJECT_ID]);
+      expect(graph).toHaveBeenCalledWith([PROJECT_ID]);
+      expect(qdrant).toHaveBeenCalledWith([PROJECT_ID]);
+    } finally {
+      graph.mockRestore();
+      qdrant.mockRestore();
+    }
   });
 
   it('drains a queued write through the real outbox store and backs off a failing one', async () => {

@@ -20,8 +20,8 @@ import { recordAudit } from './audit.js';
 export async function deleteWorkspace(
   db: Database,
   input: { readonly workspaceId: string; readonly actorId: string },
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<readonly string[]> {
+  return db.transaction(async (tx) => {
     const [workspace] = await tx
       .select({ id: workspaces.id, key: workspaces.key })
       .from(workspaces)
@@ -94,6 +94,7 @@ export async function deleteWorkspace(
         delete from outbox
         where payload->'node'->>'projectId' in (${projectIdText})
            or payload->'point'->>'projectId' in (${projectIdText})
+           or payload->'edge'->>'projectId' in (${projectIdText})
       `);
     }
 
@@ -107,5 +108,6 @@ export async function deleteWorkspace(
       target: workspace.key,
       meta: { projects: projectIds.length, intents: intentIds.length },
     });
+    return projectIds;
   });
 }

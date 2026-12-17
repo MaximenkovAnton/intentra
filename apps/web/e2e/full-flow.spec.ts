@@ -474,6 +474,7 @@ test("shows a viewer only read-only screens", async ({ page }) => {
   await page.goto(`/intents/${intentId}`)
   await expect(page.getByRole("heading", { name: "Хранить интенты", level: 1 })).toBeVisible()
   await expect(page.getByText("Какую базу использовать?")).toBeVisible()
+  await page.getByText("Обсуждение", { exact: true }).click()
   await expect(page.getByText("Вы наблюдатель: можно смотреть, но не менять.")).toBeVisible()
   expect(await page.getByRole("button", { name: "Ответить все" }).count()).toBe(0)
   expect(await page.getByLabel("Сообщение").count()).toBe(0)

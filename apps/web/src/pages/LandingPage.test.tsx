@@ -6,10 +6,10 @@ import { PublicLayout } from "../components/PublicLayout"
 import { installApiMock } from "../test/apiMock"
 import { renderWithProviders } from "../test/render"
 
-const RU_H1 = "Расскажите Intentra, чего вы хотите достичь."
-const EN_H1 = "Tell Intentra what you want to achieve."
+const RU_H1 = "Скажите, что нужно. Получите проверенный код."
+const EN_H1 = "Say what you need. Get verified code."
 const RU_SUBTITLE =
-  "От простых повседневных задач до сложных проектов. Intentra превращает ваши намерения в реальные, проверенные результаты — без необходимости управлять каждым шагом."
+  "Вы формулируете намерение в пространстве. Ассистент сам определяет проекты, команда агентов работает на вашей машине и заканчивает проверенным результатом."
 const RU_DEMO_LABEL =
   "Иллюстрация: Intentra превращает намерение в организованный проверенный результат"
 const LOGIN_HREF = "/api/auth/login?redirect=%2Fwork"
@@ -38,7 +38,7 @@ describe("LandingPage", () => {
     expect(headings).toHaveLength(1)
     expect(headings[0]).toHaveTextContent(RU_H1)
     expect(screen.getByText(RU_SUBTITLE)).toBeInTheDocument()
-    expect(screen.queryByText(/фронт-офис|спека|критик|агент|pipeline/i)).toBeNull()
+    expect(screen.queryByText(/фронт-офис|спека|критик|pipeline/i)).toBeNull()
   })
 
   it("renders one h1 with the Pocket ID sign-in CTA and the guarantees", async () => {
@@ -104,15 +104,15 @@ describe("LandingPage", () => {
     }
 
     expect(
-      screen.getByRole("heading", { name: "Расскажите Intentra, чего вы хотите достичь." }),
+      screen.getByRole("heading", { name: "Скажите, что нужно. Получите проверенный код." }),
     ).toBeInTheDocument()
-    const how = region("Как это работает")
+    const how = region("Один объект, четыре действия")
     expect(within(how).getAllByRole("listitem")).toHaveLength(4)
     for (const [title, number] of [
-      ["Определите результат", "01"],
-      ["Intentra берёт это на себя", "02"],
-      ["Следите за прогрессом", "03"],
-      ["Получите результат", "04"],
+      ["Сформулируйте намерение", "01"],
+      ["Ответьте на решения", "02"],
+      ["Следите за работой", "03"],
+      ["Примите результат", "04"],
     ] as const) {
       expect(within(how).getByRole("heading", { name: title })).toBeInTheDocument()
       expect(within(how).getByText(number)).toBeInTheDocument()
@@ -127,12 +127,12 @@ describe("LandingPage", () => {
   it("renders the one-screen English labels", async () => {
     await renderLanding("en")
 
-    expect(screen.getByRole("heading", { name: "How it works" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "One object, four actions" })).toBeInTheDocument()
     for (const title of [
-      "Define your outcome",
-      "Intentra takes it from there",
-      "Stay informed",
-      "Get the outcome",
+      "State the intent",
+      "Answer the decisions",
+      "Watch the work",
+      "Accept the result",
     ]) {
       expect(screen.getByRole("heading", { name: title })).toBeInTheDocument()
     }
