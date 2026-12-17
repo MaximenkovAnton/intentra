@@ -176,11 +176,13 @@ filter), the `SourceSetEditor` resolved project source set from `GET /api/projec
 state from `GET /api/projects/:key/study` with every state
 (`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`,
 `failed` with the reason), the current stage kind and status, and the source set summary.
-`SourceSetEditor` shows the whole repository, removable path chips for selected paths or an empty
-source set; an editor or owner adds a trimmed path, removes paths, saves through
-`PUT /api/projects/:key/sources` with `{ paths: string[] | null }` and resets to the whole
-repository by saving `null`. It rejects an empty path client side and shows the API validation
-message for a server 400. A viewer reads the set without add, remove or save controls. A save
+`SourceSetEditor` shows the mode `whole` for the whole repository, `paths` for removable path
+chips or `empty` when no source is configured; a project with a repository and no stored set
+resolves to `whole`, and a project without a repository resolves to `empty`. An editor or owner
+adds a trimmed path, removes paths, saves through `PUT /api/projects/:key/sources` with
+`{ paths: string[] | null }` and resets to the whole repository by saving `null`. It rejects an
+empty path client side and shows the API validation message for a server 400. A viewer reads the
+set without add, remove or save controls. A save
 invalidates `["projects", "sources", key]` and `["study"]`, so the study refresh reasons update, and
 a remount reads the saved set back. An editor or owner gets the study refresh control
 `memory.study.refresh` which calls

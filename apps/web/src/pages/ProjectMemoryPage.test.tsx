@@ -285,6 +285,47 @@ describe("ProjectMemoryPage", () => {
     expect(bodies).toEqual([{ paths: [] }, { paths: null }])
   })
 
+  it("invalidates the source set and study queries so the refresh reasons update", async () => {
+    const userInteraction = userEvent.setup()
+    type Sources = { mode: "whole" | "paths" | "empty"; paths: string[] }
+    let saved: Sources = { mode: "empty", paths: [] }
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha": () =>
+        jsonResponse({ ...project, repoUrl: "https://example.com/acme/alpha.git" }),
+      "GET /api/projects/alpha/sources": () => jsonResponse(saved),
+      "PUT /api/projects/alpha/sources": async (request) => {
+        const body = (await request.json()) as { paths: string[] | null }
+        saved = { mode: body.paths?.length ? "paths" : "empty", paths: body.paths ?? [] }
+        return jsonResponse(saved)
+      },
+      "GET /api/projects/alpha/study": () =>
+        jsonResponse({
+          ...studyOverview,
+          sources: saved,
+          refreshBlockedBy: saved.mode === "empty" ? ["no_runner", "no_source"] : ["no_runner"],
+        }),
+    })
+
+    const view = renderApp("/projects/alpha/memory")
+    expect(await screen.findByText("Набор источников пуст")).toBeInTheDocument()
+    const initialReasons = screen.getByRole("list", { name: "Обновление изучения недоступно:" })
+    expect(within(initialReasons).getByText("Источники не настроены")).toBeInTheDocument()
+    const invalidate = vi.spyOn(view.queryClient, "invalidateQueries")
+
+    await userInteraction.type(screen.getByLabelText("Путь в репозитории"), "docs")
+    await userInteraction.click(screen.getByRole("button", { name: "Добавить" }))
+    await userInteraction.click(screen.getByRole("button", { name: "Сохранить источники" }))
+
+    await waitFor(() => {
+      const reasons = screen.getByRole("list", { name: "Обновление изучения недоступно:" })
+      expect(within(reasons).queryByText("Источники не настроены")).toBeNull()
+      expect(within(reasons).getByText("Нет подключённого runner’а")).toBeInTheDocument()
+    })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["projects", "sources", "alpha"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["study"] })
+  })
+
   it("shows the server validation message when saving an invalid path is rejected", async () => {
     const userInteraction = userEvent.setup()
     installApiMock({
