@@ -53,6 +53,7 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'plan',
     'build',
     'review',
+    'verify',
     'accept',
   ]),
   workflow('quick-fix', 'Quick fix', 'intent', [
@@ -61,6 +62,7 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'plan',
     'build',
     'review',
+    'verify',
     'accept',
   ]),
   workflow('bugfix', 'Bugfix', 'intent', [
@@ -70,6 +72,7 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'plan',
     'build',
     'review',
+    'verify',
     'accept',
   ]),
   workflow('project-setup', 'Project setup', 'intent', [
@@ -79,6 +82,7 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'plan',
     'build',
     'review',
+    'verify',
     'accept',
   ]),
   workflow('research', 'Research', 'intent', ['intake', 'research', 'review', 'accept']),

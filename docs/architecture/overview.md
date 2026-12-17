@@ -127,36 +127,45 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `kind` selects the intent workflow by a static table: `feature` to `delivery`, `bugfix` to
    `bugfix`, `quick-fix` to `quick-fix`, `research` to `research`, `project-setup` to
    `project-setup`, and a missing kind means `feature`. `delivery` runs intake, spec, spec_critic,
-   plan, build, review and accept; `quick-fix` omits `spec_critic`; `bugfix` runs
-   `reproduce` before spec; `project-setup` runs `research` before spec; the `research` pipeline
+   plan, build, review, verify and accept; `quick-fix` omits `spec_critic` and also verifies the
+   intent after review; `bugfix` runs `reproduce` before spec; `project-setup` runs `research`
+   before spec; the `research` pipeline
    runs intake, research, review and human acceptance, writes the dated report
    `docs/research/YYYY-MM-DD-<slug>.md` on the branch and keeps only its summary, changed files and
    link as `Evidence.research`, and its review stage runs one document-review job on the report.
+   A quick-fix intent gets a smaller spec (2-4 ACs and a short body) and its plan stays one task;
+   `validatePlan` rejects a split quick-fix plan so the tests and documents stay in the task that
+   changes the behaviour.
    The orchestrator takes each next stage from the workflow
    (`apps/api/src/workflows/navigation.ts`), and the human never picks a pipeline.
    Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build then verify),
    `bugfix` (reproduce, build, verify), `test-authoring` (tests, verify), `research` (research) or
    `docs` (docs). `validatePlan` rejects an unknown id, and a task without one reads as
    `feature-delivery`. The build stage runs the stages of each task workflow in order, honours
-   `dependsOn` and journals each task stage in a `task_runs` row per build attempt. The verify
-   stage of a task runs the full suite, e2e and architecture tests on the task's own branch and
-   reports only the DoD rows its acceptance covers; the runner lands the branch on the intent
-   branch only when that report passes, and a failing report sends only that task back to build on
-   the same branch. The verify job status is the verdict of that verify, not a transport status: a
-   report with no failing gate, no contradicted claim and no failed DoD row closes the job
-   `succeeded` and the task run `succeeded`; a report with any of them closes the job `failed`,
-   keeps the report in `jobs.result`, marks the task run `failed` and passes the report to the
-   rework build as its verify context. A verify job that fails without a report (an agent error,
-   or a merge conflict the runner could not resolve) still fails the job and the task run, and
-   reworks the task with the error as the note. The rework budget counts the verify rounds of one task inside the current build stage:
-   a task is reworked until that stage has seen three failed verifies of it, and a human retry
-   starts a fresh build stage with a fresh budget, so a verify of an earlier stage never counts.
+   `dependsOn` and journals each task stage in a `task_runs` row per build attempt. The task verify
+   is light: it runs the linters, the typecheck and the unit tests that cover the changed lines,
+   checks the task spec, its DoD rows and security blockers, and does not run the full suite,
+   e2e, architecture or database tests. It reports only the DoD rows its acceptance covers; the
+   runner lands the branch on the intent branch only when that report passes, and a failing report
+   sends only that task back to the stage before verify in its workflow (`tests` for
+   test-authoring, `build` otherwise) on the same branch. A task verify does not modify its
+   worktree; the runner refuses a task verify that changed it and keeps the branch at the build
+   tip. The verify job status is the verdict of that verify, not a transport status: a report with
+   no failing gate, no contradicted claim and no failed DoD row closes the job `succeeded` and the
+   task run `succeeded`; a report with any of them closes the job `failed`, keeps the report in
+   `jobs.result`, marks the task run `failed` and passes the report to the rework build as its
+   verify context. A verify job that fails without a report (an agent error, or a merge conflict
+   the runner could not resolve) still fails the job and the task run, and reworks the task with
+   the error as the note. The rework budget counts the verify rounds of one task inside the
+   current build stage: a task is reworked until that stage has seen three failed verifies of it,
+   and a human retry starts a fresh build stage with a fresh budget, so a verify of an earlier
+   stage never counts.
    The retry of a failed build stage continues the pass instead of restarting every task: it
    reads the latest task run of each task and gives an unfinished task one job at its resume
    point. A task whose latest run succeeded continues with the next stage of its workflow; a
    task whose latest run succeeded at the last stage of its workflow (verify for a code task)
-   already merged and gets no job; a failed verify sends the task back to build on its branch
-   with the failed report; a cancelled stage and a failed work stage resume the same stage on
+   already merged and gets no job; a failed verify sends the task back to the stage before verify
+   on its branch with the failed report; a cancelled stage and a failed work stage resume the same stage on
    the task branch; a task with no journal starts at its first stage. The new build stage has
    its own attempt number and a fresh verify budget, and the review that follows covers every
    task of the failed pass, not only the tasks the retry ran.
@@ -164,8 +173,21 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `reviewLens` as the single-lens fallback) with the code, document or test review variant of its
    workflow; a task passes only when every lens approves, and a changes pass carries its findings,
    reopens the task workflow of every task whose acceptance covers them and re-reviews only those
-   tasks. Acceptance reads the latest verify report of every task whose workflow has a verify
-   stage. Every plan task and every task job carries the id of the project it serves
+   tasks. After the review passes, the intent verify runs once on the merged intent branch. The
+   runner first syncs that branch with the workspace base by merging the base into the intent
+   branch; an automatic resolver handles a conflicting sync, and a sync it cannot finish fails the
+   job before the verifier. The intent verify rebuilds the project, runs the full unit and
+   integration suite, e2e and architecture tests, and checks every DoD row of the intent and the
+   project expectations. Its job status is its verdict. A passing report commits and merges the
+   verify branch, so a fix the verifier made in place lands with the verification. A failed report
+   maps its failed DoD rows to the plan tasks whose acceptance they cover and sends only those
+   tasks back to `build` with the report as their verify context; a failed gate or claim with no
+   failed DoD row sends the whole plan back. The verifier may fix a mechanical or cross-task
+   integration issue in place and report the final statuses; a failure that belongs to a task is
+   reported as that task's failed DoD row. An intent verify without a report fails the stage for
+   a human retry. Acceptance reads the latest intent verify report; an intent built before the
+   split, with no intent verify job, falls back to the latest task verify reports. Every plan task
+   and every task job carries the id of the project it serves
    (`PlanTask.projectId`, `JobPayload.projectId`); the planner prompt lists the intent scope
    projects and plan validation rejects a task project outside the scope and a scope project that
    no task serves, while a task without a project falls back to the intent anchor. The dispatcher
@@ -219,9 +241,10 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    branch directly and still gets one job at a time.
    Intent status stays coarse and follows the artifact that moved it: the intake card sets
    `clarifying`, the spec `specified`, the critic `critiqued`, the plan `planned`, the build
-   `building`, verify `verifying` (kept for an intent whose old workflow still carried the
-   intent-level verify) and the stage before acceptance `awaiting_acceptance`; a review pass that
-   approves moves from `building` straight to `awaiting_acceptance`.
+   `building`, the intent verify `verifying` and the stage before acceptance
+   `awaiting_acceptance`; a review pass that approves starts the intent verify, and a passing
+   verify moves to `awaiting_acceptance`; the research workflow, which has no verify, moves from
+   review straight to acceptance.
    `dropped` is a new terminal status next to `accepted`, `rejected` and `cancelled`, and the web
    lists it under the finished intents.
    An intent carries a priority `low`, `normal`, `high` or `urgent` (default `normal`), set at
@@ -241,13 +264,17 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    re-checks the findings of the rejected round, the
    planner revises its rejected plan with the plan findings, build sees the review findings, the
    previous verify report, its previous attempt and a human rework reason, review re-checks its
-   carried findings and the previous verify, the verify of a task sees the changed files, the
-   build links and its previous report, and a requeued job carries the reason it was requeued. The plan prompt names
+   carried findings and the previous verify, the task verify sees the changed files, the build
+   links and its previous report, the intent verify sees the plan tasks, the merged diff, review
+   results, open findings and its previous report, and a requeued job carries the reason it was
+   requeued. The plan prompt names
    the project expectations, not only the tasks: the gates green at accept, the documents the
    delivery owes, the architecture test that holds each boundary and the isolated environment the
-   tests need. Build, review and verify keep one proof per worktree (the verify of a task runs the
-   full suite once on its branch), send a command that prints a long log to a subagent that returns the exit code and the
-   proving lines, and check the architecture test and the documents the change owes.
+   tests need. Build, review and task verify keep one proof per worktree; the task verify runs only
+   the light checks, while the intent verify runs the full suite, e2e and architecture tests once
+   on the merged branch. A command that prints a long log goes to a subagent that returns the exit
+   code and the proving lines; a light task verify runs its checks directly and does not spawn
+   subagents. The plan and verify check the architecture test and the documents the change owes.
    When a job is created, the orchestrator selects an agent from the global catalogue by stage — a
    build task also by its plan `stack`, review by a reviewer lens — except a build task
    whose plan entry has no `stack`, which runs with no agent section and the unchanged stage
@@ -258,14 +285,14 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    refreshes its body from that source through `POST /api/admin/skills/{id}/refresh-source`, which
    fetches on the server with private-address, size and time guards and keeps the name and
    description. Dev agents verify their change with the linters and the unit/integration tests it
-   touches; the full unit/integration suite, e2e and architecture tests run once at the `verify`
-   stage of a task.
+   touches; the task verify runs only the light checks, and the full unit/integration suite, e2e
+   and architecture tests run once at the intent verify.
    A failed stage has no automated exit: `POST /api/intents/{id}/retry` restarts the latest stage
    when its status is `failed`, creating a new stage of the same kind under the intent row lock,
    and a `draft` intent with no stage at all is retried into its intake stage. A failed build
    stage continues each task at its latest task run instead of starting every task again: a task
-   whose verify succeeded is skipped, a failed verify sends the task back to build with the
-   report, and a crashed or cancelled task stage resumes on its branch. The other stages create
+   whose verify succeeded is skipped, a failed verify sends the task back to the stage before
+   verify with the report, and a crashed or cancelled task stage resumes on its branch. The other stages create
    their full job set again. A `blocked` stage is not retried — the failure block resumes it. The retry writes an `intent.retry`
    audit entry, which resets the round budget of the stage kinds that count rounds (`spec_critic`,
    `review`) exactly like a human resume. A job carries a 90 s lease that the runner renews with

@@ -98,6 +98,9 @@ export const JobPayloadSchema = z.object({
   // is `true`, so an old centre keeps the merge-on-success behaviour.
   mergeOnSuccess: z.boolean().optional(),
   worktreeMode: JobWorktreeModeSchema.optional(),
+  // The intent verify job brings the integration branch up to the workspace base before it runs,
+  // so the full suite proves the merged work against the base it will land on.
+  syncBase: z.boolean().optional(),
   dependsOn: z.array(z.string().min(1).max(64)).default([]),
   gateCriteria: z.array(z.string().min(1).max(100)).default([]),
   agent: AgentRefSchema.optional(),

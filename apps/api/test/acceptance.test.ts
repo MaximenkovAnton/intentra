@@ -295,7 +295,8 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     };
     await onJobResult(orchestratorDeps(), job, 'succeeded', report);
 
-    expect((await reloadJob(jobId)).status).toBe('succeeded');
+    // The failed DoD row is the verdict: the verify job fails and sends the plan back to build.
+    expect((await reloadJob(jobId)).status).toBe('failed');
 
     const acceptanceResponse = await harness.app.inject({
       method: 'GET',
@@ -719,6 +720,79 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
       })
       .where(eq(jobs.id, verifyJob.id));
 
+    const accepted = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(accepted.statusCode).toBe(200);
+  });
+
+  it('blocks acceptance when the intent verify fails even if every task verify passed', async () => {
+    const { owner, project, headers } = await setup();
+    const awaiting = await seedSpec({
+      projectId: project.id,
+      ownerId: owner.id,
+      title: 'Intent verify precedence',
+      status: 'awaiting_acceptance',
+      requirements: [{ acId: 'AC-1', status: 'open', dodStatuses: ['pass'] }],
+    });
+    await seedPlan(awaiting.intent.id);
+    first(
+      await harness.db
+        .insert(jobs)
+        .values({
+          intentId: awaiting.intent.id,
+          runtime: 'test',
+          status: 'succeeded',
+          attempt: 1,
+          startedAt: harness.now(),
+          finishedAt: harness.now(),
+          payload: {
+            kind: 'verify',
+            prompt: 'verify task-1',
+            context: '',
+            limits: { timeoutSeconds: 3600 },
+            taskId: 'task-1',
+            dependsOn: [],
+            gateCriteria: ['tests'],
+          },
+          result: {
+            report: {
+              gates: [{ criterion: 'tests', status: 'pass', durationMs: 5 }],
+              claims: [],
+              dodRows: [],
+            },
+          },
+        })
+        .returning(),
+      'task verify job',
+    );
+    const intentVerify = await seedVerifyJob(awaiting.intent.id);
+
+    await harness.db
+      .update(jobs)
+      .set({
+        status: 'failed',
+        finishedAt: harness.now(),
+        result: { gates: [{ criterion: 'tests', status: 'fail', durationMs: 5 }], claims: [], dodRows: [] },
+      })
+      .where(eq(jobs.id, intentVerify.jobId));
+    const blocked = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json<{ message: string }>().message).toContain('intent verify');
+
+    await harness.db
+      .update(jobs)
+      .set({
+        status: 'succeeded',
+        result: { gates: [{ criterion: 'tests', status: 'pass', durationMs: 5 }], claims: [], dodRows: [] },
+      })
+      .where(eq(jobs.id, intentVerify.jobId));
     const accepted = await harness.app.inject({
       method: 'POST',
       url: `/api/intents/${awaiting.intent.id}/accept`,

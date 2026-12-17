@@ -53,10 +53,22 @@ export function validatePlan(
   plan: Plan,
   acIds: ReadonlySet<string>,
   scope: readonly PlanScopeProject[] = [],
+  intentWorkflow?: string,
 ): readonly FindingInput[] {
   const findings: FindingInput[] = [];
   const byId = new Map<string, PlanTask>();
   const scopeIds = new Set(scope.map((project) => project.id));
+
+  // A quick-fix is one small change: splitting it into several task pipelines multiplies the
+  // sessions and the review and verify rounds. The planner keeps the tests and documents in the
+  // task that changes the behaviour.
+  if (intentWorkflow === 'quick-fix' && plan.tasks.length > 1) {
+    findings.push(
+      finding('scope', `Quick-fix plan has ${plan.tasks.length} tasks; a quick-fix stays one task`, {
+        requiredChange: 'Merge the tasks into one task, or make the intent a delivery',
+      }),
+    );
+  }
 
   if (plan.tasks.length > PLAN_MAX_TASKS) {
     findings.push(

@@ -20,7 +20,7 @@ const MIN_SKILL_BODY_BYTES = 1024;
 const MAX_SKILLS_BYTES_PER_AGENT = 48 * 1024;
 
 const VERIFICATION_POLICY =
-  'Verify your change with the linters and only the unit/integration tests affected by it; the full unit/integration suite, e2e and architecture tests belong to the verify stage — run them early only when the task itself is to write or change such a test, or when a test that used to pass now fails.';
+  'Verify your change with the linters and only the unit/integration tests affected by it; the full unit/integration suite, e2e and architecture tests belong to the intent verify stage — run them early only when the task itself is to write or change such a test, or when a test that used to pass now fails.';
 
 const SERVER_ENTRY = fileURLToPath(new URL('../src/server.ts', import.meta.url));
 const API_ROOT = fileURLToPath(new URL('..', import.meta.url));

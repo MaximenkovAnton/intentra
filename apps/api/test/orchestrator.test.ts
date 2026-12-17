@@ -419,6 +419,19 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     return offer.jobId;
   };
 
+  // The intent verify runs once after the review on the merged branch. Most tests only need it
+  // to pass; the tests that judge the intent verify build its job explicitly.
+  const passIntentVerify = async (
+    mock: MockRunner,
+    result: Record<string, unknown> = { gates: [], claims: [], dodRows: [] },
+  ): Promise<string> => {
+    const jobId = await offerFor(mock, 'verify');
+    const payload = jobPayloadOf(await currentJob(jobId));
+    if (payload.taskId !== undefined) throw new Error('expected the intent verify, got a task verify');
+    mock.send({ type: 'job.result', seq: 1, jobId, status: 'succeeded', result });
+    return jobId;
+  };
+
   const depsAroundTransactions = (
     before: () => Promise<void>,
     after: () => Promise<void>,
@@ -1040,7 +1053,8 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       // the report of this task is what lets the task merge and reach review.
       const verifyJob = await offerFor(mock, 'verify');
       const verifyPromptText = jobPayloadOf(await currentJob(verifyJob)).prompt;
-      expect(verifyPromptText).toContain('Verify build task orchestrator-api ("Orchestrator API")');
+      expect(verifyPromptText).toContain('Verify task orchestrator-api ("Orchestrator API")');
+      expect(verifyPromptText).toContain('Run only the light checks');
       expect(verifyPromptText).toContain('## Changed files (path and line counts)');
       expect(verifyPromptText).toContain('apps/api/src/orchestrator/jobs.ts');
       expect(verifyPromptText).toContain('## Build links');
@@ -1062,6 +1076,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       const reviewJob = await offerFor(mock, 'review');
       mock.send({ type: 'job.verdict', seq: 1, jobId: reviewJob, role: 'code-reviewer', decision: 'approve' });
       mock.send({ type: 'job.result', seq: 2, jobId: reviewJob, status: 'succeeded' });
+      await passIntentVerify(mock);
 
       await expect
         .poll(async () => {
@@ -1107,6 +1122,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         'plan',
         'build',
         'review',
+        'verify',
       ]);
       expect(pack.gates.length).toBeGreaterThanOrEqual(2);
       expect(pack.metrics.gates.pass).toBeGreaterThanOrEqual(2);
@@ -1302,6 +1318,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       for (const taskId of ['mixed-feature', 'mixed-quickfix', 'mixed-bugfix']) {
         expect(prompts.get(taskId)).toContain('Review the change against the task and its AC.');
       }
+      await passIntentVerify(mock);
 
       await expect
         .poll(async () => {
@@ -1364,7 +1381,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         .select()
         .from(stages)
         .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'verify')));
-      expect(verifyStages).toHaveLength(0);
+      expect(verifyStages).toHaveLength(1);
       const finalReviewStages = await harness.db
         .select()
         .from(stages)
@@ -1500,6 +1517,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         mock.send({ type: 'job.verdict', seq: 1, jobId: reviewJob, role: 'review', decision: 'approve' });
         mock.send({ type: 'job.result', seq: 2, jobId: reviewJob, status: 'succeeded' });
       }
+      await passIntentVerify(mock);
       await expect
         .poll(async () => {
           const detail = await harness.app.inject({
@@ -1525,6 +1543,157 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       expect(otherRuns.every((run) => run.attempt === 0 && run.status === 'succeeded')).toBe(true);
     },
     40_000,
+  );
+
+  it(
+    'returns a failed test-authoring verify to its tests stage on the same branch',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const base = PLAN.tasks[0];
+      if (base === undefined) throw new Error('PLAN has no task');
+      const intent = await seedPlannedIntent(
+        project,
+        owner.id,
+        SINGLE_TASK_PLAN({
+          ...base,
+          id: 'orchestrator-tests',
+          title: 'Orchestrator tests',
+          workflow: 'test-authoring',
+          acceptance: ['AC-1'],
+        }),
+      );
+      const mock = await connectRunner(cookie);
+      await harness.app.orchestrator.startBuild(intent);
+
+      const testsJob = await offerFor(mock, 'tests');
+      mock.send({ type: 'job.result', seq: 1, jobId: testsJob, status: 'succeeded', result: {} });
+
+      const verifyJob = await offerFor(mock, 'verify');
+      expect(jobPayloadOf(await currentJob(verifyJob)).prompt).toContain('Run only the light checks');
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: verifyJob,
+        status: 'succeeded',
+        result: { gates: [{ criterion: 'tests', status: 'fail', durationMs: 5, exitCode: 1 }] },
+      });
+
+      const rework = await offerFor(mock, 'tests');
+      const payload = jobPayloadOf(await currentJob(rework));
+      expect(payload.taskId).toBe('orchestrator-tests');
+      expect(payload.worktreeMode).toBe('resume');
+      expect(payload.prompt).toContain('## Previous verify');
+      expect(payload.prompt).toContain('- gate tests: fail');
+    },
+    40_000,
+  );
+
+  it(
+    'runs the intent verify after review and reworks only the task whose DoD row failed',
+    async () => {
+      const { owner, project, cookie } = await setupProject();
+      const intent = await seedPlannedIntent(project, owner.id, PLAN_TWO);
+      const [spec] = await harness.db.select().from(specs).where(eq(specs.intentId, intent.id));
+      if (spec === undefined) throw new Error('intent has no spec');
+      const [requirementOne] = await harness.db
+        .insert(requirements)
+        .values({ specId: spec.id, acId: 'AC-1', text: 'The job queue works', kind: 'functional', status: 'open' })
+        .returning();
+      const [requirementTwo] = await harness.db
+        .insert(requirements)
+        .values({ specId: spec.id, acId: 'AC-2', text: 'The stage machine works', kind: 'functional', status: 'open' })
+        .returning();
+      if (requirementOne === undefined || requirementTwo === undefined) {
+        throw new Error('requirement insert returned no row');
+      }
+      const [dodOne] = await harness.db
+        .insert(dodRows)
+        .values({ requirementId: requirementOne.id, testRef: 'job queue test', probe: null, status: 'pending' })
+        .returning();
+      const [dodTwo] = await harness.db
+        .insert(dodRows)
+        .values({ requirementId: requirementTwo.id, testRef: 'stage machine test', probe: null, status: 'pending' })
+        .returning();
+      if (dodOne === undefined || dodTwo === undefined) throw new Error('dod row insert returned no row');
+
+      const mock = await connectRunner(cookie, 'dsh-parallel', {
+        ...HELLO,
+        parallelJobs: true,
+        maxConcurrentJobs: 3,
+      });
+      await harness.app.orchestrator.startBuild(intent);
+
+      const buildOne = await offerFor(mock, 'build');
+      const buildTwo = await offerFor(mock, 'build');
+      const buildFiles = [
+        { path: 'apps/api/src/orchestrator/jobs.ts', status: 'modified', additions: 3, deletions: 1 },
+        { path: 'apps/api/src/orchestrator/flow.ts', status: 'modified', additions: 2, deletions: 1 },
+      ];
+      const buildIds = [buildOne, buildTwo];
+      for (const [index, jobId] of buildIds.entries()) {
+        mock.send({
+          type: 'job.diff_summary',
+          seq: 1,
+          jobId,
+          files: [buildFiles[index] ?? buildFiles[0]],
+        });
+        mock.send({ type: 'job.result', seq: 2, jobId, status: 'succeeded', result: {} });
+      }
+      const verifyOne = await offerFor(mock, 'verify');
+      const verifyTwo = await offerFor(mock, 'verify');
+      for (const jobId of [verifyOne, verifyTwo]) {
+        mock.send({
+          type: 'job.result',
+          seq: 1,
+          jobId,
+          status: 'succeeded',
+          result: { gates: [{ criterion: 'build', status: 'pass', durationMs: 5 }] },
+        });
+      }
+      const reviewOne = await offerFor(mock, 'review');
+      const reviewTwo = await offerFor(mock, 'review');
+      for (const jobId of [reviewOne, reviewTwo]) {
+        mock.send({ type: 'job.verdict', seq: 1, jobId, role: 'review', decision: 'approve' });
+        mock.send({ type: 'job.result', seq: 2, jobId, status: 'succeeded' });
+      }
+
+      const intentVerify = await offerFor(mock, 'verify');
+      const intentPayload = jobPayloadOf(await currentJob(intentVerify));
+      expect(intentPayload.taskId).toBeUndefined();
+      expect(intentPayload.syncBase).toBe(true);
+      expect(intentPayload.limits.timeoutSeconds).toBe(7200);
+      expect(intentPayload.gateCriteria).toEqual(
+        expect.arrayContaining(['e2e', 'architecture']),
+      );
+      expect(intentPayload.prompt).toContain('Verify the whole intent');
+      expect(intentPayload.prompt).toContain('## Plan tasks');
+      expect(intentPayload.prompt).toContain('- orchestrator-jobs: Job queue (acceptance: AC-1)');
+      expect(intentPayload.prompt).toContain('- orchestrator-flow: Stage machine (acceptance: AC-2)');
+
+      mock.send({
+        type: 'job.result',
+        seq: 1,
+        jobId: intentVerify,
+        status: 'succeeded',
+        result: { gates: [], claims: [], dodRows: [{ dodRowId: dodOne.id, status: 'fail' }] },
+      });
+
+      const reworkBuild = await offerFor(mock, 'build');
+      const reworkPayload = jobPayloadOf(await currentJob(reworkBuild));
+      expect(reworkPayload.taskId).toBe('orchestrator-jobs');
+      expect(reworkPayload.prompt).toContain('## Previous verify');
+      expect(reworkPayload.prompt).toContain(dodOne.id);
+
+      const [reworkJob] = await harness.db.select().from(jobs).where(eq(jobs.id, reworkBuild));
+      if (reworkJob === undefined || reworkJob.stageId === null) throw new Error('rework job is missing');
+      const stageJobs = await harness.db.select().from(jobs).where(eq(jobs.stageId, reworkJob.stageId));
+      expect(stageJobs.map((job) => jobPayloadOf(job).taskId)).toEqual(['orchestrator-jobs']);
+      const [intentVerifyRow] = await harness.db.select().from(jobs).where(eq(jobs.id, intentVerify));
+      expect(intentVerifyRow?.status).toBe('failed');
+      const [otherDod] = await harness.db.select().from(dodRows).where(eq(dodRows.id, dodTwo.id));
+      expect(otherDod?.status).toBe('pending');
+    },
+    60_000,
   );
 
   it(
@@ -1863,7 +2032,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       expect(verifyPayload.mergeOnSuccess).toBe(true);
       expect(verifyPayload.worktreeMode).toBe('resume');
       expect(verifyPayload.gateCriteria).toEqual(['build', 'tests', 'lint', 'format']);
-      expect(verifyPayload.prompt).toContain('Verify build task orchestrator-api ("Orchestrator API")');
+      expect(verifyPayload.prompt).toContain('Verify task orchestrator-api ("Orchestrator API")');
       mock.send({
         type: 'job.result',
         seq: 1,
@@ -1887,6 +2056,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
           expect.stringContaining('You are the review lens "test-reviewer"'),
         ]),
       );
+      await passIntentVerify(mock);
       await expect
         .poll(async () => {
           const detail = await harness.app.inject({
@@ -4142,6 +4312,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
 
     mock.send({ type: 'job.verdict', seq: 1, jobId: reviewTwo, role: 'review', decision: 'approve' });
     mock.send({ type: 'job.result', seq: 2, jobId: reviewTwo, status: 'succeeded' });
+    await passIntentVerify(mock);
     await expect
       .poll(async () => {
         const detail = await harness.app.inject({ method: 'GET', url: `/api/intents/${intentId}`, headers: cookie });

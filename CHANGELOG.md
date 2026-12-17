@@ -7,6 +7,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Task verify is light: it runs the linters, the typecheck, the unit tests that cover the changed
+  lines, the task compliance and the security blockers, and no longer runs the full suite, e2e or
+  architecture tests. A task verify does not modify its worktree.
+- The intent workflow verifies the merged branch once after review and before acceptance. The
+  runner syncs the intent branch with the workspace base, the verifier rebuilds and runs the full
+  unit and integration suite, e2e and architecture tests, checks every DoD row, fixes a cross-task
+  integration issue in place when it is safe, or sends the tasks whose DoD rows failed back to
+  build with the report as their context. Acceptance reads the intent verify report and keeps the
+  task verify fallback for older intents.
+- A quick-fix spec aims for 2-4 acceptance criteria and a shorter spec, and its plan prefers one
+  task, with the tests and documents inside the task that changes the behaviour.
+- The seeded verifier goal and the plan and build prompts describe the light task verify and the
+  full intent verify.
+
+### Fixed
+
+- A failed task verify of a test-authoring task returns to its `tests` stage instead of throwing
+  on a hardcoded `build` stage and leaving the intent stuck in `building`.
+- A task verify no longer commits its worktree; a verify that changes files fails and leaves the
+  branch at the build tip. The repository ignores `.pnpm-store`, and the prompts keep package
+  manager caches out of the worktree.
+- The intent verify job has a two-hour budget, and a base sync conflict is resolved by the runner
+  before the full verify starts.
+
 ## [0.12.0] - 2026-12-16
 
 ### Added

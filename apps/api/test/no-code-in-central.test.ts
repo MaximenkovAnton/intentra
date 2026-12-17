@@ -308,6 +308,21 @@ describe.skipIf(!hasDatabase)('no-code-in-central', () => {
       sendJob(reviewJob, { type: 'job.verdict', role: 'code-reviewer', decision: 'approve' });
       sendJob(reviewJob, { type: 'job.result', status: 'succeeded' });
 
+      const intentVerifyJob = await offerFor('verify');
+      sendJob(intentVerifyJob, { type: 'job.status', status: 'running', detail: runnerCode });
+      sendJob(intentVerifyJob, {
+        type: 'job.result',
+        status: 'succeeded',
+        result: {
+          gates: [
+            { criterion: 'build', status: 'pass', durationMs: 5, exitCode: 0 },
+            { criterion: 'tests', status: 'pass', durationMs: 50, exitCode: 0 },
+          ],
+          claims: [],
+          dodRows: [],
+        },
+      });
+
       await waitFor(async () => {
         const detail = await harness.app.inject({
           method: 'GET',

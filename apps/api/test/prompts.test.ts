@@ -308,6 +308,22 @@ describe('prompt templates', () => {
     expect(prompt).not.toContain('## Previous investigation');
   });
 
+  it('keeps a quick-fix spec small', () => {
+    const prompt = specWriterPrompt({
+      card: { ...CARD, kind: 'quick-fix' },
+      acceptedDecisions: [],
+      contextPack: PACK,
+    });
+    expect(prompt).toContain('This is a quick-fix. Aim for 2-4 ACs and a spec under 4 KB');
+    expect(prompt).not.toContain('Aim for 8-12 ACs and 8-12 KB');
+  });
+
+  it('keeps a quick-fix plan to one task', () => {
+    const prompt = planPrompt('# Spec', ['AC-1'], { quickFix: true });
+    expect(prompt).toContain('This is a quick-fix. Prefer one task');
+    expect(prompt).toContain('do not create a separate test-authoring task');
+  });
+
   it('builds the research, reproduce and document review prompts', () => {
     const research = researchPrompt(CARD, { followUp: 'review' });
     expect(research).toContain('You are the research agent for Intentra.');
@@ -602,12 +618,36 @@ describe('prompt templates', () => {
     expect(prompt).toContain('## Gates');
   });
 
+  it('task verify runs only the light checks and the task compliance', () => {
+    const prompt = verifyPrompt(['build', 'tests'], [], {
+      task: { id: 'api', title: 'API' },
+      changedFiles: [{ path: 'apps/api/src/orchestrator/flow.ts', additions: 2, deletions: 1 }],
+    });
+    expect(prompt).toContain('Run only the light checks');
+    expect(prompt).toContain('the unit tests that cover the changed lines');
+    expect(prompt).toContain('Do not run the full unit and integration suite, e2e, architecture or database tests');
+    expect(prompt).toContain('security blocker in the changed lines');
+    expect(prompt).toContain('Do not modify files in this verify');
+    expect(prompt).not.toContain('Rebuild the project and run the full unit and integration suite');
+  });
+
+  it('intent verify names the plan tasks and the fix-in-place decision', () => {
+    const prompt = verifyPrompt(['build', 'tests', 'e2e', 'architecture'], [], {
+      tasks: [{ id: 'api', title: 'API', acceptance: ['AC-1', 'AC-2'] }],
+    });
+    expect(prompt).toContain('## Plan tasks');
+    expect(prompt).toContain('- api: API (acceptance: AC-1, AC-2)');
+    expect(prompt).toContain('may be fixed here');
+    expect(prompt).toContain('A failed gate or claim with no failed DoD row sends the whole plan back');
+  });
+
   it('plan carries the project expectations, not only the tasks', () => {
     const prompt = planPrompt('# Spec', ['AC-1']);
     expect(prompt).toContain('## Project expectations');
     expect(prompt).toContain('the architecture test that holds each boundary');
     expect(prompt).toContain('how its tests isolate themselves');
     expect(prompt).toContain('Two tasks that run the same proof on the same worktree are one task');
+    expect(prompt).toContain('intent verify runs the full suite, e2e and architecture tests');
   });
 
   it('build keeps a long log out of the context and proves the documents', () => {
