@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react"
 import { XIcon } from "../icons/icons"
 import { useModalLayer } from "./modalStack"
+import { useOverlayHistory } from "./overlayHistory"
 import { useFocusReturn } from "./useFocusReturn"
 
 export type SheetProps = {
@@ -52,6 +53,7 @@ export const Sheet = ({
   const [dragOffset, setDragOffset] = useState(0)
   const dragRef = useRef<{ pointerId: number; startY: number } | null>(null)
   useModalLayer(open)
+  useOverlayHistory(open, () => onOpenChange(false))
   useFocusReturn(open)
 
   useEffect(() => {

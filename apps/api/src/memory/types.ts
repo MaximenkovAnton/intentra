@@ -65,6 +65,8 @@ export interface EdgeUpsert {
   readonly from: string;
   readonly to: string;
   readonly relation: MemoryRelation;
+  /** Optional because rows queued before project-scoped cleanup carry no project id. */
+  readonly projectId?: string;
   readonly props?: Readonly<Record<string, GraphParam>>;
 }
 

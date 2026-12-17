@@ -38,8 +38,17 @@ describe("intent surface styles", () => {
     const grids = mediaBlocks(screens).filter((block) => block.body.includes(".p-intent-layout"))
     expect(grids.map((block) => block.header)).toEqual(["(min-width: 1200px)"])
     expect(grids[0]?.body).toContain("grid-template-columns: minmax(0, 1fr) 320px")
-    expect(grids[0]?.body).toContain(".p-intent-composer-slot")
-    expect(grids[0]?.body).toContain("grid-column: 1 / -1")
+    expect(grids[0]?.body).toContain(".p-intent-timeline")
+    expect(grids[0]?.body).not.toContain(".p-intent-composer-slot")
+  })
+
+  it("keeps the discussion messages scrolling above a full-width composer inside the card", () => {
+    expect(blockOf(screens, ".p-intent-messages {")).toContain("overflow-y: auto")
+    expect(blockOf(screens, ".p-intent-conversation__composer {")).toContain("inline-size: 100%")
+    const composer = blockOf(screens, ".p-intent-composer {")
+    expect(composer).toContain("inline-size: 100%")
+    expect(composer).toContain("align-items: stretch")
+    expect(blockOf(screens, ".p-intent-composer__footer {")).toContain("justify-content: space-between")
   })
 
   it("keeps the Сейчас aside a stretched column and sticks it only from 1200px without CSS order", () => {

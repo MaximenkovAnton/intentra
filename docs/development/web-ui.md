@@ -16,7 +16,7 @@ bottom bar on the phone and shows a back control in the top bar; the intent deta
 sticky bar with the state primary action and «Детали». The workspace switcher is the primary context
 control and appears once per breakpoint: the bottom of the sidebar, the bottom of the rail and the
 phone top bar. The top bar is 56 px and `env(safe-area-inset-bottom)` sits under the bottom bar.
-The composer follows the phone keyboard through `apps/web/src/hooks/useVisualViewport.ts`, which
+The phone layout follows the keyboard through `apps/web/src/hooks/useVisualViewport.ts`, which
 writes `--visual-viewport-height` and `--keyboard-inset` on the document root.
 
 ## Layouts and routing
@@ -42,7 +42,7 @@ These are the routes registered in `src/router.tsx`:
 
 | Route | Screen | Data |
 |---|---|---|
-| `/` | public one-screen landing: hero with the Pocket ID sign-in, the three guarantees and the illustrative product demo, followed by the four-step explanation | — (signed-in → `/work`); no new API call |
+| `/` | public one-screen landing: hero with the Pocket ID sign-in, the three guarantees and the illustrative product demo, followed by the four-step explanation in four columns on desktop and a stack on phone | — (signed-in → `/work`); no new API call |
 | `/register` | public closed-registration surface: the honest notice, Pocket ID sign-in and a back link; no form and no endpoint | — (signed-in → `/work`) |
 | `/login` | Pocket ID sign-in with `returnTo` | `GET /api/auth/login?redirect=`, `returnTo` search param |
 | `/auth/error` | callback error with retry and back links | `error` search param |
@@ -53,7 +53,7 @@ These are the routes registered in `src/router.tsx`:
 | `/overview` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=` | — |
 | `/today` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=` | — |
 | `/intents` | redirect to `/work` with `replace`, keeping `?workspace=` and `?project=`; the old `?q=`, `?status=`, `?stage=` and `?author=` are dropped | — |
-| `/intents/:id` (`?panel=`, `?task=`, `?q=`) | one intent screen: the header with the workspace breadcrumb, static scope text, the priority chip, compact participants and the lifecycle actions; the statement card carrying the statement, author and creation date; the warning reply banner with a plural count while questions are open; the timeline (the batch question card, the collapsible conversation, the plan summary grouped by project, the progress card, the checks summary, the acceptance summary with the changed files, and the composer last); the «Сейчас» aside with the stage (falling back to the workflow rail), the active project and task, what is happening, the next step, the time in state, the queue position and reason, the interactive-lane promise, the primary action and panel links; and the «Детали» sheet with the six panel links, the applicable lifecycle and cancel/drop actions, and the advanced runner groups. `?panel=` takes `spec`, `plan`, `execution`, `checks`, `files` or `acceptance`; `?task=<id>` renders one task inside the execution panel; `?q=<id>` scrolls to one question. Opening a panel from the screen pushes history, so Back closes it; the close button replaces the URL without `panel` and `task`; a viewer gets disabled question options, read-only runner groups and «Вы наблюдатель: можно смотреть, но не менять.» with no mutation | intent detail, `GET /api/intents/:id/overview`, `/messages`, `/spec`, `/findings`, `/plan`, `/evidence`, `/memory`, `/runner-groups`, `/me/context`, `GET /api/workflows`, `GET /api/workspaces/{key}/queue`; the answer, start, pause, resume, retry, accept, rework and drop mutations; `PUT /api/intents/:id/runner-groups` |
+| `/intents/:id` (`?panel=`, `?task=`, `?q=`) | one intent screen: the header with the workspace breadcrumb, static scope text, the priority chip, compact participants and the lifecycle actions; the statement card carrying the statement, author and creation date; the warning reply banner with a plural count while questions are open; the timeline (the batch question card, the collapsible conversation with the full-width composer inside its open card, the plan summary grouped by project, the progress card, the checks summary, the acceptance summary with the changed files); the «Сейчас» aside with the stage (falling back to the workflow rail), the active project and task, what is happening, the next step, the time in state, the queue position and reason, the interactive-lane promise, the primary action and panel links; and the «Детали» sheet with the six panel links, the applicable lifecycle and cancel/drop actions, and the advanced runner groups. `?panel=` takes `spec`, `plan`, `execution`, `checks`, `files` or `acceptance`; `?task=<id>` renders one task inside the execution panel; `?q=<id>` scrolls to one question. Opening a panel from the screen pushes history, so Back closes it; the close button replaces the URL without `panel` and `task`; a viewer gets disabled question options, read-only runner groups and «Вы наблюдатель: можно смотреть, но не менять.» with no mutation | intent detail, `GET /api/intents/:id/overview`, `/messages`, `/spec`, `/findings`, `/plan`, `/evidence`, `/memory`, `/runner-groups`, `/me/context`, `GET /api/workflows`, `GET /api/workspaces/{key}/queue`; the answer, start, pause, resume, retry, accept, rework and drop mutations; `PUT /api/intents/:id/runner-groups` |
 | `/projects` | project list and creation from the shared context: role, counts, last activity and read-model health per project, with repository path and branch from the project list | `GET /api/me/context`, `GET /api/projects`, `POST /api/projects` |
 | `/projects/:key` | project shell with the last activity and read-model health in the header, overview tab | `GET /api/projects/:key` |
 | `/projects/:key/members` | project members tab | `GET /api/projects/:key/members` |
@@ -139,9 +139,9 @@ region that opens at the newest message, follows new messages and keeps the read
 author name, avatar or badge, the assistant stays left as `Intentra`, another user stays left with a
 name and avatar, and «Автор не указан» covers a legacy row with no author. It collapses to a one-line
 summary with the message count and the last time on a working intent; a draft keeps it open. The
-composer is a separate `IntentComposer` element at the end of the timeline: Enter or Cmd/Ctrl+Enter
-sends, Shift+Enter adds a newline, a failed send keeps the text with «Повторить», and a viewer gets
-the viewer line. The batch card answers every open question of one batch with one submit: numbered
+`IntentComposer` sits inside the open discussion card below the scrolling messages and spans the
+card width: Enter or Cmd/Ctrl+Enter sends, Shift+Enter adds a newline, a failed send keeps the text
+with «Повторить», and a viewer gets the viewer line. The batch card answers every open question of one batch with one submit: numbered
 questions, the progress line, 2 to 4 options with consequence lines, one «Рекомендация» with its
 reason, the scope question as project chips, «Свой вариант» and «Не знаю, решите сами», and one
 «Ответить все» enabled only when every question is answered. The non-scope options support roving
@@ -150,10 +150,9 @@ tabindex with arrow keys and Space; the open batch also offers «Позже» an
 `POST /api/intents/:id/answers` with the whole batch and replaces the card with «Ответы отправлены ·
 этап продолжается». The reply banner is the warning `Banner` with an icon and a plural question
 count. Start stays available once the scope is set while only a stage-less front-office job is
-active. Below 1200 px the aside precedes the timeline in DOM order and the composer follows both,
-matching the visual order; from 1200 px the timeline precedes the aside and the composer spans
-below them, so the composer is the last focusable block in both layouts. A viewer sees the options
-disabled and gets no submit.
+active. Below 1200 px the aside precedes the timeline in DOM order, matching the visual order; from
+1200 px the timeline precedes the aside in a two-column grid. The composer stays inside the
+discussion card in both layouts. A viewer sees the options disabled and gets no submit.
 
 ### Execution hierarchy and the task page
 
@@ -497,7 +496,7 @@ built manifest and `scripts/check-budget.mjs` enforces 180 KB gzip JS, 30 KB CSS
   `src/pages/workHome.boundary.test.ts`,
   `src/components/shell/{AppShell,TopBar,BottomBar,WorkspaceSwitcherHost,MoreSheet,CommandPalette,UserMenu,ProjectSwitcher,NotificationBell}.test.tsx`,
   `src/hooks/useVisualViewport.test.ts`,
-  `src/ui/primitives/{Segmented,Combobox,InlineEdit,Priority,Panel,BackRow,StickyAction}.test.tsx`,
+  `src/ui/primitives/{Segmented,Combobox,InlineEdit,Priority,Panel,BackRow,StickyAction,overlayHistory}.test.tsx`,
   `src/pages/AgentsPage.test.tsx`, `src/components/agents/{AgentFormSheet,SkillFormSheet}.test.tsx`,
   `src/pages/intentWorkflow.test.ts` (catalog workflow lookup, the rail states and the task step
   order), `src/pages/intentWorkspace.test.ts`, `src/pages/intentList.test.ts`,
@@ -601,6 +600,7 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
 | `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/the one screen and its panels/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
 | `e2e/intent-workspace.spec.ts` | the one intent screen at 390 px with the bottom navigation, a deep-linked panel opened on load and closed by browser Back, the batch answered in one submit, and the execution tree → task view → browser Back round-trip |
+| `e2e/overlay-history.spec.ts` | browser Back closes a dialog, a sheet, and a confirmation above a sheet without leaving the route; the command palette navigates and Back returns to the previous route with no extra overlay entry |
 | `e2e/pulse-notifications.spec.ts` | the Journal grouped by date with no action, the exact question target opened from the bell, and the runner deep link that highlights the row without opening the sheet |
 
 The visual gate is separate from the dev-server suite. `apps/web/playwright.visual.config.ts`
@@ -654,7 +654,7 @@ rail occupies the left grid area: rail x 0 with width 72 and the main column at 
 columns. The phone bottom bar has five slots («Работа», «Проекты», «Раннеры», «Память», «Ещё») on
 root surfaces; detail surfaces hide it and show the back control in the top bar, and the intent
 detail adds the sticky bar. A background event updates the bell and the badge only, with no toast.
-The composer follows the phone keyboard through `apps/web/src/hooks/useVisualViewport.ts`, which
+The phone layout follows the keyboard through `apps/web/src/hooks/useVisualViewport.ts`, which
 writes `--visual-viewport-height` and `--keyboard-inset`. `/` focuses the visible
 `[data-surface-search]` input on the current surface and otherwise opens the palette; it never
 hijacks an input, textarea, select, contenteditable or an open menu or combobox, and ⌘K/Ctrl+K

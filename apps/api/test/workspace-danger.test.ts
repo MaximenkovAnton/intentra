@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import {
   addWorkspaceMember,
@@ -45,6 +45,9 @@ describe.skipIf(!hasDatabase)('workspace leave and delete API', () => {
   });
   beforeEach(async () => {
     await resetDatabase(harness.db);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   const session = async (userId: string) =>
@@ -294,9 +297,64 @@ describe.skipIf(!hasDatabase)('workspace leave and delete API', () => {
         runnerId: runner.id,
       },
     ]);
-    await harness.db.insert(outbox).values({
-      kind: 'graph.node',
-      payload: { type: 'graph.node', node: { projectId: project.id } },
+    const pointId = randomUUID();
+    await harness.db.insert(outbox).values([
+      {
+        kind: 'graph.node',
+        payload: {
+          type: 'graph.node',
+          node: { kind: 'claim', projectId: project.id, key: 'claim-alpha', props: {} },
+        },
+      },
+      {
+        kind: 'qdrant.point',
+        payload: {
+          type: 'qdrant.point',
+          point: {
+            id: pointId,
+            projectId: project.id,
+            nodeId: pointId,
+            kind: 'claim',
+            status: 'fresh',
+            text: 'Delete the alpha vector',
+            createdAt: new Date().toISOString(),
+          },
+        },
+      },
+      {
+        kind: 'graph.edge',
+        payload: {
+          type: 'graph.edge',
+          edge: {
+            from: randomUUID(),
+            to: randomUUID(),
+            relation: 'ON',
+            projectId: project.id,
+          },
+        },
+      },
+      {
+        kind: 'graph.edge',
+        payload: {
+          type: 'graph.edge',
+          edge: {
+            from: randomUUID(),
+            to: randomUUID(),
+            relation: 'ON',
+            projectId: otherProject.id,
+          },
+        },
+      },
+    ]);
+
+    const memoryCleanup = vi.spyOn(
+      harness.memory as { deleteProjects: (projectIds: readonly string[]) => Promise<void> },
+      'deleteProjects',
+    ).mockImplementation(async (projectIds) => {
+      expect(projectIds).toEqual([project.id]);
+      expect(
+        await harness.db.select().from(workspaces).where(eq(workspaces.id, workspace.id)),
+      ).toHaveLength(0);
     });
 
     const nonOwner = await harness.app.inject({
@@ -346,7 +404,14 @@ describe.skipIf(!hasDatabase)('workspace leave and delete API', () => {
         .where(eq(runnerRegistrationTokens.projectId, project.id)),
     ).toHaveLength(0);
     expect(await harness.db.select().from(notifications)).toHaveLength(0);
-    expect(await harness.db.select().from(outbox)).toHaveLength(0);
+    const remainingOutbox = await harness.db.select().from(outbox);
+    expect(remainingOutbox).toHaveLength(1);
+    expect(remainingOutbox[0]?.payload).toMatchObject({
+      type: 'graph.edge',
+      edge: { projectId: otherProject.id },
+    });
+    expect(memoryCleanup).toHaveBeenCalledTimes(1);
+    expect(memoryCleanup).toHaveBeenCalledWith([project.id]);
     expect(
       await harness.db.select().from(runners).where(eq(runners.id, runner.id)),
     ).toHaveLength(1);
@@ -392,5 +457,29 @@ describe.skipIf(!hasDatabase)('workspace leave and delete API', () => {
       activeProject: null,
       projects: [],
     });
+  });
+
+  it('returns 204 when external memory cleanup fails after the commit', async () => {
+    const owner = await seedUser(harness.db, { email: 'owner@example.com' });
+    const workspace = await seedWorkspace(harness.db, 'platform', 'Platform');
+    await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
+    const project = await seedProjectInWorkspace(harness.db, workspace.id, owner.id, 'alpha', 'Alpha');
+    const cleanup = vi
+      .spyOn(
+        harness.memory as { deleteProjects: (projectIds: readonly string[]) => Promise<void> },
+        'deleteProjects',
+      )
+      .mockRejectedValue(new Error('memory offline'));
+
+    const response = await harness.app.inject({
+      method: 'DELETE',
+      url: '/api/workspaces/platform',
+      headers: await session(owner.id),
+    });
+    expect(response.statusCode).toBe(204);
+    expect(cleanup).toHaveBeenCalledWith([project.id]);
+    expect(
+      await harness.db.select().from(workspaces).where(eq(workspaces.id, workspace.id)),
+    ).toHaveLength(0);
   });
 });

@@ -51,9 +51,10 @@ tests:
 
 `/` and `/login` render immediately and replace the location with `/work` for a signed-in user.
 The landing is one product screen: the hero with the loop demo, the Pocket ID sign-in CTA and the
-three guarantees, followed by the four-step explanation. It makes no API call of its own (the
-existing `GET /api/auth/me` probe of `SignedInRedirect` remains the only request) and marks the demo
-as illustrative.
+three guarantees, followed by the four-step explanation. The hero carries the approved eyebrow,
+headline and lead; the four steps form a four-column row on desktop and a stack on phone. It makes
+no API call of its own (the existing `GET /api/auth/me` probe of `SignedInRedirect` remains the only
+request) and marks the demo as illustrative.
 `/register` is a public surface of the closed registration: one `h1`, the honest notice, Pocket ID
 sign-in and a back link, with no form, no endpoint and no second API call; a signed-in visitor is
 sent to `/work`. An invalid `returnTo` (missing, relative, `//`-prefixed, containing `\`, or

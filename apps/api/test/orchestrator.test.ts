@@ -276,6 +276,7 @@ const fakeMemory = (): MemoryApi => ({
   recordDecision: async (input) => {
     memorySpy.decisions.push(input);
   },
+  deleteProjects: async () => undefined,
 });
 
 describe.skipIf(!hasDatabase)('orchestrator', () => {

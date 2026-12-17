@@ -22,11 +22,14 @@ export interface MemoryApi {
   buildContextPack(input: ContextPackQuery): Promise<ContextPack>;
   recordEpisode(input: EpisodeRecord): Promise<void>;
   recordDecision(input: DecisionRecord): Promise<void>;
+  /** Deletes the external graph nodes and vectors of the given projects. */
+  deleteProjects(projectIds: readonly string[]): Promise<void>;
 }
 
 export interface MemoryServices extends MemoryApi {
   readonly degraded: DegradedRegistry;
   readonly graph: MemoryGraphStore;
+  readonly deleteProjects: (projectIds: readonly string[]) => Promise<void>;
   readonly repository: MemoryRepository;
   readonly qdrant: QdrantClient;
   readonly embeddings: OllamaEmbeddings;
@@ -130,6 +133,32 @@ export function createMemory(input: CreateMemoryInput): MemoryServices {
     buildContextPack: (query) => buildContextPack({ db, graph, claims, degraded }, query),
     recordEpisode: (input) => recordEpisode(repository, input),
     recordDecision: (input) => recordDecision(repository, input),
+    deleteProjects: async (projectIds) => {
+      const ids = [...new Set(projectIds)];
+      if (ids.length === 0) return;
+      const results = await Promise.allSettled([
+        graph.deleteProjects(ids),
+        qdrant.deleteProjects(ids),
+      ]);
+      const failures = results.flatMap((result, index) => {
+        if (result.status === 'fulfilled') return [];
+        return [
+          {
+            service: index === 0 ? ('falkordb' as const) : ('qdrant' as const),
+            error: result.reason instanceof Error ? result.reason.name : 'unknown',
+          },
+        ];
+      });
+      if (failures.length === 0) return;
+      logger.warn({ projectCount: ids.length, failures }, 'memory project cleanup failed');
+      const first = results[0]?.status === 'rejected'
+        ? { service: 'falkordb' as const, reason: results[0].reason }
+        : results[1]?.status === 'rejected'
+          ? { service: 'qdrant' as const, reason: results[1].reason }
+          : null;
+      if (first !== null && first.reason instanceof Error) throw first.reason;
+      throw new MemoryUnavailableError(first?.service ?? 'falkordb', 'Memory project cleanup failed');
+    },
     start: () => {
       outbox.start();
     },

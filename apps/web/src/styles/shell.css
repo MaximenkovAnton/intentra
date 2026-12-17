@@ -170,6 +170,13 @@ html {
   font-size: var(--font-label-size);
 }
 
+.p-shell__live-runners {
+  margin: 0;
+  color: var(--color-text-faint);
+  font-size: var(--font-label-size);
+  font-variant-numeric: tabular-nums;
+}
+
 .p-shell__rail-bottom {
   display: flex;
   flex-direction: column;

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 import { MenuIcon } from "../../ui/icons"
 import { CountBadge } from "../../ui/primitives"
 import { countForSection, MOBILE_SECTIONS } from "./navigation"
+import { EMPTY_NAV_COUNTS } from "./useNavCounts"
 import type { NavCounts } from "./useNavCounts"
 
 type BottomBarProps = {
@@ -12,7 +13,7 @@ type BottomBarProps = {
 
 export const BottomBar = ({ onOpenMore, counts }: BottomBarProps) => {
   const { t } = useTranslation()
-  const navCounts = counts ?? { work: 0, runners: 0 }
+  const navCounts = counts ?? EMPTY_NAV_COUNTS
 
   return (
     <nav className="p-shell__bottom" aria-label={t("nav.primary")}>

@@ -154,6 +154,33 @@ export class QdrantClient implements VectorWriter, VectorSearcher {
     this.options.degraded.markUp('qdrant');
   }
 
+  async deleteProjects(projectIds: readonly string[]): Promise<void> {
+    const ids = [...new Set(projectIds)];
+    if (ids.length === 0) return;
+    let result: HttpResult & { ok: boolean };
+    try {
+      result = await this.call('POST', `/collections/${this.options.collection}/points/delete?wait=true`, {
+        filter: {
+          must: [{ key: 'project_id', match: { any: ids } }],
+        },
+      });
+    } catch (error: unknown) {
+      this.options.degraded.markDown('qdrant', error);
+      throw error instanceof MemoryUnavailableError
+        ? error
+        : new MemoryUnavailableError('qdrant', 'Qdrant project deletion failed');
+    }
+    if (result.status === 404) {
+      this.options.degraded.markUp('qdrant');
+      return;
+    }
+    if (!result.ok) {
+      this.options.degraded.markDown('qdrant', new Error(`status ${result.status}`));
+      throw new MemoryUnavailableError('qdrant', 'Qdrant project deletion failed');
+    }
+    this.options.degraded.markUp('qdrant');
+  }
+
   async hybridSearch(input: HybridSearchInput): Promise<readonly MemoryHit[]> {
     await this.ensure();
     const limit = input.limit ?? 12;

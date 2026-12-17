@@ -74,7 +74,10 @@ Leaving the workspace (`POST /api/workspaces/{key}/leave`) is available to any m
 owner is refused with `409` and the dialog explains how to proceed. Deleting
 (`DELETE /api/workspaces/{key}`) is owner-only, requires the typed workspace key, and removes the
 workspace with its projects, intents, run history, memory claims, notifications, invitations and
-memberships while keeping runners in their owners' accounts. The API transaction clears active
+memberships while keeping runners in their owners' accounts. The transaction also removes the
+workspace's queued graph-node, Qdrant-point and graph-edge outbox rows. After the commit, the API
+deletes the projects' FalkorDB nodes and Qdrant points through the memory adapters; a cleanup
+failure is logged and does not change the `204` response. The API transaction clears active
 workspace and project references and audits both actions. After either action the page invalidates
 the workspace, context and project queries and navigates to `/work`. The confirmation and the
 server error stay in the dialog until the user cancels or succeeds.

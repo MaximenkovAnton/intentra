@@ -27,7 +27,6 @@ import { BatchQuestionCard } from "../components/intent/BatchQuestionCard"
 import { DetailsSheet } from "../components/intent/DetailsSheet"
 import type { DetailsAction } from "../components/intent/DetailsSheet"
 import { FrontOfficePanel } from "../components/intent/FrontOfficePanel"
-import { IntentComposer } from "../components/intent/IntentComposer"
 import { IntentParticipants } from "../components/intent/IntentParticipants"
 import { NowAside } from "../components/intent/NowAside"
 import type { NowPanelLink } from "../components/intent/NowAside"
@@ -675,7 +674,11 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
               />
             )
           })}
-          <FrontOfficePanel intentId={intentId} collapsed={data.intent.status !== "draft"} />
+          <FrontOfficePanel
+            intentId={intentId}
+            collapsed={data.intent.status !== "draft"}
+            canWrite={edit}
+          />
           <section className="p-intent-block" aria-labelledby="intent-plan-summary">
             <h2 id="intent-plan-summary" className="p-intent-block__title">
               {t("intentScreen.panels.plan")}
@@ -1002,9 +1005,6 @@ export const IntentShellPage = ({ intentId }: { intentId: string }) => {
       <div className="p-intent-layout">
         {isWideLayout ? timelineNode : asideNode}
         {isWideLayout ? asideNode : timelineNode}
-        <div key="composer" className="p-intent-composer-slot">
-          <IntentComposer intentId={intentId} canWrite={edit} />
-        </div>
       </div>
       <div className="p-sticky-action p-intent-sticky">
         {renderPrimary()}

@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test"
 import { collectConsoleErrors, expectNoConsoleErrors, installPulseApi } from "./support/pulse"
 
 const RU = {
-  h1: "Расскажите Intentra, чего вы хотите достичь.",
+  h1: "Скажите, что нужно. Получите проверенный код.",
   cta: "Войти через Pocket ID",
   signIn: "Войти",
   demoLabel:
@@ -18,7 +18,7 @@ const RU = {
 } as const
 
 const EN = {
-  h1: "Tell Intentra what you want to achieve.",
+  h1: "Say what you need. Get verified code.",
   cta: "Sign in with Pocket ID",
   signIn: "Sign in",
   language: "Interface language",
@@ -63,7 +63,7 @@ test("shows the hero, the sign-in CTA, the guarantees and the illustrative demo 
     "#how-it-works",
   )
   for (const guarantee of ["Код остаётся на вашей машине", "Без паролей", "RU / EN"]) {
-    await expect(main.getByText(guarantee)).toBeVisible()
+    await expect(main.locator(".p-landing__guarantees").getByText(guarantee, { exact: true })).toBeVisible()
   }
   await expect(page.getByRole("figure", { name: RU.demoLabel })).toBeVisible()
 })
@@ -76,18 +76,42 @@ test("renders the one-screen landing in order", async ({ page }) => {
     .locator("#main-content section")
     .evaluateAll((sections) => sections.map((section) => section.id))
   expect(ids).toEqual([...SECTION_IDS])
-  await expect(page.getByRole("heading", { name: "Как это работает" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Один объект, четыре действия" })).toBeVisible()
   for (const heading of [
-    "Определите результат",
-    "Intentra берёт это на себя",
-    "Следите за прогрессом",
-    "Получите результат",
+    "Сформулируйте намерение",
+    "Ответьте на решения",
+    "Следите за работой",
+    "Примите результат",
   ]) {
     await expect(page.getByRole("heading", { name: heading })).toBeVisible()
   }
   for (const removed of ["problem", "new-way", "platform", "trust", "final-cta"]) {
     await expect(page.locator(`#${removed}`)).toHaveCount(0)
   }
+})
+
+test("lays out the four steps in a row on desktop and a stack on phone", async ({ page }) => {
+  await installPulseApi(page, { signedIn: false })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openLanding(page)
+
+  const desktopTops = await page
+    .locator(".p-landing__step-row")
+    .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().top)))
+  expect(new Set(desktopTops).size).toBe(1)
+
+  await page.setViewportSize({ width: 390, height: 900 })
+  await openLanding(page)
+  const phoneBoxes = await page
+    .locator(".p-landing__step-row")
+    .evaluateAll((rows) =>
+      rows.map((row) => {
+        const rect = row.getBoundingClientRect()
+        return { top: Math.round(rect.top), left: Math.round(rect.left) }
+      }),
+    )
+  expect(new Set(phoneBoxes.map((box) => box.top)).size).toBe(4)
+  expect(new Set(phoneBoxes.map((box) => box.left)).size).toBe(1)
 })
 
 test("uses the 1280 container and a dominant hero at 1440", async ({ page }, testInfo) => {
