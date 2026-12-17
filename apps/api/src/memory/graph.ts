@@ -144,6 +144,16 @@ export class MemoryGraphStore implements GraphWriter {
     await client.upsertEdge(input.from, input.to, input.relation, input.props ?? {});
   }
 
+  async deleteProjects(projectIds: readonly string[]): Promise<void> {
+    const ids = [...new Set(projectIds)];
+    if (ids.length === 0) return;
+    await this.read(async (client) => {
+      await client.query('MATCH (n) WHERE n.projectId IN $projectIds DETACH DELETE n', {
+        projectIds: ids,
+      });
+    });
+  }
+
   async upsertNode(input: NodeUpsert): Promise<void> {
     try {
       await this.writeNode(input);
@@ -430,6 +440,7 @@ export class MemoryRepository {
         from: id,
         to: memoryId(input.projectId, 'decision', input.supersedesId),
         relation: 'SUPERSEDES',
+        projectId: input.projectId,
       });
     }
     await this.index({
@@ -477,7 +488,12 @@ export class MemoryRepository {
           blobSha: input.codeRef.blobSha,
         },
       });
-      await this.options.graph.upsertEdge({ from: id, to: codeRefId, relation: 'ON' });
+      await this.options.graph.upsertEdge({
+        from: id,
+        to: codeRefId,
+        relation: 'ON',
+        projectId: input.projectId,
+      });
     }
     await this.index({
       id,
@@ -505,6 +521,7 @@ export class MemoryRepository {
         from: memoryId(input.projectId, 'intent', input.intentId),
         to: id,
         relation: 'LEARNED',
+        projectId: input.projectId,
       });
     }
     await this.index({

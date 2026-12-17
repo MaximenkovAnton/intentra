@@ -8,6 +8,7 @@ import { pluralCategory } from "../../i18n/plural"
 import { Avatar } from "../../ui/primitives/Avatar"
 import { Button } from "../../ui/primitives/Button"
 import { Skeleton } from "../../ui/primitives/Skeleton"
+import { IntentComposer } from "./IntentComposer"
 
 type MessageAuthor = NonNullable<IntentMessage["author"]>
 
@@ -23,9 +24,14 @@ const messageOf = (error: unknown, fallback: string): string =>
 export type FrontOfficePanelProps = {
   intentId: string
   collapsed: boolean
+  canWrite?: boolean
 }
 
-export const FrontOfficePanel = ({ intentId, collapsed }: FrontOfficePanelProps) => {
+export const FrontOfficePanel = ({
+  intentId,
+  collapsed,
+  canWrite = true,
+}: FrontOfficePanelProps) => {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? "ru"
   const page = useIntentMessageHistory(intentId)
@@ -210,6 +216,9 @@ export const FrontOfficePanel = ({ intentId, collapsed }: FrontOfficePanelProps)
             ) : null}
           </div>
         )}
+        <div className="p-intent-conversation__composer">
+          <IntentComposer intentId={intentId} canWrite={canWrite} />
+        </div>
       </details>
     </section>
   )

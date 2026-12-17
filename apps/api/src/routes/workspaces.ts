@@ -330,7 +330,24 @@ export function registerWorkspaceRoutes(app: FastifyInstance, deps: AppDeps, gua
     async (request, reply) => {
       const user = currentUser(request);
       const workspace = currentWorkspace(request);
-      await deleteWorkspace(deps.db, { workspaceId: workspace.id, actorId: user.id });
+      const projectIds = await deleteWorkspace(deps.db, {
+        workspaceId: workspace.id,
+        actorId: user.id,
+      });
+      if (projectIds.length > 0) {
+        try {
+          await deps.memory.deleteProjects(projectIds);
+        } catch (error: unknown) {
+          request.log.warn(
+            {
+              workspace: workspace.key,
+              projects: projectIds.length,
+              error: error instanceof Error ? error.name : 'unknown',
+            },
+            'workspace external memory cleanup failed',
+          );
+        }
+      }
       return reply.status(204).send();
     },
   );

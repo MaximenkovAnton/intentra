@@ -114,6 +114,19 @@ describe("FrontOfficePanel", () => {
     expect(list.scrollTop).toBe(640)
   })
 
+  it("keeps the composer inside the open discussion below the messages", async () => {
+    installApiMock(messageRoutes())
+    renderWithProviders(<FrontOfficePanel intentId={intentId} collapsed={false} />)
+
+    const list = await screen.findByRole("list", { name: "История переписки" })
+    const details = list.closest("details")
+    if (details === null) throw new Error("the discussion is absent")
+    expect(details).toHaveAttribute("open")
+    const field = within(details as HTMLElement).getByRole("textbox", { name: "Сообщение" })
+    expect(list.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(details.querySelector(".p-intent-conversation__composer")).not.toBeNull()
+  })
+
   it("preserves the reading position when an earlier page loads", async () => {
     let resolveOlder: () => void = () => {}
     let olderRequested = false

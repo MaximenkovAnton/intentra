@@ -28,6 +28,8 @@ export const EdgeUpsertSchema = z.object({
   from: z.string().uuid(),
   to: z.string().uuid(),
   relation: z.enum(MEMORY_RELATIONS),
+  // Edge rows queued before project-scoped cleanup have no project id and still replay.
+  projectId: z.string().uuid().optional(),
   props: z.record(z.string(), GraphParamSchema).optional(),
 });
 

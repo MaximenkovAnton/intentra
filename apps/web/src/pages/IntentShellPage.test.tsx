@@ -171,24 +171,19 @@ describe("IntentShellPage", () => {
 
     const timeline = document.querySelector(".p-intent-timeline")
     const aside = document.querySelector(".p-intent-now")
-    const composerSlot = document.querySelector(".p-intent-composer-slot")
-    const composer = composerSlot?.querySelector(".p-intent-composer")
+    const composer = conversation?.querySelector(".p-intent-composer")
     const acceptance = document.getElementById("intent-acceptance-summary")
     expect(composer).not.toBeNull()
     expect(acceptance).not.toBeNull()
+    expect(conversation?.contains(composer as Node)).toBe(true)
     expect(
-      (acceptance as HTMLElement).compareDocumentPosition(composer as Node) &
+      (composer as Node).compareDocumentPosition(acceptance as Node) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(aside).not.toBeNull()
     expect(timeline).not.toBeNull()
-    expect(composerSlot).not.toBeNull()
     expect(
       (aside as HTMLElement).compareDocumentPosition(timeline as Node) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      (timeline as HTMLElement).compareDocumentPosition(composerSlot as Node) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(screen.getByRole("textbox", { name: "Сообщение" })).toHaveAttribute(
@@ -597,7 +592,7 @@ describe("IntentShellPage", () => {
     expect(screen.queryByRole("dialog", { name: "Детали" })).toBeNull()
   })
 
-  it("orders the timeline, aside and composer by breakpoint without CSS order", async () => {
+  it("keeps the composer inside the timeline and orders timeline and aside by breakpoint without CSS order", async () => {
     const media = vi.spyOn(window, "matchMedia").mockImplementation(
       (query: string) =>
         ({
@@ -615,17 +610,21 @@ describe("IntentShellPage", () => {
       installApiMock(intentRoutes())
       renderApp(`/intents/${intentId}`)
       await headerOf("Хранить интенты")
+      await waitFor(() => {
+        expect(document.querySelector(".p-intent-conversation .p-intent-composer")).not.toBeNull()
+      })
       const timeline = document.querySelector(".p-intent-timeline")
       const aside = document.querySelector(".p-intent-now")
-      const composerSlot = document.querySelector(".p-intent-composer-slot")
-      if (timeline === null || aside === null || composerSlot === null) {
+      const composer = document.querySelector(".p-intent-conversation .p-intent-composer")
+      if (timeline === null || aside === null || composer === null) {
         throw new Error("the intent layout blocks are absent")
       }
+      expect(timeline.contains(composer)).toBe(true)
       expect(
         timeline.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy()
       expect(
-        aside.compareDocumentPosition(composerSlot) & Node.DOCUMENT_POSITION_FOLLOWING,
+        composer.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy()
     } finally {
       media.mockRestore()

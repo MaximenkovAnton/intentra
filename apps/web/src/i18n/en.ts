@@ -1002,10 +1002,11 @@ export const en: typeof ru = {
   },
 
   landing: {
-    h1: "Tell Intentra what you want to achieve.",
+    eyebrow: "A live system for teams that trust agents",
+    h1: "Say what you need. Get verified code.",
     subtitle:
-      "From simple everyday tasks to complex projects. Intentra turns your intentions into real, verified outcomes — without you having to manage every step.",
-    earlyAccess: "Early access · registration is temporarily closed.",
+      "You state the intent in your workspace. The assistant finds the projects, the agent team works on your machine, and the work ends with a verified outcome.",
+    howItWorksLink: "How it works",
     guarantees: {
       privacy: "Code stays on your machine",
       noPasswords: "No passwords",
@@ -1013,23 +1014,24 @@ export const en: typeof ru = {
     },
     sections: {
       howItWorks: {
-        title: "How it works",
+        title: "One object, four actions",
+        lead: "An intent lives on one screen: discussion, questions, confirmation of the project scope, plan, execution, and acceptance. A notification points to a decision; it is not a second inbox.",
         steps: {
           outcome: {
-            title: "Define your outcome",
-            text: "Describe what you want to achieve in your own words. Intentra asks only when a decision is truly yours.",
+            title: "State the intent",
+            text: "One sentence. The assistant frames the scope and writes the acceptance criteria.",
           },
           takesOver: {
-            title: "Intentra takes it from there",
-            text: "It breaks the outcome into work, chooses what is needed and keeps everything moving.",
+            title: "Answer the decisions",
+            text: "All questions in one card. The recommendation is marked, and the decision stays with you.",
           },
           informed: {
-            title: "Stay informed",
-            text: "Follow progress in plain language and step in when your decision matters.",
+            title: "Watch the work",
+            text: "An honest stage, task, and queue. Answers and starts run ahead of the build queue when a runner has a reserve.",
           },
           result: {
-            title: "Get the outcome",
-            text: "Receive the finished result with the checks and evidence that back it up.",
+            title: "Accept the result",
+            text: "Criteria, checks, and the change summary. The code stays on your machine.",
           },
         },
       },
@@ -1368,6 +1370,8 @@ export const en: typeof ru = {
       title: "Live updates",
       connecting: "Connecting…",
       paused: "Live updates are paused",
+      runners: "{{online}} of {{total}} online",
+      offlineRunners: "{{count}} offline",
     },
   },
   workspace: {

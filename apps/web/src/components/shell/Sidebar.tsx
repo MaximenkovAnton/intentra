@@ -5,6 +5,7 @@ import { PlusIcon } from "../../ui/icons"
 import { Button, CountBadge } from "../../ui/primitives"
 import { countForSection, NAV_SECTIONS, visibleSections } from "./navigation"
 import { ShellLiveFooter } from "./ShellLiveFooter"
+import { EMPTY_NAV_COUNTS } from "./useNavCounts"
 import type { NavCounts } from "./useNavCounts"
 import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
@@ -16,7 +17,7 @@ type SidebarProps = {
 
 export const Sidebar = ({ onNewIntent, isAdmin, counts }: SidebarProps) => {
   const { t } = useTranslation()
-  const navCounts = counts ?? { work: 0, runners: 0 }
+  const navCounts = counts ?? EMPTY_NAV_COUNTS
 
   return (
     <aside className="p-shell__sidebar">
@@ -55,7 +56,10 @@ export const Sidebar = ({ onNewIntent, isAdmin, counts }: SidebarProps) => {
       </nav>
       <div className="p-shell__sidebar-bottom">
         <WorkspaceSwitcherHost />
-        <ShellLiveFooter />
+        <ShellLiveFooter
+          onlineRunners={navCounts.onlineRunners}
+          totalRunners={navCounts.totalRunners}
+        />
       </div>
     </aside>
   )

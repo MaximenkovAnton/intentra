@@ -520,6 +520,8 @@ describe("AppShell", () => {
     ).toBeInTheDocument()
     expect(within(bottom).getByRole("link", { name: "Раннеры 1" })).toBeInTheDocument()
     expect(within(sidebar).getByRole("link", { name: "Проекты" })).toBeInTheDocument()
+    const live = document.querySelector(".p-shell__live") as HTMLElement
+    expect(live).toHaveTextContent("1 из 2 онлайн · 1 офлайн")
   })
 
   it("loads the account density and migrates a local preference to the default account", async () => {
@@ -591,7 +593,7 @@ describe("AppShell", () => {
 
   it("keeps the bottom bar on root routes and shows the live footer and rail slots", async () => {
     await i18n.changeLanguage("ru")
-    installShellApi()
+    installShellApi({ work: workView })
     await renderMiniRouter("/work", () => <AppShell />, SHELL_ROUTES)
     await screen.findByRole("button", { name: /Меню пользователя/ })
 
@@ -603,6 +605,7 @@ describe("AppShell", () => {
     expect(live).toHaveAttribute("aria-label", "Живые обновления")
     expect(live).toHaveTextContent("Живые обновления")
     expect(live).toHaveTextContent("Подключаемся…")
+    await waitFor(() => expect(live).toHaveTextContent("1 из 1 онлайн"))
 
     const rail = document.querySelector(".p-shell__rail") as HTMLElement
     expect(within(rail).getByRole("link", { name: "Настройки" })).toHaveAttribute(

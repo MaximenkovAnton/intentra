@@ -5,12 +5,19 @@ import { installApiMock, jsonResponse } from "../../test/apiMock"
 import { meContext } from "../../test/fixtures"
 import { renderMiniRouter, SHELL_ROUTES } from "../../test/miniRouter"
 import { Rail } from "./Rail"
+import type { NavCounts } from "./useNavCounts"
 
-const renderRail = async (counts: { work: number; runners: number }) => {
+const renderRail = async (counts: Pick<NavCounts, "work" | "runners">) => {
   installApiMock({ "GET /api/me/context": () => jsonResponse(meContext) })
   await renderMiniRouter(
     "/work",
-    () => <Rail onNewIntent={() => undefined} isAdmin={false} counts={counts} />,
+    () => (
+      <Rail
+        onNewIntent={() => undefined}
+        isAdmin={false}
+        counts={{ ...counts, onlineRunners: 0, totalRunners: 0 }}
+      />
+    ),
     SHELL_ROUTES,
   )
 }

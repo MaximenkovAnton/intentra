@@ -36,6 +36,15 @@
   min-inline-size: 0;
 }
 
+.p-landing__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-label-size);
+}
+
 .p-landing__title {
   margin: 0;
   font-size: var(--font-h1-size);
@@ -109,12 +118,6 @@
 .p-landing__secondary:hover {
   border-color: var(--color-accent-strong);
   color: var(--color-accent-strong);
-}
-
-.p-landing__hint {
-  margin: 0;
-  color: var(--color-text-faint);
-  font-size: var(--font-body-sm-size);
 }
 
 .p-landing__guarantees {
@@ -370,39 +373,39 @@
   text-wrap: balance;
 }
 
-.p-landing__how {
-  display: grid;
-  grid-template-columns: minmax(0, 0.4fr) minmax(0, 0.6fr);
-  align-items: start;
-  gap: clamp(var(--space-5), 6vw, var(--space-8));
-}
-
 .p-landing__how-intro {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  max-inline-size: 60ch;
+  margin-block-end: var(--space-6);
   min-inline-size: 0;
 }
 
+.p-landing__how-lead {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-body-size);
+  line-height: var(--font-body-line);
+}
+
 .p-landing__steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .p-landing__step-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-5);
-  padding-block: var(--space-5);
-  border-block-start: 1px solid var(--color-border);
-}
-
-.p-landing__step-row:last-child {
-  border-block-end: 1px solid var(--color-border);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border-strong);
 }
 
 .p-landing__step-number {
+  display: block;
+  margin-block-end: var(--space-2);
   color: var(--color-accent-strong);
   font-family: var(--font-family-mono);
   font-size: var(--font-mono-sm-size);
@@ -410,11 +413,10 @@
 }
 
 .p-landing__step-row h3 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-h3-size);
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-body-size);
   font-weight: 600;
-  line-height: var(--font-h3-line);
-  letter-spacing: var(--font-h3-tracking);
+  line-height: var(--font-body-line);
 }
 
 .p-landing__step-row p {
@@ -441,8 +443,15 @@
 }
 
 @media (max-width: 900px) {
-  .p-landing__how {
+  .p-landing__steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .p-landing__steps {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
   }
 }
 

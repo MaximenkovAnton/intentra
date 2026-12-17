@@ -2,6 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import type { ReactNode, RefObject } from "react"
 import { XIcon } from "../icons/icons"
 import { useModalLayer } from "./modalStack"
+import { useOverlayHistory } from "./overlayHistory"
 import { useFocusReturn } from "./useFocusReturn"
 
 export type DialogProps = {
@@ -32,6 +33,7 @@ export const Dialog = ({
   topLayer = false,
 }: DialogProps) => {
   useModalLayer(open)
+  useOverlayHistory(open, () => onOpenChange(false))
   useFocusReturn(open)
 
   return (

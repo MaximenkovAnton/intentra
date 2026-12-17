@@ -5,6 +5,7 @@ import { Logo } from "../../ui/brand"
 import { PlusIcon, SettingsIcon } from "../../ui/icons"
 import { Avatar, CountBadge, initialsOf, Tooltip } from "../../ui/primitives"
 import { countForSection, RAIL_SECTIONS, visibleSections } from "./navigation"
+import { EMPTY_NAV_COUNTS } from "./useNavCounts"
 import type { NavCounts } from "./useNavCounts"
 import { WorkspaceSwitcherHost } from "./WorkspaceSwitcherHost"
 
@@ -17,7 +18,7 @@ type RailProps = {
 
 export const Rail = ({ onNewIntent, isAdmin, accountName, counts }: RailProps) => {
   const { t } = useTranslation()
-  const navCounts = counts ?? { work: 0, runners: 0 }
+  const navCounts = counts ?? EMPTY_NAV_COUNTS
 
   return (
     <nav className="p-shell__rail" aria-label={t("nav.primary")}>

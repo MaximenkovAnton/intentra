@@ -16,6 +16,7 @@ export const HowItWorksSection = ({ steps }: { steps: readonly HowItWorksStep[] 
           <h2 id="landing-how-it-works-title" className="p-landing__section-title">
             {t("landing.sections.howItWorks.title")}
           </h2>
+          <p className="p-landing__how-lead">{t("landing.sections.howItWorks.lead")}</p>
         </div>
         <ol className="p-landing__steps">
           {steps.map((step, index) => (

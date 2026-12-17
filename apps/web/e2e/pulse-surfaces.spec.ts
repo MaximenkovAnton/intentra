@@ -101,7 +101,7 @@ const OWNER_ROUTES: readonly RouteRow[] = [
 ]
 
 const PUBLIC_ROUTES: readonly { path: string; heading: string }[] = [
-  { path: "/", heading: "Расскажите Intentra, чего вы хотите достичь." },
+  { path: "/", heading: "Скажите, что нужно. Получите проверенный код." },
   { path: "/login", heading: "Вход в Intentra" },
   { path: "/register", heading: "Регистрация" },
   { path: "/auth/error", heading: "Не удалось завершить вход" },
@@ -335,6 +335,7 @@ test("shows owner controls and hides mutation controls from a viewer", async ({ 
       await page.goto(`/intents/${intentId}`)
       await expect(page.getByRole("heading", { name: "Хранить интенты", level: 1 })).toBeVisible()
       if (role === "viewer") {
+        await page.getByText("Обсуждение", { exact: true }).click()
         await expect(page.getByText(VIEWER_INTENT)).toBeVisible()
       } else {
         await expect(page.getByText(VIEWER_INTENT)).toHaveCount(0)

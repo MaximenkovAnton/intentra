@@ -15,6 +15,7 @@ import { BottomBar } from "./BottomBar"
 import { CommandPalette } from "./CommandPalette"
 import { LiveRegions } from "./LiveRegions"
 import { MoreSheet } from "./MoreSheet"
+import { OverlayHistoryRoot } from "./OverlayHistoryRoot"
 import { Rail } from "./Rail"
 import { ShellStreamProvider } from "./ShellStreamContext"
 import { ShortcutsDialog } from "./ShortcutsDialog"
@@ -179,6 +180,7 @@ export const AppShell = ({ children, pwa }: AppShellProps) => {
 
   return (
     <ShellStreamProvider status={streamStatus}>
+      <OverlayHistoryRoot />
       <div className={detail ? "p-shell p-shell--detail" : "p-shell"}>
         <a className="p-skip-link p-shell__skip" href="#main-content" onClick={handleSkip}>
           {t("common.skipToContent")}

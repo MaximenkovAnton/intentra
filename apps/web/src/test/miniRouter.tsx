@@ -1,4 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query"
+import type { WorkView } from "@intentra/contracts"
 import {
   createMemoryHistory,
   createRootRoute,
@@ -32,15 +33,19 @@ export const SHELL_ROUTES: readonly MiniRoute[] = [
 const emptyNotifications = { items: [], nextCursor: null, unreadCount: 0 }
 
 export const installShellApi = (
-  options: { isAdmin?: boolean } = {},
+  options: { isAdmin?: boolean; work?: WorkView } = {},
 ): ReturnType<typeof installApiMock> => {
   const context = options.isAdmin === true ? adminMeContext : meContext
+  const work = options.work
   return installApiMock({
     "GET /api/me/context": () => jsonResponse(context),
     "GET /api/auth/me": () => jsonResponse(context.user),
     "GET /api/today": () => jsonResponse(today),
     "GET /api/notifications": () => jsonResponse(emptyNotifications),
     "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
+    ...(work === undefined
+      ? {}
+      : { "GET /api/workspaces/platform/work": () => jsonResponse(work) }),
   })
 }
 
