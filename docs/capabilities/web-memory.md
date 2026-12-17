@@ -39,6 +39,7 @@ entry points:
 - apps/web/src/styles/memory.css
 - apps/api/src/routes/memory.ts
 - apps/api/src/routes/project-study.ts
+- apps/api/src/study/refresh.ts
 - apps/api/src/study/read-model.ts
 - apps/api/src/read-models/memory.ts
 
