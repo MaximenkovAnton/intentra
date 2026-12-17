@@ -1,6 +1,8 @@
 import type { ProjectSources } from '@intentra/contracts';
 import type { ProjectRow } from '../db/schema.js';
 
+export const STUDY_SOURCES_ARTIFACT = 'study_sources';
+
 export function resolveProjectSources(
   project: Pick<ProjectRow, 'repoUrl' | 'sourcePaths'>,
 ): ProjectSources {

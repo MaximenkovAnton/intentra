@@ -1266,7 +1266,7 @@ const latestStageRow = async (deps: OrchestratorDeps, intentId: string): Promise
     .where(eq(stages.intentId, intentId))
     .orderBy(
       sql`${stages.startedAt} desc nulls last`,
-      desc(stages.finishedAt),
+      sql`${stages.finishedAt} desc nulls last`,
       desc(stages.id),
     )
     .limit(1);
@@ -2343,14 +2343,8 @@ export async function onJobResult(
   if (!stage || (stage.status !== 'pending' && stage.status !== 'running')) return;
   if (status !== 'succeeded') {
     if (intent.workflowId === 'study' && payload.kind === 'research') {
-      await failStudyStage(
-        deps,
-        job,
-        stage,
-        intent,
-        error?.trim() || `the study job ${status}`,
-        result,
-      );
+      const reason = error?.trim() || `the study job ${status}`;
+      await failStudyStage(deps, job, stage, intent, reason, result);
       return;
     }
     const failedVerify =

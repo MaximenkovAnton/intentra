@@ -122,6 +122,8 @@ describe("ProjectMemoryPage", () => {
     installApiMock({
       ...routes,
       "GET /api/me/context": () => jsonResponse(contextFor("viewer")),
+      "GET /api/projects/alpha/members": () =>
+        jsonResponse({ items: [member("viewer")], nextCursor: null }),
       "GET /api/projects/alpha/study": () => jsonResponse(available),
     })
 
@@ -395,6 +397,8 @@ describe("ProjectMemoryPage", () => {
       "GET /api/me/context": () => jsonResponse(contextFor("viewer")),
       "GET /api/projects/alpha": () =>
         jsonResponse({ ...project, repoUrl: "https://example.com/acme/alpha.git" }),
+      "GET /api/projects/alpha/members": () =>
+        jsonResponse({ items: [member("viewer")], nextCursor: null }),
       "GET /api/projects/alpha/sources": () =>
         jsonResponse({ mode: "paths", paths: ["docs"] }),
     })
@@ -408,4 +412,24 @@ describe("ProjectMemoryPage", () => {
     expect(screen.queryByRole("button", { name: "Использовать весь репозиторий" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Удалить docs" })).toBeNull()
   })
+
+  it("shows the study refresh control to an owner beyond the first members page", async () => {
+    const available = { ...studyOverview, canRefresh: true, refreshBlockedBy: [] }
+    const manyViewers = Array.from({ length: 50 }, (_, index) => ({
+      ...member("viewer"),
+      userId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      email: `viewer-${index}@example.com`,
+    }))
+    installApiMock({
+      ...routes,
+      "GET /api/me/context": () => jsonResponse(contextFor("owner")),
+      "GET /api/projects/alpha/members": () =>
+        jsonResponse({ items: manyViewers, nextCursor: "cursor-page-2" }),
+      "GET /api/projects/alpha/study": () => jsonResponse(available),
+    })
+
+    renderApp("/projects/alpha/memory")
+    expect(await screen.findByRole("button", { name: "Обновить изучение" })).toBeEnabled()
+  })
+
 })

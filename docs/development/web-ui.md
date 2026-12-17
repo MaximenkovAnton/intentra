@@ -171,10 +171,12 @@ The OS `prefers-reduced-motion` rules take precedence over the preference.
 ## Memory
 
 `/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
-filter), the `SourceSetEditor` resolved project source set from `GET /api/projects/:key/sources`,
-and the `StudyPanel` latest study run state from `GET /api/projects/:key/study` with every state
+filter), the `SourceSetEditor` resolved project source set from `GET /api/projects/:key/sources` and
+its mode summary (whole repository, selected paths or empty), and the `StudyPanel` latest study run
+state from `GET /api/projects/:key/study` with every state
 (`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`,
-`failed` with the reason) and the current stage kind and status.
+`failed` with the reason) and the current stage kind and status. The caller's project role comes
+from `GET /api/me/context`, so it is complete regardless of the member count.
 `SourceSetEditor` shows the mode `whole` for the whole repository, `paths` for removable path
 chips or `empty` when no source is configured; a project with a repository and no stored set
 resolves to `whole`, and a project without a repository resolves to `empty`. An editor or owner

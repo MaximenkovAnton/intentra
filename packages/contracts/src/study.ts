@@ -14,12 +14,13 @@ export const ProjectSourcesSchema = z.object({
 export type ProjectSources = z.infer<typeof ProjectSourcesSchema>;
 
 const isParentSegment = (path: string): boolean => path.split('/').includes('..');
-
-const hasControlCharacter = (path: string): boolean =>
-  Array.from(path).some((character) => {
+const hasControlCharacter = (path: string): boolean => {
+  for (const character of path) {
     const code = character.codePointAt(0) ?? 0;
-    return code < 0x20 || code === 0x7f;
-  });
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+};
 
 export const SourcePathSchema = z
   .string()

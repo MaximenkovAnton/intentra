@@ -240,6 +240,67 @@ describe.skipIf(!hasDatabase)('project study state and source set API', () => {
     expect(response.json()).toMatchObject({ code: 'VALIDATION' });
   });
 
+  it('orders study stages by start and reports a failed review with its reason', async () => {
+    const { user, project, headers } = await seedProjectWith();
+    const awaiting = await seedStudy(project.id, user.id, {
+      status: 'awaiting_acceptance',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    const research = await seedStage(awaiting.id, 'research', 'succeeded', { startedAt: null });
+    await harness.db
+      .update(stages)
+      .set({ finishedAt: new Date('2026-01-01T00:00:00.000Z') })
+      .where(eq(stages.id, research.id));
+    await seedStage(awaiting.id, 'review', 'succeeded', {
+      startedAt: new Date('2026-01-01T00:00:01.000Z'),
+    });
+
+    const success = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/study',
+      headers,
+    });
+    expect(success.statusCode).toBe(200);
+    expect(success.json()).toMatchObject({
+      run: {
+        intentId: awaiting.id,
+        state: 'awaiting_acceptance',
+        stage: { kind: 'review', status: 'succeeded' },
+        reason: null,
+      },
+    });
+
+    const failed = await seedStudy(project.id, user.id, {
+      status: 'clarifying',
+      createdAt: new Date('2026-01-02T00:00:00.000Z'),
+    });
+    const failedResearch = await seedStage(failed.id, 'research', 'succeeded', { startedAt: null });
+    await harness.db
+      .update(stages)
+      .set({ finishedAt: new Date('2026-01-02T00:00:00.000Z') })
+      .where(eq(stages.id, failedResearch.id));
+    await seedStage(failed.id, 'review', 'failed', {
+      startedAt: new Date('2026-01-02T00:00:01.000Z'),
+      error: 'the written claim was not saved as written',
+    });
+
+    const failure = await harness.app.inject({
+      method: 'GET',
+      url: '/api/projects/acme/study',
+      headers,
+    });
+    expect(failure.statusCode).toBe(200);
+    expect(failure.json()).toMatchObject({
+      run: {
+        intentId: failed.id,
+        intentStatus: 'clarifying',
+        state: 'failed',
+        stage: { kind: 'review', status: 'failed' },
+        reason: 'the written claim was not saved as written',
+      },
+    });
+  });
+
   it('reports the review stage after a research stage without startedAt and exposes a failed review reason', async () => {
     const { user, project, headers } = await seedProjectWith();
     const awaiting = await seedStudy(project.id, user.id, {
@@ -751,6 +812,27 @@ describe.skipIf(!hasDatabase)('project study state and source set API', () => {
       expect(rows, testCase.key).toHaveLength(1);
     }
   });
+
+  it('serves parallel refresh requests without starving the pool', async () => {
+    const { project, headers } = await seedProjectWith({ sourcePaths: ['docs'] });
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        harness.app.inject({
+          method: 'POST',
+          url: '/api/projects/acme/study/refresh',
+          headers,
+        }),
+      ),
+    );
+    const statuses = responses.map((response) => response.statusCode);
+    expect(statuses.filter((status) => status === 201)).toHaveLength(1);
+    expect(statuses.filter((status) => status === 409)).toHaveLength(9);
+    const studyIntents = await harness.db
+      .select()
+      .from(intents)
+      .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
+    expect(studyIntents).toHaveLength(1);
+  }, 20_000);
 
   it('creates exactly one study intent for two concurrent refresh requests', async () => {
     const { project, headers } = await seedProjectWith({ sourcePaths: ['docs'] });

@@ -279,7 +279,7 @@ const fakeMemory = (): MemoryApi => ({
     validate: (projectId, claimId, input) => requireClaims().validate(projectId, claimId, input),
     get: (projectId, claimId) => requireClaims().get(projectId, claimId),
     list: (projectId, filter) => requireClaims().list(projectId, filter),
-    listAll: (projectId) => requireClaims().listAll(projectId),
+    listAll: (projectId, options) => requireClaims().listAll(projectId, options),
     contradictedIds: (projectId) => requireClaims().contradictedIds(projectId),
   },
   search: { search: async () => ({ items: [], degraded: false }) },

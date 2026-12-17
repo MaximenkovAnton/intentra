@@ -14,8 +14,7 @@ import {
   type StudyClaimsClient,
 } from './claims-client.js';
 import { isClaimSourceOutside, isProtectedClaim } from './policy.js';
-import { STUDY_SOURCES_ARTIFACT } from './seed.js';
-import { resolveProjectSources, sourceContains } from './sources.js';
+import { resolveProjectSources, sourceContains, STUDY_SOURCES_ARTIFACT } from './sources.js';
 
 export class StudyExecutionError extends Error {
   override readonly name = 'StudyExecutionError';
@@ -76,24 +75,27 @@ export async function executeStudy(input: ExecuteStudyInput): Promise<StudyExecu
     throw new StudyExecutionError('the study produced no claims');
   }
 
-  const sourceMeta = await readArtifactMeta(input.db, input.intentId, STUDY_SOURCES_ARTIFACT);
-  const storedSources = ProjectSourcesSchema.safeParse(sourceMeta?.sources);
+  const [project] = await input.db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, input.projectId))
+    .limit(1);
+  if (project === undefined) {
+    throw new StudyExecutionError('the project of the study no longer exists');
+  }
+  if (project.repoUrl === null) {
+    throw new StudyExecutionError('the project has no repository');
+  }
+  const storedSources = await readArtifactMeta(input.db, input.intentId, STUDY_SOURCES_ARTIFACT);
   let sources: ProjectSources;
-  if (storedSources.success) {
-    sources = storedSources.data;
-  } else {
-    const [project] = await input.db
-      .select()
-      .from(projects)
-      .where(eq(projects.id, input.projectId))
-      .limit(1);
-    if (project === undefined) {
-      throw new StudyExecutionError('the project of the study no longer exists');
-    }
-    if (project.repoUrl === null) {
-      throw new StudyExecutionError('the project has no repository');
-    }
+  if (storedSources === null) {
     sources = resolveProjectSources(project);
+  } else {
+    const parsedSources = ProjectSourcesSchema.safeParse(storedSources.sources);
+    if (!parsedSources.success) {
+      throw new StudyExecutionError('the study source snapshot is invalid');
+    }
+    sources = parsedSources.data;
   }
   if (sources.mode === 'empty') {
     throw new StudyExecutionError('the project has no source configured');
@@ -154,7 +156,11 @@ export async function executeStudy(input: ExecuteStudyInput): Promise<StudyExecu
         projectId: input.projectId,
         intentId: input.intentId,
       });
-      if (created.intentId !== input.intentId || created.statement !== draft.statement) {
+      if (
+        created === null ||
+        created.intentId !== input.intentId ||
+        created.statement !== draft.statement
+      ) {
         skippedProtectedKeys.push(draft.key);
         continue;
       }
@@ -178,6 +184,7 @@ export async function executeStudy(input: ExecuteStudyInput): Promise<StudyExecu
         claimId: prior.id,
         runRef,
       });
+      if (marked === null) continue;
       if (marked.status === 'stale' && marked.verifiedBy === 'study' && marked.commit === runRef) {
         staleKeys.push(prior.key);
       }

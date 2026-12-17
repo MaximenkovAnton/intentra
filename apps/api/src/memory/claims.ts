@@ -28,24 +28,6 @@ export interface ClaimServiceOptions {
   readonly now: () => Date;
 }
 
-const isStudyIntent = async (executor: QueryExecutor, intentId: string | null): Promise<boolean> => {
-  if (intentId === null) return false;
-  const [row] = await executor
-    .select({ workflowId: intents.workflowId })
-    .from(intents)
-    .where(eq(intents.id, intentId))
-    .limit(1);
-  return row?.workflowId === 'study';
-};
-
-const isProtectedRow = async (
-  executor: QueryExecutor,
-  row: MemoryClaimRow,
-): Promise<boolean> =>
-  (row.verifiedAt !== null && row.verifiedBy !== 'study') ||
-  row.intentId === null ||
-  !(await isStudyIntent(executor, row.intentId));
-
 const toClaim = (row: MemoryClaimRow): Claim => ({
   id: row.id,
   projectId: row.projectId,
@@ -87,6 +69,10 @@ const mirror = async (
   });
 };
 
+const isExecutor = (
+  value: QueryExecutor | Omit<ClaimFilter, 'limit'>,
+): value is QueryExecutor => typeof (value as QueryExecutor).select === 'function';
+
 export class ClaimService {
   private readonly options: ClaimServiceOptions;
 
@@ -94,23 +80,53 @@ export class ClaimService {
     this.options = options;
   }
 
+  private async isStudyIntent(
+    executor: QueryExecutor,
+    intentId: string | undefined,
+  ): Promise<boolean> {
+    if (intentId === undefined) return false;
+    const [row] = await executor
+      .select({ workflowId: intents.workflowId })
+      .from(intents)
+      .where(eq(intents.id, intentId))
+      .limit(1);
+    return row?.workflowId === 'study';
+  }
+
+  private async isProtectedRow(
+    executor: QueryExecutor,
+    row: MemoryClaimRow,
+  ): Promise<boolean> {
+    if (row.verifiedAt !== null && row.verifiedBy !== 'study') return true;
+    if (row.intentId === null) return true;
+    const [intent] = await executor
+      .select({ workflowId: intents.workflowId })
+      .from(intents)
+      .where(eq(intents.id, row.intentId))
+      .limit(1);
+    return intent?.workflowId !== 'study';
+  }
+
   async create(input: CreateClaimInput): Promise<Claim> {
     const id = memoryId(input.projectId, 'claim', input.key);
     const codeRef = input.codeRef ?? null;
-    const result = await this.options.db.transaction(async (tx) => {
-      if (await isStudyIntent(tx, input.intentId ?? null)) {
-        const [existing] = await tx
-          .select()
-          .from(memoryClaims)
-          .where(and(eq(memoryClaims.projectId, input.projectId), eq(memoryClaims.key, input.key)))
-          .for('update')
-          .limit(1);
-        if (existing !== undefined && (await isProtectedRow(tx, existing))) {
-          return { row: existing, skipped: true };
-        }
+    const row = await this.options.db.transaction(async (tx) => {
+      const studyWrite = await this.isStudyIntent(tx, input.intentId);
+      const [existing] = await tx
+        .select()
+        .from(memoryClaims)
+        .where(
+          and(eq(memoryClaims.projectId, input.projectId), eq(memoryClaims.key, input.key)),
+        )
+        .for('update');
+      if (
+        studyWrite &&
+        existing !== undefined &&
+        (await this.isProtectedRow(tx, existing))
+      ) {
+        throw new HttpError('CONFLICT', 'Claim is protected from study overwrite');
       }
-      const now = this.options.now();
-      const [row] = await tx
+      const [written] = await tx
         .insert(memoryClaims)
         .values({
           id,
@@ -126,7 +142,7 @@ export class ClaimService {
           verifiedAt: null,
           commit: null,
           blobSha: codeRef?.blobSha ?? null,
-          updatedAt: now,
+          updatedAt: this.options.now(),
         })
         .onConflictDoUpdate({
           target: [memoryClaims.projectId, memoryClaims.key],
@@ -141,33 +157,28 @@ export class ClaimService {
             verifiedAt: null,
             commit: null,
             blobSha: codeRef?.blobSha ?? null,
-            updatedAt: now,
+            updatedAt: this.options.now(),
           },
         })
         .returning();
-      if (!row) throw new HttpError('INTERNAL', 'Claim insert returned no row');
-      return { row, skipped: false };
+      if (!written) throw new HttpError('INTERNAL', 'Claim insert returned no row');
+      return written;
     });
-    if (!result.skipped) {
-      await mirror(this.options.repository, result.row, input.probe, codeRef);
-    }
-    return toClaim(result.row);
+    await mirror(this.options.repository, row, input.probe, codeRef);
+    return toClaim(row);
   }
 
   async validate(projectId: string, claimId: string, input: ValidateClaimInput): Promise<Claim> {
-    const result = await this.options.db.transaction(async (tx) => {
+    const studyStale = input.verifiedBy === 'study' && input.outcome === 'stale';
+    const updated = await this.options.db.transaction(async (tx) => {
       const [existing] = await tx
         .select()
         .from(memoryClaims)
         .where(and(eq(memoryClaims.id, claimId), eq(memoryClaims.projectId, projectId)))
-        .for('update')
-        .limit(1);
+        .for('update');
       if (!existing) throw new HttpError('NOT_FOUND', 'Claim not found');
-
-      if (input.outcome === 'stale' && input.verifiedBy === 'study') {
-        if (await isProtectedRow(tx, existing)) {
-          return { row: existing, probe: existing.probe, codeRef: existing.codeRef };
-        }
+      if (studyStale && (await this.isProtectedRow(tx, existing))) {
+        throw new HttpError('CONFLICT', 'Claim is protected from study overwrite');
       }
 
       const now = this.options.now();
@@ -194,10 +205,15 @@ export class ClaimService {
         .where(eq(memoryClaims.id, claimId))
         .returning();
       if (!row) throw new HttpError('INTERNAL', 'Claim update returned no row');
-      return { row, probe: existing.probe, codeRef };
+      return { row, existing, codeRef };
     });
-    await mirror(this.options.repository, result.row, result.probe, result.codeRef);
-    return toClaim(result.row);
+    await mirror(
+      this.options.repository,
+      updated.row,
+      updated.existing.probe,
+      updated.codeRef,
+    );
+    return toClaim(updated.row);
   }
 
   async get(projectId: string, claimId: string): Promise<Claim | null> {
@@ -207,6 +223,23 @@ export class ClaimService {
       .where(and(eq(memoryClaims.id, claimId), eq(memoryClaims.projectId, projectId)))
       .limit(1);
     return row ? toClaim(row) : null;
+  }
+
+  async listAll(
+    projectId: string,
+    options: QueryExecutor | Omit<ClaimFilter, 'limit'> = this.options.db,
+  ): Promise<readonly Claim[]> {
+    const executor = isExecutor(options) ? options : this.options.db;
+    const filter = isExecutor(options) ? {} : options;
+    const conditions = [eq(memoryClaims.projectId, projectId)];
+    if (filter.status !== undefined) conditions.push(eq(memoryClaims.status, filter.status));
+    if (filter.intentId !== undefined) conditions.push(eq(memoryClaims.intentId, filter.intentId));
+    const rows = await executor
+      .select()
+      .from(memoryClaims)
+      .where(and(...conditions))
+      .orderBy(desc(memoryClaims.updatedAt), desc(memoryClaims.id));
+    return rows.map(toClaim);
   }
 
   async list(projectId: string, filter: ClaimFilter = {}): Promise<readonly Claim[]> {
@@ -219,21 +252,6 @@ export class ClaimService {
       .where(and(...conditions))
       .orderBy(desc(memoryClaims.updatedAt), desc(memoryClaims.id))
       .limit(Math.min(filter.limit ?? DEFAULT_LIMIT, MAX_LIMIT));
-    return rows.map(toClaim);
-  }
-
-  async listAll(
-    projectId: string,
-    filter: Omit<ClaimFilter, 'limit'> = {},
-  ): Promise<readonly Claim[]> {
-    const conditions = [eq(memoryClaims.projectId, projectId)];
-    if (filter.status !== undefined) conditions.push(eq(memoryClaims.status, filter.status));
-    if (filter.intentId !== undefined) conditions.push(eq(memoryClaims.intentId, filter.intentId));
-    const rows = await this.options.db
-      .select()
-      .from(memoryClaims)
-      .where(and(...conditions))
-      .orderBy(desc(memoryClaims.updatedAt), desc(memoryClaims.id));
     return rows.map(toClaim);
   }
 

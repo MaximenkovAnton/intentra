@@ -25,26 +25,27 @@ and is edited from the memory page.
 The study agent returns `job.result.study`, which the centre parses with `StudyResultSchema`.
 A missing or invalid result, a present `reason`, zero claims, a claim path outside the source
 set or a claim path listed in `missingPaths` fails the run with a reason. The centre snapshots
-every project claim with `memory.claims.listAll(projectId)` and resolves the claim intent
-workflows in one query. The study intent stores the resolved source set it was created with in a
-`study_sources` artifact, and the result is validated against that saved snapshot.
+every project claim with `memory.claims.listAll(projectId)`, resolves the claim intent workflows
+in one query, and validates the result against the source set stored on the intent at creation
+in a `study_sources` artifact.
 
 The study writes claims through the existing internal claims API with `MEMORY_INTERNAL_TOKEN`.
 `HttpStudyClaimsClient` posts to `POST /api/internal/memory/claims` and
 `POST /api/internal/memory/claims/:id/validate` through `INTERNAL_API_URL`, which defaults to
-`http://127.0.0.1:${PORT}`. It validates every response with `ClaimSchema`, times out after 10 s,
-and throws `StudyClaimsError` with a safe reason on a missing token, 401, another non-2xx
-response or a network error. The token never appears in a message or log. Claim creation upserts
+`http://127.0.0.1:${PORT}`. It maps a 409 protected-claim conflict to a skipped write, validates
+every response with `ClaimSchema`, times out after 10 s, and throws `StudyClaimsError` with a safe
+reason on a missing token, 401, another non-2xx response or a network error. The token never appears in a message or log. Claim creation upserts
 on project and key, so a repeat run updates an existing key and creates no second row.
 
 A claim is protected when `verifiedAt` is set and `verifiedBy` is not `study`, when `intentId` is
 null, or when its intent workflow is not `study`. Drafts whose key belongs to a protected claim
-are skipped. Every other draft is written. The claim store checks protection atomically with the
-row lock on study creates and stale updates, so a claim verified between the snapshot and the
-write is skipped instead of overwritten. Every unprotected claim that the run did not rewrite
-and whose `codeRef.path` is outside the source set or listed in `missingPaths` is marked stale,
-except a claim that is already stale. The stale call uses the job commit or
-`study:<intentId>`.
+are skipped. Every other draft is written. The claim store locks the claim row and checks
+protection atomically on study creates and stale updates, rejecting a concurrent study overwrite
+or stale mark once a claim is protected; the claims client maps that 409 to a skipped write, so a
+claim verified between the snapshot and the write is skipped instead of overwritten. Every
+unprotected claim that the run did not rewrite and whose `codeRef.path` is outside the source set
+or listed in `missingPaths` is marked stale, except a claim that is already stale. The stale call
+uses the job commit or `study:<intentId>`.
 
 The run writes a `study` artifact with the summary, written keys, skipped protected keys, stale
 keys, source set, commit and branch. Review is deterministic and uses no agent session. The
@@ -56,8 +57,8 @@ decision. It notifies acceptance through `notifyVerifyOutcome`. A failed check f
 review as failed with the reason.
 
 A failed study result finishes the job and research stage as failed with the reason and is not
-retried. A study job that ends failed or would be requeued fails the research stage immediately
-and is not retried. A study intent that waits for a runner stays queued and writes no claim.
+retried. A study job that ends failed fails the research stage immediately and is not retried;
+a requeue fails the stage only when the conditional job transition commits. A study intent that waits for a runner stays queued and writes no claim.
 Project creation still returns success when claim writes are rejected or no runner is online.
 A refresh creates a new study intent over the saved source set.
 

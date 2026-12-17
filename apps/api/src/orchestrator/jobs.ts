@@ -459,9 +459,10 @@ export async function requeueJob(
 ): Promise<'requeued' | 'expired'> {
   if (await isStudyResearchJob(deps, job)) {
     const failed = await finishJob(deps, job, 'failed');
-    if (failed === null) return 'expired';
-    await failStageForJob(deps, job, reason);
-    releaseClaim(deps, job, reason);
+    if (failed !== null) {
+      await failStageForJob(deps, job, reason);
+      releaseClaim(deps, job, reason);
+    }
     return 'expired';
   }
   if (job.attempt >= MAX_JOB_ATTEMPTS) {

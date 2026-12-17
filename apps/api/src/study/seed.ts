@@ -14,9 +14,10 @@ import { resolveAgentContext, withJobAgent } from '../orchestrator/agent-context
 import { insertJob } from '../orchestrator/jobs.js';
 import { studyPrompt, type StudyClaimRef } from '../orchestrator/prompts.js';
 import { recordAudit } from '../services/audit.js';
+import { STUDY_SOURCES_ARTIFACT } from './sources.js';
 
 const NO_REPOSITORY = 'the project has no repository';
-export const STUDY_SOURCES_ARTIFACT = 'study_sources';
+export { STUDY_SOURCES_ARTIFACT };
 
 type StudyProject = Pick<ProjectRow, 'id' | 'key' | 'name' | 'repoUrl'>;
 

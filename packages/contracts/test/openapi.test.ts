@@ -166,6 +166,8 @@ describe('OpenAPI 3.1 document', () => {
       expect(operation).toBeDefined();
       expect(operation?.security).toEqual([{ session: [] }, { bearerSession: [] }]);
     }
+    expect(document.paths?.['/api/projects/{key}/memory/sources']).toBeUndefined();
+    expect(document.paths?.['/api/projects/{key}/memory/study']).toBeUndefined();
     for (const name of [
       'ProjectSources',
       'UpdateProjectSourcesInput',

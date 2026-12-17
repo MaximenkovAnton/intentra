@@ -5,12 +5,12 @@ import {
 } from '@intentra/contracts';
 
 export interface StudyClaimsClient {
-  create(input: CreateClaimInput): Promise<Claim>;
+  create(input: CreateClaimInput): Promise<Claim | null>;
   markStale(input: {
     readonly projectId: string;
     readonly claimId: string;
     readonly runRef: string;
-  }): Promise<Claim>;
+  }): Promise<Claim | null>;
 }
 
 export class StudyClaimsError extends Error {
@@ -25,7 +25,7 @@ export interface HttpStudyClaimsClientOptions {
   readonly fetchImpl?: StudyClaimsFetch;
 }
 
-const TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 export class HttpStudyClaimsClient implements StudyClaimsClient {
   private readonly baseUrl: string;
@@ -39,7 +39,7 @@ export class HttpStudyClaimsClient implements StudyClaimsClient {
       options.fetchImpl ?? ((url, init) => fetch(url, init));
   }
 
-  async create(input: CreateClaimInput): Promise<Claim> {
+  async create(input: CreateClaimInput): Promise<Claim | null> {
     return this.post('/api/internal/memory/claims', input);
   }
 
@@ -47,7 +47,7 @@ export class HttpStudyClaimsClient implements StudyClaimsClient {
     readonly projectId: string;
     readonly claimId: string;
     readonly runRef: string;
-  }): Promise<Claim> {
+  }): Promise<Claim | null> {
     return this.post(
       `/api/internal/memory/claims/${encodeURIComponent(input.claimId)}/validate`,
       {
@@ -59,7 +59,7 @@ export class HttpStudyClaimsClient implements StudyClaimsClient {
     );
   }
 
-  private async post(path: string, body: unknown): Promise<Claim> {
+  private async post(path: string, body: unknown): Promise<Claim | null> {
     if (this.token === null || this.token === '') {
       throw new StudyClaimsError('MEMORY_INTERNAL_TOKEN is not configured');
     }
@@ -73,7 +73,7 @@ export class HttpStudyClaimsClient implements StudyClaimsClient {
           accept: 'application/json',
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {
       throw new StudyClaimsError('the internal memory claims API is unreachable');
@@ -81,6 +81,7 @@ export class HttpStudyClaimsClient implements StudyClaimsClient {
     if (response.status === 401) {
       throw new StudyClaimsError('the internal memory claims API rejected the memory token (401)');
     }
+    if (response.status === 409) return null;
     if (!response.ok) {
       throw new StudyClaimsError(`the internal memory claims API answered ${response.status}`);
     }
