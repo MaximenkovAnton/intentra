@@ -17,21 +17,15 @@ import {
   MemoryHealthSchema,
   MemorySearchQuerySchema,
   MemorySearchResultSchema,
-  ProjectSourcesSchema,
-  StudyOverviewSchema,
-  UpdateProjectSourcesInputSchema,
   ValidateClaimInputSchema,
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
-import { currentIntent, currentProject, currentUser } from '../auth/rbac.js';
+import { currentIntent, currentProject } from '../auth/rbac.js';
 import { HttpError } from '../errors.js';
 import { postgresGraphSnapshot, toMemoryGraphEdge, toMemoryGraphNode } from '../memory/graph.js';
 import { MemoryUnavailableError } from '../memory/types.js';
 import { recentDecisions } from '../read-models/memory.js';
-import { buildStudyOverview } from '../study/read-model.js';
-import { resolveProjectSources } from '../study/sources.js';
-import { saveProjectSources } from './project-study.js';
 
 const ClaimListQuerySchema = z.object({
   projectId: IdSchema,
@@ -163,67 +157,6 @@ export function registerMemoryRoutes(app: FastifyInstance, deps: AppDeps, guards
       ]);
       return { claims: [...claims], decisions: [...decisions] };
     },
-  );
-
-  typed.get(
-    '/api/projects/:key/memory/sources',
-    {
-      preHandler: [guards.requireUser, guards.projectAccess('viewer')],
-      schema: {
-        params: z.object({ key: z.string() }),
-        response: {
-          200: ProjectSourcesSchema,
-          401: ApiErrorSchema,
-          403: ApiErrorSchema,
-          404: ApiErrorSchema,
-        },
-      },
-    },
-    async (request) => resolveProjectSources(currentProject(request)),
-  );
-
-  typed.put(
-    '/api/projects/:key/memory/sources',
-    {
-      preHandler: [guards.requireUser, guards.projectAccess('editor')],
-      schema: {
-        params: z.object({ key: z.string() }),
-        body: UpdateProjectSourcesInputSchema,
-        response: {
-          200: ProjectSourcesSchema,
-          400: ApiErrorSchema,
-          401: ApiErrorSchema,
-          403: ApiErrorSchema,
-          404: ApiErrorSchema,
-        },
-      },
-    },
-    async (request) => {
-      const project = currentProject(request);
-      return saveProjectSources({
-        db: deps.db,
-        project,
-        actorUserId: currentUser(request).id,
-        paths: request.body.paths,
-      });
-    },
-  );
-
-  typed.get(
-    '/api/projects/:key/memory/study',
-    {
-      preHandler: [guards.requireUser, guards.projectAccess('viewer')],
-      schema: {
-        params: z.object({ key: z.string() }),
-        response: {
-          200: StudyOverviewSchema,
-          401: ApiErrorSchema,
-          403: ApiErrorSchema,
-          404: ApiErrorSchema,
-        },
-      },
-    },
-    async (request) => buildStudyOverview({ db: deps.db, project: currentProject(request) }),
   );
 
   typed.get(

@@ -1,18 +1,20 @@
 import { eq, inArray } from 'drizzle-orm';
 import {
+  ProjectSourcesSchema,
   StudyResultSchema,
   type Claim,
   type ProjectSources,
 } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
 import { intents, projects } from '../db/schema.js';
-import { writeArtifact } from '../intents/artifacts.js';
+import { readArtifactMeta, writeArtifact } from '../intents/artifacts.js';
 import type { MemoryApi } from '../memory/index.js';
 import {
   StudyClaimsError,
   type StudyClaimsClient,
 } from './claims-client.js';
 import { isClaimSourceOutside, isProtectedClaim } from './policy.js';
+import { STUDY_SOURCES_ARTIFACT } from './seed.js';
 import { resolveProjectSources, sourceContains } from './sources.js';
 
 export class StudyExecutionError extends Error {
@@ -74,18 +76,25 @@ export async function executeStudy(input: ExecuteStudyInput): Promise<StudyExecu
     throw new StudyExecutionError('the study produced no claims');
   }
 
-  const [project] = await input.db
-    .select()
-    .from(projects)
-    .where(eq(projects.id, input.projectId))
-    .limit(1);
-  if (project === undefined) {
-    throw new StudyExecutionError('the project of the study no longer exists');
+  const sourceMeta = await readArtifactMeta(input.db, input.intentId, STUDY_SOURCES_ARTIFACT);
+  const storedSources = ProjectSourcesSchema.safeParse(sourceMeta?.sources);
+  let sources: ProjectSources;
+  if (storedSources.success) {
+    sources = storedSources.data;
+  } else {
+    const [project] = await input.db
+      .select()
+      .from(projects)
+      .where(eq(projects.id, input.projectId))
+      .limit(1);
+    if (project === undefined) {
+      throw new StudyExecutionError('the project of the study no longer exists');
+    }
+    if (project.repoUrl === null) {
+      throw new StudyExecutionError('the project has no repository');
+    }
+    sources = resolveProjectSources(project);
   }
-  if (project.repoUrl === null) {
-    throw new StudyExecutionError('the project has no repository');
-  }
-  const sources = resolveProjectSources(project);
   if (sources.mode === 'empty') {
     throw new StudyExecutionError('the project has no source configured');
   }
@@ -112,7 +121,7 @@ export async function executeStudy(input: ExecuteStudyInput): Promise<StudyExecu
 
   let existing: readonly Claim[];
   try {
-    existing = await input.memory.claims.list(input.projectId, { limit: 50 });
+    existing = await input.memory.claims.listAll(input.projectId);
   } catch (error: unknown) {
     throw new StudyExecutionError(failureReason(error, 'the project memory claims could not be read'));
   }
@@ -145,6 +154,10 @@ export async function executeStudy(input: ExecuteStudyInput): Promise<StudyExecu
         projectId: input.projectId,
         intentId: input.intentId,
       });
+      if (created.intentId !== input.intentId || created.statement !== draft.statement) {
+        skippedProtectedKeys.push(draft.key);
+        continue;
+      }
       written.push({ claimId: created.id, key: draft.key, statement: draft.statement });
     } catch (error: unknown) {
       throw new StudyExecutionError(failureReason(error, 'the study claim writer rejected the write'));
@@ -160,15 +173,17 @@ export async function executeStudy(input: ExecuteStudyInput): Promise<StudyExecu
     if (!isClaimSourceOutside(prior, sources, missingPaths)) continue;
     const runRef = (input.commit ?? `study:${input.intentId}`).slice(0, 200);
     try {
-      await input.studyClaims.markStale({
+      const marked = await input.studyClaims.markStale({
         projectId: input.projectId,
         claimId: prior.id,
         runRef,
       });
+      if (marked.status === 'stale' && marked.verifiedBy === 'study' && marked.commit === runRef) {
+        staleKeys.push(prior.key);
+      }
     } catch (error: unknown) {
       throw new StudyExecutionError(failureReason(error, 'the study claim could not be marked stale'));
     }
-    staleKeys.push(prior.key);
   }
 
   await writeArtifact(input.db, {

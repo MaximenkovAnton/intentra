@@ -25,8 +25,9 @@ and is edited from the memory page.
 The study agent returns `job.result.study`, which the centre parses with `StudyResultSchema`.
 A missing or invalid result, a present `reason`, zero claims, a claim path outside the source
 set or a claim path listed in `missingPaths` fails the run with a reason. The centre snapshots
-the project claims with `memory.claims.list(projectId, { limit: 50 })` and resolves the claim
-intent workflows in one query.
+every project claim with `memory.claims.listAll(projectId)` and resolves the claim intent
+workflows in one query. The study intent stores the resolved source set it was created with in a
+`study_sources` artifact, and the result is validated against that saved snapshot.
 
 The study writes claims through the existing internal claims API with `MEMORY_INTERNAL_TOKEN`.
 `HttpStudyClaimsClient` posts to `POST /api/internal/memory/claims` and
@@ -38,7 +39,9 @@ on project and key, so a repeat run updates an existing key and creates no secon
 
 A claim is protected when `verifiedAt` is set and `verifiedBy` is not `study`, when `intentId` is
 null, or when its intent workflow is not `study`. Drafts whose key belongs to a protected claim
-are skipped. Every other draft is written. Every unprotected claim that the run did not rewrite
+are skipped. Every other draft is written. The claim store checks protection atomically with the
+row lock on study creates and stale updates, so a claim verified between the snapshot and the
+write is skipped instead of overwritten. Every unprotected claim that the run did not rewrite
 and whose `codeRef.path` is outside the source set or listed in `missingPaths` is marked stale,
 except a claim that is already stale. The stale call uses the job commit or
 `study:<intentId>`.

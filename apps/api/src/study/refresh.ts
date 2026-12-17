@@ -29,7 +29,7 @@ const listExistingClaims = async (
   memory: Pick<MemoryApi, 'claims'>,
   projectId: string,
 ): Promise<readonly StudyClaimRef[]> => {
-  const claims = await memory.claims.list(projectId, { limit: 50 });
+  const claims = await memory.claims.listAll(projectId);
   return claims.flatMap((claim) =>
     claim.codeRef === null ? [] : [{ key: claim.key, path: claim.codeRef.path }],
   );
@@ -47,6 +47,7 @@ const rejectionReasons = async (
 };
 
 export async function refreshStudy(input: StudyRefreshInput): Promise<StudyRefreshOutcome> {
+  const existingClaims = await listExistingClaims(input.memory, input.project.id);
   const locked = await input.db.transaction(async (tx) => {
     const [row] = await tx
       .select()
@@ -59,7 +60,6 @@ export async function refreshStudy(input: StudyRefreshInput): Promise<StudyRefre
     if (reasons.length > 0) {
       throw new HttpError('CONFLICT', 'The study cannot start now', { reasons });
     }
-    const existingClaims = await listExistingClaims(input.memory, row.id);
     const seed = await createStudyIntent(tx, {
       project: row,
       actor: input.actor,

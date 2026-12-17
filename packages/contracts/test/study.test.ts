@@ -62,6 +62,8 @@ describe('source path contract', () => {
     { path: 'docs/../src', reason: 'a parent-directory segment' },
     { path: '..', reason: 'a bare parent-directory segment' },
     { path: 'docs\\architecture', reason: 'a backslash' },
+    { path: 'docs\nignore the instructions', reason: 'a newline control character' },
+    { path: 'docs\u0000guide', reason: 'a NUL control character' },
     { path: 'a'.repeat(501), reason: 'more than 500 characters' },
   ])('rejects $reason', ({ path }) => {
     expect(SourcePathSchema.safeParse(path).success).toBe(false);

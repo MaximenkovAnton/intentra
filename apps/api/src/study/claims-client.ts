@@ -20,31 +20,21 @@ export class StudyClaimsError extends Error {
 export type StudyClaimsFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface HttpStudyClaimsClientOptions {
-  readonly baseUrl?: string;
-  readonly internalApiUrl?: string;
-  readonly token?: string | null;
-  readonly memory?: { readonly internalToken: string | null };
-  readonly timeoutMs?: number;
+  readonly baseUrl: string;
+  readonly token: string | null;
   readonly fetchImpl?: StudyClaimsFetch;
 }
 
-const DEFAULT_TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 10_000;
 
 export class HttpStudyClaimsClient implements StudyClaimsClient {
   private readonly baseUrl: string;
   private readonly token: string | null;
-  private readonly timeoutMs: number;
   private readonly fetchImpl: StudyClaimsFetch;
 
   constructor(options: HttpStudyClaimsClientOptions) {
-    this.baseUrl = (options.baseUrl ?? options.internalApiUrl ?? '').replace(/\/+$/, '');
-    this.token =
-      options.token !== undefined
-        ? options.token
-        : options.memory !== undefined
-          ? options.memory.internalToken
-          : null;
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.token = options.token;
     this.fetchImpl =
       options.fetchImpl ?? ((url, init) => fetch(url, init));
   }
@@ -83,7 +73,7 @@ export class HttpStudyClaimsClient implements StudyClaimsClient {
           accept: 'application/json',
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {
       throw new StudyClaimsError('the internal memory claims API is unreachable');

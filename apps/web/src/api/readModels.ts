@@ -30,6 +30,7 @@ import type {
   UpdateSkillInput,
   WorkflowList,
 } from "./types"
+import type { ProjectAccess } from "../auth/permissions"
 
 export type IntentFilters = {
   project?: string
@@ -62,6 +63,12 @@ export const meContextQueryOptions = queryOptions<MeContext>({
 })
 
 export const useMeContext = () => useQuery(meContextQueryOptions)
+
+export const useMyProjectRole = (projectKey: string | undefined): ProjectAccess | null => {
+  const context = useMeContext()
+  if (projectKey === undefined || context.data === undefined) return null
+  return context.data.projects.find((project) => project.key === projectKey)?.role ?? null
+}
 
 export const workflowsQueryOptions = queryOptions<WorkflowList>({
   queryKey: readModelKeys.workflows,

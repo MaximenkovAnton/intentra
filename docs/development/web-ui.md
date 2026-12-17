@@ -127,10 +127,10 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `PATCH /api/notifications/{id}/read` | mark one owned row read; idempotent, a non-owner or hidden row is `404` |
 | `POST /api/notifications/read-all` | mark every unread unresolved owned row read and return `updated` |
 | `GET /api/projects/:key/memory/bundle` | the project claims (newest first, `?status=`/`?intent=` narrow) and the newest decisions |
-| `GET /api/projects/:key/sources` | the resolved source set: whole repository, selected paths or empty (also served under `/api/projects/:key/memory/sources`) |
+| `GET /api/projects/:key/sources` | the resolved source set: whole repository, selected paths or empty |
 | `GET /api/projects/:key/study` | the latest study run state (`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`, `failed` with the reason), current stage kind and status, failure reason, source set and `refreshBlockedBy` (`no_runner`, `no_source`, `study_running`) |
 | `POST /api/projects/:key/study/refresh` | creates a new study intent over the saved source set for an editor or owner and returns 201 with the new intent and overview; 409 with `details.reasons` when the source set is empty or a study run is active |
-| `PUT /api/projects/:key/sources` | replaces the source set for an editor or owner; `paths: null` restores the whole repository (also served under `/api/projects/:key/memory/sources`) |
+| `PUT /api/projects/:key/sources` | replaces the source set for an editor or owner; `paths: null` restores the whole repository |
 | `GET /api/intents/:id/memory` | the claims and decisions attached to one intent |
 | `GET /api/memory/health` | per-service `falkordb`/`qdrant`/`ollama` state behind `degraded` |
 
@@ -171,11 +171,10 @@ The OS `prefers-reduced-motion` rules take precedence over the preference.
 ## Memory
 
 `/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
-filter), the `SourceSetEditor` resolved project source set from `GET /api/projects/:key/sources`
-(also served under `/api/projects/:key/memory/sources`), and the `StudyPanel` latest study run
-state from `GET /api/projects/:key/study` with every state
+filter), the `SourceSetEditor` resolved project source set from `GET /api/projects/:key/sources`,
+and the `StudyPanel` latest study run state from `GET /api/projects/:key/study` with every state
 (`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`,
-`failed` with the reason), the current stage kind and status, and the source set summary.
+`failed` with the reason) and the current stage kind and status.
 `SourceSetEditor` shows the mode `whole` for the whole repository, `paths` for removable path
 chips or `empty` when no source is configured; a project with a repository and no stored set
 resolves to `whole`, and a project without a repository resolves to `empty`. An editor or owner

@@ -445,7 +445,7 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
 
     const whole = await harness.app.inject({
       method: 'GET',
-      url: '/api/projects/acme/memory/sources',
+      url: '/api/projects/acme/sources',
       headers: cookie,
     });
     expect(whole.statusCode).toBe(200);
@@ -453,7 +453,7 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
 
     const saved = await harness.app.inject({
       method: 'PUT',
-      url: '/api/projects/acme/memory/sources',
+      url: '/api/projects/acme/sources',
       headers: cookie,
       payload: { paths: ['src', 'docs/'] },
     });
@@ -465,14 +465,14 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
 
     const reread = await harness.app.inject({
       method: 'GET',
-      url: '/api/projects/acme/memory/sources',
+      url: '/api/projects/acme/sources',
       headers: cookie,
     });
     expect(reread.json()).toEqual({ mode: 'paths', paths: ['docs', 'src'] });
 
     const reset = await harness.app.inject({
       method: 'PUT',
-      url: '/api/projects/acme/memory/sources',
+      url: '/api/projects/acme/sources',
       headers: cookie,
       payload: { paths: null },
     });
@@ -480,7 +480,7 @@ describe.skipIf(!hasDatabase)('projects CRUD and audit', () => {
 
     const invalid = await harness.app.inject({
       method: 'PUT',
-      url: '/api/projects/acme/memory/sources',
+      url: '/api/projects/acme/sources',
       headers: cookie,
       payload: { paths: ['/etc'] },
     });

@@ -50,7 +50,7 @@ import { type DecisionRecord, type EpisodeRecord } from '../src/memory/episodes.
 import type { MemoryApi } from '../src/memory/index.js';
 import { notifyRunnerOffline } from '../src/notifications/service.js';
 import { onJobResult, startBuild } from '../src/orchestrator/flow.js';
-import { jobPayloadOf, type OrchestratorDeps } from '../src/orchestrator/jobs.js';
+import { jobPayloadOf, requeueJob, type OrchestratorDeps } from '../src/orchestrator/jobs.js';
 import type { Database } from '../src/db/client.js';
 import { createLogger } from '../src/logger.js';
 
@@ -279,6 +279,7 @@ const fakeMemory = (): MemoryApi => ({
     validate: (projectId, claimId, input) => requireClaims().validate(projectId, claimId, input),
     get: (projectId, claimId) => requireClaims().get(projectId, claimId),
     list: (projectId, filter) => requireClaims().list(projectId, filter),
+    listAll: (projectId) => requireClaims().listAll(projectId),
     contradictedIds: (projectId) => requireClaims().contradictedIds(projectId),
   },
   search: { search: async () => ({ items: [], degraded: false }) },
@@ -4663,18 +4664,27 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         },
       });
 
+      const [study] = await harness.db
+        .select()
+        .from(intents)
+        .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
+      if (study === undefined) throw new Error('study intent missing');
       await expect
         .poll(
-          async () =>
-            (
-              await harness.db
-                .select({ id: memoryClaims.id })
-                .from(memoryClaims)
-                .where(eq(memoryClaims.projectId, project.id))
-            ).length,
+          async () => {
+            const rows = await harness.db
+              .select({ key: memoryClaims.key })
+              .from(memoryClaims)
+              .where(eq(memoryClaims.projectId, project.id));
+            const [row] = await harness.db
+              .select({ status: intents.status })
+              .from(intents)
+              .where(eq(intents.id, study.id));
+            return { keys: rows.map((claim) => claim.key).sort(), status: row?.status };
+          },
           { timeout: 10_000 },
         )
-        .toBeGreaterThanOrEqual(1);
+        .toEqual({ keys: ['guide-exists', 'readme-exists'], status: 'awaiting_acceptance' });
       const claims = await harness.db
         .select()
         .from(memoryClaims)
@@ -4697,17 +4707,6 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
           );
         }),
       ).toBe(true);
-      const [study] = await harness.db
-        .select()
-        .from(intents)
-        .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
-      if (study === undefined) throw new Error('study intent missing');
-      await expect
-        .poll(async () => {
-          const [row] = await harness.db.select().from(intents).where(eq(intents.id, study.id));
-          return row?.status;
-        })
-        .toBe('awaiting_acceptance');
       const studyStages = await harness.db
         .select()
         .from(stages)
@@ -4811,6 +4810,106 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         .where(and(eq(stages.intentId, (await studyIntentOf(projectId)).id), eq(stages.kind, 'research')));
       expect(stage?.error).toBe('runner disconnected');
       expect((await currentJob(jobId)).status).toBe('failed');
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('does not fail the research stage when a terminal succeeded study job is requeued', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-requeue-race-'));
+    try {
+      await writeFile(join(repo, 'README.md'), '# Race\n');
+      const owner = await seedUser(harness.db, { isAdmin: true, name: 'Owner' });
+      const cookie = authCookie(await seedSession(harness.db, owner.id));
+      const created = await harness.app.inject({
+        method: 'POST',
+        url: '/api/projects',
+        headers: cookie,
+        payload: { key: 'acme', name: 'Acme', repoUrl: repo },
+      });
+      expect(created.statusCode).toBe(201);
+      const projectId = created.json<{ id: string }>().id;
+      const mock = await connectRunner(cookie, 'study-race-runner');
+      const jobId = await offerFor(mock, 'research');
+      const study = await studyIntentOf(projectId);
+      const [stage] = await harness.db
+        .select()
+        .from(stages)
+        .where(and(eq(stages.intentId, study.id), eq(stages.kind, 'research')));
+      if (stage === undefined) throw new Error('study research stage missing');
+
+      const locker = await harness.pool.connect();
+      try {
+        await locker.query('begin');
+        await locker.query('select id from stages where id = $1 for update', [stage.id]);
+        mock.send({
+          type: 'job.result',
+          seq: 1,
+          jobId,
+          status: 'succeeded',
+          result: {
+            summary: 'Read the README.',
+            study: {
+              summary: 'Read the README.',
+              claims: [
+                {
+                  key: 'readme-exists',
+                  statement: 'The repository has a README.',
+                  probe: { type: 'file-exists', spec: 'README.md' },
+                  expected: 'README.md exists',
+                  codeRef: { path: 'README.md', blobSha: 'sha-readme' },
+                },
+              ],
+              missingPaths: [],
+            },
+          },
+        });
+        await expect
+          .poll(async () => (await currentJob(jobId)).status, { timeout: 10_000 })
+          .toBe('succeeded');
+        const finished = await currentJob(jobId);
+        const outcome = await requeueJob(
+          {
+            db: harness.db,
+            events: harness.events,
+            memory: harness.memory,
+            now: harness.now,
+            logger: createLogger('silent'),
+          },
+          finished,
+          harness.now(),
+          'runner disconnected',
+        );
+        expect(outcome).toBe('expired');
+        const [lockedStage] = await harness.db
+          .select()
+          .from(stages)
+          .where(eq(stages.id, stage.id));
+        expect(lockedStage?.status).toBe('pending');
+        await locker.query('commit');
+      } finally {
+        await locker.query('rollback').catch(() => undefined);
+        locker.release();
+      }
+
+      await expect
+        .poll(
+          async () => {
+            const [row] = await harness.db
+              .select({ status: intents.status })
+              .from(intents)
+              .where(eq(intents.id, study.id));
+            return row?.status;
+          },
+          { timeout: 10_000 },
+        )
+        .toBe('awaiting_acceptance');
+      const finalStages = await harness.db
+        .select()
+        .from(stages)
+        .where(eq(stages.intentId, study.id));
+      expect(finalStages.map((row) => row.kind).sort()).toEqual(['research', 'review']);
+      expect(finalStages.every((row) => row.status === 'succeeded')).toBe(true);
     } finally {
       await rm(repo, { recursive: true, force: true });
     }

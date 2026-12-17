@@ -14,7 +14,6 @@ import type {
   UpdatePolicyInput,
   UpdateProjectInput,
 } from "./types"
-import type { ProjectAccess } from "../auth/permissions"
 
 export const queryKeys = {
   me: ["me"] as const,
@@ -146,13 +145,6 @@ export const useMembers = (key: string, enabled = true) =>
       unwrapResponse(api.GET("/api/projects/{key}/members", { params: { path: { key } } })),
     enabled: enabled && key.length > 0,
   })
-
-export const useMyProjectRole = (projectKey: string | undefined): ProjectAccess | null => {
-  const me = useMe()
-  const members = useMembers(projectKey ?? "", projectKey !== undefined)
-  if (me.data === undefined || members.data === undefined) return null
-  return members.data.items.find((member) => member.userId === me.data?.id)?.role ?? null
-}
 
 export const intentQueryOptions = (intentId: string) =>
   queryOptions({
