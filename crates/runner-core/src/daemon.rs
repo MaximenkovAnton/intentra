@@ -1363,6 +1363,21 @@ mod tests {
         let mut too_many_paths = study_result();
         too_many_paths["missingPaths"] = Value::Array(vec![json!("docs/removed.md"); 501]);
         assert!(crate::adapter::validate_study_result(&too_many_paths).is_err());
+
+        let mut unknown_study_field = study_result();
+        unknown_study_field["extra"] = json!(true);
+        assert!(crate::adapter::validate_study_result(&unknown_study_field).is_err());
+
+        let mut unknown_claim_field = study_result();
+        unknown_claim_field["claims"][0]["extra"] = json!(true);
+        assert!(crate::adapter::validate_study_result(&unknown_claim_field).is_err());
+
+        let mut missing_paths = study_result();
+        missing_paths
+            .as_object_mut()
+            .unwrap()
+            .remove("missingPaths");
+        assert!(crate::adapter::validate_study_result(&missing_paths).is_err());
     }
 
     #[test]

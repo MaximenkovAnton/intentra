@@ -667,6 +667,31 @@ mod tests {
             (json!({"summary": "x", "unexpected": true}), "unexpected"),
             (
                 json!({
+                    "summary": "x",
+                    "study": {
+                        "summary": "s",
+                        "claims": [],
+                        "missingPaths": [],
+                        "reason": "none"
+                    },
+                    "unexpected": true
+                }),
+                "unexpected",
+            ),
+            (
+                json!({
+                    "summary": "x",
+                    "study": {
+                        "summary": "s",
+                        "claims": [],
+                        "missingPaths": [],
+                        "unexpected": true
+                    }
+                }),
+                "unknown study field",
+            ),
+            (
+                json!({
                     "verdict": {
                         "role": "reviewer",
                         "decision": "approve",
