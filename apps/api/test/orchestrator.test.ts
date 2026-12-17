@@ -279,6 +279,7 @@ const fakeMemory = (): MemoryApi => ({
     validate: (projectId, claimId, input) => requireClaims().validate(projectId, claimId, input),
     get: (projectId, claimId) => requireClaims().get(projectId, claimId),
     list: (projectId, filter) => requireClaims().list(projectId, filter),
+    listAll: (projectId, executor) => requireClaims().listAll(projectId, executor),
     contradictedIds: (projectId) => requireClaims().contradictedIds(projectId),
   },
   search: { search: async () => ({ items: [], degraded: false }) },
@@ -4663,18 +4664,23 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         },
       });
 
+      const [study] = await harness.db
+        .select()
+        .from(intents)
+        .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
+      if (study === undefined) throw new Error('study intent missing');
       await expect
         .poll(
-          async () =>
-            (
-              await harness.db
-                .select({ id: memoryClaims.id })
-                .from(memoryClaims)
-                .where(eq(memoryClaims.projectId, project.id))
-            ).length,
+          async () => {
+            const [row] = await harness.db
+              .select({ status: intents.status })
+              .from(intents)
+              .where(eq(intents.id, study.id));
+            return row?.status;
+          },
           { timeout: 10_000 },
         )
-        .toBeGreaterThanOrEqual(1);
+        .toBe('awaiting_acceptance');
       const claims = await harness.db
         .select()
         .from(memoryClaims)
@@ -4697,17 +4703,6 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
           );
         }),
       ).toBe(true);
-      const [study] = await harness.db
-        .select()
-        .from(intents)
-        .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
-      if (study === undefined) throw new Error('study intent missing');
-      await expect
-        .poll(async () => {
-          const [row] = await harness.db.select().from(intents).where(eq(intents.id, study.id));
-          return row?.status;
-        })
-        .toBe('awaiting_acceptance');
       const studyStages = await harness.db
         .select()
         .from(stages)

@@ -17,7 +17,7 @@ import { MemoryUnavailableError } from './types.js';
 export interface MemoryApi {
   readonly degraded: Pick<DegradedRegistry, 'snapshot'>;
   readonly graph: Pick<MemoryGraphStore, 'snapshot'>;
-  readonly claims: Pick<ClaimService, 'create' | 'validate' | 'get' | 'list' | 'contradictedIds'>;
+  readonly claims: Pick<ClaimService, 'create' | 'validate' | 'get' | 'list' | 'listAll' | 'contradictedIds'>;
   readonly search: Pick<MemorySearch, 'search'>;
   buildContextPack(input: ContextPackQuery): Promise<ContextPack>;
   recordEpisode(input: EpisodeRecord): Promise<void>;

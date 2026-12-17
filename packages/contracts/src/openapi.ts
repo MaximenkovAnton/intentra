@@ -1305,44 +1305,6 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
   });
   registry.registerPath({
     method: 'get',
-    path: '/api/projects/{key}/memory/sources',
-    tags: ['memory'],
-    security: sessionAuth,
-    summary: 'Resolved project source set',
-    request: { params: ProjectParams },
-    responses: {
-      200: {
-        description: 'Whole repository, selected paths or an empty set',
-        content: { 'application/json': { schema: ProjectSourcesSchema } },
-      },
-      401: errorResponse('Authentication required'),
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  });
-  registry.registerPath({
-    method: 'put',
-    path: '/api/projects/{key}/memory/sources',
-    tags: ['memory'],
-    security: sessionAuth,
-    summary: 'Replace the project source set; null restores the whole repository',
-    request: {
-      params: ProjectParams,
-      body: { content: { 'application/json': { schema: UpdateProjectSourcesInputSchema } } },
-    },
-    responses: {
-      200: {
-        description: 'Resolved source set after the update',
-        content: { 'application/json': { schema: ProjectSourcesSchema } },
-      },
-      400: errorResponse('Validation failed'),
-      401: errorResponse('Authentication required'),
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  });
-  registry.registerPath({
-    method: 'get',
     path: '/api/intents/{id}/memory',
     tags: ['memory'],
     security: sessionAuth,

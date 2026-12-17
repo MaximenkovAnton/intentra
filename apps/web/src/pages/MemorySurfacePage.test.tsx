@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Claim, MemoryHealth } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { member, project, user } from "../test/fixtures"
+import { meContext, member, project, user } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
 const claim = (over: Partial<Claim>): Claim => ({
@@ -49,8 +49,17 @@ const studyOverview = {
   refreshBlockedBy: ["no_runner", "no_source"],
 }
 
+const contextFor = (role: "owner" | "editor" | "viewer") => ({
+  ...meContext,
+  activeProject: { ...meContext.activeProject, role },
+  projects: meContext.projects.map((entry) =>
+    entry.key === "alpha" ? { ...entry, role } : entry,
+  ),
+})
+
 const baseRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/auth/me": () => jsonResponse(user),
+  "GET /api/me/context": () => jsonResponse(contextFor(role)),
   "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),

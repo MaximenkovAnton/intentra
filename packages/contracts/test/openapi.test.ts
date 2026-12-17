@@ -166,6 +166,8 @@ describe('OpenAPI 3.1 document', () => {
       expect(operation).toBeDefined();
       expect(operation?.security).toEqual([{ session: [] }, { bearerSession: [] }]);
     }
+    expect(document.paths?.['/api/projects/{key}/memory/sources']).toBeUndefined();
+    expect(document.paths?.['/api/projects/{key}/memory/study']).toBeUndefined();
     for (const name of [
       'ProjectSources',
       'UpdateProjectSourcesInput',
@@ -466,7 +468,7 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(77);
+    expect(sessionOperations).toHaveLength(75);
     expect(document.paths?.['/api/intents/{id}']?.patch).toBeDefined();
     expect(document.components?.schemas?.IntentPriority).toBeDefined();
     expect(document.components?.schemas?.UpdateIntentInput).toBeDefined();

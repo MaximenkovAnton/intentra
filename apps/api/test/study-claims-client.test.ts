@@ -114,6 +114,18 @@ describe('HttpStudyClaimsClient', () => {
     expect(called).toBe(false);
   });
 
+  it('maps a protected-claim conflict to null', async () => {
+    const client = clientWith(async () =>
+      new Response(JSON.stringify({ code: 'CONFLICT', message: 'Claim is protected' }), {
+        status: 409,
+      }),
+    );
+    expect(await client.create(createInput)).toBeNull();
+    expect(
+      await client.markStale({ projectId: PROJECT_ID, claimId: CLAIM_ID, runRef: 'study:intent' }),
+    ).toBeNull();
+  });
+
   it.each([
     {
       name: '401',

@@ -14,6 +14,7 @@ import { resolveAgentContext, withJobAgent } from '../orchestrator/agent-context
 import { insertJob } from '../orchestrator/jobs.js';
 import { studyPrompt, type StudyClaimRef } from '../orchestrator/prompts.js';
 import { recordAudit } from '../services/audit.js';
+import { STUDY_SOURCES_ARTIFACT } from './sources.js';
 
 const NO_REPOSITORY = 'the project has no repository';
 
@@ -94,6 +95,11 @@ export async function createStudyIntent(
     intentId: intent.id,
     kind: INTENT_CARD_ARTIFACT,
     meta: { ...studyCard(project) },
+  });
+  await writeArtifact(executor, {
+    intentId: intent.id,
+    kind: STUDY_SOURCES_ARTIFACT,
+    meta: { sources },
   });
 
   const [stage] = await executor

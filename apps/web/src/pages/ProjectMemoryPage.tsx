@@ -4,9 +4,9 @@ import {
   useMemoryBundle,
   useMemoryGraph,
   useMemoryHealth,
-  useMyProjectRole,
   useProject,
 } from "../api/queries"
+import { useMeContext } from "../api/readModels"
 import { ClaimList, DecisionList } from "../components/memory/ClaimList"
 import { MemoryGraph } from "../components/memory/MemoryGraph"
 import { MemorySearch } from "../components/memory/MemorySearch"
@@ -22,7 +22,8 @@ const SERVICES = ["falkordb", "qdrant", "ollama"] as const
 export const ProjectMemoryPage = ({ projectKey }: { projectKey: string }) => {
   const { t } = useTranslation()
   const online = useOnline()
-  const role = useMyProjectRole(projectKey)
+  const context = useMeContext()
+  const role = context.data?.projects.find((project) => project.key === projectKey)?.role ?? null
   const project = useProject(projectKey)
   const [status, setStatus] = useState("")
   const bundle = useMemoryBundle(projectKey, status)

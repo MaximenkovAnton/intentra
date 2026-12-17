@@ -19,7 +19,7 @@ reports viewer read-only. `StudyPanel` shows the latest study run from
 `GET /api/projects/:key/study`: `none`, `waiting_runner`, `researching`, `reviewing`,
 `awaiting_acceptance`, `accepted`, `rejected` or `failed` with the reason, plus the current stage
 kind and status. An editor or owner gets the study refresh control (`memory.study.refresh`,
-separate from the offline banner `memory.refresh`); it calls
+separate from the offline banner `memory.refresh`), with the role taken from `GET /api/me/context`; it calls
 `POST /api/projects/:key/study/refresh` and is disabled while `canRefresh` is false or the mutation
 is pending, with a visible list of every `refreshBlockedBy` reason (`no_runner`, `no_source`,
 `study_running`) and no tooltip. A viewer reads the run state and keeps the offline banner refresh
@@ -38,6 +38,8 @@ entry points:
 - apps/web/src/api/queries.ts
 - apps/web/src/styles/memory.css
 - apps/api/src/routes/memory.ts
+- apps/api/src/routes/project-study.ts
+- apps/api/src/study/read-model.ts
 - apps/api/src/read-models/memory.ts
 
 ## Tests
@@ -58,9 +60,8 @@ tests:
 `GET /api/projects/:key/memory/search` and `GET /api/projects/:key/memory/graph` are the derived
 reads; `GET /api/projects/:key/memory/bundle` and `GET /api/intents/:id/memory` read the Postgres
 truth (claims plus the newest decisions); `GET /api/memory/health` reports the per-service degraded
-state. `GET /api/projects/:key/sources` (also served as `GET /api/projects/:key/memory/sources`)
-returns the resolved source set and `PUT /api/projects/:key/sources` (also served as
-`PUT /api/projects/:key/memory/sources`) replaces it for an editor or owner, with `null` restoring
+state. `GET /api/projects/:key/sources` returns the resolved source set and
+`PUT /api/projects/:key/sources` replaces it for an editor or owner, with `null` restoring
 the whole repository. `SourceSetEditor` uses these two routes; a project with a repository and no
 stored set resolves to `whole`, including a project created before this change, and a project
 without a repository resolves to `empty`. A successful save invalidates

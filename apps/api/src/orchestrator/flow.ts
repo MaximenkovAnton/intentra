@@ -69,7 +69,6 @@ import {
   reproducePrompt,
   researchPrompt,
   reviewPrompt,
-  studyReviewPrompt,
   taskReproducePrompt,
   taskResearchPrompt,
   taskReviewers,
@@ -1143,23 +1142,6 @@ const reviewPayloads = async (
     openFindings(deps, intent.id, REVIEW_ROLE),
     buildLinks(deps, intent.id),
   ]);
-  if (workflow.id === 'study') {
-    const card = await loadCard(deps, intent.id);
-    if (card === null) throw new HttpError('CONFLICT', 'The intent card is required before the document review');
-    const meta = await readArtifactMeta(deps.db, intent.id, 'research');
-    const summary = typeof meta?.summary === 'string' ? meta.summary : '';
-    const agent = await resolveJobAgent(deps, { stage: 'review' });
-    return [
-      payloadOf(
-        'review',
-        studyReviewPrompt(card, summary, {
-          agentSection: agent.agentSection,
-          findings: previousFindings,
-        }),
-        agent.payload,
-      ),
-    ];
-  }
   if (!hasStage(workflow, 'build')) {
     const card = await loadCard(deps, intent.id);
     if (card === null) throw new HttpError('CONFLICT', 'The intent card is required before the document review');
@@ -1223,6 +1205,9 @@ export async function startReview(
   intent: IntentRow,
   options: BuildKickoffOptions = {},
 ): Promise<void> {
+  if (intent.workflowId === 'study') {
+    throw new HttpError('CONFLICT', 'The study review is deterministic and uses no review job');
+  }
   // Findings open when a pass starts are context for its reviewers, not approvals: carry them so
   // the pass decision counts only the findings this pass files against the current bytes.
   await carryOpenFindings(deps, intent.id, REVIEW_ROLE);
@@ -1279,7 +1264,11 @@ const latestStageRow = async (deps: OrchestratorDeps, intentId: string): Promise
     .select()
     .from(stages)
     .where(eq(stages.intentId, intentId))
-    .orderBy(desc(stages.startedAt), desc(stages.finishedAt))
+    .orderBy(
+      sql`${stages.startedAt} desc nulls last`,
+      sql`${stages.finishedAt} desc nulls last`,
+      desc(stages.id),
+    )
     .limit(1);
   return row ?? null;
 };
@@ -2355,9 +2344,7 @@ export async function onJobResult(
   if (status !== 'succeeded') {
     if (intent.workflowId === 'study' && payload.kind === 'research') {
       const reason = error?.trim() || `the study job ${status}`;
-      await finishJob(deps, job, 'failed', result);
-      await finishStageRow(deps, intent, stage, 'failed', reason);
-      await cancelStageJobs(deps, intent, stage.id);
+      await failStudyStage(deps, job, stage, intent, reason, result);
       return;
     }
     const failedVerify =

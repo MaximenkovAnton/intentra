@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type {
   ProjectSources,
   StudyOverview,
@@ -59,7 +59,11 @@ async function latestStage(executor: QueryExecutor, intentId: string): Promise<S
     .select()
     .from(stages)
     .where(eq(stages.intentId, intentId))
-    .orderBy(desc(stages.startedAt), desc(stages.id))
+    .orderBy(
+      sql`${stages.startedAt} desc nulls last`,
+      sql`${stages.finishedAt} desc nulls last`,
+      desc(stages.id),
+    )
     .limit(1);
   return row ?? null;
 }

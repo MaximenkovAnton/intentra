@@ -25,8 +25,8 @@ and is edited from the memory page.
 The study agent returns `job.result.study`, which the centre parses with `StudyResultSchema`.
 A missing or invalid result, a present `reason`, zero claims, a claim path outside the source
 set or a claim path listed in `missingPaths` fails the run with a reason. The centre snapshots
-the project claims with `memory.claims.list(projectId, { limit: 50 })` and resolves the claim
-intent workflows in one query.
+every project claim with `memory.claims.listAll(projectId)`, validates against the source set
+stored on the intent at creation, and resolves the claim intent workflows in one query.
 
 The study writes claims through the existing internal claims API with `MEMORY_INTERNAL_TOKEN`.
 `HttpStudyClaimsClient` posts to `POST /api/internal/memory/claims` and
@@ -38,10 +38,11 @@ on project and key, so a repeat run updates an existing key and creates no secon
 
 A claim is protected when `verifiedAt` is set and `verifiedBy` is not `study`, when `intentId` is
 null, or when its intent workflow is not `study`. Drafts whose key belongs to a protected claim
-are skipped. Every other draft is written. Every unprotected claim that the run did not rewrite
-and whose `codeRef.path` is outside the source set or listed in `missingPaths` is marked stale,
-except a claim that is already stale. The stale call uses the job commit or
-`study:<intentId>`.
+are skipped, and the store locks the claim row to reject a concurrent study overwrite or stale
+mark once a claim is protected. Every other draft is written. Every unprotected claim that the
+run did not rewrite and whose `codeRef.path` is outside the source set or listed in
+`missingPaths` is marked stale, except a claim that is already stale. The stale call uses the
+job commit or `study:<intentId>`.
 
 The run writes a `study` artifact with the summary, written keys, skipped protected keys, stale
 keys, source set, commit and branch. Review is deterministic and uses no agent session. The
@@ -53,8 +54,8 @@ decision. It notifies acceptance through `notifyVerifyOutcome`. A failed check f
 review as failed with the reason.
 
 A failed study result finishes the job and research stage as failed with the reason and is not
-retried. A study job that ends failed or would be requeued fails the research stage immediately
-and is not retried. A study intent that waits for a runner stays queued and writes no claim.
+retried. A study job that ends failed fails the research stage immediately and is not retried;
+a requeue fails the stage only when the conditional job transition commits. A study intent that waits for a runner stays queued and writes no claim.
 Project creation still returns success when claim writes are rejected or no runner is online.
 A refresh creates a new study intent over the saved source set.
 

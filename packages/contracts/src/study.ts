@@ -14,6 +14,13 @@ export const ProjectSourcesSchema = z.object({
 export type ProjectSources = z.infer<typeof ProjectSourcesSchema>;
 
 const isParentSegment = (path: string): boolean => path.split('/').includes('..');
+const hasControlCharacter = (path: string): boolean => {
+  for (const character of path) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+};
 
 export const SourcePathSchema = z
   .string()
@@ -22,7 +29,8 @@ export const SourcePathSchema = z
   .max(500)
   .refine((path) => !path.startsWith('/'), 'a source path is relative')
   .refine((path) => !path.includes('\\'), 'a source path uses forward slashes')
-  .refine((path) => !isParentSegment(path), 'a source path has no parent-directory segment');
+  .refine((path) => !isParentSegment(path), 'a source path has no parent-directory segment')
+  .refine((path) => !hasControlCharacter(path), 'a source path has no control characters');
 export type SourcePath = z.infer<typeof SourcePathSchema>;
 
 export const UpdateProjectSourcesInputSchema = z.object({
