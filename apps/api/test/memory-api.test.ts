@@ -2120,6 +2120,126 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     }
   }, 30_000);
 
+  it('does not overwrite a protected claim inserted concurrently for a missing key', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-absent-race-'));
+    let releaseExternal = (): void => {};
+    let externalTransaction: Promise<void> | null = null;
+    let studyRun: Promise<void> | null = null;
+    try {
+      await mkdir(join(repo, 'docs'));
+      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
+      const user = await seedUser(harness.db, { name: 'Absent Race Owner' });
+      const [project] = await harness.db
+        .insert(projects)
+        .values({
+          key: 'absent-race',
+          name: 'Absent Race',
+          repoUrl: repo,
+          sourcePaths: ['docs'],
+          defaultBranch: 'main',
+          createdBy: user.id,
+        })
+        .returning();
+      if (project === undefined) throw new Error('project insert returned no row');
+      const run = await seedStudyRun(project.id, user.id, 'Absent race');
+      const key = 'absent-key';
+      const verifiedAt = harness.now();
+      let markInserted = (): void => {};
+      const inserted = new Promise<void>((resolve) => {
+        markInserted = resolve;
+      });
+      const hold = new Promise<void>((resolve) => {
+        releaseExternal = resolve;
+      });
+      externalTransaction = harness.db.transaction(async (tx) => {
+        await tx.insert(memoryClaims).values({
+          id: memoryId(project.id, 'claim', key),
+          projectId: project.id,
+          intentId: null,
+          key,
+          statement: 'The outside claim.',
+          probe: { type: 'file-exists', spec: 'docs/guide.md' },
+          expected: 'docs/guide.md exists',
+          status: 'fresh',
+          codeRef: { path: 'docs/guide.md', blobSha: 'outside' },
+          verifiedBy: 'human',
+          verifiedAt,
+          commit: 'human-outside',
+        });
+        markInserted();
+        await hold;
+      });
+      await inserted;
+      studyRun = onJobResult(studyDeps(), run.job, 'succeeded', {
+        study: {
+          summary: 'Attempted study.',
+          claims: [
+            {
+              key,
+              statement: 'The study overwrite.',
+              probe: { type: 'file-exists', spec: 'docs/guide.md' },
+              expected: 'docs/guide.md exists',
+              codeRef: { path: 'docs/guide.md', blobSha: 'study' },
+            },
+          ],
+          missingPaths: [],
+        },
+      });
+
+      const observer = await harness.pool.connect();
+      try {
+        let blocked = false;
+        const deadline = Date.now() + 5_000;
+        while (Date.now() < deadline) {
+          const result = await observer.query<{ count: string }>(
+            `select count(*)::text as count from pg_stat_activity
+             where wait_event_type = 'Lock' and query ilike '%memory_claims%'`,
+          );
+          if (Number(result.rows[0]?.count) > 0) {
+            blocked = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        expect(blocked).toBe(true);
+      } finally {
+        observer.release();
+      }
+
+      releaseExternal();
+      await externalTransaction;
+      await studyRun;
+
+      const [claim] = await harness.db
+        .select()
+        .from(memoryClaims)
+        .where(and(eq(memoryClaims.projectId, project.id), eq(memoryClaims.key, key)));
+      expect(claim).toMatchObject({
+        statement: 'The outside claim.',
+        status: 'fresh',
+        verifiedBy: 'human',
+        verifiedAt,
+        intentId: null,
+        commit: 'human-outside',
+      });
+      const [artifact] = await harness.db
+        .select()
+        .from(artifacts)
+        .where(and(eq(artifacts.intentId, run.intent.id), eq(artifacts.kind, 'study')));
+      expect(artifact?.meta).toMatchObject({
+        writtenKeys: [],
+        skippedProtectedKeys: [key],
+      });
+      const [intent] = await harness.db.select().from(intents).where(eq(intents.id, run.intent.id));
+      expect(intent?.status).toBe('awaiting_acceptance');
+    } finally {
+      releaseExternal();
+      await externalTransaction?.catch(() => undefined);
+      await studyRun?.catch(() => undefined);
+      await rm(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('leaves the research stage open when a finished study job is requeued', async () => {
     const user = await seedUser(harness.db, { name: 'Requeue Owner' });
     await harness.db.insert(projects).values({

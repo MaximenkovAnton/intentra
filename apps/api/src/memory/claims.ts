@@ -110,6 +110,7 @@ export class ClaimService {
   async create(input: CreateClaimInput): Promise<Claim> {
     const id = memoryId(input.projectId, 'claim', input.key);
     const codeRef = input.codeRef ?? null;
+    const now = this.options.now();
     const row = await this.options.db.transaction(async (tx) => {
       const studyWrite = await this.isStudyIntent(tx, input.intentId);
       const [inserted] = await tx
@@ -128,13 +129,12 @@ export class ClaimService {
           verifiedAt: null,
           commit: null,
           blobSha: codeRef?.blobSha ?? null,
-          updatedAt: this.options.now(),
+          updatedAt: now,
         })
-        .onConflictDoNothing({
-          target: [memoryClaims.projectId, memoryClaims.key],
-        })
+        .onConflictDoNothing({ target: [memoryClaims.projectId, memoryClaims.key] })
         .returning();
       if (inserted !== undefined) return inserted;
+
       const [existing] = await tx
         .select()
         .from(memoryClaims)
@@ -142,9 +142,7 @@ export class ClaimService {
           and(eq(memoryClaims.projectId, input.projectId), eq(memoryClaims.key, input.key)),
         )
         .for('update');
-      if (existing === undefined) {
-        throw new HttpError('INTERNAL', 'Claim conflict left no row');
-      }
+      if (existing === undefined) throw new HttpError('INTERNAL', 'Claim conflict row is missing');
       if (studyWrite && (await this.isProtectedRow(tx, existing))) {
         throw new HttpError('CONFLICT', 'Claim is protected from study overwrite');
       }
@@ -165,7 +163,7 @@ export class ClaimService {
         })
         .where(eq(memoryClaims.id, existing.id))
         .returning();
-      if (!updated) throw new HttpError('INTERNAL', 'Claim update returned no row');
+      if (updated === undefined) throw new HttpError('INTERNAL', 'Claim update returned no row');
       return updated;
     });
     await mirror(this.options.repository, row, input.probe, codeRef);
