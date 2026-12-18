@@ -1997,6 +1997,129 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     }
   }, 30_000);
 
+  it('does not overwrite a claim inserted concurrently for a missing key', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'intentra-study-absent-race-'));
+    try {
+      await mkdir(join(repo, 'docs'));
+      await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
+      const user = await seedUser(harness.db, { name: 'Absent Race Owner' });
+      const [project] = await harness.db
+        .insert(projects)
+        .values({
+          key: 'absent-race-study',
+          name: 'Absent Race Study',
+          repoUrl: repo,
+          sourcePaths: ['docs'],
+          defaultBranch: 'main',
+          createdBy: user.id,
+        })
+        .returning();
+      if (project === undefined) throw new Error('project insert returned no row');
+      const run = await seedStudyRun(project.id, user.id, 'Absent race');
+      const externalKey = 'outside-absent';
+      const externalId = memoryId(project.id, 'claim', externalKey);
+      const verifiedAt = new Date('2026-01-04T00:00:00.000Z');
+      const waitForStudyInsert = async (): Promise<void> => {
+        for (let attempt = 0; attempt < 500; attempt += 1) {
+          const result = await harness.pool.query<{ waiting: string }>(
+            `SELECT count(*)::text AS waiting
+               FROM pg_stat_activity
+              WHERE datname = current_database()
+                AND pid <> pg_backend_pid()
+                AND wait_event_type = 'Lock'
+                AND query ILIKE '%insert into%memory_claims%'`,
+          );
+          if ((result.rows[0]?.waiting ?? '0') !== '0') return;
+          await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        }
+        throw new Error('the study claim insert did not wait for the external claim');
+      };
+      const external = await harness.pool.connect();
+      let studyPromise: Promise<void> | undefined;
+      let committed = false;
+      try {
+        await external.query('BEGIN');
+        await external.query(
+          `INSERT INTO memory_claims
+             (id, project_id, key, statement, probe, expected, status, code_ref,
+              verified_by, verified_at, commit, blob_sha, updated_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)`,
+          [
+            externalId,
+            project.id,
+            externalKey,
+            'A claim inserted outside the study.',
+            JSON.stringify({ type: 'file-exists', spec: 'docs/guide.md' }),
+            'docs/guide.md exists',
+            'fresh',
+            JSON.stringify({ path: 'docs/guide.md', blobSha: 'human-sha' }),
+            'human',
+            verifiedAt,
+            'human-commit',
+            'human-sha',
+            verifiedAt,
+          ],
+        );
+        const write = onJobResult(studyDeps(), run.job, 'succeeded', {
+          summary: 'Attempted refresh.',
+          study: {
+            summary: 'Attempted refresh.',
+            claims: [
+              {
+                key: externalKey,
+                statement: 'The study tried to overwrite the outside claim.',
+                probe: { type: 'file-exists', spec: 'docs/guide.md' },
+                expected: 'docs/guide.md exists',
+                codeRef: { path: 'docs/guide.md', blobSha: 'study-sha' },
+              },
+            ],
+            missingPaths: [],
+          },
+        });
+        studyPromise = write;
+        await waitForStudyInsert();
+        await external.query('COMMIT');
+        committed = true;
+        await write;
+      } finally {
+        if (!committed) await external.query('ROLLBACK').catch(() => undefined);
+        external.release();
+        if (studyPromise !== undefined) await studyPromise.catch(() => undefined);
+      }
+
+      const rows = await harness.db
+        .select()
+        .from(memoryClaims)
+        .where(and(eq(memoryClaims.projectId, project.id), eq(memoryClaims.key, externalKey)));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: externalId,
+        statement: 'A claim inserted outside the study.',
+        status: 'fresh',
+        verifiedBy: 'human',
+        intentId: null,
+        commit: 'human-commit',
+        blobSha: 'human-sha',
+      });
+      expect(rows[0]?.verifiedAt?.getTime()).toBe(verifiedAt.getTime());
+      const [artifact] = await harness.db
+        .select()
+        .from(artifacts)
+        .where(and(eq(artifacts.intentId, run.intent.id), eq(artifacts.kind, 'study')));
+      expect(artifact?.meta).toMatchObject({
+        writtenKeys: [],
+        skippedProtectedKeys: [externalKey],
+      });
+      const [intent] = await harness.db
+        .select()
+        .from(intents)
+        .where(eq(intents.id, run.intent.id));
+      expect(intent?.status).toBe('awaiting_acceptance');
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('leaves the research stage open when a finished study job is requeued', async () => {
     const user = await seedUser(harness.db, { name: 'Requeue Owner' });
     await harness.db.insert(projects).values({

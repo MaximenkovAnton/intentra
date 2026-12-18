@@ -130,8 +130,9 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `apps/api/src/study/policy.ts` decides whether a claim is protected (verified with `verifiedAt`
    by a verifier other than `study`, no `intentId`, or an intent workflow other than `study`) and
    whether its source is outside the resolved source set or listed in `missingPaths`. The store
-   enforces the same guard atomically: `ClaimService.create` locks the existing `(project, key)`
-   row and rejects a study overwrite of a protected claim, and study stale validation locks the
+   enforces the same guard atomically: `ClaimService.create` inserts with on conflict do nothing,
+   then locks the conflicting `(project, key)` row before it updates, and rejects a study overwrite
+   of a protected claim, including one inserted concurrently; study stale validation locks the
    claim row and rejects a stale mark of a protected claim; skipped writes surface as
    `skippedProtectedKeys` and are not listed as stale. `createStudyIntent` stores the resolved
    source set in a `study_sources` artifact, and `apps/api/src/study/execution.ts` validates the
