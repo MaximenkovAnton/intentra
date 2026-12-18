@@ -71,7 +71,9 @@ resolved set and the study refresh reasons update; the next GET after a remount 
 set. `GET /api/projects/:key/study` returns the latest study run state, current
 stage, failure reason, source set and `refreshBlockedBy`; `POST /api/projects/:key/study/refresh`
 creates a new study intent over the saved source set for an editor or owner and returns 201 with the
-new intent and overview. The web hooks use the query key `["study", key]`; a refresh success
+new intent and overview. The refresh stores the resolved source set on the new intent as a
+`study_sources` artifact, so a later source-set edit does not change the source set that the run
+validates against. The web hooks use the query key `["study", key]`; a refresh success
 invalidates `["study"]`, `["intents"]` and `["memory"]`, and `intent.updated`, `stage.updated`,
 `job.updated` and `runner.updated` invalidate `["study"]`. Claims are written only through the
 internal runner API, and `memory.updated` invalidates the open memory queries and `["study"]`.
