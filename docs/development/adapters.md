@@ -54,8 +54,8 @@ because its adapter validates it; the resolver prompt states the accepted shape.
 
 A resolver that returns an error or leaves a conflict marker, a binary conflict, or a merge that
 did not produce a commit aborts the merge, removes the worktree, leaves both branches untouched and
-fails the job with the conflicted files in the error. The centre then reworks the task on its
-branch as for any failed verify. The resolver timeout is 600 seconds.
+fails the job with the reason and the conflicted files in the error. The centre then reworks the
+task on its branch as for any failed verify. The resolver timeout is 1800 seconds.
 
 ## The adapters in this tree
 
