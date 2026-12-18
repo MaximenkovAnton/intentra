@@ -110,23 +110,10 @@ export class ClaimService {
   async create(input: CreateClaimInput): Promise<Claim> {
     const id = memoryId(input.projectId, 'claim', input.key);
     const codeRef = input.codeRef ?? null;
+    const now = this.options.now();
     const row = await this.options.db.transaction(async (tx) => {
       const studyWrite = await this.isStudyIntent(tx, input.intentId);
-      const [existing] = await tx
-        .select()
-        .from(memoryClaims)
-        .where(
-          and(eq(memoryClaims.projectId, input.projectId), eq(memoryClaims.key, input.key)),
-        )
-        .for('update');
-      if (
-        studyWrite &&
-        existing !== undefined &&
-        (await this.isProtectedRow(tx, existing))
-      ) {
-        throw new HttpError('CONFLICT', 'Claim is protected from study overwrite');
-      }
-      const [written] = await tx
+      const [inserted] = await tx
         .insert(memoryClaims)
         .values({
           id,
@@ -142,27 +129,42 @@ export class ClaimService {
           verifiedAt: null,
           commit: null,
           blobSha: codeRef?.blobSha ?? null,
+          updatedAt: now,
+        })
+        .onConflictDoNothing({ target: [memoryClaims.projectId, memoryClaims.key] })
+        .returning();
+      if (inserted !== undefined) return inserted;
+
+      const [existing] = await tx
+        .select()
+        .from(memoryClaims)
+        .where(
+          and(eq(memoryClaims.projectId, input.projectId), eq(memoryClaims.key, input.key)),
+        )
+        .for('update');
+      if (existing === undefined) throw new HttpError('INTERNAL', 'Claim conflict row is missing');
+      if (studyWrite && (await this.isProtectedRow(tx, existing))) {
+        throw new HttpError('CONFLICT', 'Claim is protected from study overwrite');
+      }
+      const [updated] = await tx
+        .update(memoryClaims)
+        .set({
+          intentId: input.intentId ?? null,
+          statement: input.statement,
+          probe: input.probe,
+          expected: input.expected,
+          status: 'unverified',
+          codeRef,
+          verifiedBy: null,
+          verifiedAt: null,
+          commit: null,
+          blobSha: codeRef?.blobSha ?? null,
           updatedAt: this.options.now(),
         })
-        .onConflictDoUpdate({
-          target: [memoryClaims.projectId, memoryClaims.key],
-          set: {
-            intentId: input.intentId ?? null,
-            statement: input.statement,
-            probe: input.probe,
-            expected: input.expected,
-            status: 'unverified',
-            codeRef,
-            verifiedBy: null,
-            verifiedAt: null,
-            commit: null,
-            blobSha: codeRef?.blobSha ?? null,
-            updatedAt: this.options.now(),
-          },
-        })
+        .where(eq(memoryClaims.id, existing.id))
         .returning();
-      if (!written) throw new HttpError('INTERNAL', 'Claim insert returned no row');
-      return written;
+      if (updated === undefined) throw new HttpError('INTERNAL', 'Claim update returned no row');
+      return updated;
     });
     await mirror(this.options.repository, row, input.probe, codeRef);
     return toClaim(row);

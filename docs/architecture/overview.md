@@ -130,9 +130,11 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `apps/api/src/study/policy.ts` decides whether a claim is protected (verified with `verifiedAt`
    by a verifier other than `study`, no `intentId`, or an intent workflow other than `study`) and
    whether its source is outside the resolved source set or listed in `missingPaths`. The store
-   enforces the same guard atomically: `ClaimService.create` locks the existing `(project, key)`
-   row and rejects a study overwrite of a protected claim, and study stale validation locks the
-   claim row and rejects a stale mark of a protected claim; skipped writes surface as
+   enforces the same guard atomically: `ClaimService.create` inserts with an
+   `ON CONFLICT DO NOTHING` guard, locks the existing `(project, key)` row after a conflict and
+   rejects a study overwrite of a protected claim, so a protected claim inserted concurrently for
+   a key absent from the snapshot is never overwritten; study stale validation locks the claim row
+   and rejects a stale mark of a protected claim; skipped writes surface as
    `skippedProtectedKeys` and are not listed as stale. `createStudyIntent` stores the resolved
    source set in a `study_sources` artifact, and `apps/api/src/study/execution.ts` validates the
    result against that snapshot instead of re-reading the mutable project, so a concurrent source
@@ -146,9 +148,10 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `missingPaths` stale unless it is already stale, passing the job commit or
    `study:<intentId>` as the run reference. The claim store locks the row and checks protection
    atomically on study create and study stale updates, rejecting a concurrent study overwrite or
-   stale mark with 409 once a claim is protected; the claims client maps that 409 to a skipped
-   write, so a claim verified between the snapshot and the write is skipped and reported in skipped
-   protected keys instead of overwritten. It writes a `study` artifact with the summary, written
+   stale mark with 409 once a claim is protected, including a protected claim committed
+   concurrently for a key that was absent from the snapshot; the claims client maps that 409 to a
+   skipped write, so a claim verified or inserted between the snapshot and the write is skipped
+   and reported in skipped protected keys instead of overwritten. It writes a `study` artifact with the summary, written
    keys, skipped protected keys, stale keys, source set, commit and branch. The orchestrator study
    review is deterministic and is the only study review path: `startReview` rejects the study
    workflow and no study review job row is created. After a successful study result it finishes

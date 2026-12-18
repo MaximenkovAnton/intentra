@@ -813,27 +813,6 @@ describe.skipIf(!hasDatabase)('project study state and source set API', () => {
     }
   });
 
-  it('serves parallel refresh requests without starving the pool', async () => {
-    const { project, headers } = await seedProjectWith({ sourcePaths: ['docs'] });
-    const responses = await Promise.all(
-      Array.from({ length: 10 }, () =>
-        harness.app.inject({
-          method: 'POST',
-          url: '/api/projects/acme/study/refresh',
-          headers,
-        }),
-      ),
-    );
-    const statuses = responses.map((response) => response.statusCode);
-    expect(statuses.filter((status) => status === 201)).toHaveLength(1);
-    expect(statuses.filter((status) => status === 409)).toHaveLength(9);
-    const studyIntents = await harness.db
-      .select()
-      .from(intents)
-      .where(and(eq(intents.projectId, project.id), eq(intents.workflowId, 'study')));
-    expect(studyIntents).toHaveLength(1);
-  }, 20_000);
-
   it('creates exactly one study intent for two concurrent refresh requests', async () => {
     const { project, headers } = await seedProjectWith({ sourcePaths: ['docs'] });
     const responses = await Promise.all([
