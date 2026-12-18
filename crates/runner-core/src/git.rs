@@ -65,22 +65,34 @@ impl MergeConflict {
     pub fn failure(&self, reason: Option<&str>) -> GitError {
         let mut message = String::new();
         if let Some(reason) = reason {
-            message.push_str(reason.trim());
-            message.push_str("; ");
+            let reason = reason.trim();
+            if !reason.is_empty() {
+                message.push_str(reason);
+                message.push_str("; ");
+            }
         }
         message.push_str("conflicted files: ");
         message.push_str(&self.files.join(", "));
-        if !self.message.trim().is_empty() {
-            message.push_str("; ");
-            message.push_str(self.message.trim());
+        let output = self.message.trim();
+        if !output.is_empty() {
+            // Keep the reason and the file list intact. Only the git output is cut to fit the
+            // limit, from the front, so the last CONFLICT line still shows what git reported.
+            // Reserve two bytes for the separator and three for the leading ellipsis.
+            let budget = MERGE_FAILURE_OUTPUT_BUDGET.saturating_sub(message.len() + 5);
+            if budget > 0 {
+                message.push_str("; ");
+                message.push_str(&tail(output, budget));
+            }
         }
         GitError::Command {
             cwd: self.path.clone(),
             args: format!("merge --no-ff {}", self.task_branch),
-            message: tail(&message, 512),
+            message,
         }
     }
 }
+
+const MERGE_FAILURE_OUTPUT_BUDGET: usize = 1024;
 
 /// The result of starting an integration: either the merge landed already, or the worktree holds
 /// an in-progress conflicted merge for the caller to resolve.
@@ -1337,6 +1349,43 @@ mod tests {
             "the merge worktree must be removed after a conflict"
         );
         assert!(web.path.join("README.md").exists());
+    }
+
+    #[test]
+    fn a_conflict_failure_keeps_the_reason_and_files_before_the_merge_output() {
+        let conflict = MergeConflict {
+            path: PathBuf::from("/tmp/merge-job-1"),
+            integration: "intentra/intent-one-task".to_string(),
+            task_branch: "945c7ec4".to_string(),
+            label: "base".to_string(),
+            before: "abc".to_string(),
+            files: vec![
+                "apps/api/src/a.ts".to_string(),
+                "docs/development/web-ui.md".to_string(),
+            ],
+            message: format!(
+                "{}\nCONFLICT (content): Merge conflict in docs/development/web-ui.md",
+                "x".repeat(5000)
+            ),
+        };
+        let GitError::Command { message, .. } =
+            conflict.failure(Some("the merge resolver timed out after 1800s"))
+        else {
+            panic!("a merge conflict failure has to be a command error");
+        };
+        assert!(
+            message.contains("the merge resolver timed out after 1800s"),
+            "{message}"
+        );
+        assert!(
+            message.contains("conflicted files: apps/api/src/a.ts, docs/development/web-ui.md"),
+            "{message}"
+        );
+        assert!(
+            message.contains("CONFLICT (content): Merge conflict in docs/development/web-ui.md"),
+            "{message}"
+        );
+        assert!(message.len() <= 1024, "{}", message.len());
     }
 
     #[test]
