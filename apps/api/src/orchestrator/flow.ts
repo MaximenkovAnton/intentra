@@ -950,6 +950,71 @@ const openFindings = async (
   return rows.map(findingView);
 };
 
+// A review finding belongs to the pass that filed it, not to every finding the intent ever
+// carried. A pass that ends in changes moves its own findings to carried; older findings were
+// already answered by an earlier pass and must not reopen completed tasks.
+const findingsOfReviewStage = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+  stageId: string,
+): Promise<FindingView[]> => {
+  const rows = await deps.db
+    .select({ finding: findings })
+    .from(findings)
+    .innerJoin(jobs, eq(jobs.id, findings.jobId))
+    .where(
+      and(
+        eq(findings.intentId, intentId),
+        eq(findings.role, REVIEW_ROLE),
+        eq(jobs.stageId, stageId),
+        inArray(findings.status, ['open', 'carried']),
+      ),
+    )
+    .orderBy(findings.round, findings.id);
+  return rows.map((row) => findingView(row.finding));
+};
+
+const latestReviewStage = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+): Promise<StageRow | null> => {
+  const [stage] = await deps.db
+    .select()
+    .from(stages)
+    .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'review')))
+    .orderBy(desc(stages.startedAt), desc(stages.finishedAt), desc(stages.id))
+    .limit(1);
+  return stage ?? null;
+};
+
+const latestReviewFindings = async (
+  deps: OrchestratorDeps,
+  intentId: string,
+): Promise<FindingView[]> => {
+  const stage = await latestReviewStage(deps, intentId);
+  return stage === null ? [] : findingsOfReviewStage(deps, intentId, stage.id);
+};
+
+const normalizedAcId = (acId: string): string => acId.trim().toUpperCase();
+
+const acceptedAcIdsOfPlan = (plan: Plan): Set<string> =>
+  new Set(plan.tasks.flatMap((task) => task.acceptance.map(normalizedAcId)));
+
+// A finding names its AC. Give it only to the tasks that accept that AC; a finding with no AC, or
+// with an AC the plan does not map, cannot be scoped and stays visible to every reworked task.
+const findingsForTask = (
+  task: PlanTask,
+  findings: readonly FindingView[],
+  planAcIds: ReadonlySet<string>,
+): readonly FindingView[] => {
+  const accepted = new Set(task.acceptance.map(normalizedAcId));
+  return findings.filter((finding) => {
+    if (finding.acId === undefined || finding.acId === null || finding.acId.trim() === '') return true;
+    const acId = normalizedAcId(finding.acId);
+    return accepted.has(acId) || !planAcIds.has(acId);
+  });
+};
+
 const findingsOfRole = async (
   deps: OrchestratorDeps,
   intentId: string,
@@ -1418,10 +1483,12 @@ const createBuildPass = async (
   const current = await advance(deps, intent, 'building');
   const specMd = (await latestSpecMd(deps, current.id)) ?? '';
   const runTaskIds = new Set(targets.map((target) => target.task.id));
-  const [reviewFindings, work] = await Promise.all([
-    openFindings(deps, current.id, REVIEW_ROLE),
+  const [reviewFindings, work, plan] = await Promise.all([
+    latestReviewFindings(deps, current.id),
     buildWork(deps, current.id),
+    readPlan(deps.db, current.id),
   ]);
+  const planAcIds = plan === null ? new Set<string>() : acceptedAcIdsOfPlan(plan);
   const prepared: PreparedTaskStage[] = [];
   for (const target of targets) {
     const verify =
@@ -1438,7 +1505,7 @@ const createBuildPass = async (
       specMd,
       target.task.dependsOn.filter((dependsOn) => runTaskIds.has(dependsOn)),
       {
-        findings: reviewFindings,
+        findings: findingsForTask(target.task, reviewFindings, planAcIds),
         verify,
         previousWork: work.get(target.task.id) ?? null,
         ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
@@ -1528,12 +1595,9 @@ const reviewPayloads = async (
   options: BuildKickoffOptions = {},
 ): Promise<readonly JobPayload[]> => {
   const workflow = intentWorkflowFor(intent);
-  const [files, previousFindings, links] = await Promise.all([
-    changedFiles(deps, intent.id),
-    openFindings(deps, intent.id, REVIEW_ROLE),
-    buildLinks(deps, intent.id),
-  ]);
+  const previousFindings = await latestReviewFindings(deps, intent.id);
   if (!hasStage(workflow, 'build')) {
+    const files = await changedFiles(deps, intent.id);
     const card = await loadCard(deps, intent.id);
     if (card === null) throw new HttpError('CONFLICT', 'The intent card is required before the document review');
     const meta = await readArtifactMeta(deps.db, intent.id, 'research');
@@ -1555,9 +1619,13 @@ const reviewPayloads = async (
       ),
     ];
   }
-  const plan = await readPlan(deps.db, intent.id);
+  const [plan, specMd, work] = await Promise.all([
+    readPlan(deps.db, intent.id),
+    latestSpecMd(deps, intent.id),
+    buildWork(deps, intent.id),
+  ]);
   if (!plan) throw new HttpError('CONFLICT', 'A plan is required before review');
-  const specMd = (await latestSpecMd(deps, intent.id)) ?? '';
+  const planAcIds = acceptedAcIdsOfPlan(plan);
   const scoped = options.taskIds === undefined ? null : new Set(options.taskIds);
   const reviewTasks =
     scoped === null ? plan.tasks : plan.tasks.filter((task) => scoped.has(task.id));
@@ -1565,15 +1633,21 @@ const reviewPayloads = async (
     await Promise.all(
       reviewTasks.map(async (task) => {
         const verify = await taskVerifyContext(deps, intent.id, task.id);
+        const taskWork = work.get(task.id);
+        // Each task's review owns the bytes its branch produced. A reviewer for one task must not
+        // re-read another task's diff: those bytes have their own lenses.
+        const files = taskWork?.files ?? [];
+        const links = taskWork?.link === undefined ? [] : [taskWork.link];
+        const findings = findingsForTask(task, previousFindings, planAcIds);
         return Promise.all(
           taskReviewers(task).map(async (lens) => {
             const agent = await resolveJobAgent(deps, { stage: 'review', lens });
             return payloadOf(
               'review',
-              reviewPrompt(task, specMd, files, {
+              reviewPrompt(task, specMd ?? '', files, {
                 agentSection: agent.agentSection,
                 lens,
-                findings: previousFindings,
+                findings,
                 verify,
                 links,
                 variant: taskReviewVariant(task.workflow),
@@ -1729,7 +1803,9 @@ export async function resumeBlockedStage(
     return resumed;
   }
   if (stage.kind === 'review') {
-    const findings = await openFindings(deps, current.id, REVIEW_ROLE);
+    // A blocked review resumes with the findings of its latest pass. Findings carried from an
+    // earlier pass have already been re-checked; reusing them reopens tasks that are done.
+    const findings = await findingsOfReviewStage(deps, current.id, stage.id);
     const blocking = findings.filter((finding) => finding.severity === 'blocking');
     if (blocking.length > 0) {
       // A review stage cannot clear a finding by re-reading the same bytes: its next real input
@@ -2306,13 +2382,15 @@ async function onTaskStageResult(
   const specMd = (await latestSpecMd(deps, intent.id)) ?? '';
   let nextPayload: JobPayload | null = null;
   if (nextKind !== undefined) {
-    const [findings, verify, work] = await Promise.all([
-      openFindings(deps, intent.id, REVIEW_ROLE),
+    const [findings, verify, work, plan] = await Promise.all([
+      latestReviewFindings(deps, intent.id),
       taskVerifyContext(deps, intent.id, task.id),
       buildWork(deps, intent.id),
+      readPlan(deps.db, intent.id),
     ]);
+    const planAcIds = plan === null ? new Set<string>() : acceptedAcIdsOfPlan(plan);
     nextPayload = await taskStagePayload(deps, intent.id, task, nextKind, specMd, task.dependsOn, {
-      findings,
+      findings: findingsForTask(task, findings, planAcIds),
       verify,
       previousWork: work.get(task.id) ?? null,
     });
@@ -2416,11 +2494,13 @@ async function reworkTaskAfterVerify(
   const stages = taskWorkflowStages(task.workflow);
   const verifyIndex = stages.indexOf('verify');
   const reworkKind: StageKind = verifyIndex > 0 ? (stages[verifyIndex - 1] ?? 'build') : 'build';
-  const [findings, work, specMd] = await Promise.all([
-    openFindings(deps, intent.id, REVIEW_ROLE),
+  const [findings, work, specMd, plan] = await Promise.all([
+    latestReviewFindings(deps, intent.id),
     buildWork(deps, intent.id),
     latestSpecMd(deps, intent.id),
+    readPlan(deps.db, intent.id),
   ]);
+  const planAcIds = plan === null ? new Set<string>() : acceptedAcIdsOfPlan(plan);
   const payload = await taskStagePayload(
     deps,
     intent.id,
@@ -2428,7 +2508,11 @@ async function reworkTaskAfterVerify(
     reworkKind,
     specMd ?? '',
     task.dependsOn,
-    { findings, verify, previousWork: work.get(task.id) ?? null },
+    {
+      findings: findingsForTask(task, findings, planAcIds),
+      verify,
+      previousWork: work.get(task.id) ?? null,
+    },
   );
   const now = deps.now();
   const retry = await deps.db.transaction(async (tx) => {
@@ -2486,12 +2570,9 @@ async function onReviewResult(
     }
   }
 
-  // Only the findings this pass filed are open; an older carried finding was already re-checked by
-  // its lens in this pass, so an approve means it is fixed and only the new blockers drive the
-  // rework scope.
-  const findings = (await openFindings(deps, intent.id, REVIEW_ROLE)).filter(
-    (finding) => finding.status !== 'carried',
-  );
+  // Only the findings this pass filed drive its rework. An older carried finding was already
+  // answered by its lens in this pass; treating it as open would send finished tasks to build.
+  const findings = await findingsOfReviewStage(deps, intent.id, stage.id);
   if ((await reviewPassRound(deps, intent.id)) >= STAGE_LIMITS.review) {
     await carryOpenFindings(deps, intent.id, REVIEW_ROLE);
     if ((await finishStageRow(deps, intent, stage, 'blocked', 'review round limit reached')) === null) {
@@ -2845,7 +2926,11 @@ export async function onBuildDiff(
   meta: Record<string, unknown>,
 ): Promise<void> {
   const payload = jobPayloadOf(job);
-  const suffix = payload.taskId ?? job.id;
+  // The task diff is the work a task's review reads and its verdict binds to. Review and verify
+  // jobs do not change the bytes, so their (empty) diff must not replace it under the task key.
+  const workKinds = new Set(['build', 'tests', 'docs', 'research', 'reproduce']);
+  const taskDiff = payload.taskId !== undefined && workKinds.has(payload.kind);
+  const suffix = taskDiff ? payload.taskId : job.id;
   await writeArtifact(deps.db, {
     intentId: job.intentId,
     kind: `${kind}:${suffix}`,

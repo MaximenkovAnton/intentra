@@ -1006,7 +1006,10 @@ describe("repository documentation", () => {
     const row = lines.find((line) => line.startsWith("| Task workflows:"))
     const intentGates = lines.find((line) => line.startsWith("| Intent gates:"))
     const handoff = lines.find((line) => line.startsWith("| Stage hand-off:"))
-    expect(intentGates).toContain("reopens the whole task workflow")
+    expect(intentGates).toContain(
+      "reopens the task workflow of the tasks whose acceptance covers the blocking findings of the current pass",
+    )
+    expect(intentGates).toContain("carried finding from an earlier pass does not reopen a task")
     expect(handoff).toContain("quick-fix build variant")
     const paths = [...(row ?? "").matchAll(/`((?:apps|packages)\/[^`]+)`/g)].map(
       (match) => match[1] ?? "",
@@ -1101,7 +1104,9 @@ describe("repository documentation", () => {
       /reopens the stage before\s+`review`: `build` for an intent with a build stage/,
       /`research` for a research\s+intent, so the report is rewritten/,
       /closes\s+the findings and starts acceptance/,
-      /carries its findings and reopens the stage before `review` with them, `build` or `research`/,
+      /carries its findings and reopens the stage before `review` with the findings of its latest\s+pass, `build` or `research`/,
+      /Each review job sees the changed files of its task/,
+      /stores one finding per AC and class in a review pass/,
     ]) {
       expect(overview, `overview must state ${pattern}`).toMatch(pattern)
     }

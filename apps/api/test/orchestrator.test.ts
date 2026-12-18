@@ -1183,6 +1183,14 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
 
       const offeredStages: string[] = [];
       const stagePrompts = new Map<string, string>();
+      const reviewFilesByTask: Record<string, readonly string[]> = {
+        'mixed-feature': ['apps/api/src/feature/change.ts'],
+        'mixed-quickfix': ['apps/api/src/quickfix/change.ts'],
+        'mixed-bugfix': ['apps/api/src/bugfix/change.ts', 'apps/api/test/repro.test.ts'],
+        'mixed-tests': ['apps/api/test/mixed-tests.test.ts'],
+        'mixed-research': ['docs/research/2026-12-04-task-workflows.md'],
+        'mixed-docs': ['docs/mixed-docs.md'],
+      };
       for (let index = 0; index < 11; index += 1) {
         const offer = await nextOffer(mock);
         offeredStages.push(offer.stage);
@@ -1233,11 +1241,22 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
             result: { summary: 'reproduced the bug' },
           });
         } else {
+          const ownFiles = reviewFilesByTask[payload.taskId ?? ''] ?? [];
+          const path = ownFiles[0] ?? 'apps/api/src/orchestrator/flow.ts';
+          const files = [{ path, status: 'modified', additions: 5, deletions: 1 }];
+          if (payload.taskId === 'mixed-bugfix' && payload.kind === 'build') {
+            files.push({
+              path: 'apps/api/test/repro.test.ts',
+              status: 'added',
+              additions: 8,
+              deletions: 0,
+            });
+          }
           mock.send({
             type: 'job.diff_summary',
             seq: 1,
             jobId: offer.jobId,
-            files: [{ path: 'apps/api/src/orchestrator/flow.ts', status: 'modified', additions: 5, deletions: 1 }],
+            files,
           });
           mock.send({ type: 'job.result', seq: 2, jobId: offer.jobId, status: 'succeeded', result: {} });
         }
@@ -1317,6 +1336,14 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       expect(prompts.get('mixed-tests')).toContain('Review the committed tests against the task and its AC.');
       for (const taskId of ['mixed-feature', 'mixed-quickfix', 'mixed-bugfix']) {
         expect(prompts.get(taskId)).toContain('Review the change against the task and its AC.');
+      }
+      for (const [taskId, ownFiles] of Object.entries(reviewFilesByTask)) {
+        const prompt = prompts.get(taskId) ?? '';
+        for (const file of ownFiles) expect(prompt).toContain(file);
+        for (const [otherTask, otherFiles] of Object.entries(reviewFilesByTask)) {
+          if (otherTask === taskId) continue;
+          for (const file of otherFiles) expect(prompt).not.toContain(file);
+        }
       }
       await passIntentVerify(mock);
 
@@ -3937,10 +3964,144 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       'orchestrator-jobs',
     ]);
     for (const buildJob of buildJobs) {
-      const prompt = jobPayloadOf(buildJob.job).prompt;
-      expect(prompt).toContain('AC-1 has no test');
-      expect(prompt).toContain('AC-2 loses the verdict');
+      const payload = jobPayloadOf(buildJob.job);
+      if (payload.taskId === 'orchestrator-jobs') {
+        expect(payload.prompt).toContain('AC-1 has no test');
+        expect(payload.prompt).not.toContain('AC-2 loses the verdict');
+      } else {
+        expect(payload.taskId).toBe('orchestrator-flow');
+        expect(payload.prompt).toContain('AC-2 loses the verdict');
+        expect(payload.prompt).not.toContain('AC-1 has no test');
+      }
     }
+  }, 20_000);
+
+  it('merges the same finding from two lenses into one blocking record', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    await seedSpecRow(intent.id);
+    await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN_TWO } });
+    const { stage, jobRows } = await seedReviewStage(intent.id, mock.runnerId, [
+      'orchestrator-jobs',
+      'orchestrator-flow',
+    ]);
+    const first = jobRows[0];
+    const second = jobRows[1];
+    if (first === undefined || second === undefined) throw new Error('review jobs were not seeded');
+
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: first.id,
+      role: 'code-reviewer',
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'nit',
+          requirement: 'AC-1 needs one test',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 2, jobId: first.id, role: 'code-reviewer', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 3, jobId: first.id, status: 'succeeded' });
+    await expect.poll(async () => (await currentJob(first.id)).status).toBe('failed');
+
+    mock.send({
+      type: 'job.findings',
+      seq: 1,
+      jobId: second.id,
+      role: 'test-reviewer',
+      findings: [
+        {
+          acId: 'AC-1',
+          class: 'missing-evidence',
+          severity: 'blocking',
+          requirement: 'AC-1 still has no test',
+          evidence: 'no test names AC-1',
+        },
+      ],
+    });
+    mock.send({ type: 'job.verdict', seq: 2, jobId: second.id, role: 'test-reviewer', decision: 'changes' });
+    mock.send({ type: 'job.result', seq: 3, jobId: second.id, status: 'succeeded' });
+
+    await expect
+      .poll(async () => (await harness.db.select().from(stages).where(eq(stages.id, stage.id)))[0]?.status)
+      .toBe('failed');
+    const rows = await harness.db.select().from(findings).where(eq(findings.intentId, intent.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      acId: 'AC-1',
+      class: 'missing-evidence',
+      severity: 'blocking',
+      requirement: 'AC-1 needs one test',
+      evidence: 'no test names AC-1',
+      status: 'carried',
+    });
+    await expect
+      .poll(async () => {
+        const buildJobs = await harness.db
+          .select({ job: jobs })
+          .from(jobs)
+          .innerJoin(stages, eq(jobs.stageId, stages.id))
+          .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+        return buildJobs.map((row) => jobPayloadOf(row.job).taskId);
+      })
+      .toEqual(['orchestrator-jobs']);
+    const [buildJob] = await harness.db
+      .select({ job: jobs })
+      .from(jobs)
+      .innerJoin(stages, eq(jobs.stageId, stages.id))
+      .where(and(eq(stages.intentId, intent.id), eq(stages.kind, 'build')));
+    expect(buildJob === undefined ? '' : jobPayloadOf(buildJob.job).prompt).toContain('AC-1 needs one test');
+  }, 20_000);
+
+  it('keeps the task diff when a review job reports its own diff', async () => {
+    const { owner, project, cookie } = await setupProject();
+    const mock = await connectRunner(cookie);
+    const intent = await seedAwaitingIntent(project, owner.id);
+    const { jobRows } = await seedReviewStage(intent.id, mock.runnerId, ['orchestrator-jobs']);
+    const job = jobRows[0];
+    if (job === undefined) throw new Error('review job was not seeded');
+    await writeArtifact(harness.db, {
+      intentId: intent.id,
+      kind: 'diff_summary:orchestrator-jobs',
+      meta: {
+        files: [
+          {
+            path: 'apps/api/src/orchestrator/jobs.ts',
+            status: 'modified',
+            additions: 5,
+            deletions: 1,
+          },
+        ],
+      },
+    });
+
+    mock.send({ type: 'job.diff_summary', seq: 1, jobId: job.id, files: [] });
+    await expect
+      .poll(async () => {
+        const [artifact] = await harness.db
+          .select({ meta: artifacts.meta })
+          .from(artifacts)
+          .where(and(eq(artifacts.intentId, intent.id), eq(artifacts.kind, `diff_summary:${job.id}`)));
+        return artifact?.meta;
+      })
+      .toBeDefined();
+    const [taskDiff] = await harness.db
+      .select({ meta: artifacts.meta })
+      .from(artifacts)
+      .where(and(eq(artifacts.intentId, intent.id), eq(artifacts.kind, 'diff_summary:orchestrator-jobs')));
+    expect(taskDiff?.meta).toMatchObject({
+      files: [
+        {
+          path: 'apps/api/src/orchestrator/jobs.ts',
+          additions: 5,
+          deletions: 1,
+        },
+      ],
+    });
   }, 20_000);
 
   it('records an approve from one lens while another lens has a blocking finding open', async () => {
@@ -3990,13 +4151,49 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     await writeArtifact(harness.db, { intentId: intent.id, kind: 'plan', meta: { ...PLAN_TWO } });
     const earlier = new Date(Date.now() - 120_000);
     const blockedAt = new Date(Date.now() - 60_000);
-    await harness.db.insert(stages).values({
+    const [older] = await harness.db
+      .insert(stages)
+      .values({
+        intentId: intent.id,
+        kind: 'review',
+        status: 'failed',
+        startedAt: earlier,
+        finishedAt: new Date(earlier.getTime() + 1_000),
+        error: 'review requested changes; reworking build',
+      })
+      .returning();
+    if (older === undefined) throw new Error('older stage insert returned no row');
+    const [olderJob] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        stageId: older.id,
+        runtime: 'test',
+        status: 'failed',
+        attempt: 1,
+        payload: {
+          kind: 'review',
+          prompt: 'test',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          taskId: 'orchestrator-jobs',
+          dependsOn: [],
+          gateCriteria: [],
+        },
+      })
+      .returning();
+    if (olderJob === undefined) throw new Error('older job insert returned no row');
+    await harness.db.insert(findings).values({
       intentId: intent.id,
-      kind: 'review',
-      status: 'failed',
-      startedAt: earlier,
-      finishedAt: new Date(earlier.getTime() + 1_000),
-      error: 'review requested changes; reworking build',
+      jobId: olderJob.id,
+      role: 'review',
+      acId: 'AC-1',
+      class: 'missing-evidence',
+      severity: 'blocking',
+      requirement: 'AC-1 was already answered in the earlier pass',
+      evidence: 'the earlier pass accepted the fix',
+      status: 'carried',
+      round: 1,
     });
     const [blocked] = await harness.db
       .insert(stages)
@@ -4010,10 +4207,31 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       })
       .returning();
     if (blocked === undefined) throw new Error('blocked stage insert returned no row');
+    const [blockedJob] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId: intent.id,
+        stageId: blocked.id,
+        runtime: 'test',
+        status: 'failed',
+        attempt: 1,
+        payload: {
+          kind: 'review',
+          prompt: 'test',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          taskId: 'orchestrator-flow',
+          dependsOn: [],
+          gateCriteria: [],
+        },
+      })
+      .returning();
+    if (blockedJob === undefined) throw new Error('blocked job insert returned no row');
     const [finding] = await harness.db
       .insert(findings)
       .values({
         intentId: intent.id,
+        jobId: blockedJob.id,
         role: 'review',
         acId: 'AC-2',
         class: 'contradiction',
@@ -4047,6 +4265,7 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     expect(buildJobs.map((row) => jobPayloadOf(row.job).taskId)).toEqual(['orchestrator-flow']);
     const buildPrompt = buildJobs[0] === undefined ? '' : jobPayloadOf(buildJobs[0].job).prompt;
     expect(buildPrompt).toContain('AC-2 loses the verdict');
+    expect(buildPrompt).not.toContain('AC-1 was already answered in the earlier pass');
 
     const [carried] = await harness.db.select().from(findings).where(eq(findings.id, finding.id));
     expect(carried?.status).toBe('carried');
@@ -5364,8 +5583,34 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     const { owner, project, cookie } = await setupProject();
     const mock = await connectRunner(cookie);
     const intentId = await seedBlockedResearch(project, owner.id, false);
+    const [reviewStage] = await harness.db
+      .select()
+      .from(stages)
+      .where(and(eq(stages.intentId, intentId), eq(stages.kind, 'review')))
+      .limit(1);
+    if (reviewStage === undefined) throw new Error('blocked review stage is missing');
+    const [reviewJob] = await harness.db
+      .insert(jobs)
+      .values({
+        intentId,
+        stageId: reviewStage.id,
+        runtime: 'test',
+        status: 'failed',
+        attempt: 1,
+        payload: {
+          kind: 'review',
+          prompt: 'test',
+          context: '',
+          limits: { timeoutSeconds: 3600 },
+          dependsOn: [],
+          gateCriteria: [],
+        },
+      })
+      .returning();
+    if (reviewJob === undefined) throw new Error('review job insert returned no row');
     await harness.db.insert(findings).values({
       intentId,
+      jobId: reviewJob.id,
       role: 'review',
       class: 'missing-evidence',
       severity: 'blocking',

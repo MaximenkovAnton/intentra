@@ -43,6 +43,7 @@ import {
   projects,
   requirements,
   specs,
+  stages,
   verdicts,
   type DecisionRow,
   type EscalationRow,
@@ -334,13 +335,22 @@ async function writeIntentWorkflow(
   return updated;
 }
 
-async function nextRound(db: Database, intentId: string, role: string): Promise<number> {
+async function nextRound(db: QueryExecutor, intentId: string, role: string): Promise<number> {
   const [row] = await db
     .select({ value: sql<number>`coalesce(max(${findings.round}), 0)` })
     .from(findings)
     .where(and(eq(findings.intentId, intentId), eq(findings.role, role)));
   return Number(row?.value ?? 0) + 1;
 }
+
+const findingDedupeKey = (
+  acId: string | null | undefined,
+  findingClass: string,
+): string | null => {
+  if (acId === null || acId === undefined) return null;
+  const normalized = acId.trim().toUpperCase();
+  return normalized === '' ? null : `${normalized}\u0000${findingClass}`;
+};
 
 export async function latestSpecRow(db: Database, intentId: string): Promise<SpecRow | null> {
   const [spec] = await db
@@ -1434,27 +1444,84 @@ export async function submitFindings(
       requirements: unsupported.map((item) => item.requirement),
     });
   }
-  if (input.jobId !== undefined) await requireJob(deps.db, input.jobId, intent.id);
-  const round = await nextRound(deps.db, intent.id, input.role);
-  const rows = await deps.db
-    .insert(findings)
-    .values(
-      input.findings.map((item) => ({
-        intentId: intent.id,
-        jobId: input.jobId ?? null,
-        role: input.role,
-        acId: item.acId ?? null,
-        class: item.class,
-        severity: item.severity,
-        requirement: item.requirement,
-        evidence: item.evidence ?? null,
-        requiredChange: item.requiredChange ?? null,
-        round,
-        status: 'open' as const,
-      })),
-    )
-    .returning();
-  for (const finding of rows) {
+  const job = input.jobId === undefined ? null : await requireJob(deps.db, input.jobId, intent.id);
+  const stageId = job?.stageId ?? null;
+  const result = await deps.db.transaction(async (tx) => {
+    // Two lenses in one review pass report findings concurrently. Serialize on the stage, merge
+    // the same AC and class, and keep one record per finding for the whole pass.
+    if (stageId !== null) {
+      await tx.select({ id: stages.id }).from(stages).where(eq(stages.id, stageId)).for('update');
+    }
+    const existingRows =
+      stageId === null
+        ? []
+        : await tx
+            .select({ finding: findings })
+            .from(findings)
+            .innerJoin(jobs, eq(jobs.id, findings.jobId))
+            .where(
+              and(
+                eq(findings.intentId, intent.id),
+                eq(findings.role, input.role),
+                eq(jobs.stageId, stageId),
+                inArray(findings.status, ['open', 'carried']),
+              ),
+            );
+    const byKey = new Map<string, FindingRow>();
+    for (const row of existingRows) {
+      const key = findingDedupeKey(row.finding.acId, row.finding.class);
+      if (key !== null) byKey.set(key, row.finding);
+    }
+    const rowsById = new Map<string, FindingRow>();
+    const created: FindingRow[] = [];
+    const round = await nextRound(tx, intent.id, input.role);
+    for (const item of input.findings) {
+      const key = findingDedupeKey(item.acId, item.class);
+      const existing = key === null ? undefined : byKey.get(key);
+      if (existing !== undefined) {
+        let row = existing;
+        if (existing.severity === 'nit' && item.severity === 'blocking') {
+          const [updated] = await tx
+            .update(findings)
+            .set({
+              severity: 'blocking',
+              evidence: item.evidence ?? existing.evidence,
+              requiredChange: item.requiredChange ?? existing.requiredChange,
+            })
+            .where(eq(findings.id, existing.id))
+            .returning();
+          if (updated !== undefined) {
+            row = updated;
+            if (key !== null) byKey.set(key, updated);
+          }
+        }
+        rowsById.set(row.id, row);
+        continue;
+      }
+      const [row] = await tx
+        .insert(findings)
+        .values({
+          intentId: intent.id,
+          jobId: input.jobId ?? null,
+          role: input.role,
+          acId: item.acId ?? null,
+          class: item.class,
+          severity: item.severity,
+          requirement: item.requirement,
+          evidence: item.evidence ?? null,
+          requiredChange: item.requiredChange ?? null,
+          round,
+          status: 'open' as const,
+        })
+        .returning();
+      if (row === undefined) throw new Error('finding insert returned no row');
+      created.push(row);
+      rowsById.set(row.id, row);
+      if (key !== null) byKey.set(key, row);
+    }
+    return { rows: [...rowsById.values()], created };
+  });
+  for (const finding of result.created) {
     deps.events.publish({
       type: 'finding.created',
       projectId: intent.projectId,
@@ -1472,9 +1539,13 @@ export async function submitFindings(
     actorId: actor.id,
     action: 'intent.findings.submit',
     target: intent.id,
-    meta: { role: input.role, count: rows.length },
+    meta: {
+      role: input.role,
+      count: result.created.length,
+      merged: input.findings.length - result.created.length,
+    },
   });
-  return rows;
+  return result.rows;
 }
 
 async function requireJob(db: Database, jobId: string, intentId: string): Promise<JobRow> {
