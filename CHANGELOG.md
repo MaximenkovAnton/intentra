@@ -7,6 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-18
+
+### Fixed
+
+- The merge resolver waits up to 30 minutes for a large base sync and keeps its reason and the
+  full conflicted-file list in the job error; only the git output is shortened.
+- Each review job sees only its task's changed files and findings, and a review or verify diff
+  report no longer replaces the task diff. The centre stores one finding per acceptance criterion
+  and class in a review pass.
+- Build prompts receive only the findings their task's acceptance covers, and a blocked review
+  resume reopens only the tasks named by the latest pass; findings carried from an earlier pass no
+  longer reopen finished tasks.
+
 ## [0.13.0] - 2026-12-17
 
 ### Changed

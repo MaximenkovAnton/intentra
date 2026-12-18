@@ -354,6 +354,7 @@ export function reviewPrompt(
   const lens = options.lens ?? task.reviewLens;
   const lines = [
     `You are the review lens "${lens}" for Intentra. ${opening}`,
+    'Review only the changed files listed below. Another task reviews its own changes; report a finding outside this list only when it is caused by this task.',
     'The build stage runs only the linter and the tests its change touches: do not re-run the full suite here, it runs once at the intent verify stage.',
     LONG_OUTPUT_POLICY,
     'Judge the project expectations: a change that adds a module, a port, an adapter or a dependency direction without the architecture test that fails on the wrong import is a blocking finding, and so is an ADR, architecture document or capability row the task spec named that the diff does not carry.',

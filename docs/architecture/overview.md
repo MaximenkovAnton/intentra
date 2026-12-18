@@ -171,8 +171,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    task of the failed pass, not only the tasks the retry ran.
    The review stage runs one job per task and reviewer lens (`reviewers`, with
    `reviewLens` as the single-lens fallback) with the code, document or test review variant of its
-   workflow; a task passes only when every lens approves, and a changes pass carries its findings,
-   reopens the task workflow of every task whose acceptance covers them and re-reviews only those
+   workflow. Each review job sees the changed files of its task and the findings its task accepts,
+   and the task diff stays the build's diff; a review or verify job does not replace it. The centre
+   stores one finding per AC and class in a review pass, so a second lens confirms the first
+   record. A task passes only when every lens approves. A changes pass carries its findings,
+   reopens the task workflow of the tasks whose acceptance covers the blocking findings filed in
+   that pass, and re-reviews only those tasks. Findings carried from an earlier pass do not reopen
    tasks. After the review passes, the intent verify runs once on the merged intent branch. The
    runner first syncs that branch with the workspace base by merging the base into the intent
    branch; an automatic resolver handles a conflicting sync, and a sync it cannot finish fails the
@@ -262,12 +266,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    before it: the writer revises the previous spec against the current findings and may change only
    the criteria those findings name (drift is a mechanical `scope` finding), the spec critic
    re-checks the findings of the rejected round, the
-   planner revises its rejected plan with the plan findings, build sees the review findings, the
-   previous verify report, its previous attempt and a human rework reason, review re-checks its
-   carried findings and the previous verify, the task verify sees the changed files, the build
-   links and its previous report, the intent verify sees the plan tasks, the merged diff, review
-   results, open findings and its previous report, and a requeued job carries the reason it was
-   requeued. The plan prompt names
+   planner revises its rejected plan with the plan findings, build sees the review findings its task
+   accepts, the previous verify report, its previous attempt and a human rework reason, review
+   re-checks the previous pass findings its task accepts and the previous verify, the task verify
+   sees the changed files, the build links and its previous report, the intent verify sees the plan
+   tasks, the merged diff, review results, open findings and its previous report, and a requeued job
+   carries the reason it was requeued. The plan prompt names
    the project expectations, not only the tasks: the gates green at accept, the documents the
    delivery owes, the architecture test that holds each boundary and the isolated environment the
    tests need. Build, review and task verify keep one proof per worktree; the task verify runs only
@@ -307,15 +311,17 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    lens has voted: the first `changes` verdict no longer cancels the rest, so one rework sees every
    blocking finding instead of discovering one per cycle. A changes pass reopens the stage before
    `review`: `build` for an intent with a build stage, only for the tasks whose plan acceptance
-   covers the findings (the other tasks already landed on the branch), and `research` for a research
-   intent, so the report is rewritten with those findings. A pass with no blocking finding closes
-   the findings and starts acceptance. When `spec_critic` or `review` reaches its round
+   covers the blocking findings of the current pass (the other tasks already landed on the
+   branch), and `research` for a research intent, so the report is rewritten with those findings.
+   A pass with no blocking finding closes the findings and starts acceptance. The current pass
+   alone drives that scope and the build prompts; a carried finding from an earlier pass does not
+   reopen a finished task. When `spec_critic` or `review` reaches its round
    limit the stage becomes `blocked` and the human decides:
    `POST /api/intents/{id}/stages/resume` gives the stage its next real input — the grill when the
    card still has open questions, otherwise the writer with the open findings; a blocked review
-   carries its findings and reopens the stage before `review` with them, `build` or `research`,
-   instead of re-running the reviewers on unchanged bytes; the blocked stage closes before the
-   resume audit, so the round budget counts
+   carries its findings and reopens the stage before `review` with the findings of its latest
+   pass, `build` or `research`, instead of re-running the reviewers on unchanged bytes; the blocked
+   stage closes before the resume audit, so the round budget counts
    the new work. `POST /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open
    spec findings as `waived` and continues to the plan.
    A human may also pause a non-terminal intent without cancelling anything:
