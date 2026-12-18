@@ -4,6 +4,8 @@
 
 Accepted.
 
+Amended by: 2026-12-18-merge-resolver-timeout.md (the resolver timeout is 1800 seconds and a failed merge keeps the reason and conflicted files in the error; all other decisions stand).
+
 ## Context
 
 The runner merges each finished task branch into the intent branch in a temporary worktree. A
@@ -40,7 +42,7 @@ worktree.
   conflict markers. It stages tracked changes and the conflicted paths (untracked resolver scratch
   files stay out of the commit), commits the merge in the temporary worktree, removes that
   worktree, pushes the intent branch and records `mergeResolution` in the job result.
-- If the resolver fails, times out (600 seconds), leaves a marker or a binary conflict, or does not
+- If the resolver fails, times out (1800 seconds), leaves a marker or a binary conflict, or does not
   produce a merge commit, the runner aborts the merge, removes the worktree, leaves both branches
   untouched and fails the job with the conflicted files and the merge output in the error. The
   existing task rework path handles that failure.

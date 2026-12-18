@@ -23,7 +23,10 @@ use crate::util::{self, slug, validate_job_id};
 use crate::verify;
 
 pub const DEFAULT_JOB_TIMEOUT_SECONDS: u64 = 3600;
-pub const MERGE_RESOLUTION_TIMEOUT_SECONDS: u64 = 600;
+/// The resolver session gets time to read a large conflicted merge, resolve every file and run
+/// narrow checks. A base sync of a long-lived branch can conflict in dozens of files; 600 seconds
+/// cut off a resolver that had already resolved all 28 conflicts and was finishing its checks.
+pub const MERGE_RESOLUTION_TIMEOUT_SECONDS: u64 = 1800;
 
 static SKILL_SLUG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("^[a-z0-9][a-z0-9-]{0,63}$").expect("skill slug regex"));
@@ -1081,6 +1084,41 @@ mod tests {
         }
     }
 
+    struct StallingAdapter {
+        cancelled: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl AgentAdapter for StallingAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "stalling".to_string(),
+                label: "Stalling test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            _spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async { std::future::pending::<Result<AgentResult, AdapterError>>().await })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async move {
+                self.cancelled
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        }
+    }
+
     struct WritingAdapter {
         files: Vec<(String, String)>,
     }
@@ -2055,6 +2093,54 @@ mod tests {
         assert!(!listed.contains("job-1"), "{listed}");
         let calls = concrete.specs.lock().unwrap().clone();
         assert_eq!(calls, vec![("merge".to_string(), false)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_base_sync_resolver_times_out_after_1800_seconds() {
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(StallingAdapter {
+            cancelled: Arc::clone(&cancelled),
+        });
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let (_repo, integration) = base_sync_conflict(&root);
+        let integration_head = head_of(&root, &integration);
+        let task_head = head_of(&root, "intentra/intent-1-task--api");
+        let base_head = head_of(&root, "HEAD");
+        let mut offer = offer(
+            "job-1",
+            "stalling",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+                "worktreeMode": "resume",
+                "syncBase": true,
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(
+            error.contains("the merge resolver timed out after 1800s"),
+            "{error}"
+        );
+        assert!(error.contains("conflicted files: README.md"), "{error}");
+        assert!(
+            cancelled.load(std::sync::atomic::Ordering::SeqCst),
+            "the runner must cancel the resolver session on timeout"
+        );
+        assert_eq!(head_of(&root, &integration), integration_head);
+        assert_eq!(head_of(&root, "intentra/intent-1-task--api"), task_head);
+        assert_eq!(head_of(&root, "HEAD"), base_head);
+        let listed = git_output(&root, &["worktree", "list"]);
+        assert!(!listed.contains("merge-job-1-base"), "{listed}");
+        assert!(!listed.contains("job-1"), "{listed}");
     }
 
     #[tokio::test]
