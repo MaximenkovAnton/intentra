@@ -1333,6 +1333,14 @@ describe("repository documentation", () => {
     ]) {
       expect(section, `the commit message rule must state ${literal}`).toContain(literal)
     }
+    for (const literal of [
+      "only when a task identifier exists",
+      "absent, empty or whitespace-only",
+      "omit the prefix and the leading colon",
+      "description alone",
+    ]) {
+      expect(compactSection, `the commit message rule must state ${literal}`).toContain(literal)
+    }
   })
 
   it("documents the runner commit message format in the capability map", () => {
