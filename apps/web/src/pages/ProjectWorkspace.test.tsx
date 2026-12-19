@@ -10,6 +10,7 @@ import {
   meContext,
   member,
   project,
+  runnerSummaryList,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
@@ -27,6 +28,7 @@ const baseRoutes = {
   "GET /api/auth/me": () => jsonResponse(meContext.user),
   "GET /api/me/context": () => jsonResponse(meContext),
   "GET /api/projects/alpha": () => jsonResponse(project),
+  "GET /api/projects/alpha/runners": () => jsonResponse(runnerSummaryList),
 }
 
 const editorRoutes = {
@@ -68,22 +70,61 @@ describe("ProjectWorkspace", () => {
     expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/intents")).toHaveLength(0)
   })
 
-  it("lists members and adds one as owner", async () => {
+  it("shows the project header meta, actions and segmented tabs", async () => {
     await i18n.changeLanguage("ru")
-    let postBody: unknown = null
+    installApiMock({
+      ...baseRoutes,
+      "GET /api/intents": () => jsonResponse(intentSummaryList),
+      "GET /api/projects/alpha/members": () =>
+        jsonResponse({ items: [member("owner")], nextCursor: null }),
+    })
+    const user = userEvent.setup()
+    renderApp("/projects/alpha")
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Alpha" })).toBeInTheDocument()
+    expect(await screen.findByText("Репозиторий: alpha")).toBeInTheDocument()
+    expect(screen.getByText("Ветка: main")).toBeInTheDocument()
+    expect(screen.getByText("Идёт сборка")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Открыть раннер" })).toHaveAttribute(
+      "href",
+      "/projects/alpha/runners",
+    )
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Настройки" })).toHaveAttribute(
+      "href",
+      "/projects/alpha/settings",
+    )
+    expect(screen.getByRole("button", { name: "Обновить" })).toBeInTheDocument()
+    const membersTab = screen.getByRole("button", { name: "Участники" })
+    expect(membersTab).toHaveAttribute("aria-pressed", "false")
+    await user.click(membersTab)
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Участники" }),
+    ).toBeInTheDocument()
+  })
+
+  it("offers the runner path on a project without runners", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({
+      ...baseRoutes,
+      "GET /api/projects/alpha/runners": () => jsonResponse({ items: [], nextCursor: null }),
+      "GET /api/intents": () => jsonResponse(intentSummaryList),
+    })
+    renderApp("/projects/alpha")
+
+    expect(await screen.findByText("Нужен раннер проекта alpha.")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Подключить раннер" })).toHaveAttribute(
+      "href",
+      "/projects/alpha/runners",
+    )
+  })
+
+  it("lists inherited members without a membership mutation", async () => {
+    await i18n.changeLanguage("ru")
     const fetchMock = installApiMock({
       ...baseRoutes,
       "GET /api/projects/alpha/members": () =>
         jsonResponse({ items: [member("owner")], nextCursor: null }),
-      "POST /api/projects/alpha/members": async (request) => {
-        postBody = await request.json()
-        return jsonResponse(
-          { ...member("editor"), email: "bob@example.com", name: "Bob" },
-          201,
-        )
-      },
     })
-    const user = userEvent.setup()
     renderApp("/projects/alpha/members")
 
     expect(
@@ -91,16 +132,15 @@ describe("ProjectWorkspace", () => {
     ).toBeInTheDocument()
     const main = screen.getByRole("main")
     expect(await within(main).findByText("Ada Lovelace")).toBeInTheDocument()
-
-    await user.type(within(main).getByLabelText("Email участника"), "bob@example.com")
-    await user.click(within(main).getByRole("button", { name: /Роль/ }))
-    await user.click(screen.getByRole("option", { name: "Редактор" }))
-    await user.click(within(main).getByRole("button", { name: "Добавить участника" }))
-
-    await waitFor(() => {
-      expect(postBody).toEqual({ email: "bob@example.com", role: "editor" })
-    })
-    expect(requestsTo(fetchMock, "POST", "/api/projects/alpha/members")).toHaveLength(1)
+    expect(within(main).getByText("Доступ наследуется от пространства.")).toBeInTheDocument()
+    expect(within(main).getByRole("link", { name: "Настройки пространства" })).toHaveAttribute(
+      "href",
+      "/workspace",
+    )
+    expect(within(main).queryByRole("button", { name: "Добавить участника" })).toBeNull()
+    expect(within(main).queryByLabelText("Email участника")).toBeNull()
+    expect(requestsTo(fetchMock, "POST", "/api/projects/alpha/members")).toHaveLength(0)
+    expect(requestsTo(fetchMock, "DELETE", "/api/projects/alpha/members")).toHaveLength(0)
   })
 
   it("saves settings as owner", async () => {
@@ -186,7 +226,8 @@ describe("ProjectWorkspace", () => {
     const alert = await screen.findByRole("alert")
     await user.click(within(alert).getByRole("button", { name: "Повторить" }))
 
-    expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument()
+    const table = await screen.findByRole("table")
+    expect(within(table).getByText("Ada Lovelace")).toBeInTheDocument()
     expect(requestsTo(fetchMock, "GET", "/api/projects/alpha/members")).toHaveLength(2)
   })
 
@@ -231,7 +272,7 @@ describe("ProjectWorkspace", () => {
     const table = await screen.findByRole("table", { name: "Members" })
     expect(
       within(table).getAllByRole("columnheader").map((header) => header.textContent),
-    ).toEqual(["Name", "Email", "Role", "Remove"])
+    ).toEqual(["Name", "Email", "Role"])
   })
 
   it("shows the offline banner on a project tab", async () => {

@@ -2,13 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import {
+  addWorkspaceMember,
   createHarness,
   hasDatabase,
   resetDatabase,
+  seedProjectInWorkspace,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
-import { intents, notificationPreferences, notifications, projects, users } from '../src/db/schema.js';
+import { intents, notificationPreferences, notifications, users } from '../src/db/schema.js';
 import { unsubscribeToken } from '../src/channels/unsubscribe.js';
 import { EmailSender, type EmailMessage } from '../src/channels/transports.js';
 
@@ -64,11 +67,9 @@ const seed = async (locale: 'ru' | 'en'): Promise<Fixture> => {
   const harness = await createHarness(env, { now: () => CLOCK, channels: { email } });
   await resetDatabase(harness.db);
   const user = await seedUser(harness.db, { email: 'ada@example.com', name: 'Ada', locale });
-  const [project] = await harness.db
-    .insert(projects)
-    .values({ key: 'alpha', name: 'Alpha', createdBy: user.id })
-    .returning();
-  if (project === undefined) throw new Error('project seed failed');
+  const workspace = await seedWorkspace(harness.db, 'alpha', 'Alpha');
+  const project = await seedProjectInWorkspace(harness.db, workspace.id, user.id, 'alpha', 'Alpha');
+  await addWorkspaceMember(harness.db, workspace.id, user.id, 'owner');
   const [intent] = await harness.db
     .insert(intents)
     .values({

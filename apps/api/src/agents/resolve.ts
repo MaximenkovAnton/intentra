@@ -2,6 +2,7 @@ import { and, arrayContains, eq } from 'drizzle-orm';
 import type { Agent, SkillMaterial, StageKind } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
 import { agentSkills, agents, skills, type AgentRow } from '../db/schema.js';
+import { agentRunCounts } from '../read-models/agents.js';
 import { toAgentDto, toSkillMaterial } from './dto.js';
 
 export interface ResolveAgentInput {
@@ -73,10 +74,12 @@ export async function resolveAgent(db: AgentLookup, input: ResolveAgentInput): P
     .innerJoin(skills, eq(skills.id, agentSkills.skillId))
     .where(eq(agentSkills.agentId, chosen.id));
   const materials: SkillMaterial[] = bound.map(toSkillMaterial);
+  const runs = (await agentRunCounts(db, [chosen.slug])).get(chosen.slug) ?? 0;
   return {
     agent: toAgentDto(
       chosen,
       materials.map((material) => material.slug),
+      runs,
     ),
     skills: materials,
   };

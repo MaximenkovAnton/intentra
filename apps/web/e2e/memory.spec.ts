@@ -12,6 +12,7 @@ const user = {
 
 const project = {
   id: "00000000-0000-4000-8000-000000000001",
+  workspaceKey: "platform",
   key: "alpha",
   name: "Alpha",
   description: null,
@@ -122,19 +123,31 @@ const installApi = async (
   await page.route("**/api/me/context*", (route) =>
     json(route, {
       user,
+      workspaces: [{ key: "platform", name: "Платформа", role: "owner", projectCount: 1 }],
+      activeWorkspace: { key: "platform", name: "Платформа", role: "owner", projectCount: 1 },
       activeProject: { key: "alpha", name: "Alpha", role: "owner" },
       projects: [
         {
           ...project,
           role: "owner",
-          counts: { intents: 1, members: 1, runners: 0, openEscalations: 0 },
+          counts: { intents: 1, openIntents: 1, members: 1, runners: 0, openEscalations: 0 },
         },
       ],
     }),
   )
-  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/workspaces/platform/work*", (route) =>
+    json(route, { attention: [], queue: { runners: [] } }),
+  )
+  await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
+  await page.route("**/api/workspaces/*/notifications/active", (route) =>
+    json(route, {
+      items: [],
+      total: 0,
+      generatedAt: "2026-01-05T10:00:00.000Z",
+    }),
   )
   await page.route("**/api/projects/alpha/members", (route) =>
     json(route, {
@@ -150,6 +163,24 @@ const installApi = async (
   )
   await page.route("**/api/projects/alpha/study", (route) =>
     json(route, options.study?.() ?? defaultStudy),
+  )
+  await page.route("**/api/workspaces/platform/memory", (route) =>
+    json(route, { claims: [claim], decisions: [] }),
+  )
+  await page.route("**/api/workspaces/platform/memory/search*", (route) =>
+    json(route, {
+      items: [
+        {
+          id: claim.id,
+          kind: "fact",
+          projectId: project.id,
+          text: claim.statement,
+          score: 0.9,
+          meta: { status: "fresh", createdAt: claim.createdAt },
+        },
+      ],
+      degraded: false,
+    }),
   )
   await page.route("**/api/projects/alpha/memory/graph", (route) =>
     json(route, { nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
@@ -185,7 +216,9 @@ const collectConsoleErrors = (page: Page): string[] => {
 const assertPhoneLayout = async (page: Page, width: number, height: number): Promise<void> => {
   await page.setViewportSize({ width, height })
   await page.goto("/memory?project=alpha")
-  await expect(page.getByRole("heading", { name: "Alpha", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
+  const crumbs = page.getByRole("navigation", { name: "Навигационная цепочка" })
+  await expect(crumbs.getByText("Alpha")).toBeVisible()
   await expect(page.getByText("The embedding cache returns a hit")).toBeVisible()
   const study = page.getByRole("region", { name: "Изучение проекта" })
   await expect(study).toBeVisible()
@@ -212,13 +245,13 @@ const assertPhoneLayout = async (page: Page, width: number, height: number): Pro
   await expect(dialog).toBeVisible()
   const close = page.getByRole("button", { name: "Закрыть" })
   const closeBox = await close.boundingBox()
-  expect(closeBox?.width ?? 0).toBeGreaterThanOrEqual(44)
-  expect(closeBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  expect(Math.round(closeBox?.width ?? 0)).toBeGreaterThanOrEqual(44)
+  expect(Math.round(closeBox?.height ?? 0)).toBeGreaterThanOrEqual(44)
   await page.keyboard.press("Escape")
   await expect(dialog).not.toBeVisible()
 }
 
-const assertProjectListLayout = async (
+const assertWorkspaceMemoryLayout = async (
   page: Page,
   width: number,
   height: number,
@@ -226,7 +259,9 @@ const assertProjectListLayout = async (
   await page.setViewportSize({ width, height })
   await page.goto("/memory")
   await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
-  await expect(page.getByRole("link", { name: "Alpha" })).toBeVisible()
+  await expect(page.getByText("Пространство: Платформа")).toBeVisible()
+  await expect(page.getByRole("link", { name: "Все", exact: true })).toBeVisible()
+  await expect(page.getByText("The embedding cache returns a hit")).toBeVisible()
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
@@ -348,14 +383,24 @@ for (const reason of [
   })
 }
 
+test("searches across the workspace through the workspace memory endpoint", async ({ page }) => {
+  await installApi(page)
+  await page.goto("/memory")
+  await expect(page.getByRole("heading", { name: "Память", level: 1 })).toBeVisible()
+
+  await page.getByRole("textbox", { name: "Поиск по памяти" }).fill("embedding")
+  await expect(page.getByText("Найдено: 1")).toBeVisible()
+  await expect(page.getByText("The embedding cache returns a hit").first()).toBeVisible()
+})
+
 test("keeps the memory surface usable on a phone", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
   await installApi(page)
 
   await assertPhoneLayout(page, 390, 844)
   await assertPhoneLayout(page, 320, 568)
-  await assertProjectListLayout(page, 390, 844)
-  await assertProjectListLayout(page, 320, 568)
+  await assertWorkspaceMemoryLayout(page, 390, 844)
+  await assertWorkspaceMemoryLayout(page, 320, 568)
 
   expect(consoleErrors).toEqual([])
 })

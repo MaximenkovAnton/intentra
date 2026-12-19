@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemorySearch } from "./MemorySearch"
@@ -35,11 +35,12 @@ describe("MemorySearch", () => {
     })
     renderSearch()
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Поиск по памяти" }), {
+    const input = screen.getByRole("textbox", { name: "Поиск по памяти" })
+    expect(input).toHaveAttribute("data-surface-search")
+    fireEvent.change(input, {
       target: { value: "bubblewrap" },
     })
-    fireEvent.click(screen.getByRole("button", { name: /Тип/ }))
-    fireEvent.click(screen.getByRole("option", { name: "claim" }))
+    fireEvent.click(screen.getByRole("button", { name: "Факты" }))
 
     await act(async () => {
       vi.advanceTimersByTime(249)
@@ -52,9 +53,9 @@ describe("MemorySearch", () => {
     })
     expect(searchCalls(fetchMock)).toHaveLength(1)
     expect(searchCalls(fetchMock)[0]).toContain("q=bubblewrap")
-    expect(searchCalls(fetchMock)[0]).toContain("kind=claim")
+    expect(searchCalls(fetchMock)[0]).toContain("kind=fact")
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Поиск по памяти" }), {
+    fireEvent.change(input, {
       target: { value: "   " },
     })
     await act(async () => {
@@ -62,5 +63,57 @@ describe("MemorySearch", () => {
       await Promise.resolve()
     })
     expect(searchCalls(fetchMock)).toHaveLength(1)
+  })
+
+  it("searches workspace memory once and labels hits by project", async () => {
+    const alphaId = "00000000-0000-4000-8000-000000000011"
+    const betaId = "00000000-0000-4000-8000-000000000012"
+    const fetchMock = installApiMock({
+      "GET /api/workspaces/platform/memory/search": () =>
+        jsonResponse({
+          items: [
+            {
+              id: "hit-alpha",
+              kind: "fact",
+              projectId: alphaId,
+              text: "Alpha hit",
+              score: 0.9,
+              meta: { status: "fresh", createdAt: "2026-11-26T10:00:00.000Z" },
+            },
+            {
+              id: "hit-beta",
+              kind: "fact",
+              projectId: betaId,
+              text: "Beta hit",
+              score: 0.8,
+              meta: { status: "fresh", createdAt: "2026-11-26T10:00:00.000Z" },
+            },
+          ],
+        }),
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemorySearch
+          workspaceKey="platform"
+          projects={[
+            { id: alphaId, name: "Alpha" },
+            { id: betaId, name: "Beta" },
+          ]}
+        />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Поиск по памяти" }), {
+      target: { value: "hit" },
+    })
+    await waitFor(() => {
+      expect(searchCalls(fetchMock)).toHaveLength(1)
+    })
+    expect(searchCalls(fetchMock)[0]).toContain("/api/workspaces/platform/memory/search")
+    expect(await screen.findByText("Alpha hit")).toBeInTheDocument()
+    expect(await screen.findByText("Beta hit")).toBeInTheDocument()
+    expect(screen.getByText("Alpha")).toBeInTheDocument()
+    expect(screen.getByText("Beta")).toBeInTheDocument()
   })
 })

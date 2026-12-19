@@ -54,7 +54,7 @@ const HELLO: WsMessage = {
   os: 'linux',
   arch: 'x86_64',
   adapters: [{ id: 'dsh', label: 'DSH' }],
-  workspaces: ['/tmp/intentra-workspace'],
+  workspaces: ['acme'],
 };
 
 type WsMessage = Record<string, unknown>;
@@ -221,12 +221,22 @@ describe.skipIf(!hasDatabase)('no-code-in-central', () => {
       mock.send({ ...message, seq, jobId });
     };
     const offerFor = async (stage: string): Promise<string> => {
-      const offer = await mock.next();
-      expect(text(offer, 'type')).toBe('job.offer');
-      expect(text(offer, 'stage')).toBe(stage);
-      const jobId = text(offer, 'jobId');
-      sendJob(jobId, { type: 'job.accept' });
-      return jobId;
+      for (;;) {
+        const offer = await mock.next();
+        const type = text(offer, 'type');
+        if (type === 'job.cancel') continue;
+        expect(type).toBe('job.offer');
+        const jobId = text(offer, 'jobId');
+        const [row] = await harness.db
+          .select({ status: jobs.status })
+          .from(jobs)
+          .where(eq(jobs.id, jobId));
+        // The opening discussion offer is cancelled by start; skip its stale wire frame.
+        if (row?.status === 'cancelled') continue;
+        expect(text(offer, 'stage')).toBe(stage);
+        sendJob(jobId, { type: 'job.accept' });
+        return jobId;
+      }
     };
 
     const unsubscribe = harness.events.subscribe((event) => eventPayloads.push(JSON.stringify(event)));
@@ -297,6 +307,21 @@ describe.skipIf(!hasDatabase)('no-code-in-central', () => {
       const reviewJob = await offerFor('review');
       sendJob(reviewJob, { type: 'job.verdict', role: 'code-reviewer', decision: 'approve' });
       sendJob(reviewJob, { type: 'job.result', status: 'succeeded' });
+
+      const intentVerifyJob = await offerFor('verify');
+      sendJob(intentVerifyJob, { type: 'job.status', status: 'running', detail: runnerCode });
+      sendJob(intentVerifyJob, {
+        type: 'job.result',
+        status: 'succeeded',
+        result: {
+          gates: [
+            { criterion: 'build', status: 'pass', durationMs: 5, exitCode: 0 },
+            { criterion: 'tests', status: 'pass', durationMs: 50, exitCode: 0 },
+          ],
+          claims: [],
+          dodRows: [],
+        },
+      });
 
       await waitFor(async () => {
         const detail = await harness.app.inject({

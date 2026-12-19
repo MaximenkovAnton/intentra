@@ -1,0 +1,37 @@
+{
+  "type": "job.question",
+  "seq": 1,
+  "jobId": "00000000-0000-4000-8000-000000000000",
+  "question": {
+    "batchId": "00000000-0000-4000-8000-000000000000:1796947200000000000:1",
+    "questions": [
+      {
+        "id": "q1",
+        "kind": "scope",
+        "stage": "build",
+        "question": "Какие проекты затронуть?",
+        "context": "The intent may span these workspace projects.",
+        "trigger": "E5",
+        "options": [
+          { "id": "o1", "label": "api, web", "reversible": true, "projectKeys": ["api", "web"] },
+          { "id": "o2", "label": "api", "reversible": true, "projectKeys": ["api"] },
+          { "id": "o3", "label": "web", "reversible": true, "projectKeys": ["web"] }
+        ],
+        "defaultOption": "o1"
+      },
+      {
+        "id": "q2",
+        "kind": "decision",
+        "stage": "build",
+        "question": "Which store should back the queue?",
+        "context": "Both fit the budget.",
+        "trigger": "E5",
+        "options": [
+          { "id": "o1", "label": "Postgres", "reversible": true },
+          { "id": "o2", "label": "SQLite", "reversible": true }
+        ],
+        "defaultOption": "o1"
+      }
+    ]
+  }
+}

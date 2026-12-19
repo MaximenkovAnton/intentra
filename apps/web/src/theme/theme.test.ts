@@ -92,10 +92,10 @@ describe("theme", () => {
     document.head.append(meta)
 
     applyTheme("light")
-    expect(meta.getAttribute("content")).toBe("#F5F8FA")
+    expect(meta.getAttribute("content")).toBe("#E7EDF1")
     applyTheme("dark")
     expect(meta.getAttribute("content")).toBe("#05070A")
-    expect(THEME_COLORS).toEqual({ light: "#F5F8FA", dark: "#05070A" })
+    expect(THEME_COLORS).toEqual({ light: "#E7EDF1", dark: "#05070A" })
     meta.remove()
   })
 })

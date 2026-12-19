@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { IdSchema, IsoDateSchema } from './common.js';
 import { AdapterDescriptorSchema } from './runner.js';
 import { FindingInputSchema, VerdictDecisionSchema } from './finding.js';
-import { CreateEscalationInputSchema } from './escalation.js';
+import { CreateEscalationInputSchema, QuestionBatchSchema } from './escalation.js';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -21,7 +21,7 @@ export const RunnerHelloSchema = z.object({
   os: z.string(),
   arch: z.string(),
   adapters: z.array(AdapterDescriptorSchema),
-  workspaces: z.array(z.string()),
+  workspaces: z.array(z.string().min(1).max(200)).max(100),
   maxConcurrentJobs: z.number().int().min(1).optional(),
   // The runner isolates every job in its own worktree and branch and merges a finished job back
   // into the intent branch. A runner without this capability still reports `maxConcurrentJobs`,
@@ -162,7 +162,7 @@ export const JobQuestionSchema = z.object({
   type: z.literal('job.question'),
   seq: RunnerSeqSchema,
   jobId: IdSchema,
-  question: CreateEscalationInputSchema,
+  question: z.union([CreateEscalationInputSchema, QuestionBatchSchema]),
 });
 export type JobQuestionMessage = z.infer<typeof JobQuestionSchema>;
 
@@ -191,6 +191,17 @@ export const JobAnswerSchema = z.object({
       escalationId: IdSchema,
       optionId: z.string().min(1).max(200),
       label: z.string().min(1).max(2000),
+    }),
+    z.object({
+      batchId: z.string().min(1).max(200),
+      answers: z
+        .array(
+          z.object({
+            optionId: z.string().min(1).max(200).optional(),
+            label: z.string().min(1).max(2000),
+          }),
+        )
+        .min(1),
     }),
     z.object({ cancelled: z.literal(true) }),
   ]),

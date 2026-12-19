@@ -11,16 +11,16 @@ import {
 import { useTranslation } from "react-i18next"
 import { isAuthRequiredError } from "./api/errors"
 import { meQueryOptions, queryKeys } from "./api/queries"
-import { STAGE_KINDS } from "./api/types"
-import type { StageKindValue } from "./api/types"
 import { sanitizeReturnTo } from "./auth/returnTo"
 import { AuthErrorPage } from "./pages/AuthErrorPage"
 import { LandingPage } from "./pages/LandingPage"
 import { LoginPage } from "./pages/LoginPage"
 import { NotFoundPage } from "./pages/NotFoundPage"
 import { RegistrationPage } from "./pages/RegistrationPage"
-import { groupsParam, parseGroups } from "./pages/intentList"
-import type { IntentsSearch } from "./pages/intentList"
+import { isWorkSegment } from "./pages/workHome"
+import type { WorkSearch } from "./pages/workHome"
+import type { IntentPanel } from "./pages/intentScreen"
+import { parseIntentSearch } from "./pages/intentScreen"
 import { PublicLayout } from "./components/PublicLayout"
 import { RouteMetadata } from "./components/RouteMetadata"
 import { SignedInRedirect } from "./components/SignedInRedirect"
@@ -140,6 +140,20 @@ const notFoundRoute = createRoute({
   component: NotFoundPage,
 })
 
+const inviteRoute = createRoute({
+  getParentRoute: () => publicLayoutRoute,
+  path: "/invite",
+  staticData: { titleKey: "titles.invite" },
+  component: lazyRouteComponent(() => import("./pages/InvitePage"), "InvitePage"),
+})
+
+const cliRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/cli",
+  staticData: { titleKey: "titles.cli" },
+  component: lazyRouteComponent(() => import("./pages/CliPage"), "CliPage"),
+})
+
 const designRoute = import.meta.env.DEV
   ? createRoute({
       getParentRoute: () => publicLayoutRoute,
@@ -178,48 +192,70 @@ const authenticatedRoute = createRoute({
   staticData: { titleKey: "titles.projects" },
 })
 
-type ProjectSearch = { project?: string }
-
-const projectSearch = (search: Record<string, unknown>): ProjectSearch => ({
+const projectSearch = (search: Record<string, unknown>): { project?: string; workspace?: string } => ({
   project:
     typeof search.project === "string" && search.project.trim() !== ""
       ? search.project.trim()
       : undefined,
+  workspace:
+    typeof search.workspace === "string" && search.workspace.trim() !== ""
+      ? search.workspace.trim()
+      : undefined,
 })
 
-const intentsSearch = (search: Record<string, unknown>): IntentsSearch => ({
-  q: typeof search.q === "string" && search.q.trim() !== "" ? search.q.trim() : undefined,
-  status: groupsParam(parseGroups(search.status)),
+const workSearch = (search: Record<string, unknown>): WorkSearch => ({
+  workspace:
+    typeof search.workspace === "string" && search.workspace.trim() !== ""
+      ? search.workspace.trim()
+      : undefined,
   project:
-    typeof search.project === "string" && search.project !== "" ? search.project : undefined,
-  stage:
-    typeof search.stage === "string" && (STAGE_KINDS as readonly string[]).includes(search.stage)
-      ? (search.stage as StageKindValue)
+    typeof search.project === "string" && search.project.trim() !== ""
+      ? search.project.trim()
       : undefined,
-  author:
-    typeof search.author === "string" &&
-    search.author.trim() !== "" &&
-    search.author.trim() !== "me"
-      ? search.author.trim()
-      : undefined,
+  segment: isWorkSegment(search.segment) ? search.segment : undefined,
 })
 
-const todayRoute = createRoute({
+const workRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
-  path: "/today",
-  validateSearch: projectSearch,
-  beforeLoad: ({ search }) => {
-    throw redirect({
-      to: "/overview",
-      search: search.project === undefined ? {} : { project: search.project },
-      replace: true,
-    })
-  },
+  path: "/work",
+  validateSearch: workSearch,
+  staticData: { titleKey: "titles.work" },
+  component: lazyRouteComponent(() => import("./pages/WorkHomePage"), "WorkHomePage"),
 })
+
+const legacyWorkSearch = (search: Record<string, unknown>): WorkSearch => {
+  const workspace =
+    typeof search.workspace === "string" && search.workspace.trim() !== ""
+      ? search.workspace.trim()
+      : undefined
+  const project =
+    typeof search.project === "string" && search.project.trim() !== ""
+      ? search.project.trim()
+      : undefined
+  return {
+    ...(workspace === undefined ? {} : { workspace }),
+    ...(project === undefined ? {} : { project }),
+  }
+}
+
+const legacyWorkRedirect = (path: "/overview" | "/today" | "/intents") =>
+  createRoute({
+    getParentRoute: () => authenticatedRoute,
+    path,
+    validateSearch: legacyWorkSearch,
+    beforeLoad: ({ search }) => {
+      throw redirect({ to: "/work", search, replace: true })
+    },
+  })
+
+const overviewRedirectRoute = legacyWorkRedirect("/overview")
+const todayRedirectRoute = legacyWorkRedirect("/today")
+const intentsRedirectRoute = legacyWorkRedirect("/intents")
 
 const notificationsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/notifications",
+  validateSearch: workSearch,
   staticData: { titleKey: "titles.notifications" },
   component: lazyRouteComponent(
     () => import("./pages/NotificationsPage"),
@@ -227,116 +263,46 @@ const notificationsRoute = createRoute({
   ),
 })
 
-const intentsRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/intents",
-  validateSearch: intentsSearch,
-  staticData: { titleKey: "titles.intents" },
-  component: lazyRouteComponent(() => import("./pages/IntentsPage"), "IntentsPage"),
-})
+type IntentSearch = { q?: string; panel?: IntentPanel; task?: string }
+
+const intentSearch = (search: Record<string, unknown>): IntentSearch => parseIntentSearch(search)
+
+const IntentPanelRoute = lazyRouteComponent(
+  () => import("./pages/IntentShellPage"),
+  "IntentShellRoute",
+)
 
 const intentRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/intents/$id",
+  validateSearch: intentSearch,
   staticData: { titleKey: "titles.intent" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentLayoutRoute"),
+  component: IntentPanelRoute,
 })
 
-const intentIndexRoute = createRoute({
+const intentRedirect = (
+  path: "office" | "spec" | "critic" | "plan" | "build" | "execution" | "acceptance" | "memory" | "context" | "evidence",
+  to: IntentSearch,
+) =>
+  createRoute({
+    getParentRoute: () => intentRoute,
+    path,
+    beforeLoad: ({ params }) => {
+      throw redirect({ to: "/intents/$id", params: { id: params.id }, search: to, replace: true })
+    },
+  })
+
+const intentTaskRedirect = createRoute({
   getParentRoute: () => intentRoute,
-  path: "/",
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentIndexRoute"),
-})
-
-const intentContextRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "context",
-  staticData: { titleKey: "titles.intentContext" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentContextRoute"),
-})
-
-const intentExecutionRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "execution",
-  staticData: { titleKey: "titles.intentExecution" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentExecutionRoute"),
-})
-
-const intentAcceptanceRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "acceptance",
-  staticData: { titleKey: "titles.intentAcceptance" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentAcceptanceRoute"),
-})
-
-const intentOfficeRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/intents/$id/office",
-  staticData: { titleKey: "titles.intentOffice" },
-  component: lazyRouteComponent(() => import("./pages/IntentOfficePage"), "IntentOfficeRoute"),
-})
-
-const intentSpecRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "spec",
+  path: "tasks/$taskId",
   beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
+    throw redirect({
+      to: "/intents/$id",
+      params: { id: params.id },
+      search: { panel: "execution", task: params.taskId },
+      replace: true,
+    })
   },
-})
-
-const intentCriticRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "critic",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentPlanRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "plan",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentBuildRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "build",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/execution", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentMemoryRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "memory",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/context", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentEvidenceRoute = createRoute({
-  getParentRoute: () => intentRoute,
-  path: "evidence",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents/$id/acceptance", params: { id: params.id }, replace: true })
-  },
-})
-
-const intentTaskRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/intents/$id/tasks/$taskId",
-  staticData: { titleKey: "titles.intentTask" },
-  component: lazyRouteComponent(() => import("./pages/IntentRoutePages"), "IntentTaskRoute"),
-})
-
-const overviewRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/overview",
-  validateSearch: projectSearch,
-  staticData: { titleKey: "titles.overview" },
-  component: lazyRouteComponent(() => import("./pages/OverviewPage"), "OverviewPage"),
 })
 
 const projectsRoute = createRoute({
@@ -385,7 +351,7 @@ const projectIntentsRedirectRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "intents",
   beforeLoad: ({ params }) => {
-    throw redirect({ to: "/intents", search: { project: params.key }, replace: true })
+    throw redirect({ to: "/work", search: { project: params.key }, replace: true })
   },
 })
 
@@ -397,11 +363,19 @@ const projectMemoryRedirectRoute = createRoute({
   },
 })
 
-type RunnersSearch = { runner?: string }
+type RunnersSearch = { runner?: string; project?: string; workspace?: string }
 
 const runnersSearch = (search: Record<string, unknown>): RunnersSearch => ({
   runner:
     typeof search.runner === "string" && search.runner.trim() !== "" ? search.runner : undefined,
+  project:
+    typeof search.project === "string" && search.project.trim() !== ""
+      ? search.project.trim()
+      : undefined,
+  workspace:
+    typeof search.workspace === "string" && search.workspace.trim() !== ""
+      ? search.workspace.trim()
+      : undefined,
 })
 
 const runnersRoute = createRoute({
@@ -434,6 +408,16 @@ const agentsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/AgentsPage"), "AgentsPage"),
 })
 
+const workspaceSettingsRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/workspace",
+  staticData: { titleKey: "titles.workspace" },
+  component: lazyRouteComponent(
+    () => import("./pages/WorkspaceSettingsPage"),
+    "WorkspaceSettingsPage",
+  ),
+})
+
 const notificationChannelsRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/settings/notifications",
@@ -450,28 +434,29 @@ export const routeTree = rootRoute.addChildren([
     registrationRoute,
     loginRoute,
     authErrorRoute,
+    inviteRoute,
     notFoundRoute,
     ...(designRoute === undefined ? [] : [designRoute]),
   ]),
   authenticatedRoute.addChildren([
-    overviewRoute,
-    todayRoute,
+    overviewRedirectRoute,
+    todayRedirectRoute,
+    intentsRedirectRoute,
+    workRoute,
     notificationsRoute,
-    intentsRoute,
     intentRoute.addChildren([
-      intentIndexRoute,
-      intentSpecRoute,
-      intentCriticRoute,
-      intentPlanRoute,
-      intentBuildRoute,
-      intentMemoryRoute,
-      intentEvidenceRoute,
-      intentContextRoute,
-      intentExecutionRoute,
-      intentAcceptanceRoute,
+      intentRedirect("office", {}),
+      intentRedirect("spec", { panel: "spec" }),
+      intentRedirect("critic", { panel: "spec" }),
+      intentRedirect("plan", { panel: "plan" }),
+      intentRedirect("build", { panel: "execution" }),
+      intentRedirect("execution", { panel: "execution" }),
+      intentRedirect("acceptance", { panel: "acceptance" }),
+      intentRedirect("memory", { panel: "spec" }),
+      intentRedirect("context", { panel: "spec" }),
+      intentRedirect("evidence", { panel: "acceptance" }),
+      intentTaskRedirect,
     ]),
-    intentOfficeRoute,
-    intentTaskRoute,
     projectsRoute,
     projectRoute.addChildren([
       projectIndexRoute,
@@ -485,7 +470,9 @@ export const routeTree = rootRoute.addChildren([
     memoryRoute,
     settingsRoute,
     agentsRoute,
+    workspaceSettingsRoute,
     notificationChannelsRoute,
+    cliRoute,
   ]),
 ])
 

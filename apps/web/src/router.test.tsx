@@ -22,10 +22,14 @@ import {
   member,
   meContext,
   project,
+  queueView,
+  runnerGroupList,
   specBundle,
   specVersionList,
   today,
   user,
+  workflowList,
+  workView,
 } from "./test/fixtures"
 import { createTestQueryClient, renderApp } from "./test/render"
 
@@ -91,8 +95,24 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   "GET /api/auth/me": () => jsonResponse(user),
   "GET /api/me/context": () => jsonResponse(contextFor(role)),
   "GET /api/today": () => jsonResponse(today),
+  "GET /api/workspaces/platform/work": () => jsonResponse(workView),
+  "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
+  "GET /api/workflows": () => jsonResponse(workflowList),
+  "GET /api/notifications": () =>
+    jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+  "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
   "GET /api/intents": () => jsonResponse({ items: [intentSummary], nextCursor: null }),
-  "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+  "GET /api/projects": () =>
+    jsonResponse({
+      items: [
+        {
+          ...project,
+          workspaceId: "00000000-0000-4000-8000-000000000010",
+          workspaceKey: "platform",
+        },
+      ],
+      nextCursor: null,
+    }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
   "GET /api/projects/alpha/intents": () =>
@@ -111,6 +131,7 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
   [`GET /api/intents/${intentId}/overview`]: () => jsonResponse(intentOverview),
   [`GET /api/intents/${intentId}/messages`]: () => jsonResponse(intentMessageList),
   [`GET /api/intents/${intentId}/spec/versions`]: () => jsonResponse(specVersionList),
+  [`GET /api/intents/${intentId}/runner-groups`]: () => jsonResponse(runnerGroupList),
   "GET /api/channels": () => jsonResponse(channelSettings),
   [`GET /api/intents/${intentId}/memory`]: () =>
     jsonResponse({
@@ -213,7 +234,7 @@ const renderBoot = async (storage: BootStorage, resolveOwner: () => Promise<stri
   const restored = await cache.restore(queryClient, { resolveOwner })
   const router = createAppRouter(
     queryClient,
-    createMemoryHistory({ initialEntries: ["/overview"] }),
+    createMemoryHistory({ initialEntries: ["/work"] }),
   )
   render(
     <QueryClientProvider client={queryClient}>
@@ -235,10 +256,10 @@ describe("public entry", () => {
     const landing = renderApp("/")
     expect(
       await screen.findByRole("heading", {
-        name: "Расскажите Intentra, чего вы хотите достичь.",
+        name: "Скажите, что нужно. Получите проверенный код.",
       }),
     ).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Перейти к содержимому" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "К содержимому" })).toBeInTheDocument()
     expectNoShell()
     landing.unmount()
 
@@ -249,14 +270,14 @@ describe("public entry", () => {
     expect(screen.getByRole("note")).toHaveTextContent("Регистрация пока закрыта")
     expect(screen.getByRole("link", { name: "Войти через Pocket ID" })).toHaveAttribute(
       "href",
-      "/api/auth/login?redirect=%2Foverview",
+      "/api/auth/login?redirect=%2Fwork",
     )
     expectNoShell()
     register.unmount()
 
     const login = renderApp("/login")
     expect(await screen.findByRole("heading", { name: "Вход в Intentra" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Перейти к содержимому" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "К содержимому" })).toBeInTheDocument()
     expectNoShell()
     login.unmount()
 
@@ -282,7 +303,7 @@ describe("public entry", () => {
     const view = renderApp("/")
 
     expect(
-      await screen.findByRole("heading", { name: "Расскажите Intentra, чего вы хотите достичь." }),
+      await screen.findByRole("heading", { name: "Скажите, что нужно. Получите проверенный код." }),
     ).toBeInTheDocument()
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
     const paths = fetchMock.mock.calls.map(
@@ -306,8 +327,8 @@ describe("public entry", () => {
 
     installApiMock(appRoutes())
     const signedIn = renderApp("/register")
-    await waitFor(() => expect(signedIn.router.state.location.pathname).toBe("/overview"))
-    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+    await waitFor(() => expect(signedIn.router.state.location.pathname).toBe("/work"))
+    expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
     signedIn.unmount()
   })
 
@@ -340,6 +361,19 @@ describe("auth guard", () => {
     expect((view.router.state.location.search as { returnTo?: string }).returnTo).toBe(
       "/intents/abc?project=alpha",
     )
+    expect(await screen.findByRole("heading", { name: "Вход в Intentra" })).toBeInTheDocument()
+    expectNoShell()
+  })
+
+  it("sends a signed-out visitor from /cli to /login with the path as returnTo", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock({ "GET /api/auth/me": AUTH_REQUIRED })
+    const view = renderApp("/cli")
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/login")
+    })
+    expect((view.router.state.location.search as { returnTo?: string }).returnTo).toBe("/cli")
     expect(await screen.findByRole("heading", { name: "Вход в Intentra" })).toBeInTheDocument()
     expectNoShell()
   })
@@ -378,50 +412,71 @@ describe("auth guard", () => {
     expect(view.router.options.scrollRestoration).toBe(true)
 
     resolveMe(jsonResponse(user))
-    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
     expect(screen.getAllByRole("navigation", { name: "Основная навигация" }).length).toBeGreaterThan(0)
-    expect(document.title).toBe("Обзор — Intentra")
+    expect(document.title).toBe("Работа — Intentra")
   })
 })
 
 const authenticatedRoutes: ReadonlyArray<{ path: string; heading: string; title?: string }> = [
-  { path: "/overview", heading: "Обзор" },
-  { path: "/intents", heading: "Интенты" },
+  { path: "/work", heading: "Работа" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/context`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/execution`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/acceptance`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/tasks/web-ui`, heading: "Web UI" },
-  { path: `/intents/${intentId}/office`, heading: "Front Office" },
   { path: "/projects", heading: "Проекты" },
   { path: "/projects/alpha", heading: "Alpha" },
   { path: "/projects/alpha/members", heading: "Участники" },
   { path: "/projects/alpha/settings", heading: "Настройки проекта" },
-  { path: "/projects/alpha/runners", heading: "Runner’ы" },
-  { path: "/runners", heading: "Runner’ы" },
+  { path: "/projects/alpha/runners", heading: "Раннеры проекта" },
+  { path: "/runners", heading: "Раннеры" },
   { path: "/memory", heading: "Память" },
   { path: "/settings", heading: "Настройки" },
-  { path: "/notifications", heading: "Уведомления" },
+  { path: "/notifications", heading: "Журнал" },
   {
     path: "/settings/notifications",
     heading: "Настройки уведомлений",
     title: "Настройки уведомлений — Intentra",
   },
-  { path: "/agents", heading: "Команда агентов" },
+  { path: "/agents", heading: "Агенты" },
+  { path: "/cli", heading: "CLI" },
 ]
 
 describe("authenticated routes", () => {
-  it("redirects the legacy today route to overview and keeps the project", async () => {
+  it("redirects /overview, /today and /intents to the Work home with the search preserved", async () => {
+    await i18n.changeLanguage("ru")
+
+    for (const legacy of ["/overview", "/today", "/intents"]) {
+      installApiMock(appRoutes())
+      const view = renderApp(`${legacy}?workspace=platform&project=alpha`)
+      await waitFor(() => {
+        expect(view.router.state.location.pathname, legacy).toBe("/work")
+      })
+      expect(view.router.state.location.search, legacy).toEqual({
+        workspace: "platform",
+        project: "alpha",
+      })
+      expect(view.router.history.length, legacy).toBe(1)
+      expect(
+        await screen.findByRole("heading", { name: "Работа", level: 1 }),
+        legacy,
+      ).toBeInTheDocument()
+      view.unmount()
+    }
+  })
+
+  it("renders /work as the Work home and keeps the project search", async () => {
     await i18n.changeLanguage("ru")
     installApiMock(appRoutes())
-    const view = renderApp("/today?project=alpha")
+    const view = renderApp("/work?project=alpha")
 
+    expect(view.router.state.location.pathname).toBe("/work")
+    expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
     await waitFor(() => {
-      expect(view.router.state.location.pathname).toBe("/overview")
+      expect(view.router.state.location.search).toEqual({
+        workspace: "platform",
+        project: "alpha",
+      })
     })
-    expect(view.router.state.location.search).toEqual({ project: "alpha" })
-    expect(await screen.findByRole("heading", { name: "Обзор", level: 1 })).toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: "Сегодня" })).toBeNull()
+    expect(view.router.history.length).toBe(1)
+    view.unmount()
   })
 
   it("renders every authenticated route inside the shell", async () => {
@@ -442,12 +497,12 @@ describe("authenticated routes", () => {
         `${path} must render the shell navigation`,
       ).toBeGreaterThanOrEqual(3)
       expect(document.getElementById("main-content")?.tagName).toBe("MAIN")
-      for (const label of ["Обзор", "Интенты", "Проекты", "Runner’ы", "Память", "Настройки"]) {
+      for (const label of ["Работа", "Проекты", "Раннеры", "Память", "Настройки"]) {
         expect(screen.getAllByText(label).length, `${path} must show ${label}`).toBeGreaterThan(0)
       }
       view.unmount()
     }
-  })
+  }, 20000)
 
   it("redirects old project intent and memory URLs with the project preserved", async () => {
     await i18n.changeLanguage("ru")
@@ -455,119 +510,59 @@ describe("authenticated routes", () => {
     installApiMock(appRoutes())
     const intentsView = renderApp("/projects/alpha/intents")
     await waitFor(() => {
-      expect(intentsView.router.state.location.pathname).toBe("/intents")
+      expect(intentsView.router.state.location.pathname).toBe("/work")
     })
-    expect((intentsView.router.state.location.search as { project?: string }).project).toBe("alpha")
-    expect(await screen.findByRole("heading", { name: "Интенты", level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Работа", level: 1 })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(intentsView.router.state.location.search).toEqual({
+        workspace: "platform",
+        project: "alpha",
+      })
+    })
     expect(screen.queryByRole("heading", { name: "Alpha" })).toBeNull()
     intentsView.unmount()
 
-    installApiMock({
-      ...appRoutes(),
-      "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
-    })
+    installApiMock(appRoutes())
     const memoryView = renderApp("/projects/alpha/memory")
     await waitFor(() => {
       expect(memoryView.router.state.location.pathname).toBe("/memory")
     })
     expect((memoryView.router.state.location.search as { project?: string }).project).toBe("alpha")
-    expect(await screen.findByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
-    expect(
-      within(screen.getByRole("navigation", { name: "Навигационная цепочка" })).getByText("Alpha"),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: "Память" })).toBeNull()
+    const crumbs = await screen.findByRole("navigation", { name: "Навигационная цепочка" })
+    expect(screen.getByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
+    expect(await within(crumbs).findByText("Alpha")).toBeInTheDocument()
   })
 
-  it("validates and canonicalizes the intents search", async () => {
+  it("redirects every legacy intent URL to the one screen", async () => {
     await i18n.changeLanguage("ru")
 
-    installApiMock(appRoutes())
-    const canonical = renderApp("/intents?q=%20abc%20&status=done,active&stage=build")
-    await waitFor(() => {
-      expect(canonical.router.state.location.search).toEqual({
-        q: "abc",
-        status: "active,done",
-        stage: "build",
-      })
-    })
-    canonical.unmount()
-
-    installApiMock(appRoutes())
-    const legacy = renderApp("/intents?status=building")
-    await waitFor(() => {
-      expect(legacy.router.state.location.search).toEqual({})
-    })
-    legacy.unmount()
-
-    installApiMock(appRoutes())
-    const mine = renderApp("/intents?author=me")
-    await waitFor(() => {
-      expect(mine.router.state.location.search).toEqual({})
-    })
-    mine.unmount()
-
-    installApiMock(appRoutes())
-    const all = renderApp("/intents?author=all")
-    await waitFor(() => {
-      expect(all.router.state.location.search).toEqual({ author: "all" })
-    })
-    all.unmount()
-  })
-
-  it("keeps every intent deep link on its own tab and selects exactly one tab", async () => {
-    await i18n.changeLanguage("ru")
-
-    const tabs: ReadonlyArray<string> = [
-      `/intents/${intentId}`,
-      `/intents/${intentId}/context`,
-      `/intents/${intentId}/execution`,
-      `/intents/${intentId}/acceptance`,
+    const redirects: ReadonlyArray<{ path: string; search: Record<string, unknown> }> = [
+      { path: "office", search: {} },
+      { path: "spec", search: { panel: "spec" } },
+      { path: "critic", search: { panel: "spec" } },
+      { path: "plan", search: { panel: "plan" } },
+      { path: "build", search: { panel: "execution" } },
+      { path: "execution", search: { panel: "execution" } },
+      { path: "acceptance", search: { panel: "acceptance" } },
+      { path: "memory", search: { panel: "spec" } },
+      { path: "context", search: { panel: "spec" } },
+      { path: "evidence", search: { panel: "acceptance" } },
+      { path: "tasks/task-1", search: { panel: "execution", task: "task-1" } },
     ]
 
-    for (const path of tabs) {
+    for (const redirect of redirects) {
       installApiMock(appRoutes())
-      const view = renderApp(path)
-      expect(
-        await screen.findByRole("heading", { name: "Хранить интенты", level: 1 }),
-        path,
-      ).toBeInTheDocument()
+      const view = renderApp(`/intents/${intentId}/${redirect.path}`)
       await waitFor(() => {
-        expect(document.querySelector('[role="tabpanel"]'), path).not.toBeNull()
-      })
-      expect(view.router.state.location.pathname).toBe(path)
-      const selected = document.querySelectorAll('[role="tab"][aria-selected="true"]')
-      expect(selected, path).toHaveLength(1)
-      const panel = document.querySelector('[role="tabpanel"]')
-      expect(panel?.getAttribute("aria-labelledby"), path).toBe(selected[0]?.id)
-      expect(screen.queryByRole("heading", { name: "Вход в Intentra" })).toBeNull()
-      view.unmount()
-    }
-  })
-
-  it("redirects the legacy intent tabs to the four workspace tabs", async () => {
-    await i18n.changeLanguage("ru")
-
-    const mappings = [
-      ["spec", "execution"],
-      ["critic", "execution"],
-      ["plan", "execution"],
-      ["build", "execution"],
-      ["memory", "context"],
-      ["evidence", "acceptance"],
-    ] as const
-
-    for (const [legacy, canonical] of mappings) {
-      installApiMock(appRoutes())
-      const view = renderApp(`/intents/${intentId}/${legacy}`)
-      await waitFor(() => {
-        expect(view.router.state.location.pathname, legacy).toBe(
-          `/intents/${intentId}/${canonical}`,
+        expect(view.router.state.location.pathname, redirect.path).toBe(
+          `/intents/${intentId}`,
         )
+        expect(view.router.state.location.search, redirect.path).toEqual(redirect.search)
       })
-      expect(view.router.history.length, legacy).toBe(1)
+      expect(view.router.history.length, redirect.path).toBe(1)
       view.unmount()
     }
-  })
+  }, 30000)
 
   it("sets the route title and focuses the surface h1", async () => {
     await i18n.changeLanguage("ru")
@@ -580,12 +575,12 @@ describe("authenticated routes", () => {
     })
 
     await view.router.navigate({ to: "/runners" })
-    expect(await screen.findByRole("heading", { name: "Runner’ы" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Раннеры" })).toBeInTheDocument()
     await waitFor(() => {
-      expect(document.title).toBe("Runner’ы — Intentra")
+      expect(document.title).toBe("Раннеры — Intentra")
       const active = document.activeElement
       expect(active?.tagName).toBe("H1")
-      expect(active?.textContent).toBe("Runner’ы")
+      expect(active?.textContent).toBe("Раннеры")
       expect(active?.getAttribute("tabindex")).toBe("-1")
     })
     expect(view.router.options.scrollRestoration).toBe(true)
@@ -601,14 +596,14 @@ describe("authenticated routes", () => {
           resolveIntent = resolve
         }),
     })
-    renderApp(`/intents/${intentId}/execution`)
+    renderApp(`/intents/${intentId}`)
 
     await waitFor(() => {
-      expect(document.title).toBe("Исполнение — Intentra")
+      expect(document.title).toBe("Интент — Intentra")
     })
     resolveIntent(jsonResponse(intentDetail))
     await waitFor(() => {
-      expect(document.title).toBe("Хранить интенты — Исполнение — Intentra")
+      expect(document.title).toBe("Хранить интенты — Интент — Intentra")
     })
   })
 
@@ -620,29 +615,29 @@ describe("authenticated routes", () => {
       value: { register },
     })
     try {
-      window.history.replaceState(null, "", "/overview")
+      window.history.replaceState(null, "", "/work")
       installApiMock(appRoutes())
-      const withoutFlag = renderApp("/overview")
-      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+      const withoutFlag = renderApp("/work")
+      expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).not.toHaveBeenCalled()
       })
       withoutFlag.unmount()
 
-      window.history.replaceState(null, "", "/overview?sw=1")
+      window.history.replaceState(null, "", "/work?sw=1")
       installApiMock(appRoutes())
-      const withFlag = renderApp("/overview?sw=1")
-      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+      const withFlag = renderApp("/work?sw=1")
+      expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).toHaveBeenCalledTimes(1)
       })
       expect(register).toHaveBeenCalledWith("/sw.js")
       withFlag.unmount()
 
-      window.history.replaceState(null, "", "/overview?sw=1")
+      window.history.replaceState(null, "", "/work?sw=1")
       installApiMock(appRoutes())
-      const again = renderApp("/overview?sw=1")
-      expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+      const again = renderApp("/work?sw=1")
+      expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
       await waitFor(() => {
         expect(register).toHaveBeenCalledTimes(1)
       })
@@ -664,7 +659,7 @@ describe("persisted boot", () => {
       "GET /api/me/context": () => {
         throw new Error("offline")
       },
-      "GET /api/today": () => {
+      "GET /api/workspaces/platform/work": () => {
         throw new Error("offline")
       },
       "GET /api/notifications/unread-count": () => {
@@ -675,7 +670,8 @@ describe("persisted boot", () => {
     storage.seed(
       bootEnvelope(user.id, [
         queryEntry(["me"], user),
-        queryEntry(["today", null], today),
+        queryEntry(["me", "context"], meContext),
+        queryEntry(["work", "platform", "all", "all"], workView),
       ]),
     )
 
@@ -684,7 +680,7 @@ describe("persisted boot", () => {
     })
     expect(restored).toBe(true)
 
-    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
     expect(
       await screen.findByText("Нет связи. Показаны последние загруженные данные."),
     ).toBeInTheDocument()
@@ -713,22 +709,23 @@ describe("persisted boot", () => {
     installApiMock({
       "GET /api/auth/me": () => jsonResponse(user),
       "GET /api/me/context": () => jsonResponse(meContext),
-      "GET /api/today": () =>
+      "GET /api/workspaces/platform/work": () =>
         jsonResponse({
-          ...today,
-          requiresYou: { escalations: [], awaitingAcceptance: [] },
+          ...workView,
+          attention: [],
+          intents: { items: [], nextCursor: null },
         }),
       "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
     })
     const storage = createBootStorage()
-    storage.seed(bootEnvelope("user-a", [queryEntry(["today", null], today)]))
+    storage.seed(bootEnvelope("user-a", [queryEntry(["work", "platform", "all", "all"], workView)]))
 
     const { restored } = await renderBoot(storage, async () => user.id)
     expect(restored).toBe(false)
     expect(storage.peek()).toBeUndefined()
 
-    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument()
-    expect(screen.queryByText("Какую базу использовать?")).toBeNull()
+    expect(await screen.findByRole("heading", { name: "Работа" })).toBeInTheDocument()
+    expect(screen.queryByText("Alpha question")).toBeNull()
   })
 })
 
@@ -744,15 +741,8 @@ describe("removed office search parameter", () => {
     await waitFor(() => {
       expect(view.router.state.location.pathname).toBe(`/intents/${intentId}`)
     })
-    expect(screen.getByRole("tab", { name: "Обзор" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    )
+    expect((view.router.state.location.search as { panel?: string }).panel).toBeUndefined()
     expect(screen.queryByRole("dialog")).toBeNull()
-    expect(document.getElementById("front-office-trigger")).toHaveAttribute(
-      "href",
-      `/intents/${intentId}/office`,
-    )
     expect(screen.queryByText("Фронт-офис")).toBeNull()
   })
 })

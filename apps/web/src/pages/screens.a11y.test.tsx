@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { configure, screen, waitFor } from "@testing-library/react"
+import { configure, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
 import {
@@ -19,7 +20,9 @@ import {
   member,
   planWithTasks,
   project,
+  queueView,
   reactSkill,
+  runnerGroupList,
   runnerList,
   runnerSummaryList,
   skill,
@@ -28,10 +31,36 @@ import {
   today,
   user,
   workflowList,
+  workView,
 } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
 configure({ asyncUtilTimeout: 5_000 })
+
+const workspaceDetail = {
+  id: "00000000-0000-4000-8000-0000000000a1",
+  key: "platform",
+  name: "Платформа",
+  reservedInteractiveShare: 50,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  role: "owner",
+  counts: { projects: 1, members: 1 },
+}
+
+const activeNotification = {
+  id: `intent:${intentId}`,
+  kind: "escalation",
+  title: "Какую базу использовать?",
+  intentId,
+  questionId: "00000000-0000-4000-8000-000000000004",
+  questionCount: 2,
+  taskId: null,
+  runnerId: null,
+  projectKeys: ["alpha"],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  ageMs: 120_000,
+  notificationIds: ["00000000-0000-4000-8000-000000000601"],
+}
 
 const appRoutes = {
   "GET /api/auth/me": () => jsonResponse(user),
@@ -40,7 +69,23 @@ const appRoutes = {
       ...meContext,
       projects: [alphaContextProject, betaContextProject],
     }),
+  "GET /api/workspaces/platform": () => jsonResponse(workspaceDetail),
+  "GET /api/workspaces/platform/members": () =>
+    jsonResponse({ items: [member("owner")], nextCursor: null }),
+  "GET /api/workspaces/platform/invitations": () => jsonResponse({ items: [] }),
+  "GET /api/workspaces/platform/notifications/active": () =>
+    jsonResponse({
+      items: [activeNotification],
+      total: 1,
+      generatedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
   "GET /api/today": () => jsonResponse(today),
+  "GET /api/workspaces/platform/work": () => jsonResponse(workView),
+  "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
+  "GET /api/notifications": () =>
+    jsonResponse({ items: [], nextCursor: null, unreadCount: 0 }),
+  "GET /api/notifications/unread-count": () => jsonResponse({ count: 0 }),
   "GET /api/intents": () => jsonResponse({ items: [intentSummary], nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () =>
@@ -56,6 +101,7 @@ const appRoutes = {
   [`GET /api/intents/${intentId}/memory`]: () => jsonResponse(intentMemory),
   [`GET /api/intents/${intentId}/findings`]: () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}/plan`]: () => jsonResponse(planWithTasks),
+  [`GET /api/intents/${intentId}/runner-groups`]: () => jsonResponse(runnerGroupList),
   "GET /api/workflows": () => jsonResponse(workflowList),
   "GET /api/search": () =>
     jsonResponse({
@@ -100,24 +146,32 @@ const accessibleName = (element: Element): string => {
   return (element.getAttribute("title") ?? "").trim()
 }
 
-const routes = [
-  { path: "/overview", heading: "Обзор" },
-  { path: "/intents", heading: "Интенты" },
-  { path: "/intents?project=alpha", heading: "Интенты" },
+const routes: ReadonlyArray<{ path: string; heading: string; dialog?: string }> = [
+  { path: "/work", heading: "Работа" },
   { path: "/projects", heading: "Проекты" },
   { path: "/projects/alpha", heading: "Alpha" },
   { path: "/projects/alpha/members", heading: "Alpha" },
   { path: "/projects/alpha/settings", heading: "Alpha" },
   { path: "/projects/alpha/runners", heading: "Alpha" },
-  { path: "/runners", heading: "Runner’ы" },
+  { path: "/runners", heading: "Раннеры" },
+  { path: "/workspace", heading: "Пространство «Платформа»" },
+  { path: "/notifications", heading: "Журнал" },
   { path: `/intents/${intentId}`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/context`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/execution`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/acceptance`, heading: "Хранить интенты" },
-  { path: `/intents/${intentId}/tasks/web-ui`, heading: "Web UI" },
-  { path: `/intents/${intentId}/office`, heading: "Front Office" },
-  { path: "/agents", heading: "Команда агентов" },
-] as const
+  { path: `/intents/${intentId}?panel=plan`, heading: "Хранить интенты", dialog: "План" },
+  {
+    path: `/intents/${intentId}?panel=execution&task=web-ui`,
+    heading: "Хранить интенты",
+    dialog: "Исполнение",
+  },
+  {
+    path: `/intents/${intentId}?panel=acceptance`,
+    heading: "Хранить интенты",
+    dialog: "Приёмка",
+  },
+  { path: "/agents", heading: "Агенты" },
+  { path: "/invite", heading: "Приглашение" },
+  { path: "/cli", heading: "CLI" },
+]
 
 describe("owned surfaces", () => {
   it("renders one h1 and named controls on every owned surface", async () => {
@@ -126,22 +180,24 @@ describe("owned surfaces", () => {
     for (const route of routes) {
       installApiMock(appRoutes)
       const view = renderApp(route.path)
-      await screen.findByRole("heading", { name: route.heading, level: 1 })
+      if (route.dialog === undefined) {
+        await screen.findByRole("heading", { name: route.heading, level: 1 })
+      } else {
+        await screen.findByRole("dialog", { name: route.dialog })
+        expect(document.querySelector("h1")?.textContent).toBe(route.heading)
+      }
       await waitFor(() => {
         expect(document.querySelectorAll("h1")).toHaveLength(1)
         expect(document.getElementById("main-content")?.tagName).toBe("MAIN")
       })
-      const tabbed = ["", "/context", "/execution", "/acceptance"].some((suffix) =>
-        route.path.endsWith(`/intents/${intentId}${suffix}`),
-      )
-      expect(
-        document.querySelectorAll('[role="tab"][aria-selected="true"]').length,
-        `${route.path} selected tabs`,
-      ).toBe(tabbed ? 1 : 0)
 
       if (route.path === `/intents/${intentId}`) {
         const rail = await screen.findByRole("progressbar", { name: "Прогресс по стадиям" })
         expect(rail).toHaveAttribute("aria-valuemax", "8")
+      }
+
+      if (route.path === "/projects/alpha/members") {
+        await screen.findByText("Доступ наследуется от пространства.")
       }
 
       const controls = [
@@ -152,6 +208,33 @@ describe("owned surfaces", () => {
       }
       view.unmount()
     }
+  })
+
+  it("renders the grouped bell row with named controls", async () => {
+    await i18n.changeLanguage("ru")
+    installApiMock(appRoutes)
+    const user = userEvent.setup()
+    const view = renderApp("/work")
+    await screen.findByRole("heading", { name: "Работа", level: 1 })
+
+    await user.click(screen.getByRole("button", { name: /Уведомления/ }))
+    const popover = await screen.findByRole("dialog", { name: /Уведомления/ })
+
+    const row = within(popover).getByRole("link", { name: /Какую базу использовать\?/ })
+    expect(row).toHaveAttribute("href", `/intents/${intentId}?q=${activeNotification.questionId}`)
+    expect(within(popover).getByText("2 вопроса")).toBeInTheDocument()
+    expect(within(popover).getByRole("link", { name: /^Все/ })).toHaveAttribute(
+      "href",
+      "/notifications",
+    )
+
+    const controls = [
+      ...popover.querySelectorAll("button, a[href], input, select, textarea"),
+    ].filter((element) => element.getAttribute("aria-hidden") !== "true")
+    for (const control of controls) {
+      expect(accessibleName(control), `unnamed ${control.tagName} in the bell`).not.toBe("")
+    }
+    view.unmount()
   })
 
   it("renders the admin catalogue with one h1 and named controls", async () => {
@@ -166,7 +249,7 @@ describe("owned surfaces", () => {
     })
     const view = renderApp("/agents")
 
-    await screen.findByRole("heading", { name: "Команда агентов", level: 1 })
+    await screen.findByRole("heading", { name: "Агенты", level: 1 })
     await screen.findByText("Java dev")
     expect(document.querySelectorAll("h1")).toHaveLength(1)
 

@@ -10,22 +10,26 @@ import type {
   NotificationUnreadCount,
 } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
+  seedProjectInWorkspace,
   seedSession,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
 import { captureQueries } from './query-count.js';
 import {
   escalations,
   intents,
+  jobs,
   notificationPreferences,
   notifications,
-  projectMembers,
   projects,
+  workspaceMembers,
   type IntentRow,
   type NotificationRow,
   type ProjectRow,
@@ -62,15 +66,17 @@ async function seedAlpha(db: Harness['db']): Promise<Fixture> {
   const editor = await seedUser(db, { name: 'Editor' });
   const viewer = await seedUser(db, { name: 'Viewer' });
   const stranger = await seedUser(db, { name: 'Stranger' });
+  const workspace = await seedWorkspace(db, 'alpha', 'Alpha');
   const project = first(
-    await db.insert(projects).values({ key: 'alpha', name: 'Alpha', createdBy: owner.id }).returning(),
+    await db
+      .insert(projects)
+      .values({ key: 'alpha', name: 'Alpha', createdBy: owner.id, workspaceId: workspace.id })
+      .returning(),
     'alpha project',
   );
-  await db.insert(projectMembers).values([
-    { projectId: project.id, userId: owner.id, role: 'owner' },
-    { projectId: project.id, userId: editor.id, role: 'editor' },
-    { projectId: project.id, userId: viewer.id, role: 'viewer' },
-  ]);
+  await addWorkspaceMember(db, workspace.id, owner.id, 'owner');
+  await addWorkspaceMember(db, workspace.id, editor.id, 'editor');
+  await addWorkspaceMember(db, workspace.id, viewer.id, 'viewer');
   const intent = first(
     await db
       .insert(intents)
@@ -467,11 +473,11 @@ describe.skipIf(!hasDatabase)('notifications', () => {
     expect(await unreadCountOf(fixture.viewer)).toBe(0);
 
     await harness.db
-      .delete(projectMembers)
+      .delete(workspaceMembers)
       .where(
         and(
-          eq(projectMembers.projectId, fixture.project.id),
-          eq(projectMembers.userId, fixture.owner.id),
+          eq(workspaceMembers.workspaceId, fixture.project.workspaceId),
+          eq(workspaceMembers.userId, fixture.owner.id),
         ),
       );
 
@@ -513,9 +519,7 @@ describe.skipIf(!hasDatabase)('notifications', () => {
     expect(inbox[0]?.project).toBeNull();
     expect(inbox.map((item) => item.id)).not.toContain(privateRow.id);
 
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: fixture.project.id, userId: admin.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, fixture.project.workspaceId, admin.id, 'viewer');
     expect(await unreadCountOf(admin)).toBe(2);
     expect((await notificationsOf(admin)).map((item) => item.id).sort()).toEqual(
       [runnerRow.id, privateRow.id].sort(),
@@ -561,6 +565,111 @@ describe.skipIf(!hasDatabase)('notifications', () => {
     expect(control.count).toBe(2);
   });
 
+  it('resolves the question, task and workspace pointers of each kind', async () => {
+    const fixture = await seedAlpha(harness.db);
+    const questionId = '00000000-0000-4000-8000-000000000201';
+    const job = first(
+      await harness.db
+        .insert(jobs)
+        .values({
+          intentId: fixture.intent.id,
+          runtime: 'test',
+          status: 'succeeded',
+          attempt: 1,
+          payload: {
+            kind: 'verify',
+            prompt: 'verify alpha-task',
+            context: '',
+            limits: { timeoutSeconds: 3600 },
+            taskId: 'task-1',
+            dependsOn: [],
+            gateCriteria: ['tests'],
+          },
+        })
+        .returning(),
+      'gate job',
+    );
+    const escalationRow = await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      intentId: fixture.intent.id,
+      kind: 'escalation',
+      sourceId: questionId,
+      resolvedAt: CLOCK,
+    });
+    const jobRow = await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      intentId: fixture.intent.id,
+      kind: 'gate_failed',
+      sourceId: job.id,
+    });
+    const fallbackRow = await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      intentId: fixture.intent.id,
+      kind: 'gate_failed',
+      sourceId: fixture.intent.id,
+    });
+    const runnerRow = await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      kind: 'runner_offline',
+      intentId: null,
+      episodeKey: CLOCK.toISOString(),
+    });
+
+    const items = (await get(fixture.owner, '/api/notifications')).json<NotificationList>().items;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    expect(byId.get(escalationRow.id)?.questionId).toBe(questionId);
+    expect(byId.get(escalationRow.id)?.taskId).toBeNull();
+    expect(byId.get(jobRow.id)?.taskId).toBe('task-1');
+    expect(byId.get(jobRow.id)?.questionId).toBeNull();
+    expect(byId.get(fallbackRow.id)?.taskId).toBeNull();
+    expect(byId.get(runnerRow.id)?.intentId).toBeNull();
+    expect(byId.get(runnerRow.id)?.workspaceId).toBe(fixture.project.workspaceId);
+  });
+
+  it('filters the journal by unread, read, resolved and history', async () => {
+    const fixture = await seedAlpha(harness.db);
+    await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      title: 'unread',
+    });
+    await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      title: 'read',
+      readAt: daysBefore(1),
+      createdAt: daysBefore(1),
+    });
+    await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: fixture.project.id,
+      title: 'resolved',
+      readAt: daysBefore(1),
+      resolvedAt: daysBefore(1),
+      createdAt: daysBefore(1),
+    });
+
+    const titlesOf = async (status: string): Promise<string[]> =>
+      (await get(fixture.owner, `/api/notifications?status=${status}`))
+        .json<NotificationList>()
+        .items.map((item) => item.title);
+
+    expect(await titlesOf('unread')).toEqual(['unread']);
+    expect(await titlesOf('read')).toEqual(['read']);
+    expect(await titlesOf('resolved')).toEqual(['resolved']);
+    expect((await titlesOf('history')).sort()).toEqual(['read', 'resolved']);
+
+    const history = (await get(fixture.owner, '/api/notifications?status=history')).json<NotificationList>();
+    expect(history.unreadCount).toBe(1);
+
+    const rejected = await get(fixture.owner, '/api/notifications?status=all');
+    expect(rejected.statusCode).toBe(400);
+  });
+
   it('cleanup drops only rows older than ninety days', async () => {
     const fixture = await seedAlpha(harness.db);
     const old = await seedNotification(harness.db, {
@@ -595,5 +704,67 @@ describe.skipIf(!hasDatabase)('notifications', () => {
     const afterDayTwo = await harness.db.select().from(notifications);
     expect(afterDayTwo.map((row) => row.id)).toEqual([boundaryRead.id]);
     expect(await unreadCountOf(fixture.owner)).toBe(0);
+  });
+
+  it('scopes the unread count and the list to one workspace', async () => {
+    const fixture = await seedAlpha(harness.db);
+    const design = await seedWorkspace(harness.db, 'design', 'Дизайн-система');
+    await addWorkspaceMember(harness.db, design.id, fixture.owner.id, 'owner');
+    const designProject = await seedProjectInWorkspace(
+      harness.db,
+      design.id,
+      fixture.owner.id,
+      'design',
+      'Design',
+    );
+    const designIntent = first(
+      await harness.db
+        .insert(intents)
+        .values({
+          projectId: designProject.id,
+          title: 'Design intent',
+          statement: 'Design statement.',
+          status: 'draft',
+          createdBy: fixture.owner.id,
+        })
+        .returning(),
+      'design intent',
+    );
+
+    for (const title of ['alpha one', 'alpha two', 'alpha three']) {
+      await seedNotification(harness.db, {
+        userId: fixture.owner.id,
+        projectId: fixture.project.id,
+        intentId: fixture.intent.id,
+        kind: 'acceptance',
+        title,
+      });
+    }
+    await seedNotification(harness.db, {
+      userId: fixture.owner.id,
+      projectId: designProject.id,
+      intentId: designIntent.id,
+      kind: 'acceptance',
+      title: 'design row',
+    });
+    await seedWorkspace(harness.db, 'elsewhere', 'Elsewhere');
+
+    const listIn = async (workspace: string): Promise<NotificationList> =>
+      (await get(fixture.owner, `/api/notifications?workspace=${workspace}`)).json<NotificationList>();
+    const countIn = async (workspace: string): Promise<number> =>
+      (await get(fixture.owner, `/api/notifications/unread-count?workspace=${workspace}`)).json<NotificationUnreadCount>().count;
+
+    expect(await countIn('alpha')).toBe(3);
+    expect(await countIn('design')).toBe(1);
+    expect(await unreadCountOf(fixture.owner)).toBe(4);
+    expect((await listIn('alpha')).items.map((item) => item.title).sort()).toEqual([
+      'alpha one',
+      'alpha three',
+      'alpha two',
+    ]);
+    expect((await listIn('design')).items.map((item) => item.title)).toEqual(['design row']);
+    const forbidden = await get(fixture.owner, '/api/notifications/unread-count?workspace=elsewhere');
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json<{ code: string }>().code).toBe('FORBIDDEN');
   });
 });

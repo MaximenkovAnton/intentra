@@ -1,21 +1,27 @@
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import type { IntentCard, JobPayload, JobResultStatus } from '@intentra/contracts';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { JobPayloadSchema, type IntentCard, type JobPayload, type JobResultStatus } from '@intentra/contracts';
 import type { QueryExecutor } from '../db/client.js';
 import {
   decisions,
   escalations,
   intentMessages,
+  intentProjects,
   intents,
   jobs,
+  projects,
   stages,
   type IntentRow,
   type JobRow,
 } from '../db/schema.js';
-import { HttpError } from '../errors.js';
+import { intentPromptAnchor } from '../intents/scope.js';
 import { readArtifactMeta } from '../intents/artifacts.js';
 import { readStoredCard } from '../intents/card.js';
 import { INTENT_CARD_ARTIFACT, postMessage, type Actor } from '../intents/service.js';
-import { assembleDiscussionPrompt, type ResolvedQuestion } from '../prompts/templates.js';
+import {
+  assembleDiscussionPrompt,
+  type DiscussionMode,
+  type ResolvedQuestion,
+} from '../prompts/templates.js';
 import {
   finishJob,
   insertJob,
@@ -87,7 +93,7 @@ export const escalationAnswers = async (
     const answer =
       row.answerOption === 'custom'
         ? row.answerCustom ?? row.decisionAnswer ?? option?.label ?? '(no answer)'
-        : option?.label ?? row.answerOption ?? '(no answer)';
+        : option?.label ?? row.answerOption ?? row.decisionAnswer ?? '(no answer)';
     const note =
       row.status === 'expired'
         ? 'expired; the default was applied as an assumption'
@@ -110,7 +116,7 @@ export const loadCard = async (
 
 const discussionPayload = (
   prompt: string,
-  replyToMessageId: string,
+  replyToMessageId: string | null,
 ): JobPayload => ({
   kind: 'discuss',
   prompt,
@@ -118,23 +124,61 @@ const discussionPayload = (
   limits: { timeoutSeconds: 3600 },
   dependsOn: [],
   gateCriteria: [],
-  replyToMessageId,
+  ...(replyToMessageId === null ? {} : { replyToMessageId }),
 });
+
+interface ScopeProject {
+  readonly key: string;
+  readonly name: string;
+}
+
+const currentScopeOf = async (
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+  anchorId: string | null,
+): Promise<readonly ScopeProject[]> => {
+  const scope = await deps.db
+    .select({ key: projects.key, name: projects.name })
+    .from(intentProjects)
+    .innerJoin(projects, eq(projects.id, intentProjects.projectId))
+    .where(eq(intentProjects.intentId, intent.id))
+    .orderBy(asc(intentProjects.position));
+  if (scope.length > 0 || anchorId === null) return scope;
+  const [anchor] = await deps.db
+    .select({ key: projects.key, name: projects.name })
+    .from(projects)
+    .where(eq(projects.id, anchorId))
+    .limit(1);
+  return anchor === undefined ? [] : [anchor];
+};
 
 const promptFor = async (
   deps: OrchestratorDeps,
   intent: IntentRow,
   recent: RecentMessages,
+  mode: DiscussionMode,
 ): Promise<string> => {
-  const [card, resolved] = await Promise.all([
+  const anchorId = await intentPromptAnchor(deps.db, intent);
+  const [card, resolved, workspaceProjects] = await Promise.all([
     loadCard(deps, intent.id),
     escalationAnswers(deps, intent.id),
+    intent.workspaceId === null
+      ? Promise.resolve(undefined)
+      : deps.db
+          .select({ key: projects.key, name: projects.name })
+          .from(projects)
+          .where(and(eq(projects.workspaceId, intent.workspaceId), isNull(projects.archivedAt)))
+          .orderBy(asc(projects.key)),
   ]);
+  const currentScope = await currentScopeOf(deps, intent, anchorId);
   return assembleDiscussionPrompt(deps.memory, {
-    projectId: intent.projectId,
+    projectId: anchorId ?? undefined,
     intentId: intent.id,
     title: intent.title,
     statement: intent.statement,
+    mode,
+    ...(workspaceProjects === undefined ? {} : { workspaceProjects }),
+    currentScope,
     messages: recent.messages,
     resolvedQuestions: resolved,
     ...(card === null ? {} : { previousCard: card }),
@@ -153,74 +197,132 @@ const newestUserId = async (executor: QueryExecutor, intentId: string): Promise<
 
 const canDiscuss = (status: string): boolean => status === 'draft' || status === 'clarifying';
 
-async function insertDiscussionJob(
+const discussJobFilter = () => sql`${jobs.payload}->>'kind' = 'discuss'`;
+
+interface QueueResult {
+  readonly intent: IntentRow;
+  readonly changed: readonly JobRow[];
+}
+
+// Keep one active stage-less discuss job per intent. A queued job is refreshed in place when a new
+// message or answer arrives, so the human never waits for the opening prompt they already replaced.
+// An offered or running job is never rewritten: the next result drains the newer message instead.
+async function queueDiscussion(
   deps: OrchestratorDeps,
   intent: IntentRow,
-  payload: JobPayload,
-  acceptNewest: (newest: string | null) => boolean,
-): Promise<void> {
-  const inserted = await deps.db.transaction(async (tx) => {
+  mode: DiscussionMode,
+  requireUserMessage: boolean,
+): Promise<boolean> {
+  if (!canDiscuss(intent.status)) return false;
+  const [started] = await deps.db
+    .select({ id: stages.id })
+    .from(stages)
+    .where(eq(stages.intentId, intent.id))
+    .limit(1);
+  if (started !== undefined) return false;
+  const activeBefore = await deps.db
+    .select({ status: jobs.status })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.intentId, intent.id),
+        isNull(jobs.stageId),
+        discussJobFilter(),
+        inArray(jobs.status, [...ACTIVE_DISCUSS_STATUSES]),
+      ),
+    );
+  // An offered or running job is never rewritten: its result drains a newer message afterwards.
+  if (activeBefore.some((job) => job.status !== 'queued')) return false;
+  const recent = await recentMessages(deps.db, intent.id);
+  const capturedUserId = recent.newestUserId;
+  if (requireUserMessage && capturedUserId === null) return false;
+  if (mode === 'opening' && capturedUserId !== null) return false;
+  const prompt = await promptFor(deps, intent, recent, mode);
+  const payload = discussionPayload(prompt, capturedUserId);
+  const result = await deps.db.transaction(async (tx): Promise<QueueResult | null> => {
     const [current] = await tx.select().from(intents).where(eq(intents.id, intent.id)).for('update');
-    if (!current) throw new HttpError('NOT_FOUND', 'Intent not found');
-    if (!canDiscuss(current.status)) return null;
+    if (!current || !canDiscuss(current.status)) return null;
     const [started] = await tx
       .select({ id: stages.id })
       .from(stages)
       .where(eq(stages.intentId, current.id))
       .limit(1);
     if (started !== undefined) return null;
-    const [active] = await tx
-      .select({ id: jobs.id })
+    if ((await newestUserId(tx, current.id)) !== capturedUserId) return null;
+    const active = await tx
+      .select()
       .from(jobs)
       .where(
         and(
           eq(jobs.intentId, current.id),
           isNull(jobs.stageId),
+          discussJobFilter(),
           inArray(jobs.status, [...ACTIVE_DISCUSS_STATUSES]),
         ),
       )
-      .limit(1);
-    if (active !== undefined) return null;
-    if (!acceptNewest(await newestUserId(tx, current.id))) return null;
-    return insertJob(tx, current, null, payload, deps.now());
+      .orderBy(asc(jobs.createdAt), asc(jobs.id));
+    if (active.some((job) => job.status !== 'queued')) return null;
+    if (active.length > 0) {
+      const [keep, ...extra] = active;
+      if (keep === undefined) return null;
+      const [updated] = await tx
+        .update(jobs)
+        .set({ payload: JobPayloadSchema.parse(payload) })
+        .where(eq(jobs.id, keep.id))
+        .returning();
+      const changed: JobRow[] = updated === undefined ? [] : [updated];
+      for (const job of extra) {
+        const [cancelled] = await tx
+          .update(jobs)
+          .set({ status: 'cancelled', finishedAt: deps.now(), leaseUntil: null })
+          .where(and(eq(jobs.id, job.id), eq(jobs.status, 'queued')))
+          .returning();
+        if (cancelled !== undefined) changed.push(cancelled);
+      }
+      return { intent: current, changed };
+    }
+    const inserted = await insertJob(tx, current, null, payload, deps.now());
+    return { intent: current, changed: [inserted] };
   });
-  if (inserted === null) return;
-  publishJob(deps, intent, inserted);
+  if (result === null) return false;
+  for (const job of result.changed) publishJob(deps, result.intent, job);
+  return true;
 }
 
+// The opening round runs as soon as the intent exists, without a user message.
+export async function enqueueOpeningDiscussion(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+): Promise<boolean> {
+  return queueDiscussion(deps, intent, 'opening', false);
+}
+
+// A user message becomes the input of the next answer round.
 export async function enqueueDiscussion(
   deps: OrchestratorDeps,
   intent: IntentRow,
-): Promise<void> {
-  if (!canDiscuss(intent.status)) return;
-  const recent = await recentMessages(deps.db, intent.id);
-  const capturedUserId = recent.newestUserId;
-  if (capturedUserId === null) return;
-  const prompt = await promptFor(deps, intent, recent);
-  await insertDiscussionJob(
-    deps,
-    intent,
-    discussionPayload(prompt, capturedUserId),
-    (newest) => newest === capturedUserId,
-  );
+): Promise<boolean> {
+  return queueDiscussion(deps, intent, 'answer', true);
+}
+
+// A resolved question batch starts an answer round only when no discuss job is active.
+export async function enqueueAnswerDiscussion(
+  deps: OrchestratorDeps,
+  intent: IntentRow,
+): Promise<boolean> {
+  return queueDiscussion(deps, intent, 'answer', false);
 }
 
 const drainDiscussion = async (
   deps: OrchestratorDeps,
   intent: IntentRow,
-  answeredMessageId: string,
+  answeredMessageId: string | null,
 ): Promise<void> => {
   if (!canDiscuss(intent.status)) return;
   const recent = await recentMessages(deps.db, intent.id);
   const newest = recent.newestUserId;
   if (newest === null || newest === answeredMessageId) return;
-  const prompt = await promptFor(deps, intent, recent);
-  await insertDiscussionJob(
-    deps,
-    intent,
-    discussionPayload(prompt, newest),
-    (latest) => latest !== null && latest !== answeredMessageId,
-  );
+  await queueDiscussion(deps, intent, 'answer', true);
 };
 
 export async function onDiscussResult(
@@ -243,6 +345,6 @@ export async function onDiscussResult(
   const finished = await finishJob(deps, job, 'succeeded', result);
   if (finished === null) return;
   await postMessage(deps, ORCHESTRATOR, intent, { body: summary, role: 'assistant' });
-  const answered = jobPayloadOf(finished).replyToMessageId;
-  if (answered !== undefined) await drainDiscussion(deps, intent, answered);
+  const baseline = jobPayloadOf(finished).replyToMessageId ?? null;
+  await drainDiscussion(deps, intent, baseline);
 }

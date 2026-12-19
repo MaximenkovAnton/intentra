@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,8 +33,6 @@ pub enum GitError {
     NotARepository(PathBuf),
     #[error("{0} is outside the allowlist roots")]
     OutsideAllowlist(PathBuf),
-    #[error("worktree is dirty: {0}")]
-    Dirty(String),
     #[error("branch {0} already exists")]
     BranchExists(String),
     #[error("invalid job id for a worktree path: {0}")]
@@ -47,6 +45,61 @@ pub enum GitError {
         #[source]
         source: std::io::Error,
     },
+}
+
+/// A merge left in progress in the temporary worktree. `task_branch` names the incoming side, which
+/// is either a task branch or the base commit of a base sync. The caller resolves the conflicted
+/// files there and then calls `finish_conflict`, or calls `abort_conflict` when resolution fails.
+#[derive(Debug, Clone)]
+pub struct MergeConflict {
+    pub path: PathBuf,
+    pub integration: String,
+    pub task_branch: String,
+    pub label: String,
+    pub before: String,
+    pub files: Vec<String>,
+    pub message: String,
+}
+
+impl MergeConflict {
+    pub fn failure(&self, reason: Option<&str>) -> GitError {
+        let mut message = String::new();
+        if let Some(reason) = reason {
+            let reason = reason.trim();
+            if !reason.is_empty() {
+                message.push_str(reason);
+                message.push_str("; ");
+            }
+        }
+        message.push_str("conflicted files: ");
+        message.push_str(&self.files.join(", "));
+        let output = self.message.trim();
+        if !output.is_empty() {
+            // Keep the reason and the file list intact. Only the git output is cut to fit the
+            // limit, from the front, so the last CONFLICT line still shows what git reported.
+            // Reserve two bytes for the separator and three for the leading ellipsis.
+            let budget = MERGE_FAILURE_OUTPUT_BUDGET.saturating_sub(message.len() + 5);
+            if budget > 0 {
+                message.push_str("; ");
+                message.push_str(&tail(output, budget));
+            }
+        }
+        GitError::Command {
+            cwd: self.path.clone(),
+            args: format!("merge --no-ff {}", self.task_branch),
+            message,
+        }
+    }
+}
+
+const MERGE_FAILURE_OUTPUT_BUDGET: usize = 1024;
+
+/// The result of starting an integration: either the merge landed already, or the worktree holds
+/// an in-progress conflicted merge for the caller to resolve.
+#[derive(Debug, Clone)]
+pub enum MergeAttempt {
+    Merged { commit: Option<String> },
+    Conflict(MergeConflict),
 }
 
 #[derive(Debug, Clone)]
@@ -138,18 +191,11 @@ impl Repo {
         Ok(Repo { root })
     }
 
-    fn head(&self) -> Result<String, GitError> {
+    /// The commit of the primary checkout, which is the workspace base a job starts from.
+    pub fn head(&self) -> Result<String, GitError> {
         Ok(git_ok(&self.root, &["rev-parse", "HEAD"])?
             .trim()
             .to_string())
-    }
-
-    pub fn ensure_clean(&self) -> Result<(), GitError> {
-        let entries = tracked_status_entries(&self.root)?;
-        if entries.is_empty() {
-            return Ok(());
-        }
-        Err(GitError::Dirty(tail(&entries.join("\n"), 512)))
     }
 
     pub fn branch_exists(&self, branch: &str) -> Result<bool, GitError> {
@@ -181,7 +227,6 @@ impl Repo {
         if !validate_job_id(job_id) {
             return Err(GitError::InvalidJobId(job_id.to_string()));
         }
-        self.ensure_clean()?;
         let base_commit = resolve_base(&self.root, base)?;
         let branch_exists = self.branch_exists(branch)?;
         let worktrees = self.root.join(INTENTRA_DIR).join("worktrees");
@@ -245,17 +290,17 @@ impl Repo {
         Ok(())
     }
 
-    /// Merge a finished job's branch into the intent branch and return the merge commit, or `None`
-    /// when the job left nothing to merge (a review, for example). The merge runs in a temporary
-    /// worktree of the intent branch, so a merge never disturbs a task worktree; a conflict aborts
-    /// the merge, removes the worktree and leaves the task branch intact for the retry.
-    pub fn integrate(
+    /// Start merging a finished job's branch into the intent branch in a temporary worktree of the
+    /// intent branch. A clean merge lands immediately and removes the worktree. A conflict leaves
+    /// the worktree in the merge state so the caller can resolve it and call `finish_conflict`;
+    /// neither branch moves until that commit exists.
+    pub fn integrate_begin(
         &self,
         job_id: &str,
         integration: &str,
         task_branch: &str,
         label: &str,
-    ) -> Result<Option<String>, GitError> {
+    ) -> Result<MergeAttempt, GitError> {
         let _guard = git_guard();
         if !validate_job_id(job_id) {
             return Err(GitError::InvalidJobId(job_id.to_string()));
@@ -267,23 +312,160 @@ impl Repo {
         })?;
         let path = worktrees.join(format!("merge-{job_id}"));
         remove_worktree_path(&self.root, &path)?;
+        // A runner that stopped while resolving a conflict can leave a stale merge worktree on the
+        // integration branch. It blocks the next checkout of that branch, so remove it first.
+        for stale in worktrees_on_branch(&self.root, integration)? {
+            if stale != path && is_merge_worktree(&worktrees, &stale) {
+                remove_worktree_path(&self.root, &stale)?;
+            }
+        }
         let path_text = path.to_string_lossy().to_string();
         git_ok(&self.root, &["worktree", "add", &path_text, integration])?;
-        let before = git_ok(&path, &["rev-parse", "HEAD"])?;
+        let before = git_ok(&path, &["rev-parse", "HEAD"])?.trim().to_string();
         let message = format!("intentra: merge {}", label.trim());
         let merged = git(&path, &["merge", "--no-ff", "-m", &message, task_branch])?;
         if merged.code != Some(0) {
-            let _ = git(&path, &["merge", "--abort"]);
-            remove_worktree_path(&self.root, &path)?;
-            return Err(GitError::Command {
-                cwd: path,
-                args: format!("merge --no-ff {task_branch}"),
-                message: tail(merged.stderr.trim(), 512),
-            });
+            let files = unmerged_files(&path)?;
+            if files.is_empty() {
+                let detail = combined_output(&merged);
+                let _ = git(&path, &["merge", "--abort"]);
+                let _ = remove_worktree_path(&self.root, &path);
+                return Err(GitError::Command {
+                    cwd: path,
+                    args: format!("merge --no-ff {task_branch}"),
+                    message: tail(detail.trim(), 512),
+                });
+            }
+            return Ok(MergeAttempt::Conflict(MergeConflict {
+                path,
+                integration: integration.to_string(),
+                task_branch: task_branch.to_string(),
+                label: label.to_string(),
+                before,
+                files,
+                message: combined_output(&merged),
+            }));
         }
         let after = git_ok(&path, &["rev-parse", "HEAD"])?.trim().to_string();
         remove_worktree_path(&self.root, &path)?;
-        Ok((after != before.trim()).then_some(after))
+        Ok(MergeAttempt::Merged {
+            commit: (after != before).then_some(after),
+        })
+    }
+
+    /// Finish a conflicted merge after the resolver edited the conflicted files. The runner stages
+    /// the resolved files and commits the merge; on any error the worktree is aborted and removed
+    /// and neither branch moves.
+    pub fn finish_conflict(&self, conflict: &MergeConflict) -> Result<Option<String>, GitError> {
+        let _guard = git_guard();
+        let result = self.finish_conflict_locked(conflict);
+        if result.is_err() {
+            let _ = git(&conflict.path, &["merge", "--abort"]);
+            let _ = remove_worktree_path(&self.root, &conflict.path);
+        }
+        result
+    }
+
+    fn finish_conflict_locked(&self, conflict: &MergeConflict) -> Result<Option<String>, GitError> {
+        let path = &conflict.path;
+        let unmerged = unmerged_files(path)?;
+        let mut changed: BTreeSet<String> = conflict.files.iter().cloned().collect();
+        changed.extend(unmerged.iter().cloned());
+        for file in &changed {
+            let full = path.join(file);
+            let bytes = match std::fs::read(&full) {
+                Ok(bytes) => bytes,
+                Err(source) if source.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(source) => {
+                    return Err(conflict.failure(Some(&format!("cannot read {file}: {source}"))));
+                }
+            };
+            if bytes.contains(&0) {
+                return Err(conflict.failure(Some(&format!("binary conflict in {file}"))));
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            // The separator "=======" alone can be a legitimate Markdown heading underline, so only
+            // the opening, base and closing markers count as an unresolved conflict.
+            if text.lines().any(|line| {
+                line.starts_with("<<<<<<<")
+                    || line.starts_with(">>>>>>>")
+                    || line.starts_with("|||||||")
+            }) {
+                return Err(conflict.failure(Some(&format!("conflict markers remain in {file}"))));
+            }
+        }
+        let merge_head = git_succeeds(path, &["rev-parse", "-q", "--verify", "MERGE_HEAD"])?;
+        if merge_head {
+            stage_resolved(path, &conflict.files)?;
+            let remaining = unmerged_files(path)?;
+            if !remaining.is_empty() {
+                return Err(conflict.failure(Some(&format!(
+                    "unmerged paths remain: {}",
+                    remaining.join(", ")
+                ))));
+            }
+            let committed = git(path, &["commit", "-q", "--no-edit"])?;
+            if committed.code != Some(0) {
+                return Err(conflict.failure(Some(&format!(
+                    "git commit failed: {}",
+                    combined_output(&committed).trim()
+                ))));
+            }
+        } else {
+            let head = git_ok(path, &["rev-parse", "HEAD"])?.trim().to_string();
+            if head == conflict.before {
+                return Err(conflict.failure(Some(
+                    "the merge was not finished and the resolver left no merge commit",
+                )));
+            }
+            let before_is_ancestor = git_succeeds(
+                path,
+                &["merge-base", "--is-ancestor", &conflict.before, "HEAD"],
+            )?;
+            let task_is_ancestor = git_succeeds(
+                path,
+                &["merge-base", "--is-ancestor", &conflict.task_branch, "HEAD"],
+            )?;
+            if !before_is_ancestor || !task_is_ancestor {
+                return Err(
+                    conflict.failure(Some("the resolver's commit does not contain both branches"))
+                );
+            }
+        }
+        let after = git_ok(path, &["rev-parse", "HEAD"])?.trim().to_string();
+        if after == conflict.before {
+            return Err(conflict.failure(Some("the conflict produced no merge commit")));
+        }
+        let _ = remove_worktree_path(&self.root, path);
+        Ok(Some(after))
+    }
+
+    /// Abort an in-progress conflict and remove its temporary worktree without moving either branch.
+    pub fn abort_conflict(&self, conflict: &MergeConflict) {
+        let _guard = git_guard();
+        let _ = git(&conflict.path, &["merge", "--abort"]);
+        let _ = remove_worktree_path(&self.root, &conflict.path);
+    }
+
+    /// Merge a finished job's branch into the intent branch and return the merge commit, or `None`
+    /// when the job left nothing to merge (a review, for example). This synchronous form aborts a
+    /// conflict; the job manager uses `integrate_begin` to hand the conflicted worktree to a
+    /// resolver.
+    pub fn integrate(
+        &self,
+        job_id: &str,
+        integration: &str,
+        task_branch: &str,
+        label: &str,
+    ) -> Result<Option<String>, GitError> {
+        match self.integrate_begin(job_id, integration, task_branch, label)? {
+            MergeAttempt::Merged { commit } => Ok(commit),
+            MergeAttempt::Conflict(conflict) => {
+                let error = conflict.failure(None);
+                self.abort_conflict(&conflict);
+                Err(error)
+            }
+        }
     }
 
     pub fn push_branch(&self, branch: &str) -> Result<Option<String>, GitError> {
@@ -314,6 +496,48 @@ impl Repo {
         let _guard = git_guard();
         remove_worktree_path(&self.root, &worktree.path)
     }
+}
+
+fn combined_output(output: &Output) -> String {
+    let mut text = String::new();
+    if !output.stdout.trim().is_empty() {
+        text.push_str(output.stdout.trim());
+    }
+    if !output.stderr.trim().is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(output.stderr.trim());
+    }
+    text
+}
+
+fn unmerged_files(path: &Path) -> Result<Vec<String>, GitError> {
+    Ok(git_ok(path, &["diff", "--name-only", "--diff-filter=U"])?
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+fn stage_resolved(path: &Path, files: &[String]) -> Result<(), GitError> {
+    git_ok(path, &["add", "-u"])?;
+    if !files.is_empty() {
+        let mut args = vec!["add".to_string(), "-A".to_string(), "--".to_string()];
+        args.extend(files.iter().cloned());
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        git_ok(path, &refs)?;
+    }
+    Ok(())
+}
+
+fn is_merge_worktree(worktrees: &Path, path: &Path) -> bool {
+    path.parent() == Some(worktrees)
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("merge-"))
 }
 
 fn worktrees_on_branch(root: &Path, branch: &str) -> Result<Vec<PathBuf>, GitError> {
@@ -354,6 +578,12 @@ impl Worktree {
         Ok(git_ok(&self.path, &["rev-parse", "HEAD"])?
             .trim()
             .to_string())
+    }
+
+    /// True when the worktree has uncommitted changes, tracked or untracked. `git status` honours
+    /// `.gitignore`, and the runner's own `.intentra/` directory is filtered out.
+    pub fn has_uncommitted_changes(&self) -> Result<bool, GitError> {
+        Ok(!status_entries(&self.path)?.is_empty())
     }
 
     pub fn commit_all(&self, task: &str) -> Result<Option<String>, GitError> {
@@ -536,18 +766,6 @@ fn status_entries(dir: &Path) -> Result<Vec<String>, GitError> {
     status_lines(dir, &["--no-optional-locks", "status", "--porcelain"])
 }
 
-fn tracked_status_entries(dir: &Path) -> Result<Vec<String>, GitError> {
-    status_lines(
-        dir,
-        &[
-            "--no-optional-locks",
-            "status",
-            "--porcelain",
-            "--untracked-files=no",
-        ],
-    )
-}
-
 fn status_lines(dir: &Path, args: &[&str]) -> Result<Vec<String>, GitError> {
     let output = git_ok(dir, args)?;
     Ok(output
@@ -660,7 +878,6 @@ mod tests {
         let repo = init_repo(dir.path());
         let roots = vec![dir.path().to_path_buf()];
         let repo = Repo::open(&repo.root, &roots).unwrap();
-        repo.ensure_clean().unwrap();
         let worktree = repo
             .worktree_add(
                 "job-1",
@@ -697,7 +914,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = init_repo(dir.path());
         std::fs::write(dir.path().join("scratch.txt"), "notes\n").unwrap();
-        repo.ensure_clean().unwrap();
         let worktree = repo
             .worktree_add(
                 "job-1",
@@ -710,7 +926,7 @@ mod tests {
     }
 
     #[test]
-    fn uncommitted_tracked_changes_block_a_new_job() {
+    fn uncommitted_tracked_changes_do_not_block_a_new_job() {
         for (name, contents) in [("modified", Some("changed\n")), ("deleted", None)] {
             let dir = tempfile::tempdir().unwrap();
             let repo = init_repo(dir.path());
@@ -718,26 +934,36 @@ mod tests {
                 Some(contents) => std::fs::write(repo.root.join("README.md"), contents).unwrap(),
                 None => std::fs::remove_file(repo.root.join("README.md")).unwrap(),
             }
-            let error = repo.ensure_clean().unwrap_err();
-            assert!(matches!(error, GitError::Dirty(_)), "{name}: {error}");
-            let error = repo
+            let worktree = repo
                 .worktree_add(
                     "job-1",
                     "intentra/intent-one-add-thing",
                     "HEAD",
                     WorktreeMode::Keep,
                 )
-                .unwrap_err();
-            assert!(matches!(error, GitError::Dirty(_)), "{name}: {error}");
+                .unwrap();
             assert!(
-                !repo
-                    .root
-                    .join(INTENTRA_DIR)
-                    .join("worktrees")
-                    .join("job-1")
-                    .exists(),
-                "{name}: a dirty tree still got a worktree"
+                worktree.path.is_dir(),
+                "{name}: a dirty main checkout must not block a job"
             );
+            assert_eq!(
+                std::fs::read_to_string(worktree.path.join("README.md"))
+                    .unwrap()
+                    .replace("\r\n", "\n"),
+                "hello\n",
+                "{name}: the job worktree must be cut from HEAD"
+            );
+            match contents {
+                Some(contents) => assert_eq!(
+                    std::fs::read_to_string(repo.root.join("README.md")).unwrap(),
+                    contents,
+                    "{name}: the main checkout must stay untouched"
+                ),
+                None => assert!(
+                    !repo.root.join("README.md").exists(),
+                    "{name}: the main checkout must stay untouched"
+                ),
+            }
         }
     }
 
@@ -1123,6 +1349,179 @@ mod tests {
             "the merge worktree must be removed after a conflict"
         );
         assert!(web.path.join("README.md").exists());
+    }
+
+    #[test]
+    fn a_conflict_failure_keeps_the_reason_and_files_before_the_merge_output() {
+        let conflict = MergeConflict {
+            path: PathBuf::from("/tmp/merge-job-1"),
+            integration: "intentra/intent-one-task".to_string(),
+            task_branch: "945c7ec4".to_string(),
+            label: "base".to_string(),
+            before: "abc".to_string(),
+            files: vec![
+                "apps/api/src/a.ts".to_string(),
+                "docs/development/web-ui.md".to_string(),
+            ],
+            message: format!(
+                "{}\nCONFLICT (content): Merge conflict in docs/development/web-ui.md",
+                "x".repeat(5000)
+            ),
+        };
+        let GitError::Command { message, .. } =
+            conflict.failure(Some("the merge resolver timed out after 1800s"))
+        else {
+            panic!("a merge conflict failure has to be a command error");
+        };
+        assert!(
+            message.contains("the merge resolver timed out after 1800s"),
+            "{message}"
+        );
+        assert!(
+            message.contains("conflicted files: apps/api/src/a.ts, docs/development/web-ui.md"),
+            "{message}"
+        );
+        assert!(
+            message.contains("CONFLICT (content): Merge conflict in docs/development/web-ui.md"),
+            "{message}"
+        );
+        assert!(message.len() <= 1024, "{}", message.len());
+    }
+
+    #[test]
+    fn a_conflicting_merge_finishes_after_the_files_are_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let api = repo
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        let web = repo
+            .worktree_add(
+                "job-2",
+                "intentra/intent-one-task--web",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(api.path.join("README.md"), "api\n").unwrap();
+        std::fs::write(web.path.join("README.md"), "web\n").unwrap();
+        api.commit_all("api").unwrap().unwrap();
+        web.commit_all("web").unwrap().unwrap();
+        repo.integrate("job-1", integration, &api.branch, "api")
+            .unwrap();
+
+        let attempt = repo
+            .integrate_begin("job-2", integration, &web.branch, "web")
+            .unwrap();
+        let MergeAttempt::Conflict(conflict) = attempt else {
+            panic!("the merge must report a conflict");
+        };
+        assert_eq!(conflict.files, vec!["README.md".to_string()]);
+        assert!(conflict.path.join("README.md").is_file());
+        assert!(
+            std::fs::read_to_string(conflict.path.join("README.md"))
+                .unwrap()
+                .contains("<<<<<<<")
+        );
+        std::fs::write(conflict.path.join("README.md"), "api\nweb\n").unwrap();
+        std::fs::write(conflict.path.join("extra.txt"), "untracked\n").unwrap();
+
+        let merge = repo
+            .finish_conflict(&conflict)
+            .unwrap()
+            .expect("the resolved conflict must produce a merge commit");
+        assert_eq!(
+            merge,
+            git_ok(&repo.root, &["rev-parse", integration])
+                .unwrap()
+                .trim()
+        );
+        assert_eq!(
+            git_ok(&repo.root, &["show", &format!("{integration}:README.md")]).unwrap(),
+            "api\nweb\n"
+        );
+        assert!(
+            git_ok(
+                &repo.root,
+                &["ls-tree", "--name-only", integration, "extra.txt"]
+            )
+            .unwrap()
+            .is_empty(),
+            "an untracked resolver scratch file must not enter the merge"
+        );
+        assert!(!conflict.path.exists());
+        let listed = git_ok(&repo.root, &["worktree", "list"]).unwrap();
+        assert!(!listed.contains("merge-job-2"));
+    }
+
+    #[test]
+    fn an_unresolved_conflict_is_aborted_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let api = repo
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        let web = repo
+            .worktree_add(
+                "job-2",
+                "intentra/intent-one-task--web",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(api.path.join("README.md"), "api\n").unwrap();
+        std::fs::write(web.path.join("README.md"), "web\n").unwrap();
+        api.commit_all("api").unwrap().unwrap();
+        let web_commit = web.commit_all("web").unwrap().unwrap();
+        repo.integrate("job-1", integration, &api.branch, "api")
+            .unwrap();
+        let merged = git_ok(&repo.root, &["rev-parse", integration])
+            .unwrap()
+            .trim()
+            .to_string();
+
+        let attempt = repo
+            .integrate_begin("job-2", integration, &web.branch, "web")
+            .unwrap();
+        let MergeAttempt::Conflict(conflict) = attempt else {
+            panic!("the merge must report a conflict");
+        };
+        let error = repo.finish_conflict(&conflict).unwrap_err();
+        assert!(
+            error.to_string().contains("conflict markers remain"),
+            "{error}"
+        );
+        assert!(!conflict.path.exists());
+        assert_eq!(
+            git_ok(&repo.root, &["rev-parse", integration])
+                .unwrap()
+                .trim(),
+            merged
+        );
+        assert_eq!(
+            git_ok(&repo.root, &["rev-parse", &web.branch])
+                .unwrap()
+                .trim(),
+            web_commit
+        );
     }
 
     #[test]

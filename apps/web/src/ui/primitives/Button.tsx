@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react"
+import type { MouseEvent, ReactNode, Ref } from "react"
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "memory"
 export type ButtonSize = "sm" | "md" | "lg"
@@ -14,6 +14,7 @@ export type ButtonProps = {
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void
   className?: string
   "aria-label"?: string
+  ref?: Ref<HTMLButtonElement>
 }
 
 export const Button = ({
@@ -27,6 +28,7 @@ export const Button = ({
   onClick,
   className,
   "aria-label": ariaLabel,
+  ref,
 }: ButtonProps) => {
   const classes = ["p-button", `p-button--${variant}`, `p-button--${size}`, className]
     .filter(Boolean)
@@ -42,6 +44,7 @@ export const Button = ({
 
   return (
     <button
+      ref={ref}
       type={type}
       className={classes}
       aria-busy={loading || undefined}

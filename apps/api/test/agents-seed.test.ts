@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { AgentSchema, SkillSchema } from '@intentra/contracts';
 import { createDatabase, type Database, type DatabaseClient } from '../src/db/client.js';
 import { agentSkills, agents, skills } from '../src/db/schema.js';
@@ -12,14 +13,14 @@ import { seedAgentCatalog } from '../src/agents/seed/index.js';
 import { baseEnv, hasDatabase, resetDatabase, TEST_DATABASE_URL } from './harness.js';
 
 const CATALOGUE_AGENTS = 23;
-const CATALOGUE_SKILLS = 15;
+const CATALOGUE_SKILLS = 16;
 const SERVER_START_TIMEOUT_MS = 15_000;
 const MAX_SKILL_BODY_BYTES = 8 * 1024;
 const MIN_SKILL_BODY_BYTES = 1024;
 const MAX_SKILLS_BYTES_PER_AGENT = 48 * 1024;
 
 const VERIFICATION_POLICY =
-  'Verify your change with the linters and only the unit/integration tests affected by it; the full unit/integration suite, e2e and architecture tests belong to the verify stage — run them early only when the task itself is to write or change such a test, or when a test that used to pass now fails.';
+  'Verify your change with the linters and only the unit/integration tests affected by it; the full unit/integration suite, e2e and architecture tests belong to the intent verify stage — run them early only when the task itself is to write or change such a test, or when a test that used to pass now fails.';
 
 const SERVER_ENTRY = fileURLToPath(new URL('../src/server.ts', import.meta.url));
 const API_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -104,6 +105,7 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
       if (row === undefined) throw new Error(`missing row for ${seedAgent.slug}`);
       expect(row.goal).toBe(seedAgent.goal);
       expect(row.title).toBe(seedAgent.title);
+      expect(row.role).toBe(seedAgent.role);
     }
   });
 
@@ -116,6 +118,26 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
     const second = await seedAgentCatalog(client.db);
     expect(second).toEqual({ seeded: false, agents: 0, skills: 0 });
     expect(await readCatalogue(client.db)).toEqual(before);
+  });
+
+  it('backfills an empty role from the seed or the title', async () => {
+    await resetDatabase(client.db);
+    await seedAgentCatalog(client.db);
+    const { agentRows } = await readCatalogue(client.db);
+    const analyst = agentRows.find((row) => row.slug === 'business-analyst');
+    if (analyst === undefined) throw new Error('business-analyst fixture missing');
+    await client.db.update(agents).set({ role: '' }).where(eq(agents.id, analyst.id));
+    const [custom] = await client.db
+      .insert(agents)
+      .values({ slug: 'custom-role', title: 'Custom role', goal: 'x' })
+      .returning();
+    if (custom === undefined) throw new Error('custom agent fixture missing');
+
+    const second = await seedAgentCatalog(client.db);
+    expect(second).toEqual({ seeded: false, agents: 0, skills: 0 });
+    const after = await readCatalogue(client.db);
+    expect(after.agentRows.find((row) => row.id === analyst.id)?.role).toBe('Researcher');
+    expect(after.agentRows.find((row) => row.id === custom.id)?.role).toBe('Custom role');
   });
 
   it('catalogue is valid', async () => {
@@ -131,6 +153,8 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
         description: row.description,
         body: row.body,
         builtin: row.builtin,
+        sourceUrl: row.sourceUrl,
+        sourceUpdatedAt: row.sourceUpdatedAt === null ? null : row.sourceUpdatedAt.toISOString(),
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       });
@@ -156,6 +180,7 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
         id: row.id,
         slug: row.slug,
         title: row.title,
+        role: row.role,
         description: row.description,
         goal: row.goal,
         stages: row.stages,
@@ -164,6 +189,7 @@ describe.skipIf(!hasDatabase)('agent catalogue seed', () => {
         enabled: row.enabled,
         builtin: row.builtin,
         fallback: row.fallback,
+        runs: 0,
         sortOrder: row.sortOrder,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
@@ -292,6 +318,21 @@ it('seeds the date-based ADR naming rule', () => {
   expect(architect.goal).not.toContain('supersedes <id>');
   expect(analyst.goal).toContain('the ADR file names');
   expect(analyst.goal).not.toContain('the ADR ids');
+});
+
+it('attaches the modern web guidance skill to the web agent', () => {
+  const reactDev = SEED_AGENTS.find((agent) => agent.slug === 'react-dev');
+  if (reactDev === undefined) throw new Error('missing seed agent react-dev');
+  expect(reactDev.skillSlugs).toContain('modern-web-guidance');
+  expect(reactDev.goal).toContain(
+    'Load the modern-web-guidance skill before every HTML, CSS or client-side JavaScript change',
+  );
+  const skill = SEED_SKILLS.find((candidate) => candidate.slug === 'modern-web-guidance');
+  if (skill === undefined) throw new Error('missing seed skill modern-web-guidance');
+  expect(skill.body).toContain('npx -y modern-web-guidance@latest search');
+  expect(skill.sourceUrl).toBe(
+    'https://raw.githubusercontent.com/GoogleChrome/modern-web-guidance/main/skills/modern-web-guidance/SKILL.md',
+  );
 });
 
 it('catalogue goals demand the project expectations', () => {

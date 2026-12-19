@@ -9,9 +9,21 @@ import { createWaitingUpdateManager } from "../test/pwaUpdate"
 import { renderWithProviders } from "../test/render"
 import { RunnerCard } from "./RunnerCard"
 
-const card = (overrides: Partial<Runner> = {}, canManage = true) => (
+const card = (
+  overrides: Partial<Runner> = {},
+  canManage = true,
+  bindings: {
+    projectKeys?: readonly string[]
+    staleProjectKeys?: readonly string[]
+    projectNames?: Readonly<Record<string, string>>
+  } = {},
+) => (
   <RunnerCard
     runner={{ ...runner, ...overrides } satisfies Runner}
+    slots={null}
+    projectKeys={bindings.projectKeys}
+    staleProjectKeys={bindings.staleProjectKeys}
+    projectNames={bindings.projectNames}
     canManage={canManage}
     now={Date.now()}
     locale="ru"
@@ -19,6 +31,7 @@ const card = (overrides: Partial<Runner> = {}, canManage = true) => (
     onRename={vi.fn()}
     onRotate={vi.fn()}
     onRevoke={vi.fn()}
+    onPause={vi.fn()}
   />
 )
 
@@ -70,6 +83,31 @@ describe("RunnerCard", () => {
     expect(within(nullCard as HTMLElement).getAllByText("Пока недоступно")).toHaveLength(4)
   })
 
+  it("shows the working, free and reserved slots", async () => {
+    await i18n.changeLanguage("ru")
+    renderWithProviders(
+      <RunnerCard
+        runner={runner}
+        slots={{ active: 4, free: 1, reserved: 2 }}
+        canManage={false}
+        now={Date.now()}
+        locale="ru"
+        onDetails={vi.fn()}
+        onRename={vi.fn()}
+        onRotate={vi.fn()}
+        onRevoke={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText("В работе")).toBeInTheDocument()
+    expect(screen.getByText("4")).toBeInTheDocument()
+    expect(screen.getByText("Свободно")).toBeInTheDocument()
+    expect(screen.getByText("1")).toBeInTheDocument()
+    expect(screen.getByText("Резерв под ответы")).toBeInTheDocument()
+    expect(screen.getByText("2")).toBeInTheDocument()
+    expect(screen.queryByText("Активная задача")).toBeNull()
+  })
+
   it("opens the update policy in the card disclosure for the owner", async () => {
     await i18n.changeLanguage("ru")
     const bodies: string[] = []
@@ -100,5 +138,53 @@ describe("RunnerCard", () => {
     expect(screen.queryByRole("button", { name: /передать/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /отключить/i })).toBeNull()
     expect(screen.getByRole("button", { name: "Отозвать" })).toBeInTheDocument()
+  })
+
+  it("renders the active project names and marks the stale bindings", async () => {
+    await i18n.changeLanguage("ru")
+    renderWithProviders(
+      card({}, false, {
+        projectKeys: ["alpha", "beta"],
+        staleProjectKeys: ["gamma"],
+        projectNames: { alpha: "Alpha", beta: "Beta", gamma: "Gamma" },
+      }),
+    )
+
+    expect(screen.getByText("Проекты")).toBeInTheDocument()
+    expect(screen.getByText("Alpha, Beta")).toBeInTheDocument()
+    expect(screen.getByText("Устаревшие привязки")).toBeInTheDocument()
+    expect(screen.getByText("Gamma")).toBeInTheDocument()
+    expect(screen.getByText("устарел")).toBeInTheDocument()
+    expect(screen.queryByText("gamma")).toBeNull()
+  })
+
+  it("toggles the batch pause for the owner", async () => {
+    await i18n.changeLanguage("ru")
+    const onPause = vi.fn()
+    const user = userEvent.setup()
+    renderWithProviders(
+      <RunnerCard
+        runner={runner}
+        slots={null}
+        canManage
+        now={Date.now()}
+        locale="ru"
+        onDetails={vi.fn()}
+        onRename={vi.fn()}
+        onRotate={vi.fn()}
+        onRevoke={vi.fn()}
+        onPause={onPause}
+      />,
+    )
+
+    await user.click(screen.getByRole("button", { name: "Пауза сборок" }))
+    expect(onPause).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers the resume action when the runner is batch-paused", async () => {
+    await i18n.changeLanguage("ru")
+    renderWithProviders(card({ batchPausedAt: "2026-01-01T00:00:00.000Z" }))
+    expect(screen.getByRole("button", { name: "Возобновить сборки" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Пауза сборок" })).toBeNull()
   })
 })

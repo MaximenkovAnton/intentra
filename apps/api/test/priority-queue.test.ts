@@ -7,6 +7,7 @@ import { createLogger } from '../src/logger.js';
 import { intents, jobs, stages, taskRuns } from '../src/db/schema.js';
 import type { JobRow, ProjectRow, UserRow } from '../src/db/schema.js';
 import { nextQueuedJob, type OrchestratorDeps } from '../src/orchestrator/jobs.js';
+import { laneForKind } from '../src/orchestrator/queue-rules.js';
 
 const BASE = Date.UTC(2026, 0, 1);
 const NOW = new Date(Date.UTC(2026, 0, 2));
@@ -78,6 +79,7 @@ describe.skipIf(!hasDatabase)('intent priority queue', () => {
         stageId: seed.stageId ?? null,
         runtime: 'test',
         status: seed.status ?? 'queued',
+        lane: laneForKind(seed.kind ?? 'build'),
         payload: {
           kind: seed.kind ?? 'build',
           prompt: 'Do the task',
@@ -104,10 +106,14 @@ describe.skipIf(!hasDatabase)('intent priority queue', () => {
   const drain = async (count: number): Promise<readonly JobRow[]> => {
     const drained: JobRow[] = [];
     for (let index = 0; index < count; index += 1) {
-      const job = await nextQueuedJob(deps(), new Set([project.id]), NOW);
-      if (job === null) throw new Error(`the queue returned no job at position ${index}`);
-      drained.push(job);
-      await harness.db.update(jobs).set({ status: 'offered' }).where(eq(jobs.id, job.id));
+      const offer = await nextQueuedJob(
+        deps(),
+        { runnerId: 'test-runner', projectIds: new Set([project.id]) },
+        NOW,
+      );
+      if (offer === null) throw new Error(`the queue returned no job at position ${index}`);
+      drained.push(offer.job);
+      await harness.db.update(jobs).set({ status: 'offered' }).where(eq(jobs.id, offer.job.id));
     }
     return drained;
   };
@@ -162,8 +168,8 @@ describe.skipIf(!hasDatabase)('intent priority queue', () => {
     const urgentIntent = await seedIntent('urgent', at(100), 'Urgent intent');
     const urgentJob = await seedJob({ intentId: urgentIntent, createdAt: at(100) });
 
-    const served = await nextQueuedJob(deps(), new Set([project.id]), NOW);
-    expect(served?.id).toBe(urgentJob.id);
+    const served = await nextQueuedJob(deps(), { runnerId: 'test-runner', projectIds: new Set([project.id]) }, NOW);
+    expect(served?.job.id).toBe(urgentJob.id);
   });
 
   it('ranks an out-of-scale priority with the normal level', async () => {
@@ -220,32 +226,33 @@ describe.skipIf(!hasDatabase)('intent priority queue', () => {
     const lowIntent = await seedIntent('low', at(1), 'Ready low');
     const readyJob = await seedJob({ intentId: lowIntent, createdAt: at(1) });
 
-    const served = await nextQueuedJob(deps(), new Set([project.id]), NOW);
-    expect(served?.id).toBe(readyJob.id);
+    const served = await nextQueuedJob(deps(), { runnerId: 'test-runner', projectIds: new Set([project.id]) }, NOW);
+    expect(served?.job.id).toBe(readyJob.id);
     const [stillQueued] = await harness.db.select().from(jobs).where(eq(jobs.id, blockedJob.id));
     expect(stillQueued?.status).toBe('queued');
   });
 
-  it('gives a stage-less discuss job the priority of its intent', async () => {
-    const normalIntent = await seedIntent('normal', at(0), 'Normal intent');
-    const normalStage = await seedStage(normalIntent, at(0));
-    const normalStageJob = await seedJob({
-      intentId: normalIntent,
-      createdAt: at(0),
-      stageId: normalStage,
-    });
-    const urgentIntent = await seedIntent('urgent', at(1), 'Urgent chat');
-    const discussJob = await seedJob({
+  it('offers a stage-less discuss job before an urgent intake job', async () => {
+    const urgentIntent = await seedIntent('urgent', at(0), 'Urgent intake');
+    const urgentStage = await seedStage(urgentIntent, at(0));
+    const intakeJob = await seedJob({
       intentId: urgentIntent,
+      createdAt: at(0),
+      stageId: urgentStage,
+      kind: 'intake',
+    });
+    const normalIntent = await seedIntent('normal', at(1), 'Normal chat');
+    const discussJob = await seedJob({
+      intentId: normalIntent,
       createdAt: at(1),
       kind: 'discuss',
     });
 
-    const served = await nextQueuedJob(deps(), new Set([project.id]), NOW);
-    expect(served?.id).toBe(discussJob.id);
-    expect(served?.stageId).toBeNull();
-    expect(served?.payload['kind']).toBe('discuss');
-    expect(served?.intentId).toBe(urgentIntent);
-    expect(normalStageJob.id).not.toBe(served?.id);
+    const served = await nextQueuedJob(deps(), { runnerId: 'test-runner', projectIds: new Set([project.id]) }, NOW);
+    expect(served?.job.id).toBe(discussJob.id);
+    expect(served?.job.stageId).toBeNull();
+    expect(served?.job.payload['kind']).toBe('discuss');
+    expect(served?.job.intentId).toBe(normalIntent);
+    expect(intakeJob.id).not.toBe(served?.job.id);
   });
 });

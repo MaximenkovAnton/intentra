@@ -1,16 +1,61 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import type { ActiveJobRef, Runner } from "../api/types"
+import type { Runner } from "../api/types"
 import { formatDuration } from "../i18n/format"
 import { useUnsavedWork } from "../pwa/unsavedWork"
 import { Badge, Button, Card, Input } from "../ui/primitives"
 import { runnerDisplayStatus, runnerTone } from "../ui/status"
+import type { RunnerSlots } from "./runners/slots"
 import { RunnerTelemetry } from "./RunnerTelemetry"
 import { RunnerUpdateCell } from "./RunnerUpdateCell"
 
+export type RunnerProjectBindingsProps = {
+  projectKeys: readonly string[]
+  staleProjectKeys: readonly string[]
+  projectNames?: Readonly<Record<string, string>>
+}
+
+export const RunnerProjectBindings = ({
+  projectKeys,
+  staleProjectKeys,
+  projectNames = {},
+}: RunnerProjectBindingsProps) => {
+  const { t } = useTranslation()
+  const nameOf = (key: string): string => projectNames[key] ?? key
+  if (projectKeys.length === 0 && staleProjectKeys.length === 0) return null
+
+  return (
+    <div className="p-screen__rows">
+      <div className="p-screen__inline">
+        <span className="p-screen__meta">{t("runners.bindings.title")}</span>
+        <span>
+          {projectKeys.length === 0
+            ? t("common.notAvailable")
+            : projectKeys.map(nameOf).join(", ")}
+        </span>
+      </div>
+      {staleProjectKeys.length === 0 ? null : (
+        <div className="p-screen__inline">
+          <span className="p-screen__meta">{t("runners.bindings.stale")}</span>
+          {staleProjectKeys.map((key) => (
+            <span className="p-screen__inline" key={key}>
+              <span>{nameOf(key)}</span>
+              <Badge tone="warning">{t("runners.bindings.staleMark")}</Badge>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export type RunnerCardProps = {
   runner: Runner
-  activeJob?: ActiveJobRef | null
+  slots?: RunnerSlots | null
+  projectKeys?: readonly string[]
+  staleProjectKeys?: readonly string[]
+  projectNames?: Readonly<Record<string, string>>
+  ownerName?: string
   canManage: boolean
   now: number
   locale: string
@@ -18,11 +63,16 @@ export type RunnerCardProps = {
   onRename: (name: string) => void
   onRotate: () => void
   onRevoke: () => void
+  onPause?: () => void
 }
 
 export const RunnerCard = ({
   runner,
-  activeJob = null,
+  slots = null,
+  projectKeys = [],
+  staleProjectKeys = [],
+  projectNames,
+  ownerName,
   canManage,
   now,
   locale,
@@ -30,6 +80,7 @@ export const RunnerCard = ({
   onRename,
   onRotate,
   onRevoke,
+  onPause,
 }: RunnerCardProps) => {
   const { t } = useTranslation()
   const [renaming, setRenaming] = useState(false)
@@ -66,6 +117,13 @@ export const RunnerCard = ({
               <Button size="sm" variant="secondary" onClick={startRename}>
                 {t("runners.rename")}
               </Button>
+              {onPause === undefined ? null : (
+                <Button size="sm" variant="secondary" onClick={onPause}>
+                  {runner.batchPausedAt === null
+                    ? t("runners.pause.pause")
+                    : t("runners.pause.resume")}
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={onRotate}>
                 {t("runners.rotate")}
               </Button>
@@ -93,12 +151,33 @@ export const RunnerCard = ({
           </Badge>
           <span className="p-screen__meta">{activity}</span>
         </p>
-        {activeJob === null ? null : (
+        {ownerName === undefined ? null : (
           <p className="p-screen__inline">
-            <span className="p-screen__meta">{t("runners.activeJob")}</span>
-            <span>{activeJob.intentTitle}</span>
+            <span className="p-screen__meta">{t("runners.owner")}</span>
+            <span>{ownerName}</span>
           </p>
         )}
+        {slots === null ? null : (
+          <div className="p-screen__inline">
+            <span className="p-screen__inline">
+              <span className="p-screen__meta">{t("runners.capacity.active")}</span>
+              <span>{slots.active}</span>
+            </span>
+            <span className="p-screen__inline">
+              <span className="p-screen__meta">{t("runners.capacity.free")}</span>
+              <span>{slots.free}</span>
+            </span>
+            <span className="p-screen__inline">
+              <span className="p-screen__meta">{t("runners.capacity.reserved")}</span>
+              <span>{slots.reserved}</span>
+            </span>
+          </div>
+        )}
+        <RunnerProjectBindings
+          projectKeys={projectKeys}
+          staleProjectKeys={staleProjectKeys}
+          projectNames={projectNames}
+        />
         <RunnerTelemetry runner={runner} />
         {canManage ? (
           <details className="runner-update-card">

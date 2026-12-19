@@ -1,11 +1,14 @@
 import { z } from 'zod';
-import { IdSchema, IsoDateSchema } from './common.js';
+import { IdSchema, IsoDateSchema, ProjectKeySchema } from './common.js';
 import { DecisionSchema } from './decision.js';
 import {
   AnswerChoiceSchema,
+  BatchIdSchema,
   EscalationSchema,
   exactlyOneAnswer,
 } from './escalation.js';
+import { ProjectRefSchema } from './project.js';
+import { WorkspaceKeySchema } from './workspace.js';
 import { WorkflowIdSchema } from './workflow.js';
 
 export const IntentStatusSchema = z.enum([
@@ -36,7 +39,10 @@ export const INTENT_PRIORITY_RANK = {
 
 export const IntentSchema = z.object({
   id: IdSchema,
-  projectId: IdSchema,
+  workspaceId: IdSchema,
+  workspaceKey: WorkspaceKeySchema,
+  projectId: IdSchema.nullable(),
+  projects: z.array(ProjectRefSchema),
   title: z.string(),
   statement: z.string(),
   status: IntentStatusSchema,
@@ -45,6 +51,9 @@ export const IntentSchema = z.object({
   createdBy: IdSchema,
   createdAt: IsoDateSchema,
   acceptedAt: IsoDateSchema.nullable(),
+  // A soft pause: the running job finishes, the dispatcher offers nothing new, and `null` means
+  // the intent is not paused.
+  pausedAt: IsoDateSchema.nullable(),
 });
 export type Intent = z.infer<typeof IntentSchema>;
 
@@ -58,6 +67,7 @@ export const CreateIntentInputSchema = z.object({
   title: z.string().min(1).max(200),
   statement: z.string().min(1).max(20_000),
   priority: IntentPrioritySchema.default('normal'),
+  projectKeys: z.array(ProjectKeySchema).optional(),
 });
 export type CreateIntentInput = z.infer<typeof CreateIntentInputSchema>;
 
@@ -104,6 +114,44 @@ export const AnswerIntentInputSchema = z
     path: ['optionId'],
   });
 export type AnswerIntentInput = z.infer<typeof AnswerIntentInputSchema>;
+
+export const BatchAnswerChoiceSchema = z
+  .object({
+    escalationId: IdSchema,
+    optionId: z.string().min(1).max(200).optional(),
+    customAnswer: z.string().trim().min(1).max(2000).optional(),
+    note: z.string().max(2000).optional(),
+    unsure: z.literal(true).optional(),
+    projectKeys: z.array(ProjectKeySchema).max(100).optional(),
+  })
+  .refine(
+    (value) =>
+      [value.optionId, value.customAnswer, value.unsure, value.projectKeys].filter(
+        (item) => item !== undefined,
+      ).length === 1,
+    {
+      message: 'Exactly one of optionId, customAnswer, unsure or projectKeys is required',
+      path: ['optionId'],
+    },
+  );
+export type BatchAnswerChoice = z.infer<typeof BatchAnswerChoiceSchema>;
+
+export const AnswerBatchInputSchema = z.object({
+  batchId: BatchIdSchema,
+  answers: z.array(BatchAnswerChoiceSchema).min(1),
+});
+export type AnswerBatchInput = z.infer<typeof AnswerBatchInputSchema>;
+
+export const IntentBatchAnswerResultSchema = z.object({
+  batchId: BatchIdSchema,
+  answers: z.array(
+    z.object({
+      escalation: EscalationSchema,
+      decision: DecisionSchema,
+    }),
+  ),
+});
+export type IntentBatchAnswerResult = z.infer<typeof IntentBatchAnswerResultSchema>;
 
 export const ReworkIntentInputSchema = z.object({
   reason: z.string().min(1).max(2000),

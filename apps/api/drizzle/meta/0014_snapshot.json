@@ -1,5 +1,5 @@
 {
-  "id": "ae000843-e33b-4a05-97ce-91b707d17525",
+  "id": "15e1e78c-361e-412c-a4af-3f5042043100",
   "prevId": "e2e6ab76-5379-4e20-a2d1-cfa4f885ac57",
   "version": "7",
   "dialect": "postgresql",
@@ -1424,6 +1424,12 @@
         },
         "accepted_at": {
           "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paused_at": {
+          "name": "paused_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -2985,12 +2991,6 @@
         "repo_url": {
           "name": "repo_url",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_paths": {
-          "name": "source_paths",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

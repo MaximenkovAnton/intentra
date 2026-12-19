@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod client;
 pub mod commands;
 pub mod config;
+pub mod coverage;
 pub mod error;
 pub mod output;
 pub mod store;

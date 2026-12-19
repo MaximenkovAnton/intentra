@@ -10,13 +10,11 @@ import {
 } from './intent.js';
 import { JobStatusSchema, StageKindSchema, StageSchema, StageStatusSchema } from './job.js';
 import { ProjectRoleSchema } from './member.js';
+import { ProjectHealthSchema, ProjectRefSchema } from './project.js';
 import { RunnerSchema } from './runner.js';
+import { WorkspaceKeySchema, WorkspaceRefSchema } from './workspace.js';
 
-export const ProjectRefSchema = z.object({
-  key: ProjectKeySchema,
-  name: z.string(),
-});
-export type ProjectRef = z.infer<typeof ProjectRefSchema>;
+export { ProjectRefSchema, type ProjectRef } from './project.js';
 
 export const ContextRoleSchema = ProjectRoleSchema;
 export type ContextRole = z.infer<typeof ContextRoleSchema>;
@@ -32,15 +30,20 @@ export const MeContextProjectSchema = z.object({
   role: ContextRoleSchema,
   counts: z.object({
     intents: z.number().int().min(0),
+    openIntents: z.number().int().min(0),
     members: z.number().int().min(0),
     runners: z.number().int().min(0),
     openEscalations: z.number().int().min(0),
   }),
+  lastActivityAt: IsoDateSchema,
+  health: ProjectHealthSchema,
 });
 export type MeContextProject = z.infer<typeof MeContextProjectSchema>;
 
 export const MeContextSchema = z.object({
   user: MeSchema,
+  workspaces: z.array(WorkspaceRefSchema),
+  activeWorkspace: WorkspaceRefSchema.nullable(),
   activeProject: ContextProjectRefSchema.nullable(),
   projects: z.array(MeContextProjectSchema),
 });
@@ -80,7 +83,10 @@ const FindingsSummarySchema = z.object({
 
 export const IntentSummarySchema = z.object({
   id: IdSchema,
-  project: ProjectRefSchema,
+  workspaceId: IdSchema,
+  workspaceKey: WorkspaceKeySchema,
+  project: ProjectRefSchema.nullable(),
+  projects: z.array(ProjectRefSchema),
   title: z.string(),
   status: IntentStatusSchema,
   priority: IntentPrioritySchema,
@@ -96,6 +102,7 @@ export const IntentSummarySchema = z.object({
   prUrl: z.string().nullable(),
   createdAt: IsoDateSchema,
   acceptedAt: IsoDateSchema.nullable(),
+  pausedAt: IsoDateSchema.nullable(),
 });
 export type IntentSummary = z.infer<typeof IntentSummarySchema>;
 
@@ -108,7 +115,7 @@ export type IntentSummaryList = z.infer<typeof IntentSummaryListSchema>;
 export const RunnerSummarySchema = RunnerSchema.extend({
   ownerName: z.string(),
   projectKeys: z.array(ProjectKeySchema),
-  activeJob: ActiveJobRefSchema.nullable(),
+  staleProjectKeys: z.array(ProjectKeySchema),
 });
 export type RunnerSummary = z.infer<typeof RunnerSummarySchema>;
 
@@ -122,7 +129,8 @@ export const RunnerDetailSchema = z.object({
   runner: RunnerSchema,
   ownerName: z.string(),
   projectKeys: z.array(ProjectKeySchema),
-  activeJob: ActiveJobRefSchema.nullable(),
+  staleProjectKeys: z.array(ProjectKeySchema),
+  activeJobs: z.array(ActiveJobRefSchema),
   lastJob: ActiveJobRefSchema.nullable(),
   heartbeat: z.object({
     lastSeenAt: IsoDateSchema.nullable(),
@@ -172,7 +180,10 @@ export type LastEvent = z.infer<typeof LastEventSchema>;
 
 export const IntentOverviewSchema = z.object({
   intent: IntentSchema,
-  project: ProjectRefSchema,
+  workspaceId: IdSchema,
+  workspaceKey: WorkspaceKeySchema,
+  project: ProjectRefSchema.nullable(),
+  projects: z.array(ProjectRefSchema),
   stages: z.array(StageSchema),
   activeJob: ActiveJobRefSchema.nullable(),
   lastEvent: LastEventSchema.nullable(),
@@ -187,6 +198,8 @@ export type IntentOverview = z.infer<typeof IntentOverviewSchema>;
 export const SearchHitSchema = z.object({
   id: IdSchema,
   kind: z.enum(['project', 'intent', 'runner', 'memory']),
+  workspaceId: IdSchema.nullable(),
+  projectKeys: z.array(ProjectKeySchema),
   title: z.string(),
   subtitle: z.string().nullable(),
   projectKey: ProjectKeySchema.nullable(),
@@ -207,5 +220,6 @@ export type SearchResponse = z.infer<typeof SearchResponseSchema>;
 export const SearchQuerySchema = z.object({
   q: z.string().trim().min(2).max(200),
   limit: z.coerce.number().int().min(1).max(50).default(50),
+  workspace: WorkspaceKeySchema.optional(),
 });
 export type SearchQuery = z.infer<typeof SearchQuerySchema>;

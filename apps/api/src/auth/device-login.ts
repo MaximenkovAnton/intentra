@@ -174,7 +174,7 @@ export async function pollDeviceLogin(
         kind: 'authorized',
         token: session.token,
         expiresAt: session.expiresAt,
-        user: toAuthUser(authenticated.user, authenticated.activeProjectKey),
+        user: toAuthUser(authenticated.user, authenticated.activeProjectKey, authenticated.activeWorkspaceKey),
         subject: state.identity.subject,
       };
     }

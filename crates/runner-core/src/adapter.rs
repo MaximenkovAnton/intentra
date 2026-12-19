@@ -129,6 +129,9 @@ pub struct JobSpec {
     pub permission: Permission,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// A silent session is the runner's own helper work, such as resolving a merge conflict. The
+    /// centre does not own its job id, so events and questions must stay local to the runner.
+    pub interactive: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

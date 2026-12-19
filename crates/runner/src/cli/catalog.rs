@@ -43,7 +43,7 @@ second server keeps the first host's token, and the token is never printed."#,
         output: "stderr: the user code and the verification URI; stdout: server, email and expiresAt",
         plain: "email",
         exit_codes: &[0, 1, 2, 3, 4, 8],
-        related_topics: &["auth", "projects", "exit-codes"],
+        related_topics: &["auth", "project", "exit-codes"],
     },
     CommandDoc {
         path: "auth logout",
@@ -142,20 +142,22 @@ inaccessible project exits 4; an invalid project key exits 8."#,
         output: "stdout: server and project; stderr: nothing on success",
         plain: "project",
         exit_codes: &[0, 1, 2, 3, 4, 8],
-        related_topics: &["projects", "intents", "auth"],
+        related_topics: &["project", "intent", "auth"],
     },
     CommandDoc {
         path: "context",
-        summary: "Print the active project from GET /api/auth/me.",
-        description: r#"Reads GET /api/auth/me and prints the server and the active project key,
-with null when the user has no project selected. It makes one request and reads no daemon
-state. `intentra use <project-key>` changes the value."#,
+        summary: "Print the active workspace and project from GET /api/me/context.",
+        description: r#"Reads GET /api/me/context and prints the server, the active workspace
+key, the active project key and the workspaces the account belongs to, each with key, name, role
+and projectCount. workspace and project are null when the user has none selected. It makes one
+request and reads no daemon state. `intentra workspace use <key>` changes the active workspace
+and `intentra use <project-key>` changes the active project."#,
         options: &["--json", "--verbose", "--no-color"],
         examples: &["intentra context", "intentra context --output plain"],
-        output: "stdout: server and project, null when no project is selected",
+        output: "stdout: server, workspace, project and workspaces; workspace and project are null when unset",
         plain: "project",
         exit_codes: &[0, 1, 2, 3, 4],
-        related_topics: &["projects", "intents", "read-models"],
+        related_topics: &["project", "read-models", "output"],
     },
     CommandDoc {
         path: "daemon register",
@@ -179,7 +181,7 @@ other commands use."#,
         output: "stdout: runnerId and tokenPath; stderr: register errors",
         plain: "runnerId",
         exit_codes: &[0, 1, 2, 3, 4],
-        related_topics: &["daemon", "runners", "exit-codes"],
+        related_topics: &["daemon", "runner", "exit-codes"],
     },
     CommandDoc {
         path: "daemon start",
@@ -197,7 +199,7 @@ runner token exits 4."#,
         output: "stderr: tracing logs and the startup line; stdout: nothing while the daemon runs",
         plain: "serverUrl",
         exit_codes: &[0, 1, 3, 4],
-        related_topics: &["daemon", "runners"],
+        related_topics: &["daemon", "runner"],
     },
     CommandDoc {
         path: "daemon status",
@@ -211,7 +213,7 @@ Reads no network."#,
         output: "stdout: running and stateDir, plus version, pid, startedAt, serverUrl and mcpAddr when running",
         plain: "stateDir",
         exit_codes: &[0, 1, 3, 4, 5],
-        related_topics: &["daemon", "runners", "exit-codes"],
+        related_topics: &["daemon", "runner", "exit-codes"],
     },
     CommandDoc {
         path: "daemon doctor",
@@ -225,7 +227,7 @@ invalid config exits 3; failed checks exit 1."#,
         output: "stdout: {failures, checks} with name, ok and detail for every check",
         plain: "name",
         exit_codes: &[0, 1, 3],
-        related_topics: &["daemon", "runners", "exit-codes"],
+        related_topics: &["daemon", "runner", "exit-codes"],
     },
     CommandDoc {
         path: "daemon mcp",
@@ -239,7 +241,7 @@ job token exits 4."#,
         output: "stdout: JSON-RPC frames for one job; stderr: mcp errors",
         plain: "jobId",
         exit_codes: &[0, 1, 4],
-        related_topics: &["daemon", "runners"],
+        related_topics: &["daemon", "runner"],
     },
     CommandDoc {
         path: "daemon update",
@@ -264,7 +266,7 @@ are equivalent: `--apply` replaces the binary that was invoked."#,
         output: "stdout: current, latest, channel, available, pinnedVersion, autoUpdate and reason",
         plain: "latest",
         exit_codes: &[0, 1, 2, 3, 4],
-        related_topics: &["daemon", "runners", "exit-codes"],
+        related_topics: &["daemon", "runner", "exit-codes"],
     },
     CommandDoc {
         path: "help",
@@ -290,10 +292,12 @@ also prints. An unknown command or topic exits 2 with usage on stderr."#,
         description: r#"Prints the machine catalogue as one JSON object: schemaVersion 1, every
 command path with its summary, description, arguments, defaults, options, examples, output
 note, plain field, exit codes and related topics, and every topic with its markdown body. The
-bytes equal `intentra help --json`, so a generator can read either command."#,
-        options: &[],
-        examples: &["intentra schema", "intentra schema > catalogue.json"],
-        output: "stdout: the catalogue JSON as one object",
+bytes equal `intentra help --json`, so a generator can read either command. `--tree` prints
+the same version with {"schemaVersion":1,"groups":[{"name","commands":[{"path","summary"}]}]}:
+one group per first path token, the top-level commands under `general`."#,
+        options: &["--tree"],
+        examples: &["intentra schema", "intentra schema --tree"],
+        output: "stdout: the catalogue JSON as one object; --tree prints the grouped command tree",
         plain: "schemaVersion",
         exit_codes: &[0, 2],
         related_topics: &["agent", "scripting"],
@@ -310,7 +314,7 @@ and makes no request."#,
         output: "stdout: the markdown walkthrough",
         plain: "section",
         exit_codes: &[0],
-        related_topics: &["agent", "intents", "scripting"],
+        related_topics: &["agent", "intent", "scripting"],
     },
     CommandDoc {
         path: "completions",
@@ -388,7 +392,7 @@ one command. The token is never printed, and an unreadable or group-readable `cl
 before any request is sent."#,
     },
     Topic {
-        id: "projects",
+        id: "project",
         title: "Projects",
         body: r#"# Projects
 
@@ -397,36 +401,48 @@ every domain command.
 
 `intentra use <project-key>` sends `PATCH /api/auth/me` with
 `{"activeProject":"<project-key>"}` and stores the choice on the server, so every machine and
-the web UI agree. `intentra context` prints the stored key from `GET /api/auth/me`, and
-`intentra config show` prints the resolved server.
+the web UI agree. `intentra context` prints the stored project and workspace keys from
+`GET /api/me/context`, and `intentra config show` prints the resolved server.
 
-`intentra projects list` prints the projects the user can access, one key per line with
+A workspace groups the projects, the members and the invitations. `intentra workspace list`
+prints the workspaces the user belongs to, `intentra workspace use <workspace-key>` sets the
+active one, and `--workspace <key>` reads another one in `workspace show`, `workspace update`,
+`queue`, `work` and `notifications active`.
+
+`intentra project list` prints the projects the user can access, one key per line with
 `--output plain`. `--project <key>` overrides the stored project for one command. A key that
 does not exist or that the user cannot access exits 4."#,
     },
     Topic {
-        id: "intents",
+        id: "intent",
         title: "Intents",
         body: r#"# Intents
 
 An intent is one request with a statement, acceptance criteria, a stage and the evidence each
 stage leaves behind.
 
-`intentra intents list` and `intentra intents show <id>` read intents. `intentra intents create
+`intentra intent list` and `intentra intent show <id>` read intents. `intentra intent create
 --title <title> --statement <text>` creates one in the active project; `--file -` reads the
-statement from stdin. `intentra intents overview <id>` prints the screen the web UI shows.
+statement from stdin. `intentra intent overview <id>` prints the screen the web UI shows.
 
-Open questions arrive as escalations: `intentra intents show <id>` lists them with option ids,
-`intentra intents answer <id>` takes `--escalation <id>` with `--option <id>` or `--text
-<answer>`, and `intentra intents messages <id>` prints the conversation.
+Open questions arrive as escalations: `intentra intent show <id>` lists them with option ids,
+`intentra intent answer <id>` takes `--escalation <id>` with `--option <id>` or `--text
+<answer>`, `intentra intent answers <id> --file <body>` answers a whole batch, and `intentra
+intent messages <id>` prints the conversation.
 
-`intentra intents watch <id>` streams `GET /api/events` as NDJSON, and `intentra intents wait
+`intentra intent start|pause|continue|drop <id>` moves the work through its lifecycle,
+`intentra intent update <id> --priority <priority>` changes the priority, and `intentra intent
+resume-stage <id>` runs a blocked stage again. `intentra intent runner-groups show|set` reads and
+replaces the runner-group partition, and `intentra intent memory <id>` prints the memory bundle
+of the intent.
+
+`intentra intent watch <id>` streams `GET /api/events` as NDJSON, and `intentra intent wait
 <id>` polls until a status, stage or terminal state appears or `--timeout` expires. `accept`,
 `rework`, `cancel` and `retry` change the state; they confirm on a TTY and need `--yes` without
 one."#,
     },
     Topic {
-        id: "runners",
+        id: "runner",
         title: "Runners",
         body: r#"# Runners
 
@@ -442,13 +458,14 @@ The daemon config is `~/.intentra/config.toml`; `INTENTRA_CONFIG` or `--config` 
 path. The runner token lives in `~/.intentra/token` with mode 0600. Releases are found through
 `GET /api/runners/update`.
 
-`intentra runners list` prints the runners of the active project, and `--all` prints
-every runner the user can see. `intentra runners show <id>` prints one runner with its current
-job and heartbeat. `intentra runners registration-token` issues a one-time token for a new
-machine, `intentra runners rotate-token <id>` replaces the token of a registered runner,
-`intentra runners update-policy <id>` sets the version pin and auto-update, and `intentra
-runners delete <id>` revokes a stale one. Token and destructive commands confirm on a TTY and
-need `--yes` without one."#,
+`intentra runner list` prints the runners of the active project, and `--all` prints
+every runner the user can see. `intentra runner show <id>` prints one runner with its current
+job and heartbeat. `intentra runner registration-token` issues a one-time token for a new
+machine, `intentra runner rotate-token <id>` replaces the token of a registered runner,
+`intentra runner update <id> --name <name>` renames it, `intentra runner update-policy <id>` sets
+the version pin and auto-update, `intentra runner batch-pause <id> --paused <true|false>` stops or
+resumes its new batch offers, and `intentra runner delete <id>` revokes a stale one. Token and
+destructive commands confirm on a TTY and need `--yes` without one."#,
     },
     Topic {
         id: "read-models",
@@ -460,12 +477,18 @@ agents. Every read is scoped to the projects the caller can access.
 
 `GET /api/today` returns the work that needs attention, and `GET /api/search?q=<query>`
 searches intents, projects, runners and memory. `intentra today` and `intentra search <query>`
-print those read models. `intentra context` prints the selected server and the active project.
+print those read models. `intentra context` reads `GET /api/me/context` and prints the selected
+server, the active workspace, the active project and the workspace memberships.
+
+`GET /api/workspaces/<key>/queue`, `/work` and `/notifications/active` back `intentra queue`,
+`intentra work` and `intentra notifications active`; `GET /api/workflows` backs
+`intentra workflow list`.
 
 `GET /api/notifications` and its `unread-count`, `read` and `read-all` routes back `intentra
 notifications list|unread-count|read|read-all`. The memory reads `GET
-/api/projects/<key>/memory/search`, `/graph` and `GET /api/memory/health` back `intentra memory
-search|graph|health`.
+/api/projects/<key>/memory/search`, `/graph`, `/bundle` and `GET /api/memory/health` back
+`intentra memory search|graph|bundle|health`; `GET /api/intents/<id>/memory` backs `intentra
+intent memory`.
 
 The CLI renders a read model as one JSON object, a table on a TTY, or one value per line with
 `--output plain`. A read model never writes state."#,
@@ -544,7 +567,7 @@ file, and check the exit code instead of parsing stderr. `--output ndjson` strea
 per line from list commands, `--output plain` prints one value per line, and `--no-color` keeps
 output free of escapes even on a TTY.
 
-Destructive commands (`intentra intents accept`, `cancel`, `daemon update --apply`) confirm on
+Destructive commands (`intentra intent accept`, `cancel`, `daemon update --apply`) confirm on
 a TTY and require `--yes` without one. There is no `--token` flag, because it would appear in
 the process list.
 
@@ -564,7 +587,7 @@ prints the long help for one of them, and `intentra agent-guide` prints the walk
 authentication to an accepted intent.
 
 The walkthrough uses `intentra auth login` and `intentra whoami` to prove the session,
-`intentra use` to select a project, then the `intentra intents` commands to create an intent,
+`intentra use` to select a project, then the `intentra intent` commands to create an intent,
 answer escalations, watch the stage over `GET /api/events`, read evidence and accept or
 rework. Parse JSON with `--output json` and branch on the exit code."#,
     },
@@ -610,65 +633,71 @@ When `INTENTRA_TOKEN` is set, the CLI uses that token instead of the stored one 
 
 ## Choose a project
 
+`intentra workspace list --output plain` prints the workspaces you belong to and
+`intentra workspace use <workspace-key>` sends `PATCH /api/me/context` with
+`{"workspaceKey":"<workspace-key>"}` to make one active. The active workspace is the server-side
+default for `queue`, `work`, `notifications active` and the workspace member and invitation
+commands.
+
 `intentra use <project-key>` sends `PATCH /api/auth/me` with
 `{"activeProject":"<project-key>"}` and prints
 `{"server":"https://intentra.example","project":"demo"}`. The selection is stored on the server,
 so the next command in any process uses the same project.
 
-`intentra context` reads it back from `GET /api/auth/me`; it prints `"project":null` when the
-user has no project yet. `intentra projects list --output plain` prints one key per line when you
-need to pick a project.
+`intentra context` reads both back from `GET /api/me/context`; it prints `"project":null` when
+the user has no project yet. `intentra project list --output plain` prints one key per line when
+you need to pick a project.
 
 ## Create an intent
 
-`intentra intents create --title "<title>" --statement "<statement>"` creates the intent in the
+`intentra intent create --title "<title>" --statement "<statement>"` creates the intent in the
 active project and prints its `id`. Use `--file -` to read a long statement from stdin, or pass a
 file path instead of `--statement`.
 
-Keep the `id` from the output: every later step needs it. `intentra intents show <id>` prints the
+Keep the `id` from the output: every later step needs it. `intentra intent show <id>` prints the
 intent with its project, stage and status.
 
 ## Answer questions
 
-An agent asks for input through escalations. `intentra intents show <id>` lists the open
+An agent asks for input through escalations. `intentra intent show <id>` lists the open
 escalations with their option ids. Answer one with
-`intentra intents answer <id> --escalation <escalation-id> --option <option-id>`, or with free
+`intentra intent answer <id> --escalation <escalation-id> --option <option-id>`, or with free
 text through `--text "<answer>"`.
 
-`intentra intents messages <id>` prints the conversation, and `intentra intents wait <id>` polls
+`intentra intent messages <id>` prints the conversation, and `intentra intent wait <id>` polls
 until the status or stage changes. Exit `7` means the intent changed between your read and your
 write: read it again before answering.
 
 ## Follow a stage
 
-`intentra intents watch <id>` streams `GET /api/events` as NDJSON, one event object per line,
+`intentra intent watch <id>` streams `GET /api/events` as NDJSON, one event object per line,
 with the event `id`, `type` and `payload`. Without the stream, poll
-`intentra intents show <id>` and read `stage` and `status`.
+`intentra intent show <id>` and read `stage` and `status`.
 
 A stage that waits for input sets `status` to `waiting`; a stage that fails reports the failure
-in its payload. Neither ends the intent. `intentra intents plan <id>` and
-`intentra intents jobs <id>` show the plan and the run behind the current stage.
+in its payload. Neither ends the intent. `intentra intent plan <id>` and
+`intentra intent jobs <id>` show the plan and the run behind the current stage.
 
 ## Inspect evidence
 
-`intentra intents evidence <id>` prints the records a stage registered: the research notes, the
-specification, the tests and the gate log. `intentra intents findings <id>` prints the review
-findings with their ids, `intentra intents spec <id>` the agreed specification, and
-`intentra intents spec-versions <id>` its history.
+`intentra intent evidence <id>` prints the records a stage registered: the research notes, the
+specification, the tests and the gate log. `intentra intent findings <id>` prints the review
+findings with their ids, `intentra intent spec <id>` the agreed specification, and
+`intentra intent spec-versions <id>` its history.
 
 Read the evidence before you judge a stage: a finding that names a file, a test or an acceptance
 criterion is the part the next stage must answer.
 
 ## Accept or rework
 
-`intentra intents accept <id>` accepts the intent and `intentra intents rework <id>` sends it
+`intentra intent accept <id>` accepts the intent and `intentra intent rework <id>` sends it
 back with a reason. Both confirm on a TTY and need `--yes` without one; both print the new status
 as JSON.
 
-`intentra intents accept` exits `7` while a blocking finding is open, so read
-`intentra intents findings <id>` first. `intentra intents cancel <id>` stops the work,
-`intentra intents retry <id>` resumes a failed stage, and `intentra intents resume <id>`
-continues a paused intent."#;
+`intentra intent accept` exits `7` while a blocking finding is open, so read
+`intentra intent findings <id>` first. `intentra intent cancel <id>` stops the work,
+`intentra intent retry <id>` retries a failed stage, `intentra intent resume-stage <id>` runs a
+blocked stage again, and `intentra intent continue <id>` continues a paused intent."#;
 
 pub fn commands() -> impl Iterator<Item = &'static CommandDoc> {
     COMMANDS
@@ -676,6 +705,7 @@ pub fn commands() -> impl Iterator<Item = &'static CommandDoc> {
         .chain(crate::cli::commands::projects::COMMANDS)
         .chain(crate::cli::commands::intents::COMMANDS)
         .chain(crate::cli::commands::platform::COMMANDS)
+        .chain(crate::cli::commands::workspace::COMMANDS)
 }
 
 pub fn command(path: &str) -> Option<&'static CommandDoc> {
@@ -693,6 +723,34 @@ pub fn catalogue() -> Value {
         "schemaVersion": SCHEMA_VERSION,
         "commands": commands,
         "topics": topics,
+    })
+}
+
+pub fn tree() -> Value {
+    let mut groups: Vec<(&'static str, Vec<Value>)> = vec![("general", Vec::new())];
+    for doc in commands() {
+        let name = doc
+            .path
+            .split_once(' ')
+            .map_or("general", |(group, _)| group);
+        let index = match groups.iter().position(|(existing, _)| *existing == name) {
+            Some(index) => index,
+            None => {
+                groups.push((name, Vec::new()));
+                groups.len() - 1
+            }
+        };
+        groups[index]
+            .1
+            .push(json!({"path": doc.path, "summary": doc.summary}));
+    }
+    let groups: Vec<Value> = groups
+        .into_iter()
+        .map(|(name, commands)| json!({"name": name, "commands": commands}))
+        .collect();
+    json!({
+        "schemaVersion": SCHEMA_VERSION,
+        "groups": groups,
     })
 }
 

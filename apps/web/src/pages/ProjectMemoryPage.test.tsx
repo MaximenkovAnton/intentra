@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { StudyOverview } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { intentDetail, member, project, user } from "../test/fixtures"
+import { intentDetail, intentId, meContext, member, project, user } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
 const claim = {
@@ -41,23 +41,28 @@ const studyOverview: StudyOverview = {
 }
 
 const contextFor = (role: "owner" | "editor" | "viewer") => ({
+  ...meContext,
   user,
-  activeProject: { key: "alpha", name: "Alpha", role },
-  projects: [
-    {
-      id: project.id,
-      key: "alpha",
-      name: "Alpha",
-      role,
-      counts: { intents: 1, members: 2, runners: 0, openEscalations: 0 },
-    },
-  ],
+  activeProject: { ...meContext.activeProject, role },
+  projects: meContext.projects.map((entry) =>
+    entry.key === "alpha" ? { ...entry, role } : entry,
+  ),
 })
 
 const routes = {
   "GET /api/auth/me": () => jsonResponse(user),
   "GET /api/me/context": () => jsonResponse(contextFor("editor")),
-  "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
+  "GET /api/projects": () =>
+    jsonResponse({
+      items: [
+        {
+          ...project,
+          workspaceId: "00000000-0000-4000-8000-000000000010",
+          workspaceKey: "platform",
+        },
+      ],
+      nextCursor: null,
+    }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () =>
     jsonResponse({ items: [member("editor")], nextCursor: null }),
@@ -97,7 +102,7 @@ describe("ProjectMemoryPage", () => {
     expect(screen.getAllByText("Устарело").length).toBeGreaterThan(0)
     expect(screen.getByText("apps/api/src/memory/search.ts")).toBeInTheDocument()
     expect(screen.getByText("Почему так")).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
     const crumbs = screen.getByRole("navigation", { name: "Навигационная цепочка" })
     expect(within(crumbs).getByRole("link", { name: "Память" })).toHaveAttribute(
       "href",
@@ -145,6 +150,7 @@ describe("ProjectMemoryPage", () => {
     })
 
     renderApp("/projects/alpha/memory")
+    await screen.findByText("Ещё не запускалось")
     expect(await screen.findByRole("button", { name: "Обновить изучение" })).toBeEnabled()
   })
 
@@ -168,6 +174,7 @@ describe("ProjectMemoryPage", () => {
     })
 
     renderApp("/projects/alpha/memory")
+    await screen.findByText("Изучает репозиторий")
     expect(await screen.findByRole("button", { name: "Обновить изучение" })).toBeDisabled()
     const reasons = screen.getByRole("list", { name: "Обновление изучения недоступно:" })
     expect(within(reasons).getByText("Нет подключённого runner’а")).toBeInTheDocument()
@@ -206,6 +213,7 @@ describe("ProjectMemoryPage", () => {
         }),
     })
     const view = renderApp("/projects/alpha/memory")
+    await screen.findByText("Ещё не запускалось")
     const button = await screen.findByRole("button", { name: "Обновить изучение" })
     expect(button).toBeEnabled()
     const invalidate = vi.spyOn(view.queryClient, "invalidateQueries")
@@ -388,6 +396,7 @@ describe("ProjectMemoryPage", () => {
     })
 
     renderApp("/projects/alpha/memory")
+    await screen.findByText("Ещё не запускалось")
     expect(await screen.findByRole("button", { name: "Обновить изучение" })).toBeEnabled()
   })
 
@@ -429,7 +438,28 @@ describe("ProjectMemoryPage", () => {
     })
 
     renderApp("/projects/alpha/memory")
+    await screen.findByText("Ещё не запускалось")
     expect(await screen.findByRole("button", { name: "Обновить изучение" })).toBeEnabled()
   })
 
+  it("shows the claim date, the source link and the freshness legend", async () => {
+    installApiMock({
+      ...routes,
+      "GET /api/projects/alpha/memory/bundle": () =>
+        jsonResponse({
+          claims: [{ ...claim, intentId }],
+          decisions: [],
+        }),
+    })
+    renderApp("/projects/alpha/memory")
+
+    expect(await screen.findByRole("heading", { name: "Утверждения" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Свежесть" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("link", { name: "apps/api/src/memory/search.ts" }),
+    ).toHaveAttribute("href", `/intents/${intentId}`)
+    expect(
+      document.querySelector('time[datetime="2026-11-26T10:00:00.000Z"]'),
+    ).not.toBeNull()
+  })
 })

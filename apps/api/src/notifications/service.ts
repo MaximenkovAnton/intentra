@@ -237,7 +237,7 @@ export async function notifyRunnerOffline(
   const seen = new Set<string>([input.runnerOwnerId]);
   for (const job of ordered) {
     const projectId = projectByIntent.get(job.intentId);
-    if (projectId === undefined) continue;
+    if (projectId === undefined || projectId === null) continue;
     const owners = await projectRecipients(deps.db, projectId, RECIPIENT_ROLES.runner_offline, null);
     for (const userId of owners) {
       if (seen.has(userId)) continue;

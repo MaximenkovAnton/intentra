@@ -7,27 +7,20 @@ import { installShellApi, renderMiniRouter, SHELL_ROUTES } from "../../test/mini
 import { UserMenu } from "./UserMenu"
 
 const USER = { name: "Ada Lovelace", email: "ada@example.com", avatarUrl: null }
-const PROJECTS = [
-  { key: "alpha", name: "Alpha", role: "owner" as const, counts: { members: 2, runners: 3 } },
-]
 
 const Harness = ({
   onLogout,
   isAdmin = false,
-  projects = PROJECTS,
 }: {
   onLogout: () => void
   isAdmin?: boolean
-  projects?: typeof PROJECTS
 }) => {
   const [open, setOpen] = useState(false)
   return (
     <UserMenu
       user={USER}
       isAdmin={isAdmin}
-      projects={projects}
-      currentKey="alpha"
-          open={open}
+      open={open}
       onOpenChange={setOpen}
       onLogout={onLogout}
     />
@@ -35,7 +28,7 @@ const Harness = ({
 }
 
 describe("UserMenu", () => {
-  it("opens the account menu with projects and settings, without theme or language duplicate", async () => {
+  it("opens the account menu with workspace, settings and language/theme choices", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     const onLogout = vi.fn()
@@ -49,11 +42,15 @@ describe("UserMenu", () => {
 
     expect(scope.getByText("Ada Lovelace")).toBeInTheDocument()
     expect(scope.getByText("AL")).toBeInTheDocument()
-    expect(scope.getByRole("button", { name: /Alpha/ })).toHaveAttribute("aria-current", "true")
+    expect(scope.getByRole("link", { name: "Пространство" })).toHaveAttribute(
+      "href",
+      "/workspace",
+    )
     expect(scope.getByRole("link", { name: "Настройки" })).toHaveAttribute("href", "/settings")
-    expect(scope.queryByRole("button", { name: "Светлая" })).toBeNull()
-    expect(scope.queryByRole("button", { name: "Русский" })).toBeNull()
-    expect(scope.queryByRole("link", { name: "Команда агентов" })).toBeNull()
+    expect(scope.getByRole("button", { name: "Светлая" })).toBeInTheDocument()
+    expect(scope.getByRole("button", { name: "Русский" })).toHaveAttribute("aria-pressed", "true")
+    expect(scope.queryByRole("button", { name: /Alpha/ })).toBeNull()
+    expect(scope.queryByRole("link", { name: "Агенты" })).toBeNull()
 
     await user.keyboard("{Escape}")
     await waitFor(() => {
@@ -74,23 +71,22 @@ describe("UserMenu", () => {
 
     await screen.getByRole("button", { name: /Меню пользователя/ }).click()
     const menu = await screen.findByRole("dialog", { name: /Меню пользователя/ })
-    expect(within(menu).getByRole("link", { name: "Команда агентов" })).toHaveAttribute(
+    expect(within(menu).getByRole("link", { name: "Агенты" })).toHaveAttribute(
       "href",
       "/agents",
     )
   })
 
-  it("hides the project section when the caller has no projects", async () => {
+  it("offers the language and theme controls in the account menu", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    await renderMiniRouter(
-      "/overview",
-      () => <Harness onLogout={() => undefined} projects={[]} />,
-      SHELL_ROUTES,
-    )
+    const user = userEvent.setup()
+    await renderMiniRouter("/overview", () => <Harness onLogout={() => undefined} />, SHELL_ROUTES)
 
-    await screen.getByRole("button", { name: /Меню пользователя/ }).click()
+    await user.click(screen.getByRole("button", { name: /Меню пользователя/ }))
     const menu = await screen.findByRole("dialog", { name: /Меню пользователя/ })
-    expect(within(menu).queryByText("Проект")).toBeNull()
+    await user.click(within(menu).getByRole("button", { name: "English" }))
+    expect(await screen.findByRole("dialog", { name: /User menu/ })).toBeInTheDocument()
+    await i18n.changeLanguage("ru")
   })
 })

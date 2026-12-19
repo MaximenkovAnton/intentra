@@ -14,7 +14,7 @@ use crate::daemon::{
     JobTools, MAX_SKILL_BODY_CHARS, MAX_SKILL_BODY_TOTAL_CHARS, MAX_SKILL_DESCRIPTION_CHARS,
     MAX_SKILL_TITLE_CHARS, MAX_SKILLS, McpServer, SkillMaterial,
 };
-use crate::git::{GitError, Repo, Worktree, WorktreeMode};
+use crate::git::{GitError, MergeAttempt, MergeConflict, Repo, Worktree, WorktreeMode};
 use crate::protocol::{
     JobDiffEntry, JobDiffSummary, JobLink, JobOffer, JobResult, JobResultStatus, JobStatus,
     JobStatusMessage, RunnerMessage,
@@ -23,6 +23,10 @@ use crate::util::{self, slug, validate_job_id};
 use crate::verify;
 
 pub const DEFAULT_JOB_TIMEOUT_SECONDS: u64 = 3600;
+/// The resolver session gets time to read a large conflicted merge, resolve every file and run
+/// narrow checks. A base sync of a long-lived branch can conflict in dozens of files; 600 seconds
+/// cut off a resolver that had already resolved all 28 conflicts and was finishing its checks.
+pub const MERGE_RESOLUTION_TIMEOUT_SECONDS: u64 = 1800;
 
 static SKILL_SLUG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("^[a-z0-9][a-z0-9-]{0,63}$").expect("skill slug regex"));
@@ -166,6 +170,22 @@ fn merge_allowed(kind: Option<&str>, report: Option<&Value>) -> bool {
     }
 }
 
+/// A task verify judges a build's branch and must leave its bytes alone. An intent verify, which
+/// carries no task id, runs on the intent branch and may commit a cross-task integration fix.
+fn is_task_verify(payload: &Value) -> bool {
+    payload.get("kind").and_then(Value::as_str) == Some("verify")
+        && payload.get("taskId").and_then(Value::as_str).is_some()
+}
+
+const TASK_VERIFY_MODIFIED_WORKTREE: &str =
+    "the task verify modified the worktree; a task verify only checks the branch";
+
+#[derive(Default)]
+struct FinishOutcome {
+    result: Option<Value>,
+    task_verify_modified: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct ExecutorConfig {
     pub roots: Vec<PathBuf>,
@@ -180,12 +200,17 @@ struct JobState {
     updating: bool,
 }
 
+type MergeLockKey = (PathBuf, String);
+type MergeLock = Arc<tokio::sync::Mutex<()>>;
+type MergeLocks = Mutex<HashMap<MergeLockKey, MergeLock>>;
+
 pub struct JobManager {
     config: ExecutorConfig,
     adapters: AdapterRegistry,
     mcp: Arc<McpServer>,
     host: Arc<RunnerHost>,
     state: Mutex<JobState>,
+    merge_locks: MergeLocks,
 }
 
 #[derive(Clone)]
@@ -197,6 +222,7 @@ pub struct AcceptedOffer {
     pub isolation: Isolation,
     pub worktree_mode: WorktreeMode,
     pub merge_on_success: bool,
+    pub sync_base: bool,
     pub work_branch: String,
     pub integration_branch: Option<String>,
     pub prompt: String,
@@ -217,6 +243,7 @@ impl std::fmt::Debug for AcceptedOffer {
             .field("isolation", &self.isolation)
             .field("worktree_mode", &self.worktree_mode)
             .field("merge_on_success", &self.merge_on_success)
+            .field("sync_base", &self.sync_base)
             .field("work_branch", &self.work_branch)
             .field("timeout_seconds", &self.timeout_seconds)
             .field("rework", &self.rework)
@@ -239,7 +266,17 @@ impl JobManager {
             mcp,
             host,
             state: Mutex::new(JobState::default()),
+            merge_locks: Mutex::new(HashMap::new()),
         })
+    }
+
+    fn merge_lock(&self, root: &std::path::Path, integration: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.merge_locks.lock().expect("merge lock map");
+        Arc::clone(
+            locks
+                .entry((root.to_path_buf(), integration.to_string()))
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
     }
 
     pub fn answer(&self, job_id: &str, answer: Value) -> bool {
@@ -321,7 +358,6 @@ impl JobManager {
             .ok_or_else(|| "offer names no workspace".to_string())?;
         let repo = Repo::open(&PathBuf::from(&workspace), &self.config.roots)
             .map_err(|error| error.to_string())?;
-        repo.ensure_clean().map_err(|error| error.to_string())?;
         let task = payload
             .get("task")
             .and_then(Value::as_str)
@@ -340,6 +376,10 @@ impl JobManager {
             .get("mergeOnSuccess")
             .and_then(Value::as_bool)
             .unwrap_or(true);
+        let sync_base = payload
+            .get("syncBase")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         // The intent branch keeps the name the first job of the intent created; the task label
         // names the task branch and the commit, so two tasks of one build never share a branch.
         let label = payload
@@ -401,6 +441,7 @@ impl JobManager {
             isolation,
             worktree_mode,
             merge_on_success,
+            sync_base,
             work_branch,
             integration_branch,
             prompt,
@@ -462,6 +503,21 @@ impl JobManager {
             status: JobStatus::Running,
             detail: None,
         }));
+        if accepted.sync_base
+            && let (Isolation::Task, Some(integration)) =
+                (accepted.isolation, accepted.integration_branch.as_deref())
+            && let Err(error) = self.sync_base(&offer, &accepted, integration).await
+        {
+            tracing::warn!(job = %offer.job_id, error = %error, "base sync failed");
+            emit(RunnerMessage::JobResult(JobResult {
+                job_id: offer.job_id.clone(),
+                seq: None,
+                status: JobResultStatus::Failed,
+                result: None,
+                error: Some(error),
+            }));
+            return;
+        }
         let created = match (accepted.isolation, accepted.integration_branch.as_deref()) {
             (Isolation::Task, Some(integration)) => {
                 accepted.repo.ensure_branch(integration).and_then(|()| {
@@ -542,6 +598,7 @@ impl JobManager {
                 .map(str::to_string),
             permission: Permission::WorkspaceWrite,
             env: BTreeMap::new(),
+            interactive: true,
         };
         let timeout_seconds = accepted
             .timeout_seconds
@@ -590,15 +647,19 @@ impl JobManager {
         } else {
             None
         };
-        let (summary, finish_failed) =
+        let (summary, finish_failed, task_verify_modified) =
             match self.finish_job(&offer, &accepted, &worktree, result).await {
-                Ok(summary) => (summary, false),
+                Ok(outcome) => (outcome.result, false, outcome.task_verify_modified),
                 Err(finish) => {
                     status = JobResultStatus::Failed;
                     error = Some(finish.to_string());
-                    (None, true)
+                    (None, true, false)
                 }
             };
+        if task_verify_modified {
+            status = JobResultStatus::Failed;
+            error = Some(TASK_VERIFY_MODIFIED_WORKTREE.to_string());
+        }
         emit(RunnerMessage::JobResult(JobResult {
             job_id: offer.job_id.clone(),
             seq: None,
@@ -619,50 +680,92 @@ impl JobManager {
         accepted: &AcceptedOffer,
         worktree: &Worktree,
         result: Option<AgentResult>,
-    ) -> Result<Option<Value>, GitError> {
+    ) -> Result<FinishOutcome, GitError> {
         let Some(agent) = result else {
-            return Ok(None);
+            return Ok(FinishOutcome::default());
         };
         // The agent may commit its own work, so the branch tip, not the result of this call, is
-        // what the job produced.
-        worktree.commit_all(&accepted.task)?;
+        // what the job produced. A task verify only judges the build's bytes: it must not create a
+        // commit and must leave the branch at the build's tip.
+        let task_verify = is_task_verify(&offer.payload);
+        let task_verify_modified = task_verify && worktree.has_uncommitted_changes()?;
+        if !task_verify {
+            worktree.commit_all(&accepted.task)?;
+        }
         let head = worktree.head()?;
         let diff = worktree.diff_summary(Some(&worktree.base))?;
         let tree_hash = worktree.tree_hash()?;
         let report = self.mcp.registry.take_report(&offer.job_id);
         let kind = offer.payload.get("kind").and_then(Value::as_str);
         let submitted = report.report.as_ref().filter(|value| value.is_object());
+        let effective_status = if task_verify_modified {
+            JobResultStatus::Failed
+        } else {
+            agent.status
+        };
         // An isolated job republishes the intent branch with its work merged in; the merge commit
         // is what the centre records as the job's commit. A shared job keeps pushing its own
         // branch, which is the only branch it ever wrote to. An isolated job that must keep its
         // branch, or whose report fails the merge gate, reports its own tip instead, so the
         // centre can rework this task alone.
-        let (branch, published, link) = match (agent.status, accepted.integration_branch.as_deref())
-        {
-            (JobResultStatus::Succeeded, Some(integration)) => {
-                if !accepted.merge_on_success || !merge_allowed(kind, submitted) {
-                    (worktree.branch.clone(), Some(head), None)
-                } else {
-                    match accepted.repo.integrate(
-                        &offer.job_id,
-                        integration,
-                        &worktree.branch,
-                        &accepted.task,
-                    )? {
-                        Some(merge) => {
-                            let link = accepted.repo.push_branch(integration)?;
-                            (integration.to_string(), Some(merge), link)
+        let mut merge_resolution: Option<Value> = None;
+        let (branch, published, link) =
+            match (effective_status, accepted.integration_branch.as_deref()) {
+                (JobResultStatus::Succeeded, Some(integration)) => {
+                    if !accepted.merge_on_success || !merge_allowed(kind, submitted) {
+                        (worktree.branch.clone(), Some(head), None)
+                    } else {
+                        let lock = self.merge_lock(&accepted.repo.root, integration);
+                        let _guard = lock.lock().await;
+                        match accepted.repo.integrate_begin(
+                            &offer.job_id,
+                            integration,
+                            &worktree.branch,
+                            &accepted.task,
+                        )? {
+                            MergeAttempt::Merged { commit } => {
+                                let link = match commit {
+                                    Some(_) => accepted.repo.push_branch(integration)?,
+                                    None => None,
+                                };
+                                (integration.to_string(), commit, link)
+                            }
+                            MergeAttempt::Conflict(conflict) => {
+                                let resolved = self
+                                    .resolve_conflict(offer, accepted, &conflict)
+                                    .await
+                                    .map_err(|reason| conflict.failure(Some(&reason)))
+                                    .and_then(|resolution| {
+                                        let commit = accepted.repo.finish_conflict(&conflict)?;
+                                        let link = match commit {
+                                            Some(_) => accepted.repo.push_branch(integration)?,
+                                            None => None,
+                                        };
+                                        merge_resolution = Some(json!({
+                                            "conflictFiles": conflict.files.clone(),
+                                            "resolved": true,
+                                            "summary": resolution.summary,
+                                            "usage": resolution.usage,
+                                        }));
+                                        Ok((integration.to_string(), commit, link))
+                                    });
+                                match resolved {
+                                    Ok(outcome) => outcome,
+                                    Err(error) => {
+                                        accepted.repo.abort_conflict(&conflict);
+                                        return Err(error);
+                                    }
+                                }
+                            }
                         }
-                        None => (integration.to_string(), None, None),
                     }
                 }
-            }
-            (JobResultStatus::Succeeded, None) => {
-                let link = worktree.push()?;
-                (worktree.branch.clone(), Some(head), link)
-            }
-            _ => (worktree.branch.clone(), Some(head), None),
-        };
+                (JobResultStatus::Succeeded, None) => {
+                    let link = worktree.push()?;
+                    (worktree.branch.clone(), Some(head), link)
+                }
+                _ => (worktree.branch.clone(), Some(head), None),
+            };
         self.mcp
             .registry
             .emit(RunnerMessage::JobDiffSummary(JobDiffSummary {
@@ -714,8 +817,183 @@ impl JobManager {
         if let Some(report) = report.report {
             result["report"] = report;
         }
-        Ok(Some(result))
+        if let Some(resolution) = merge_resolution {
+            result["mergeResolution"] = resolution;
+        }
+        if task_verify_modified {
+            result["summary"] = json!(TASK_VERIFY_MODIFIED_WORKTREE);
+        }
+        Ok(FinishOutcome {
+            result: Some(result),
+            task_verify_modified,
+        })
     }
+
+    /// Bring the integration branch up to the primary checkout's base before a job is cut from it.
+    /// The base is merged into the integration branch by the same merge machinery a task merge
+    /// uses, so a conflict goes to the merge resolver. A base that integration already contains is
+    /// a no-op.
+    async fn sync_base(
+        &self,
+        offer: &JobOffer,
+        accepted: &AcceptedOffer,
+        integration: &str,
+    ) -> Result<(), String> {
+        let lock = self.merge_lock(&accepted.repo.root, integration);
+        let _guard = lock.lock().await;
+        accepted
+            .repo
+            .ensure_branch(integration)
+            .map_err(|error| error.to_string())?;
+        let base = accepted.repo.head().map_err(|error| error.to_string())?;
+        let sync_id = base_sync_job_id(&offer.job_id);
+        match accepted
+            .repo
+            .integrate_begin(&sync_id, integration, &base, "base")
+            .map_err(|error| format!("cannot sync the base into {integration}: {error}"))?
+        {
+            MergeAttempt::Merged { commit } => {
+                if commit.is_some() {
+                    accepted
+                        .repo
+                        .push_branch(integration)
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            }
+            MergeAttempt::Conflict(conflict) => {
+                let resolved = self
+                    .resolve_conflict(offer, accepted, &conflict)
+                    .await
+                    .map_err(|reason| conflict.failure(Some(&reason)).to_string())
+                    .and_then(|_resolution| {
+                        let commit = accepted
+                            .repo
+                            .finish_conflict(&conflict)
+                            .map_err(|error| error.to_string())?;
+                        if commit.is_some() {
+                            accepted
+                                .repo
+                                .push_branch(integration)
+                                .map_err(|error| error.to_string())?;
+                        }
+                        Ok(())
+                    });
+                match resolved {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        accepted.repo.abort_conflict(&conflict);
+                        Err(format!("cannot sync the base into {integration}: {error}"))
+                    }
+                }
+            }
+        }
+    }
+
+    async fn resolve_conflict(
+        &self,
+        offer: &JobOffer,
+        accepted: &AcceptedOffer,
+        conflict: &MergeConflict,
+    ) -> Result<AgentResult, String> {
+        let resolution_id = self.merge_resolution_job_id(&offer.job_id);
+        let evidence_dir = accepted
+            .repo
+            .root
+            .join(crate::git::INTENTRA_DIR)
+            .join("evidence")
+            .join(&resolution_id);
+        let token = self.mcp.registry.register(
+            &resolution_id,
+            JobTools {
+                job_id: resolution_id.clone(),
+                worktree: conflict.path.clone(),
+                repo_root: accepted.repo.root.clone(),
+                evidence_dir: evidence_dir.clone(),
+                role: None,
+                skills: accepted.skills.clone(),
+            },
+        );
+        let spec = JobSpec {
+            id: resolution_id.clone(),
+            intent_id: offer.intent_id.clone(),
+            stage: "merge".to_string(),
+            prompt: merge_conflict_prompt(conflict),
+            context: Value::Null,
+            cwd: conflict.path.clone(),
+            limits: JobLimits {
+                timeout_seconds: MERGE_RESOLUTION_TIMEOUT_SECONDS,
+            },
+            tools: McpEndpoint {
+                socket: self.mcp.endpoint(),
+                token,
+            },
+            model: offer
+                .payload
+                .get("model")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            permission: Permission::WorkspaceWrite,
+            env: BTreeMap::new(),
+            interactive: false,
+        };
+        let timeout = std::time::Duration::from_secs(MERGE_RESOLUTION_TIMEOUT_SECONDS);
+        let outcome = tokio::time::timeout(timeout, accepted.adapter.run(spec)).await;
+        let terminal = match outcome {
+            Ok(Ok(result)) if result.status == JobResultStatus::Succeeded => Ok(result),
+            Ok(Ok(result)) => Err(result
+                .summary
+                .unwrap_or_else(|| "the merge resolver failed".to_string())),
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(_) => {
+                accepted.adapter.cancel(&resolution_id).await;
+                Err(format!(
+                    "the merge resolver timed out after {MERGE_RESOLUTION_TIMEOUT_SECONDS}s"
+                ))
+            }
+        };
+        self.mcp.registry.unregister(&resolution_id);
+        let _ = std::fs::remove_dir_all(&evidence_dir);
+        terminal
+    }
+
+    fn merge_resolution_job_id(&self, job_id: &str) -> String {
+        let mut attempt = 1;
+        loop {
+            let suffix = if attempt == 1 {
+                "-merge".to_string()
+            } else {
+                format!("-merge{attempt}")
+            };
+            let base_len = job_id.len().min(64 - suffix.len());
+            let candidate = format!("{}{}", &job_id[..base_len], suffix);
+            if self.mcp.registry.tools(&candidate).is_none() {
+                return candidate;
+            }
+            attempt += 1;
+        }
+    }
+}
+
+fn base_sync_job_id(job_id: &str) -> String {
+    let suffix = "-base";
+    let base_len = job_id.len().min(64 - suffix.len());
+    format!("{}{}", &job_id[..base_len], suffix)
+}
+
+fn merge_conflict_prompt(conflict: &MergeConflict) -> String {
+    let files = conflict
+        .files
+        .iter()
+        .map(|file| format!("- {file}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "# Resolve a merge conflict\n\nThe runner is merging `{source}` into the integration branch `{integration}` in the current worktree. The merge stopped with conflicts in:\n\n{files}\n\nResolve every conflict in place. The current branch (HEAD) is the integration branch with the work already present there; the incoming side (MERGE_HEAD) is `{source}`. Keep the intent and the behaviour of both sides. Do not take one whole side blindly and do not drop tests or exported behaviour that the other side added. Change only the conflicted files, plus the minimum edits needed in related files to keep the merged code consistent (for example an import or a type update). For a generated file such as a lockfile, resolve it the way the repository generates it when that is possible, and otherwise keep both sides' entries. Remove every conflict marker (`<<<<<<<`, `=======`, `>>>>>>>`).\n\nEdit files in this worktree only. Do not run `git commit`, `git merge`, `git merge --abort`, `git reset` or `git cherry-pick`: the runner stages the resolved files and commits the merge after you finish. Do not ask questions. If a conflict cannot be resolved safely, leave the conflicted files untouched and say why in the summary. When the runtime allows it, run only the narrow tests that cover the merged files, not the full suite.\n\nFinish with a short summary of what you resolved. If this runtime requires final JSON, end with `{{\"summary\":\"...\",\"status\":\"succeeded\"}}`.\n\nMerge: {label}\n",
+        source = conflict.task_branch,
+        integration = conflict.integration,
+        label = conflict.label,
+    )
 }
 
 #[cfg(test)]
@@ -727,11 +1005,7 @@ mod tests {
     use crate::protocol::AdapterInfo;
     use crate::protocol::JobOffer;
 
-    async fn manager(max_concurrent_jobs: u32) -> (tempfile::TempDir, Arc<JobManager>) {
-        manager_with(max_concurrent_jobs, vec![Arc::new(MockAdapter::default())]).await
-    }
-
-    async fn manager_with(
+    async fn manager_with_adapters(
         max_concurrent_jobs: u32,
         adapters: Vec<Arc<dyn AgentAdapter>>,
     ) -> (tempfile::TempDir, Arc<JobManager>) {
@@ -750,6 +1024,232 @@ mod tests {
             dir,
             JobManager::new(config, AdapterRegistry::new(adapters), mcp, host),
         )
+    }
+
+    async fn manager_with(
+        adapter: Arc<dyn AgentAdapter>,
+        max_concurrent_jobs: u32,
+    ) -> (tempfile::TempDir, Arc<JobManager>) {
+        manager_with_adapters(max_concurrent_jobs, vec![adapter]).await
+    }
+
+    async fn manager(max_concurrent_jobs: u32) -> (tempfile::TempDir, Arc<JobManager>) {
+        manager_with(Arc::new(MockAdapter::default()), max_concurrent_jobs).await
+    }
+
+    struct ConflictingAdapter {
+        resolve: bool,
+        specs: Mutex<Vec<(String, bool)>>,
+    }
+
+    impl ConflictingAdapter {
+        fn new(resolve: bool) -> Self {
+            ConflictingAdapter {
+                resolve,
+                specs: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl AgentAdapter for ConflictingAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "resolver".to_string(),
+                label: "Conflicting test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                self.specs
+                    .lock()
+                    .unwrap()
+                    .push((spec.stage.clone(), spec.interactive));
+                if spec.stage == "merge" && self.resolve {
+                    std::fs::write(spec.cwd.join("README.md"), "task\nsibling\n")
+                        .map_err(|error| AdapterError::new("resolver", error.to_string()))?;
+                }
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("resolved".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    study: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct StallingAdapter {
+        cancelled: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl AgentAdapter for StallingAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "stalling".to_string(),
+                label: "Stalling test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            _spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async { std::future::pending::<Result<AgentResult, AdapterError>>().await })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async move {
+                self.cancelled
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        }
+    }
+
+    struct WritingAdapter {
+        files: Vec<(String, String)>,
+    }
+
+    impl WritingAdapter {
+        fn new(files: &[(&str, &str)]) -> Self {
+            WritingAdapter {
+                files: files
+                    .iter()
+                    .map(|(path, contents)| (path.to_string(), contents.to_string()))
+                    .collect(),
+            }
+        }
+    }
+
+    impl AgentAdapter for WritingAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "writer".to_string(),
+                label: "Writing test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                for (path, contents) in &self.files {
+                    let target = spec.cwd.join(path);
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent)
+                            .map_err(|error| AdapterError::new("writer", error.to_string()))?;
+                    }
+                    std::fs::write(&target, contents)
+                        .map_err(|error| AdapterError::new("writer", error.to_string()))?;
+                }
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("wrote test files".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    study: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct ProbeAdapter {
+        file: String,
+        seen: Mutex<Option<bool>>,
+    }
+
+    impl ProbeAdapter {
+        fn new(file: &str) -> Self {
+            ProbeAdapter {
+                file: file.to_string(),
+                seen: Mutex::new(None),
+            }
+        }
+
+        fn seen(&self) -> Option<bool> {
+            *self.seen.lock().unwrap()
+        }
+    }
+
+    impl AgentAdapter for ProbeAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "probe".to_string(),
+                label: "Probing test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let seen = spec.cwd.join(&self.file).is_file();
+                *self.seen.lock().unwrap() = Some(seen);
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some(format!("probe file seen: {seen}")),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    study: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
     }
 
     fn offer(job_id: &str, runtime: &str, payload: Value, lease: &str) -> JobOffer {
@@ -783,18 +1283,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_dirty_tree_is_declined() {
+    async fn a_dirty_tree_does_not_block_a_job() {
         let (dir, jobs) = manager(2).await;
-        std::fs::write(dir.path().join("README.md"), "changed\n").unwrap();
-        let error = jobs
-            .accept(&offer(
-                "job-1",
-                "mock",
-                json!({"projectKey": "p"}),
-                &lease(),
-            ))
-            .unwrap_err();
-        assert!(error.contains("dirty"), "{error}");
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("README.md"), "local change\n").unwrap();
+        let offer = offer("job-1", "mock", json!({"projectKey": "p"}), &lease());
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("README.md")).unwrap(),
+            "local change\n",
+            "the main checkout's change must stay untouched"
+        );
+        assert_eq!(
+            git_output(&root, &["show", "intentra/intent-1-task:README.md"]),
+            "hello\n",
+            "the job branch must be cut from HEAD, not from the main checkout"
+        );
     }
 
     #[tokio::test]
@@ -1038,6 +1545,134 @@ mod tests {
             .to_string()
     }
 
+    /// Put a task commit on its branch, then advance the integration branch with a sibling task
+    /// that edits the same file, so merging the task branch conflicts.
+    fn conflicting_task(root: &std::path::Path) -> (Repo, String, String, String) {
+        let roots = vec![root.to_path_buf()];
+        let repo = Repo::open(root, &roots).unwrap();
+        let integration = "intentra/intent-1-task".to_string();
+        let task_branch = "intentra/intent-1-task--api".to_string();
+        repo.ensure_branch(&integration).unwrap();
+        let build = repo
+            .worktree_add("job-build", &task_branch, &integration, WorktreeMode::Fresh)
+            .unwrap();
+        std::fs::write(build.path.join("README.md"), "task\n").unwrap();
+        build.commit_all("api build").unwrap().unwrap();
+        repo.worktree_remove(&build).unwrap();
+        let sibling = repo
+            .worktree_add(
+                "job-sibling",
+                "intentra/intent-1-task--web",
+                &integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(sibling.path.join("README.md"), "sibling\n").unwrap();
+        sibling.commit_all("sibling").unwrap().unwrap();
+        repo.integrate("job-sibling", &integration, &sibling.branch, "sibling")
+            .unwrap();
+        repo.worktree_remove(&sibling).unwrap();
+        let sibling_head = head_of(root, &integration);
+        (repo, integration, task_branch, sibling_head)
+    }
+
+    fn conflict_verify_offer() -> JobOffer {
+        let mut offer = offer(
+            "job-1",
+            "resolver",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+                "worktreeMode": "resume",
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        offer
+    }
+
+    /// Put a task commit on the integration branch that edits README, then advance the primary
+    /// checkout's base with a conflicting README, so syncing the base into the integration branch
+    /// conflicts.
+    fn base_sync_conflict(root: &std::path::Path) -> (Repo, String) {
+        let repo = Repo::open(root, &[root.to_path_buf()]).unwrap();
+        let integration = "intentra/intent-1-task".to_string();
+        repo.ensure_branch(&integration).unwrap();
+        let task = repo
+            .worktree_add(
+                "job-task",
+                "intentra/intent-1-task--api",
+                &integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(task.path.join("README.md"), "task\n").unwrap();
+        task.commit_all("task build").unwrap().unwrap();
+        repo.integrate("job-task", &integration, &task.branch, "task build")
+            .unwrap();
+        repo.worktree_remove(&task).unwrap();
+        std::fs::write(root.join("README.md"), "base\n").unwrap();
+        crate::git::tests_support::run(root, &["add", "README.md"]);
+        crate::git::tests_support::run(root, &["commit", "-q", "-m", "base advance"]);
+        (repo, integration)
+    }
+
+    fn task_verify_offer(job_id: &str, runtime: &str) -> JobOffer {
+        let mut offer = offer(
+            job_id,
+            runtime,
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "taskId": "api",
+                "kind": "verify",
+                "worktreeMode": "resume",
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        offer
+    }
+
+    /// Create the integration branch and an unmerged build commit on the task branch, as the build
+    /// stage leaves it before a resumed task verify.
+    fn task_build_branch(root: &std::path::Path) -> (String, String) {
+        let repo = Repo::open(root, &[root.to_path_buf()]).unwrap();
+        let integration = "intentra/intent-1-task".to_string();
+        repo.ensure_branch(&integration).unwrap();
+        let build = repo
+            .worktree_add(
+                "job-build",
+                "intentra/intent-1-task--api",
+                &integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(build.path.join("README.md"), "build\n").unwrap();
+        let build_commit = build.commit_all("build api").unwrap().unwrap();
+        repo.worktree_remove(&build).unwrap();
+        (integration, build_commit)
+    }
+
+    async fn ready_task_verify(
+        adapter: Arc<dyn AgentAdapter>,
+        max_concurrent_jobs: u32,
+    ) -> (
+        tempfile::TempDir,
+        Arc<JobManager>,
+        std::path::PathBuf,
+        String,
+        String,
+    ) {
+        let (dir, jobs) = manager_with(adapter, max_concurrent_jobs).await;
+        let root = dir.path().canonicalize().unwrap();
+        let (integration, build_commit) = task_build_branch(&root);
+        (dir, jobs, root, integration, build_commit)
+    }
+
     #[tokio::test]
     async fn an_isolated_job_merges_its_branch_into_the_intent_branch() {
         let (_dir, jobs) = manager(2).await;
@@ -1257,6 +1892,467 @@ mod tests {
         assert!(!tree_files(&root, "intentra/intent-1-task").contains("agent-output.txt"));
     }
 
+    #[test]
+    fn the_merge_conflict_prompt_names_the_incoming_side_and_keeps_both_sides() {
+        let conflict = MergeConflict {
+            path: PathBuf::from("/tmp/merge-job-1-base"),
+            integration: "intentra/intent-1-task".to_string(),
+            task_branch: "intentra/intent-1-task--api".to_string(),
+            label: "api".to_string(),
+            before: "before".to_string(),
+            files: vec!["README.md".to_string()],
+            message: String::new(),
+        };
+        let prompt = merge_conflict_prompt(&conflict);
+        assert!(prompt.contains("`intentra/intent-1-task--api`"), "{prompt}");
+        assert!(prompt.contains("`intentra/intent-1-task`"), "{prompt}");
+        assert!(!prompt.contains("task branch"), "{prompt}");
+        assert!(
+            prompt.contains("Keep the intent and the behaviour of both sides"),
+            "{prompt}"
+        );
+        let base_sync = MergeConflict {
+            task_branch: "0123456789abcdef".to_string(),
+            label: "base".to_string(),
+            ..conflict
+        };
+        let prompt = merge_conflict_prompt(&base_sync);
+        assert!(prompt.contains("`0123456789abcdef`"), "{prompt}");
+        assert!(!prompt.contains("task branch"), "{prompt}");
+    }
+
+    #[tokio::test]
+    async fn a_sync_base_job_starts_from_the_newer_base_commit() {
+        let adapter = Arc::new(ProbeAdapter::new("base.txt"));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let remote = tempfile::tempdir().unwrap();
+        crate::git::tests_support::run(remote.path(), &["init", "--bare", "-q"]);
+        let remote_path = remote.path().display().to_string();
+        crate::git::tests_support::run(&root, &["remote", "add", "origin", &remote_path]);
+        let repo = Repo::open(&root, std::slice::from_ref(&root)).unwrap();
+        let integration = "intentra/intent-1-task".to_string();
+        repo.ensure_branch(&integration).unwrap();
+        std::fs::write(root.join("base.txt"), "base\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", "base.txt"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "base advance"]);
+        let base_head = head_of(&root, "HEAD");
+
+        let mut offer = offer(
+            "job-1",
+            "probe",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+                "mergeOnSuccess": false,
+                "syncBase": true,
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        assert!(accepted.sync_base);
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            adapter.seen(),
+            Some(true),
+            "the job worktree was cut before the base sync"
+        );
+        assert!(tree_files(&root, &integration).contains("base.txt"));
+        git_output(
+            &root,
+            &["merge-base", "--is-ancestor", &base_head, &integration],
+        );
+        let integration_head = head_of(&root, &integration);
+        assert_eq!(
+            git_output(
+                remote.path(),
+                &["rev-parse", &format!("refs/heads/{integration}")]
+            )
+            .trim(),
+            integration_head,
+            "the base sync must push the integration branch"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_job_without_sync_base_does_not_merge_the_newer_base() {
+        let adapter = Arc::new(ProbeAdapter::new("base.txt"));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let repo = Repo::open(&root, std::slice::from_ref(&root)).unwrap();
+        let integration = "intentra/intent-1-task".to_string();
+        repo.ensure_branch(&integration).unwrap();
+        std::fs::write(root.join("base.txt"), "base\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", "base.txt"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "base advance"]);
+        let mut offer = offer(
+            "job-1",
+            "probe",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+                "mergeOnSuccess": false,
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        assert!(!accepted.sync_base);
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            adapter.seen(),
+            Some(false),
+            "the job saw a base it never synced"
+        );
+        assert!(!tree_files(&root, &integration).contains("base.txt"));
+    }
+
+    #[tokio::test]
+    async fn a_base_sync_conflict_is_resolved_before_the_job_runs() {
+        let concrete = Arc::new(ConflictingAdapter::new(true));
+        let adapter: Arc<dyn AgentAdapter> = concrete.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let (_repo, integration) = base_sync_conflict(&root);
+        let base_head = head_of(&root, "HEAD");
+        let mut offer = offer(
+            "job-1",
+            "resolver",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+                "worktreeMode": "resume",
+                "syncBase": true,
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        assert!(accepted.sync_base);
+        submit_report(
+            &jobs,
+            "job-1",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            git_output(&root, &["show", &format!("{integration}:README.md")]),
+            "task\nsibling\n"
+        );
+        git_output(
+            &root,
+            &["merge-base", "--is-ancestor", &base_head, &integration],
+        );
+        let listed = git_output(&root, &["worktree", "list"]);
+        assert!(!listed.contains("merge-job-1-base"), "{listed}");
+        let calls = concrete.specs.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            vec![("merge".to_string(), false), ("verify".to_string(), true)]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unresolved_base_sync_conflict_fails_without_creating_a_worktree() {
+        let concrete = Arc::new(ConflictingAdapter::new(false));
+        let adapter: Arc<dyn AgentAdapter> = concrete.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let (_repo, integration) = base_sync_conflict(&root);
+        let base_head = head_of(&root, "HEAD");
+        let integration_head = head_of(&root, &integration);
+        let task_head = head_of(&root, "intentra/intent-1-task--api");
+        let mut offer = offer(
+            "job-1",
+            "resolver",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+                "worktreeMode": "resume",
+                "syncBase": true,
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(error.contains("cannot sync the base into"), "{error}");
+        assert!(
+            error.contains("conflict markers remain in README.md"),
+            "{error}"
+        );
+        assert_eq!(head_of(&root, &integration), integration_head);
+        assert_eq!(head_of(&root, "intentra/intent-1-task--api"), task_head);
+        assert_eq!(head_of(&root, "HEAD"), base_head);
+        let listed = git_output(&root, &["worktree", "list"]);
+        assert!(!listed.contains("merge-job-1-base"), "{listed}");
+        assert!(!listed.contains("job-1"), "{listed}");
+        let calls = concrete.specs.lock().unwrap().clone();
+        assert_eq!(calls, vec![("merge".to_string(), false)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_base_sync_resolver_times_out_after_1800_seconds() {
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(StallingAdapter {
+            cancelled: Arc::clone(&cancelled),
+        });
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let (_repo, integration) = base_sync_conflict(&root);
+        let integration_head = head_of(&root, &integration);
+        let task_head = head_of(&root, "intentra/intent-1-task--api");
+        let base_head = head_of(&root, "HEAD");
+        let mut offer = offer(
+            "job-1",
+            "stalling",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "verify",
+                "worktreeMode": "resume",
+                "syncBase": true,
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(
+            error.contains("the merge resolver timed out after 1800s"),
+            "{error}"
+        );
+        assert!(error.contains("conflicted files: README.md"), "{error}");
+        assert!(
+            cancelled.load(std::sync::atomic::Ordering::SeqCst),
+            "the runner must cancel the resolver session on timeout"
+        );
+        assert_eq!(head_of(&root, &integration), integration_head);
+        assert_eq!(head_of(&root, "intentra/intent-1-task--api"), task_head);
+        assert_eq!(head_of(&root, "HEAD"), base_head);
+        let listed = git_output(&root, &["worktree", "list"]);
+        assert!(!listed.contains("merge-job-1-base"), "{listed}");
+        assert!(!listed.contains("job-1"), "{listed}");
+    }
+
+    #[tokio::test]
+    async fn a_base_sync_is_a_no_op_when_integration_already_contains_the_base() {
+        let (dir, jobs) = manager(2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let repo = Repo::open(&root, std::slice::from_ref(&root)).unwrap();
+        let integration = "intentra/intent-1-task".to_string();
+        repo.ensure_branch(&integration).unwrap();
+        let task = repo
+            .worktree_add(
+                "job-task",
+                "intentra/intent-1-task--api",
+                &integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(task.path.join("task.txt"), "task\n").unwrap();
+        task.commit_all("task build").unwrap().unwrap();
+        repo.integrate("job-task", &integration, &task.branch, "task build")
+            .unwrap();
+        repo.worktree_remove(&task).unwrap();
+        let integration_head = head_of(&root, &integration);
+        let base_head = head_of(&root, "HEAD");
+        let offer = offer(
+            "job-1",
+            "mock",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "mergeOnSuccess": false,
+                "syncBase": true,
+            }),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        assert!(accepted.sync_base);
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "the no-op base sync moved the integration branch"
+        );
+        assert_eq!(head_of(&root, "HEAD"), base_head);
+    }
+
+    #[tokio::test]
+    async fn a_task_verify_that_modifies_a_tracked_file_fails_and_keeps_the_build_tip() {
+        let adapter: Arc<dyn AgentAdapter> =
+            Arc::new(WritingAdapter::new(&[("README.md", "verify\n")]));
+        let (_dir, jobs, root, integration, build_commit) = ready_task_verify(adapter, 2).await;
+        let integration_head = head_of(&root, &integration);
+        let offer = task_verify_offer("job-verify", "writer");
+        let accepted = jobs.accept(&offer).unwrap();
+        let report = json!({
+            "gates": [{"criterion": "tests", "status": "pass"}],
+            "claims": [],
+            "dodRows": [],
+        });
+        submit_report(&jobs, "job-verify", report.clone());
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(result["error"], TASK_VERIFY_MODIFIED_WORKTREE);
+        assert_eq!(result["result"]["summary"], TASK_VERIFY_MODIFIED_WORKTREE);
+        assert_eq!(
+            result["result"]["report"], report,
+            "the centre must still receive the report"
+        );
+        assert_eq!(
+            head_of(&root, "intentra/intent-1-task--api"),
+            build_commit,
+            "the task verify moved the branch"
+        );
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "the task verify merged its branch"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_task_verify_that_adds_an_untracked_file_fails_and_keeps_the_build_tip() {
+        let adapter: Arc<dyn AgentAdapter> =
+            Arc::new(WritingAdapter::new(&[("scratch.txt", "notes\n")]));
+        let (_dir, jobs, root, integration, build_commit) = ready_task_verify(adapter, 2).await;
+        let integration_head = head_of(&root, &integration);
+        let offer = task_verify_offer("job-verify", "writer");
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-verify",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(result["error"], TASK_VERIFY_MODIFIED_WORKTREE);
+        assert_eq!(head_of(&root, "intentra/intent-1-task--api"), build_commit);
+        assert_eq!(head_of(&root, &integration), integration_head);
+    }
+
+    #[tokio::test]
+    async fn a_clean_task_verify_succeeds_and_merges_the_build_branch() {
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(WritingAdapter::new(&[]));
+        let (_dir, jobs, root, integration, build_commit) = ready_task_verify(adapter, 2).await;
+        let offer = task_verify_offer("job-verify", "writer");
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-verify",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], integration.as_str());
+        assert_eq!(
+            git_output(&root, &["show", &format!("{integration}:README.md")]),
+            "build\n"
+        );
+        assert_eq!(head_of(&root, "intentra/intent-1-task--api"), build_commit);
+    }
+
+    #[tokio::test]
+    async fn an_ignored_file_does_not_make_a_task_verify_fail() {
+        let adapter: Arc<dyn AgentAdapter> =
+            Arc::new(WritingAdapter::new(&[("ignored.log", "noise\n")]));
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join(".gitignore"), "ignored.log\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", ".gitignore"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "ignore logs"]);
+        let (integration, build_commit) = task_build_branch(&root);
+        let offer = task_verify_offer("job-verify", "writer");
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-verify",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], integration.as_str());
+        assert_eq!(head_of(&root, "intentra/intent-1-task--api"), build_commit);
+        assert_eq!(
+            git_output(&root, &["show", &format!("{integration}:README.md")]),
+            "build\n"
+        );
+        assert!(!tree_files(&root, &integration).contains("ignored.log"));
+    }
+
+    #[tokio::test]
+    async fn an_intent_verify_may_commit_its_fix_when_the_report_passes() {
+        let adapter: Arc<dyn AgentAdapter> =
+            Arc::new(WritingAdapter::new(&[("README.md", "fixed\n")]));
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let mut offer = offer(
+            "job-intent-verify",
+            "writer",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "verify",
+                "kind": "verify",
+                "syncBase": true,
+            }),
+            &lease(),
+        );
+        offer.stage = "verify".to_string();
+        let accepted = jobs.accept(&offer).unwrap();
+        assert!(accepted.sync_base);
+        submit_report(
+            &jobs,
+            "job-intent-verify",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], "intentra/intent-1-task");
+        assert_eq!(
+            git_output(&root, &["show", "intentra/intent-1-task:README.md"]),
+            "fixed\n"
+        );
+        assert_eq!(
+            result["result"]["commit"].as_str().unwrap(),
+            head_of(&root, "intentra/intent-1-task"),
+            "the intent verify commit must be the merge tip"
+        );
+    }
+
     #[tokio::test]
     async fn accept_declines_an_unknown_worktree_mode() {
         let (_dir, jobs) = manager(2).await;
@@ -1348,6 +2444,79 @@ mod tests {
         );
         let logged = git_output(&root, &["show", &format!("{integration}:agent-output.txt")]);
         assert!(logged.contains("stage: verify"), "{logged}");
+    }
+
+    #[tokio::test]
+    async fn a_merge_conflict_is_resolved_automatically_before_the_job_merges() {
+        let concrete = Arc::new(ConflictingAdapter::new(true));
+        let adapter: Arc<dyn AgentAdapter> = concrete.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let (_repo, integration, _task_branch, _sibling_head) = conflicting_task(&root);
+        let offer = conflict_verify_offer();
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-1",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], integration);
+        assert_eq!(
+            result["result"]["commit"].as_str().unwrap(),
+            head_of(&root, &integration)
+        );
+        assert_eq!(
+            git_output(&root, &["show", &format!("{integration}:README.md")]),
+            "task\nsibling\n"
+        );
+        assert_eq!(
+            result["result"]["mergeResolution"]["resolved"], true,
+            "{result}"
+        );
+        assert_eq!(
+            result["result"]["mergeResolution"]["conflictFiles"],
+            json!(["README.md"])
+        );
+        let listed = git_output(&root, &["worktree", "list"]);
+        assert!(!listed.contains("merge-job-1"));
+        let calls = concrete.specs.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            vec![("verify".to_string(), true), ("merge".to_string(), false),]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unresolved_merge_conflict_fails_the_job_and_leaves_both_branches_untouched() {
+        let concrete = Arc::new(ConflictingAdapter::new(false));
+        let adapter: Arc<dyn AgentAdapter> = concrete.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let (_repo, integration, task_branch, sibling_head) = conflicting_task(&root);
+        let task_head = head_of(&root, &task_branch);
+        let offer = conflict_verify_offer();
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-1",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null());
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(
+            error.contains("conflict markers remain in README.md"),
+            "{error}"
+        );
+        assert_eq!(head_of(&root, &integration), sibling_head);
+        assert_eq!(head_of(&root, &task_branch), task_head);
+        let listed = git_output(&root, &["worktree", "list"]);
+        assert!(!listed.contains("merge-job-1"));
     }
 
     #[tokio::test]
@@ -1722,7 +2891,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_adapter_study_wins_over_the_report_study() {
-        let (_dir, jobs) = manager_with(2, vec![Arc::new(StudyAdapter)]).await;
+        let (_dir, jobs) = manager_with_adapters(2, vec![Arc::new(StudyAdapter)]).await;
         let offer = offer(
             "job-1",
             "study",

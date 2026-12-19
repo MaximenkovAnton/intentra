@@ -7,10 +7,13 @@ export class EventBus {
   private readonly listeners = new Set<(event: SseEvent) => void>();
   private sequence = 0;
 
-  publish(input: Omit<SseEvent, 'id' | 'at'>): SseEvent {
+  publish(
+    input: Omit<SseEvent, 'id' | 'at' | 'workspaceId'> & { readonly workspaceId?: string | null },
+  ): SseEvent {
     this.sequence += 1;
     const event: SseEvent = {
       ...input,
+      workspaceId: input.workspaceId ?? null,
       id: `${Date.now().toString(36)}-${this.sequence}`,
       at: new Date().toISOString(),
     };

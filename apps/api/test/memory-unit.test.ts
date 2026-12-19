@@ -9,10 +9,18 @@ import {
   type OutboxRow,
   type OutboxStore,
 } from '../src/memory/outbox.js';
-import { toMemoryGraphNode } from '../src/memory/graph.js';
-import { QdrantClient, sparseVector } from '../src/memory/qdrant.js';
+import { MemoryGraphStore, toMemoryGraphNode } from '../src/memory/graph.js';
+import type { FalkorClient } from '../src/memory/falkordb.js';
+import { MemorySearch } from '../src/memory/search.js';
+import {
+  QdrantClient,
+  sparseVector,
+  type HybridSearchInput,
+  type VectorSearcher,
+} from '../src/memory/qdrant.js';
 import { byteLength, truncateBytes } from '../src/memory/text.js';
-import { MemoryUnavailableError } from '../src/memory/types.js';
+import { MemoryUnavailableError, type GraphWriter } from '../src/memory/types.js';
+import type { Database } from '../src/db/client.js';
 import { createLogger } from '../src/logger.js';
 
 const logger = createLogger('silent');
@@ -118,6 +126,98 @@ describe('qdrant hybrid search', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('qdrant project deletion', () => {
+  it('sends a project filter to the delete endpoint with wait=true', async () => {
+    const requests: { url: string; method: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        requests.push({
+          url,
+          method: init?.method ?? 'GET',
+          body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+        });
+        return new Response(JSON.stringify({ result: { points: [] } }), { status: 200 });
+      }),
+    );
+    try {
+      const client = new QdrantClient({
+        url: 'http://qdrant.test',
+        apiKey: null,
+        collection: 'intentra_text',
+        dimension: 1024,
+        timeoutMs: 1_000,
+        degraded: new DegradedRegistry(() => new Date('2026-11-26T00:00:00.000Z'), logger),
+        logger,
+      });
+      const first = '6f9619ff-8b86-4111-b42d-00c04fc964ff';
+      const second = '6f9619ff-8b86-4111-b42d-00c04fc964fe';
+      await client.deleteProjects([first, second, first]);
+      const deletion = requests.find(
+        (request) =>
+          request.method === 'POST' && request.url.endsWith('/points/delete?wait=true'),
+      );
+      expect(deletion?.url).toBe('http://qdrant.test/collections/intentra_text/points/delete?wait=true');
+      expect(deletion?.body).toEqual({
+        filter: { must: [{ key: 'project_id', match: { any: [first, second] } }] },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not call Qdrant when the project list is empty', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const client = new QdrantClient({
+        url: 'http://qdrant.test',
+        apiKey: null,
+        collection: 'intentra_text',
+        dimension: 1024,
+        timeoutMs: 1_000,
+        degraded: new DegradedRegistry(() => new Date('2026-11-26T00:00:00.000Z'), logger),
+        logger,
+      });
+      await client.deleteProjects([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('graph project deletion', () => {
+  it('deletes nodes by projectId with a parameterized DETACH DELETE', async () => {
+    const queries: { cypher: string; params: unknown }[] = [];
+    const fakeClient = {
+      ensureSchema: async () => undefined,
+      query: async (cypher: string, params: unknown) => {
+        queries.push({ cypher, params });
+        return [];
+      },
+      close: async () => undefined,
+    };
+    const store = new MemoryGraphStore({
+      connect: async () => fakeClient as unknown as FalkorClient,
+      outbox: { enqueue: async () => undefined },
+      degraded: new DegradedRegistry(() => new Date('2026-11-26T00:00:00.000Z'), logger),
+      logger,
+    });
+    const first = '6f9619ff-8b86-4111-b42d-00c04fc964ff';
+    const second = '6f9619ff-8b86-4111-b42d-00c04fc964fe';
+    await store.deleteProjects([first, second, first]);
+    expect(queries).toEqual([
+      {
+        cypher: 'MATCH (n) WHERE n.projectId IN $projectIds DETACH DELETE n',
+        params: { projectIds: [first, second] },
+      },
+    ]);
   });
 });
 
@@ -258,6 +358,64 @@ describe('outbox worker', () => {
   it('rejects an unknown payload type at the schema boundary', () => {
     expect(OutboxPayloadSchema.safeParse({ type: 'graph.node', node: { kind: 'other' } }).success).toBe(false);
     expect(OutboxPayloadSchema.safeParse(nodePayload).success).toBe(true);
+    const edgePayload = {
+      type: 'graph.edge',
+      edge: {
+        from: '6f9619ff-8b86-4111-b42d-00c04fc964ff',
+        to: '6f9619ff-8b86-4111-b42d-00c04fc964fe',
+        relation: 'ON',
+        projectId: '6f9619ff-8b86-4111-b42d-00c04fc964fd',
+      },
+    };
+    expect(OutboxPayloadSchema.safeParse(edgePayload).success).toBe(true);
+    expect(
+      OutboxPayloadSchema.safeParse({
+        ...edgePayload,
+        edge: { ...edgePayload.edge, projectId: undefined },
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe('memory search classification', () => {
+  it('maps rule and fact to the stored trap and claim kinds and back', async () => {
+    const projectId = '6f9619ff-8b86-4111-b42d-00c04fc964ff';
+    const calls: HybridSearchInput[] = [];
+    const graph: GraphWriter = {
+      upsertNode: async () => undefined,
+      upsertEdge: async () => undefined,
+      readNode: async () => null,
+      listByKind: async () => [],
+      snapshot: async () => ({ nodes: [], edges: [] }),
+      textSearch: async () => [],
+    };
+    const qdrant: VectorSearcher = {
+      hybridSearch: async (input) => {
+        calls.push(input);
+        const kind = input.kind ?? 'claim';
+        return [{ id: `${kind}-1`, kind, text: 'stored hit', score: 0.9 }];
+      },
+    };
+    const search = new MemorySearch({
+      db: {} as Database,
+      graph,
+      embeddings: { embed: async () => [[0.1]] },
+      qdrant,
+      degraded: new DegradedRegistry(() => new Date(), logger),
+      logger,
+    });
+
+    const rule = await search.search({ projectId, q: 'rule', kind: 'rule', limit: 5 });
+    expect(calls[0]?.kind).toBe('trap');
+    expect(rule.items).toEqual([
+      expect.objectContaining({ id: 'trap-1', kind: 'rule', projectId }),
+    ]);
+
+    const fact = await search.search({ projectId, q: 'fact', kind: 'fact', limit: 5 });
+    expect(calls[1]?.kind).toBe('claim');
+    expect(fact.items).toEqual([
+      expect.objectContaining({ id: 'claim-1', kind: 'fact', projectId }),
+    ]);
   });
 });
 

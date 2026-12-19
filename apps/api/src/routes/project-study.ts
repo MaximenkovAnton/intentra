@@ -18,6 +18,7 @@ import { HttpError } from '../errors.js';
 import { projects, type ProjectRow } from '../db/schema.js';
 import { recordAudit } from '../services/audit.js';
 import { toIntentDto } from '../dto.js';
+import { intentScope } from '../intents/scope.js';
 import { publishJob, publishStage } from '../orchestrator/jobs.js';
 import { buildStudyOverview } from '../study/read-model.js';
 import { refreshStudy } from '../study/refresh.js';
@@ -147,7 +148,7 @@ export function registerProjectStudyRoutes(
       publishStage(deps, seed.intent, seed.stage);
       if (seed.job !== null) publishJob(deps, seed.intent, seed.job);
       reply.status(201);
-      return { intent: toIntentDto(seed.intent), overview };
+      return { intent: toIntentDto(seed.intent, await intentScope(deps.db, seed.intent)), overview };
     },
   );
 }

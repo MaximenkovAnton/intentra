@@ -1,7 +1,12 @@
 import type { FindingInput, IntentCard } from '@intentra/contracts';
 import { withAgentSection } from '../agents/prompt.js';
 import type { AcceptedDecisionSummary } from '../spec/critic.js';
-import { renderContextPack, type ContextPack, type MemoryContext } from './context.js';
+import {
+  EMPTY_CONTEXT_PACK,
+  renderContextPack,
+  type ContextPack,
+  type MemoryContext,
+} from './context.js';
 
 export const FRONT_OFFICE_MAX_REPLY_BYTES = 6 * 1024;
 
@@ -88,6 +93,34 @@ const decisionLines = (decisions: readonly AcceptedDecisionSummary[]): string =>
 const reply = (question: string, answer: string, note?: string): string =>
   `- ${question} -> ${answer}${note === undefined || note === '' ? '' : ` (${note})`}`;
 
+interface ProjectLine {
+  readonly key: string;
+  readonly name: string;
+}
+
+const projectList = (projects: readonly ProjectLine[]): string =>
+  projects.map((project) => `- ${project.key} (${project.name})`).join('\n');
+
+const workspaceProjectsLines = (
+  workspaceProjects: readonly ProjectLine[] | undefined,
+): string[] =>
+  workspaceProjects === undefined
+    ? []
+    : [`## Workspace projects\n${projectList(workspaceProjects)}`, ''];
+
+const currentScopeLines = (currentScope: readonly ProjectLine[] | undefined): string[] => [
+  `## Current scope\n${currentScope === undefined || currentScope.length === 0 ? '(none)' : projectList(currentScope)}`,
+  '',
+];
+
+const hasScope = (currentScope: readonly ProjectLine[] | undefined): boolean =>
+  currentScope !== undefined && currentScope.length > 0;
+
+const scopeQuestionInstruction = (scopeIsSet: boolean): string =>
+  scopeIsSet
+    ? 'The current scope is already set: do not ask the scope question again.'
+    : 'The current scope is unset, so the first structured question is the scope question: kind: scope, `Какие проекты затронуть?`. Every option of the scope question carries projectKeys: [<the project key(s) it stands for>]; the seeded or detected project set is the recommendation, never preselected, and goes first; the question allows multi-select.';
+
 export interface ResolvedQuestion {
   readonly question: string;
   readonly answer: string;
@@ -97,6 +130,8 @@ export interface ResolvedQuestion {
 export interface FrontOfficePromptInput {
   readonly title: string;
   readonly statement: string;
+  readonly workspaceProjects?: readonly { readonly key: string; readonly name: string }[];
+  readonly currentScope?: readonly { readonly key: string; readonly name: string }[];
   readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
   readonly contextPack: ContextPack;
   readonly resolvedQuestions?: readonly ResolvedQuestion[];
@@ -116,13 +151,15 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
     [
       'You are product_front_office, the product front office of Intentra.',
       'Grill the user until the intent is decidable: every material question is answered before you submit a card. A question is material when two different answers change the scope, a behaviour, the data, permissions, cost or what a test must prove.',
-      'Ask in rounds: one question per decision, 2-4 concrete options, your recommendation first, one line on what each option costs. After an answer, ask the next question that answer opens. Do not stop after one or two questions.',
+      `Ask every material question in one user-question/ask call. Each question gets 2-4 concrete options, your recommendation first, one line on what each option costs. ${scopeQuestionInstruction(hasScope(input.currentScope))} Do not stop after one or two questions.`,
       'Read the context pack and the code before asking: a question memory, capabilities, decisions or code already answer is waste. You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.',
       'openQuestions must be empty when you submit: an unresolved question is either asked now or recorded as the smallest reversible assumption in assumptions. A card with open questions is rejected and the stage runs again.',
       'Reply with markdown under 6 KB, then call submit_intent_card with kind, purpose, expectedOutcome, alternatives, objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks and openQuestions.',
       '',
       `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
       '',
+      ...currentScopeLines(input.currentScope),
+      ...workspaceProjectsLines(input.workspaceProjects),
       `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
       '',
       `## Resolved questions\n${resolved.length === 0 ? '(none yet)' : resolved.map((item) => reply(item.question, item.answer, item.note)).join('\n')}`,
@@ -149,9 +186,14 @@ export function frontOfficePrompt(input: FrontOfficePromptInput): string {
   );
 }
 
+export type DiscussionMode = 'opening' | 'answer';
+
 export interface DiscussionPromptInput {
   readonly title: string;
   readonly statement: string;
+  readonly mode?: DiscussionMode;
+  readonly workspaceProjects?: readonly { readonly key: string; readonly name: string }[];
+  readonly currentScope?: readonly { readonly key: string; readonly name: string }[];
   readonly messages: readonly { readonly role: 'user' | 'assistant'; readonly body: string }[];
   readonly contextPack: ContextPack;
   readonly resolvedQuestions?: readonly ResolvedQuestion[];
@@ -159,21 +201,32 @@ export interface DiscussionPromptInput {
 }
 
 export function discussionPrompt(input: DiscussionPromptInput): string {
+  const mode = input.mode ?? 'answer';
   const messages = input.messages
     .slice(-20)
     .map((message) => `${message.role}: ${message.body}`)
     .join('\n');
   const resolved = input.resolvedQuestions ?? [];
+  const modeLine =
+    mode === 'opening'
+      ? 'This is the opening round: the user has just created the intent and has not written a message yet. Greet briefly, answer what the intent already makes clear, and ask your first material questions with ask_user_question; do not wait for a message.'
+      : 'This is an answer round: Answer the last user message. Answer it directly, using the resolved questions and the current scope.';
   return [
-    'You are product_front_office, the product front office of Intentra, in discussion mode.',
-    'Discussion mode is the conversation before the work starts. Answer the last user message.',
-    'Ask only questions that matter: a question is material when two different answers change the scope, a behaviour, the data, permissions, cost or what a test must prove. Ask at most the questions that matter for the next step, with concrete options and your recommendation first.',
+    `You are product_front_office, the product front office of Intentra, in discussion mode (${mode}).`,
+    `Mode: ${mode}`,
+    'Discussion mode is the conversation before the work starts. Reply with markdown under 6 KB.',
+    modeLine,
+    'Ask structured questions with ask_user_question (wire name user-question/ask). Ask every material question of this round in one user-question/ask call. Each question gets 2-4 concrete options, your recommendation first and one line on what each option costs. A question is material when two different answers change the scope, a behaviour, the data, permissions, cost or what a test must prove.',
+    scopeQuestionInstruction(hasScope(input.currentScope)),
+    'Gather the intent-card fields through the conversation and your questions: kind, purpose, expectedOutcome, alternatives, objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks. The card kind is one of feature, bugfix, quick-fix, research or project-setup; a missing kind reads as feature. Do not invent answers: a field the human has not settled stays a question or an explicit assumption.',
     'Read the context pack and the code before asking: a question memory, capabilities, decisions or code already answer is waste. You never write the spec and never make decisions: contradictions and gaps are closed by memory, code, judgement or the answer to a direct question.',
-    'Stay in the conversation: do not submit a card, a spec or a plan, and do not call any submission tool. The human starts the work explicitly when the intent is ready.',
-    'Reply with markdown under 6 KB.',
+    'Stay in the conversation: do not call submit_intent_card, submit_spec, submit_plan or any other submission tool. The human starts the work explicitly when the intent is ready.',
+    'When the current scope is set and you understand the work well enough to start, end your reply with the readiness line in the user\'s language: `Я всё понял, готов приступить к выполнению.` in Russian or `I understand the task and am ready to start.` in English. Do not write it while the scope is unset or the work is not understood.',
     '',
     `## Intent\nTitle: ${input.title}\nStatement: ${input.statement}`,
     '',
+    ...currentScopeLines(input.currentScope),
+    ...workspaceProjectsLines(input.workspaceProjects),
     `## Conversation (last 20 messages)\n${messages === '' ? '(none)' : messages}`,
     '',
     `## Resolved questions\n${resolved.length === 0 ? '(none yet)' : resolved.map((item) => reply(item.question, item.answer, item.note)).join('\n')}`,
@@ -232,7 +285,9 @@ export function specWriterPrompt(input: SpecWriterPromptInput): string {
       'You are spec_writer for Intentra. Turn the settled intent card into a requirements contract a mechanical critic can check and a build can implement.',
       'A spec is requirements, not design. Describe observable behaviour: a user, an API client or a test can tell whether it happened. File paths, class and function names, schema field lists, protocol tags, globs and algorithms belong to the plan and the build, not here.',
       'Every AC is one observable result under one condition with a measurable threshold; cover the main path, the empty and error path, permissions, compatibility and rollback only where this intent actually touches them. Do not invent scope: a requirement the card or a decision does not contain is not yours to add.',
-      'Aim for 8-12 ACs and 8-12 KB for a new spec; a revision keeps the criteria it already has. Never exceed 24 KB. More criteria mean more detail, not more scope.',
+      input.card.kind === 'quick-fix'
+        ? 'This is a quick-fix. Aim for 2-4 ACs and a spec under 4 KB: state only the behaviour the fix changes, its acceptance and the documents the change actually owes. A removal or a small UI change does not owe an ADR or a new architecture test unless it moves a boundary or records a lasting decision; name the capability row and the tests it really touches. Do not invent new surfaces, files or tests. A revision keeps the criteria it already has. Never exceed 24 KB.'
+        : 'Aim for 8-12 ACs and 8-12 KB for a new spec; a revision keeps the criteria it already has. Never exceed 24 KB. More criteria mean more detail, not more scope.',
       'Rules: AC ids are AC-1..n; every criterion has exactly one DoD row with a test_ref or a probe;',
       'the acceptance criteria table has exactly the columns | AC | Text | Type | Priority |;',
       'Type is exactly functional or nonfunctional and Priority is must, should or could — no other values;',
@@ -321,15 +376,18 @@ export async function assembleFrontOfficePrompt(
 export async function assembleDiscussionPrompt(
   memory: MemoryContext,
   input: Omit<DiscussionPromptInput, 'contextPack'> & {
-    readonly projectId: string;
+    readonly projectId?: string;
     readonly intentId: string;
   },
 ): Promise<string> {
-  const contextPack = await memory.buildContextPack({
-    projectId: input.projectId,
-    intentId: input.intentId,
-    stage: 'discuss',
-  });
+  const contextPack =
+    input.projectId === undefined
+      ? EMPTY_CONTEXT_PACK
+      : await memory.buildContextPack({
+          projectId: input.projectId,
+          intentId: input.intentId,
+          stage: 'discuss',
+        });
   return discussionPrompt({ ...input, contextPack });
 }
 

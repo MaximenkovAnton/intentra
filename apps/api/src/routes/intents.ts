@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import {
+  AnswerBatchInputSchema,
   AnswerIntentInputSchema,
   ApiErrorSchema,
   CreateIntentInputSchema,
@@ -10,6 +11,7 @@ import {
   EvidenceSchema,
   FindingListSchema,
   IntentAnswerResultSchema,
+  IntentBatchAnswerResultSchema,
   IntentCardSchema,
   IntentDetailSchema,
   IntentListSchema,
@@ -30,7 +32,7 @@ import {
 } from '@intentra/contracts';
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
-import { currentIntent, currentProject, currentUser } from '../auth/rbac.js';
+import { currentIntent, currentProject, currentUser, currentWorkspace } from '../auth/rbac.js';
 import { HttpError } from '../errors.js';
 import {
   toEscalationDto,
@@ -49,24 +51,24 @@ import {
   encodeIdCursor,
   pageOf,
 } from '../pagination.js';
-import { escalations, findings, intents, jobs } from '../db/schema.js';
+import { escalations, findings, jobs, type IntentRow } from '../db/schema.js';
 import { readArtifactMeta } from '../intents/artifacts.js';
+import { intentScope, intentScopes } from '../intents/scope.js';
 import {
   intentOverview,
   intentParticipants,
   listIntents,
   messageList,
+  projectIntentCandidates,
   specVersionList,
 } from '../read-models/intents.js';
 import {
   INTENT_CARD_ARTIFACT,
   createIntent,
-  expireDueEscalations,
   loadSpecBundle,
   postMessage,
   readPlan,
   setIntentPriority,
-  type Actor,
   type IntentDeps,
 } from '../intents/service.js';
 
@@ -76,7 +78,6 @@ const ListQuery = z.object({
   cursor: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(50),
 });
-const SYSTEM_ACTOR: Actor = { kind: 'system', id: 'system:expiry' };
 
 export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
@@ -85,8 +86,11 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     events: deps.events,
     memory: deps.memory,
     now: deps.now,
+    logger: deps.logger,
     channels: deps.channels,
   };
+  const intentDto = async (intent: IntentRow) =>
+    toIntentDto(intent, await intentScope(deps.db, intent));
 
   typed.get(
     '/api/intents',
@@ -140,19 +144,55 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const project = currentProject(request);
       const { limit } = request.query;
-      const cursor = request.query.cursor ? decodeCursor(request.query.cursor) : null;
-      const conditions = [eq(intents.projectId, project.id)];
-      if (cursor) conditions.push(afterCreatedAt(intents.createdAt, intents.id, cursor));
-      const rows = await deps.db
-        .select({ intent: intents, cursorAt: createdAtText(intents.createdAt) })
-        .from(intents)
-        .where(and(...conditions))
-        .orderBy(desc(intents.createdAt), desc(intents.id))
-        .limit(limit + 1);
-      const { page, nextCursor } = pageOf(rows, limit, (row) =>
-        encodeCursor({ createdAt: row.cursorAt, id: row.intent.id }),
+      const cursor = request.query.cursor ? decodeCursor(request.query.cursor) : undefined;
+      const { page, nextCursor } = await projectIntentCandidates(deps.db, {
+        projectId: project.id,
+        cursor,
+        limit,
+      });
+      const scopes = await intentScopes(
+        deps.db,
+        page.map((row) => row.intent),
       );
-      return { items: page.map((row) => toIntentDto(row.intent)), nextCursor };
+      return {
+        items: page.map((row) => {
+          const scope = scopes.get(row.intent.id);
+          if (scope === undefined) throw new HttpError('INTERNAL', 'Intent scope is missing');
+          return toIntentDto(row.intent, scope);
+        }),
+        nextCursor,
+      };
+    },
+  );
+
+  typed.post(
+    '/api/workspaces/:key/intents',
+    {
+      preHandler: [guards.requireUser, guards.workspaceAccess('editor')],
+      schema: {
+        params: z.object({ key: z.string() }),
+        body: CreateIntentInputSchema,
+        response: {
+          201: IntentSchema,
+          400: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const workspace = currentWorkspace(request);
+      const user = currentUser(request);
+      const created = await createIntent(intentDeps, { kind: 'user', id: user.id }, {
+        workspaceId: workspace.id,
+        projectKeys: request.body.projectKeys,
+        title: request.body.title,
+        statement: request.body.statement,
+        priority: request.body.priority,
+      });
+      await app.orchestrator.openDiscussion(created);
+      reply.status(201);
+      return intentDto(created);
     },
   );
 
@@ -175,13 +215,15 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
       const project = currentProject(request);
       const user = currentUser(request);
       const created = await createIntent(intentDeps, { kind: 'user', id: user.id }, {
-        projectId: project.id,
+        workspaceId: project.workspaceId,
+        projectKeys: [project.key],
         title: request.body.title,
         statement: request.body.statement,
         priority: request.body.priority,
       });
+      await app.orchestrator.openDiscussion(created);
       reply.status(201);
-      return toIntentDto(created);
+      return intentDto(created);
     },
   );
 
@@ -201,19 +243,24 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     },
     async (request) => {
       const intent = currentIntent(request);
-      await expireDueEscalations(intentDeps, SYSTEM_ACTOR, intent);
+      await app.orchestrator.expireDue(intent);
       const [open, meta, participants] = await Promise.all([
         deps.db
           .select()
           .from(escalations)
           .where(and(eq(escalations.intentId, intent.id), eq(escalations.status, 'open')))
-          .orderBy(desc(escalations.createdAt)),
+          .orderBy(
+            sql`case when ${escalations.kind} = 'scope' then 0 else 1 end`,
+            asc(escalations.position),
+            asc(escalations.createdAt),
+            asc(escalations.id),
+          ),
         readArtifactMeta(deps.db, intent.id, INTENT_CARD_ARTIFACT),
         intentParticipants(deps.db, intent),
       ]);
       const card = meta === null ? null : IntentCardSchema.safeParse(meta);
       return {
-        intent: toIntentDto(intent),
+        intent: await intentDto(intent),
         card: card !== null && card.success ? card.data : null,
         participants: [...participants],
         openEscalations: open.map(toEscalationDto),
@@ -239,7 +286,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
-      return toIntentDto(
+      return intentDto(
         await setIntentPriority(
           intentDeps,
           { kind: 'user', id: user.id },
@@ -301,7 +348,37 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
+      await app.orchestrator.expireDue(intent);
       return app.orchestrator.answerEscalation(
+        { kind: 'user', id: user.id },
+        intent,
+        request.body,
+      );
+    },
+  );
+
+  typed.post(
+    '/api/intents/:id/answers',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('editor')],
+      schema: {
+        params: IntentParams,
+        body: AnswerBatchInputSchema,
+        response: {
+          200: IntentBatchAnswerResultSchema,
+          400: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+          410: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      await app.orchestrator.expireDue(intent);
+      return app.orchestrator.answerQuestionBatch(
         { kind: 'user', id: user.id },
         intent,
         request.body,
@@ -327,7 +404,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
       const intent = currentIntent(request);
       const user = currentUser(request);
       const accepted = await app.orchestrator.accept({ kind: 'user', id: user.id }, intent);
-      return toIntentDto(accepted.intent);
+      return intentDto(accepted.intent);
     },
   );
 
@@ -350,7 +427,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
-      return toIntentDto(await app.orchestrator.rework({ kind: 'user', id: user.id }, intent, request.body));
+      return intentDto(await app.orchestrator.rework({ kind: 'user', id: user.id }, intent, request.body));
     },
   );
 
@@ -371,7 +448,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
-      return toIntentDto(await app.orchestrator.cancel({ kind: 'user', id: user.id }, intent));
+      return intentDto(await app.orchestrator.cancel({ kind: 'user', id: user.id }, intent));
     },
   );
 
@@ -392,12 +469,12 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
-      return toIntentDto(await app.orchestrator.retry({ kind: 'user', id: user.id }, intent));
+      return intentDto(await app.orchestrator.retry({ kind: 'user', id: user.id }, intent));
     },
   );
 
   typed.post(
-    '/api/intents/:id/start',
+    '/api/intents/:id/pause',
     {
       preHandler: [guards.requireUser, guards.intentAccess('editor')],
       schema: {
@@ -413,7 +490,50 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
-      return toIntentDto(await app.orchestrator.startIntent({ kind: 'user', id: user.id }, intent));
+      return intentDto(await app.orchestrator.pause({ kind: 'user', id: user.id }, intent));
+    },
+  );
+
+  typed.post(
+    '/api/intents/:id/resume',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('editor')],
+      schema: {
+        params: IntentParams,
+        response: {
+          200: IntentSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      return intentDto(await app.orchestrator.resume({ kind: 'user', id: user.id }, intent));
+    },
+  );
+
+  typed.post(
+    '/api/intents/:id/start',
+    {
+      preHandler: [guards.requireUser, guards.intentAccess('editor')],
+      schema: {
+        params: IntentParams,
+        response: {
+          200: IntentSchema,
+          400: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const intent = currentIntent(request);
+      const user = currentUser(request);
+      return intentDto(await app.orchestrator.startIntent({ kind: 'user', id: user.id }, intent));
     },
   );
 
@@ -436,7 +556,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
-      return toIntentDto(
+      return intentDto(
         await app.orchestrator.dropIntent({ kind: 'user', id: user.id }, intent, request.body),
       );
     },
@@ -459,7 +579,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
-      return toIntentDto(await app.orchestrator.resumeStage({ kind: 'user', id: user.id }, intent));
+      return intentDto(await app.orchestrator.resumeStage({ kind: 'user', id: user.id }, intent));
     },
   );
 
@@ -480,7 +600,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
     async (request) => {
       const intent = currentIntent(request);
       const user = currentUser(request);
-      return toIntentDto(await app.orchestrator.acceptSpec({ kind: 'user', id: user.id }, intent));
+      return intentDto(await app.orchestrator.acceptSpec({ kind: 'user', id: user.id }, intent));
     },
   );
 
@@ -599,7 +719,7 @@ export function registerIntentRoutes(app: FastifyInstance, deps: AppDeps, guards
         response: { 200: IntentOverviewSchema, 403: ApiErrorSchema, 404: ApiErrorSchema },
       },
     },
-    async (request) => intentOverview(deps.db, currentIntent(request), currentProject(request)),
+    async (request) => intentOverview(deps.db, currentIntent(request)),
   );
 
   typed.get(

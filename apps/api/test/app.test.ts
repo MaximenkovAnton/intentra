@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -10,7 +11,7 @@ import {
   seedUser,
   type Harness,
 } from './harness.js';
-import { projectMembers } from '../src/db/schema.js';
+import { workspaceMembers } from '../src/db/schema.js';
 import { EventBus } from '../src/events/bus.js';
 import { openEventStream } from './sse.js';
 
@@ -98,14 +99,19 @@ describe.skipIf(!hasDatabase)('ops and error envelope', () => {
     const project = await seedProject(harness.db, owner.id, 'acme');
     const viewer = await seedUser(harness.db);
     const viewerToken = await seedSession(harness.db, viewer.id);
-    await harness.db.insert(projectMembers).values({ projectId: project.id, userId: viewer.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.id, 'viewer');
 
     const ownerStream = await openEventStream(address, `intentra_session=${ownerToken}`);
     const viewerStream = await openEventStream(address, `intentra_session=${viewerToken}`);
     try {
       await harness.db
-        .delete(projectMembers)
-        .where(and(eq(projectMembers.projectId, project.id), eq(projectMembers.userId, owner.id)));
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, project.workspaceId),
+            eq(workspaceMembers.userId, owner.id),
+          ),
+        );
       await harness.app.inject({
         method: 'POST',
         url: '/api/auth/logout',

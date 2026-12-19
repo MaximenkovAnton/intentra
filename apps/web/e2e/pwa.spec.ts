@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process"
 import { expect, test } from "@playwright/test"
 import type { Page, Route } from "@playwright/test"
 
+import { platformWorkView } from "./support/pulse"
+
 
 const user = {
   id: "00000000-0000-4000-8000-000000000002",
@@ -17,6 +19,8 @@ const user = {
 
 const context = {
   user,
+  workspaces: [{ key: "platform", name: "Платформа", role: "owner", projectCount: 1 }],
+  activeWorkspace: { key: "platform", name: "Платформа", role: "owner", projectCount: 1 },
   activeProject: { key: "alpha", name: "Alpha", role: "owner" },
   projects: [
     {
@@ -24,7 +28,7 @@ const context = {
       key: "alpha",
       name: "Alpha",
       role: "owner",
-      counts: { intents: 1, members: 1, runners: 0, openEscalations: 1 },
+      counts: { intents: 1, openIntents: 1, members: 1, runners: 0, openEscalations: 1 },
     },
   ],
 }
@@ -61,6 +65,23 @@ const today = {
   },
 }
 
+const emptyWorkView = platformWorkView()
+const workRow = emptyWorkView.intents.items[0]
+if (workRow === undefined) throw new Error("work row fixture is missing")
+const workView = {
+  ...emptyWorkView,
+  attention: [],
+  segments: { all: 20, mine: 20, active: 20, queued: 0, done: 0 },
+  intents: {
+    items: Array.from({ length: 20 }, (_, index) => ({
+      ...workRow,
+      id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      title: `Интент ${String(index)}`,
+    })),
+    nextCursor: null,
+  },
+}
+
 let signedOut = false
 
 const api = async (route: Route): Promise<void> => {
@@ -82,10 +103,14 @@ const api = async (route: Route): Promise<void> => {
       return route.fulfill({ json: context })
     case "/api/today":
       return route.fulfill({ json: today })
+    case "/api/workspaces/platform/work":
+      return route.fulfill({ json: workView })
     case "/api/notifications":
       return route.fulfill({ json: { items: [], nextCursor: null, unreadCount: 0 } })
     case "/api/notifications/unread-count":
       return route.fulfill({ json: { count: 0 } })
+    case "/api/workspaces/platform/notifications/active":
+      return route.fulfill({ json: { items: [], total: 0, generatedAt: "2026-01-01T00:00:00.000Z" } })
     case "/api/events":
       return route.fulfill({ status: 204, body: "" })
     default:
@@ -199,17 +224,17 @@ test("reloads /overview offline from the precache and the persisted read cache",
 }) => {
   await stubApi(page)
   await page.goto("/overview")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await waitForController(page)
   await page.reload()
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await expect.poll(() => hasReadCache(page), { timeout: 20_000 }).toBe(true)
 
   await context.setOffline(true)
   await context.unroute("**/api/**")
   await page.reload()
 
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await expect(
     page.locator("#main-content").getByText("Нет связи. Показаны последние загруженные данные."),
   ).toBeVisible()
@@ -229,11 +254,11 @@ test("offers the update toast when the image serves a new worker @update", async
 
   await stubApi(page)
   await page.goto("/overview")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await waitForController(page)
   // The today query resolves after the heading; wait for the work rows so a late
   // insertion cannot shift the scroll position that the update restore asserts.
-  await expect(page.locator(".p-intent-row")).toHaveCount(20)
+  await expect(page.locator(".p-work-row")).toHaveCount(20)
   await page.evaluate(() => {
     ;(window as unknown as { __pwaUpdateBeforeReload?: string }).__pwaUpdateBeforeReload = "set"
   })
@@ -286,12 +311,12 @@ test("signs out every open tab of the built image @signout", async ({ context })
   const first = await context.newPage()
   await stubApi(first)
   await first.goto("/overview")
-  await expect(first.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(first.getByRole("heading", { name: "Работа" })).toBeVisible()
 
   const second = await context.newPage()
   await stubApi(second)
   await second.goto("/overview")
-  await expect(second.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(second.getByRole("heading", { name: "Работа" })).toBeVisible()
   await expect.poll(() => hasReadCache(second), { timeout: 20_000 }).toBe(true)
 
   await first.getByRole("button", { name: /Меню пользователя/ }).click()

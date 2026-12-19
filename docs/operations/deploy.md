@@ -131,6 +131,99 @@ INTENTRA_GIT_REVISION=$(git rev-parse HEAD) docker compose build ingress
 docker compose up -d --no-deps ingress
 ```
 
+## Migrations and their lock windows
+
+`docker compose run --rm migrate` runs before the api rollout, so a failed migration leaves the
+previous api container serving the previous schema. The migration client (`drizzle-orm`) runs the
+pending list inside one transaction, so the first statement that takes an `ACCESS EXCLUSIVE` lock
+holds it until the last pending statement commits. Each migration below therefore has a read-only
+window: reads and writes on the named tables queue until the transaction ends. Run the migration
+against a copy of the production volume first, measure how long it takes, then deploy in the agreed
+low-traffic window.
+
+### 0015: the workspace model
+
+0015 creates `workspaces` and `workspace_members`, adds `projects.workspace_id`, backfills it, sets
+it `NOT NULL`, adds `users.active_workspace_id`, drops the `project_members` table and recreates it
+as a derived view over `projects` and `workspace_members`. The `ALTER TABLE projects` and
+`DROP TABLE project_members` take `ACCESS EXCLUSIVE` until commit:
+
+- reads and writes on `projects` wait for the whole file;
+- a write that was queued against the old `project_members` table fails once the table becomes a
+  view, so a client that still writes membership during the window must retry against the workspace
+  routes;
+- the backfill of `workspace_members` from `project_members` runs inside the same lock.
+
+The window covers one file, `apps/api/drizzle/0015_keen_fallen_one.sql`; the previous api is the
+only client during it. Run the deploy in the low-traffic window, and do not start a second deploy
+until the migrate container is `exited 0`.
+
+### 0016: intent scope, one transaction with a `lock_timeout`
+
+0016 is additive and nullable, so the previous api keeps writing while the new api rolls out. It
+runs as one transaction and starts with `SET lock_timeout = '10s';`. The first `ALTER TABLE intents`
+takes `ACCESS EXCLUSIVE` and holds it until the file's last statement commits, so reads and writes
+on `intents` and `decisions` queue for the whole file, and the guarded backfills and the `CREATE
+INDEX` builds run inside that held lock.
+
+`SET lock_timeout = '10s';` bounds only the wait for the lock: the migration aborts instead of
+queueing behind another holder. The migration client sets `statement_timeout = '0'`, so 0016 adds no
+statement timeout and the lock timeout is its only time bound. A failed 0016 rolls back and leaves
+the old api on the 0015 schema.
+
+Above one million intents or decisions, or when the measured window is over the agreed budget, run
+`apps/api/drizzle/pre/0016_intent_scope_precreate.sql` in `psql` before the deploy. It starts with
+`SET lock_timeout = '10s';`, adds the two nullable columns, creates the three indexes with
+`CREATE INDEX CONCURRENTLY IF NOT EXISTS` and runs the guarded backfills; `CREATE INDEX CONCURRENTLY`
+cannot run inside a transaction, so the block stays outside 0016 and holds no `ACCESS EXCLUSIVE`
+lock for the index builds. A failed concurrent build leaves an `INVALID` index behind; drop it with
+`DROP INDEX CONCURRENTLY IF EXISTS <name>;` before re-running the block, because the committed block
+carries no recovery statements. 0016 repeats the `ADD COLUMN IF NOT EXISTS`, the guarded backfill and
+`CREATE INDEX IF NOT EXISTS` statements and skips what the block created. The pre-create narrows the
+window but does not remove it: the foreign-key scans and the backfill of rows the previous api wrote
+after the block still run under 0016's lock.
+
+### 0017: the contract step
+
+0017 backfills `workspace_id` for rows the previous api wrote during the 0016 window, re-runs the
+position-0 `intent_projects` backfill, sets `NOT NULL` on `intents.workspace_id` and
+`decisions.workspace_id`, and removes the anchor fallback. A `NOT NULL` change takes the same
+`ACCESS EXCLUSIVE` lock, so 0017 inherits the window described above and ships in its own deploy,
+after the api rollout that stopped writing null workspace ids.
+
+### 0019: the queue lane
+
+0019 adds `jobs.lane`, its CHECK, `runners.batch_paused_at` and `runners.capacity` with its CHECK,
+backfills the lane, validates the lane CHECK and runs `ANALYZE "jobs"`. The first `ALTER TABLE
+"jobs"` takes `ACCESS EXCLUSIVE` on `jobs` and holds it until the file commits: the column add, the
+CHECK validation and the filtered backfill run inside it. The backfill rewrites only the rows whose
+lane changes (`payload->>'kind'` in `intake`, `discuss`), but it still scans every `jobs` row once,
+because that filter has no index; the scan is as large as the table even when only some rows
+change. Reads and writes on `jobs` queue for the whole file; reads and writes on `runners` queue
+while the two `ALTER TABLE "runners"` statements and the capacity CHECK validation run. `ANALYZE
+"jobs"` takes only `SHARE UPDATE EXCLUSIVE`. 0019 adds no index: the status prefix is already
+covered by `jobs_status_created_idx`, and a btree on (`status`, `lane`, `created_at`, `id`) cannot
+express the dispatcher's interactive-first order.
+
+Above 500,000 jobs, or when the measured window is over the agreed budget, run
+`apps/api/drizzle/pre/0019_queue_lane_precreate.sql` in `psql` before the deploy. It adds the
+column, the `NOT VALID` CHECK and the filtered backfill in autocommit statements, then
+`VALIDATE CONSTRAINT`, so the CHECK validation scan runs outside 0019's `ACCESS EXCLUSIVE` block.
+0019 repeats the guarded statements and skips what the block created, but its filtered backfill
+still scans all of `jobs` once under the lock, so include that scan in the budget for 0019; the
+pre-create removes only the validation scan. The pre-create narrows the window but does not remove
+it: the `ALTER TABLE` statements still take the lock briefly and rows the previous api writes after
+the block still fall under the file's lock until 0019 commits. After the backfill, 0019 runs
+`ALTER TABLE "jobs" VALIDATE CONSTRAINT "jobs_lane_check";`, a no-op when the constraint is already
+valid, and it takes `SHARE UPDATE EXCLUSIVE`, which does not block reads or writes. A failed
+validation in the pre-create leaves the CHECK `NOT VALID`; it still rejects a bad new row, and
+0019's `VALIDATE CONSTRAINT` or a re-run of the block validates it. A failed validation inside 0019
+aborts the file and rolls it back.
+
+Roll back the application image first, then `rollback/0019_queue_lane_down.sql`: the previous image
+ignores the new columns, so it keeps serving. The rollback loses the lane labels, the pause state
+and the persisted capacity.
+
 ## Checks after a deployment
 
 Run these with `set -eu`: the `[ ... = ... ]` comparisons exit non-zero on a wrong code or label,

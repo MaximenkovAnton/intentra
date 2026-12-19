@@ -20,6 +20,7 @@ const agent = {
   id: '00000000-0000-4000-8000-000000000001',
   slug: 'typescript-dev',
   title: 'TypeScript dev',
+  role: 'Implementer',
   description: 'TypeScript engineer',
   goal: 'Ship typed code',
   stages: ['build'],
@@ -28,6 +29,7 @@ const agent = {
   enabled: true,
   builtin: false,
   fallback: false,
+  runs: 4,
   sortOrder: 0,
   createdAt: '2026-11-29T10:00:00.000Z',
   updatedAt: '2026-11-29T10:00:00.000Z',
@@ -40,6 +42,8 @@ const skill = {
   description: 'strict mode',
   body: 'always on',
   builtin: false,
+  sourceUrl: null,
+  sourceUpdatedAt: null,
   createdAt: '2026-11-29T10:00:00.000Z',
   updatedAt: '2026-11-29T10:00:00.000Z',
 };
@@ -59,9 +63,11 @@ describe('agent catalogue contracts', () => {
     const createdAgent = CreateAgentInputSchema.parse({
       slug: 'typescript-dev',
       title: 'TypeScript dev',
+      role: 'Implementer',
       goal: 'Ship typed code',
     });
     expect(createdAgent).toMatchObject({
+      role: 'Implementer',
       description: '',
       stages: [],
       stacks: [],
@@ -73,6 +79,23 @@ describe('agent catalogue contracts', () => {
     expect(
       CreateSkillInputSchema.parse({ slug: 'typescript-strict', title: 'TypeScript strict', body: 'always on' }),
     ).toMatchObject({ description: '' });
+
+    expect(
+      CreateSkillInputSchema.parse({
+        slug: 'modern-web-guidance',
+        title: 'Modern web guidance',
+        body: 'Use the guide',
+        sourceUrl: 'https://raw.githubusercontent.com/GoogleChrome/modern-web-guidance/main/skills/modern-web-guidance/SKILL.md',
+      }).sourceUrl,
+    ).toContain('raw.githubusercontent.com');
+    expect(SkillSchema.safeParse({ ...skill, sourceUrl: 'http://example.com/SKILL.md' }).success).toBe(false);
+    expect(
+      SkillSchema.safeParse({ ...skill, sourceUrl: 'https://user:pass@example.com/SKILL.md' }).success,
+    ).toBe(false);
+    expect(
+      SkillSchema.safeParse({ ...skill, sourceUrl: 'https://example.com:444/SKILL.md' }).success,
+    ).toBe(false);
+    expect(SkillSchema.safeParse({ ...skill, sourceUrl: 'x'.repeat(1001) }).success).toBe(false);
 
     expect(AgentListSchema.parse({ items: [agent], nextCursor: null }).nextCursor).toBeNull();
     expect(SkillListSchema.parse({ items: [skill], nextCursor: null }).nextCursor).toBeNull();
@@ -91,7 +114,7 @@ describe('agent catalogue contracts', () => {
     for (const { slug, valid } of slugs) {
       expect(AgentSchema.safeParse({ ...agent, slug }).success).toBe(valid);
       expect(SkillSchema.safeParse({ ...skill, slug }).success).toBe(valid);
-      expect(CreateAgentInputSchema.safeParse({ slug, title: 'Title', goal: 'Goal' }).success).toBe(valid);
+      expect(CreateAgentInputSchema.safeParse({ slug, title: 'Title', role: 'Implementer', goal: 'Goal' }).success).toBe(valid);
     }
 
     expect(AgentStageSchema.options).toContain('accept');
@@ -116,10 +139,12 @@ describe('agent catalogue contracts', () => {
     ).toBe(true);
   });
 
-  it('rejects title, description, goal and body over their limits', () => {
+  it('rejects title, role, description, goal and body over their limits', () => {
     const agentLimits = [
       { field: 'title', length: 120, valid: true },
       { field: 'title', length: 121, valid: false },
+      { field: 'role', length: 120, valid: true },
+      { field: 'role', length: 121, valid: false },
       { field: 'description', length: 500, valid: true },
       { field: 'description', length: 501, valid: false },
       { field: 'goal', length: 8000, valid: true },
@@ -148,12 +173,16 @@ describe('agent catalogue contracts', () => {
       expect(UpdateAgentInputSchema.safeParse(input).success).toBe(false);
     }
     expect(UpdateAgentInputSchema.safeParse({ title: 'TypeScript dev' }).success).toBe(true);
+    expect(UpdateAgentInputSchema.safeParse({ role: 'Implementer' }).success).toBe(true);
 
     const invalidSkills = [{}, { slug: 'x' }, { builtin: true }];
     for (const input of invalidSkills) {
       expect(UpdateSkillInputSchema.safeParse(input).success).toBe(false);
     }
     expect(UpdateSkillInputSchema.safeParse({ title: 'TypeScript strict' }).success).toBe(true);
+    expect(UpdateSkillInputSchema.safeParse({ sourceUrl: null }).success).toBe(true);
+    expect(UpdateSkillInputSchema.safeParse({ sourceUrl: 'https://example.com/SKILL.md' }).success).toBe(true);
+    expect(UpdateSkillInputSchema.safeParse({ sourceUrl: 'http://example.com/SKILL.md' }).success).toBe(false);
   });
 });
 

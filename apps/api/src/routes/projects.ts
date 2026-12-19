@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import {
   ApiErrorSchema,
   CreateProjectInputSchema,
@@ -12,17 +12,55 @@ import {
 import type { AppDeps } from '../deps.js';
 import type { Guards } from '../auth/rbac.js';
 import { currentProject, currentUser } from '../auth/rbac.js';
+import type { AuthUser } from '../auth/session.js';
+import type { Database } from '../db/client.js';
+import type { WorkspaceMembership } from '../read-models/context.js';
+import { effectiveWorkspace, workspaceMemberships } from '../read-models/context.js';
 import { HttpError, isPgUniqueViolation } from '../errors.js';
 import { toProjectDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
-import { projectMembers, projects } from '../db/schema.js';
+import { projectMembers, projects, workspaces } from '../db/schema.js';
 import { publishJob, publishStage } from '../orchestrator/jobs.js';
 import { recordAudit } from '../services/audit.js';
 import { createStudyIntent } from '../study/seed.js';
 import { resolveProjectSources } from '../study/sources.js';
+import {
+  missingProjectHealth,
+  projectHealthFromCounts,
+  projectSummaries,
+  projectSummaryExpressions,
+} from '../read-models/projects.js';
+
+const resolveCreateWorkspace = async (
+  db: Database,
+  user: AuthUser,
+  workspaceKey: string | undefined,
+): Promise<WorkspaceMembership> => {
+  const memberships = await workspaceMemberships(db, user.id);
+  const selected =
+    workspaceKey === undefined
+      ? effectiveWorkspace(memberships, user.activeWorkspace)
+      : (memberships.find((membership) => membership.key === workspaceKey) ?? null);
+  if (selected === null) throw new HttpError('FORBIDDEN', 'Forbidden');
+  if (selected.role !== 'owner') throw new HttpError('FORBIDDEN', 'Forbidden');
+  return selected;
+};
 
 export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guards: Guards): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
+  const projectDto = async (project: Parameters<typeof toProjectDto>[0]) => {
+    const [workspace] = await deps.db
+      .select({ key: workspaces.key })
+      .from(workspaces)
+      .where(eq(workspaces.id, project.workspaceId))
+      .limit(1);
+    const summaries = await projectSummaries(deps.db, [project.id], deps.now());
+    const summary = summaries.get(project.id) ?? {
+      lastActivityAt: project.createdAt,
+      health: missingProjectHealth,
+    };
+    return toProjectDto(project, workspace?.key ?? '', summary);
+  };
 
   typed.get(
     '/api/projects',
@@ -43,10 +81,21 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       const conditions = [isNull(projects.archivedAt)];
       if (cursor) conditions.push(afterCreatedAt(projects.createdAt, projects.id, cursor));
 
+      const expressions = projectSummaryExpressions(sql`${projects.id}`, deps.now());
       const rows = await deps.db
-        .select({ project: projects, cursorAt: createdAtText(projects.createdAt) })
+        .select({
+          project: projects,
+          workspaceKey: workspaces.key,
+          cursorAt: createdAtText(projects.createdAt),
+          lastActivityAt: expressions.lastActivityAt,
+          totalRunners: expressions.totalRunners,
+          onlineRunners: expressions.onlineRunners,
+          activeJobs: expressions.activeJobs,
+          failedChecks: expressions.failedChecks,
+        })
         .from(projects)
         .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
+        .innerJoin(workspaces, eq(workspaces.id, projects.workspaceId))
         .where(and(...conditions, eq(projectMembers.userId, user.id)))
         .orderBy(desc(projects.createdAt), desc(projects.id))
         .limit(limit + 1);
@@ -55,7 +104,23 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
         encodeCursor({ createdAt: row.cursorAt, id: row.project.id }),
       );
       return {
-        items: page.map((row) => toProjectDto(row.project)),
+        items: page.map((row) => {
+          const lastActivityAt =
+            row.lastActivityAt === null
+              ? row.project.createdAt
+              : row.lastActivityAt instanceof Date
+                ? row.lastActivityAt
+                : new Date(row.lastActivityAt);
+          return toProjectDto(row.project, row.workspaceKey, {
+            lastActivityAt,
+            health: projectHealthFromCounts({
+              totalRunners: Number(row.totalRunners),
+              onlineRunners: Number(row.onlineRunners),
+              activeJobs: Number(row.activeJobs),
+              failedChecks: Number(row.failedChecks),
+            }),
+          });
+        }),
         nextCursor,
       };
     },
@@ -67,12 +132,19 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       preHandler: [guards.requireUser],
       schema: {
         body: CreateProjectInputSchema,
-        response: { 201: ProjectSchema, 400: ApiErrorSchema, 409: ApiErrorSchema },
+        response: {
+          201: ProjectSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          409: ApiErrorSchema,
+        },
       },
     },
     async (request, reply) => {
       const user = currentUser(request);
       const body = request.body;
+      const workspace = await resolveCreateWorkspace(deps.db, user, body.workspaceKey);
       try {
         const created = await deps.db.transaction(async (tx) => {
           const [project] = await tx
@@ -84,10 +156,10 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
               repoUrl: body.repoUrl ?? null,
               defaultBranch: body.defaultBranch,
               createdBy: user.id,
+              workspaceId: workspace.id,
             })
             .returning();
           if (!project) throw new HttpError('INTERNAL', 'Project insert returned no row');
-          await tx.insert(projectMembers).values({ projectId: project.id, userId: user.id, role: 'owner' });
           const study = await createStudyIntent(tx, {
             project,
             actor: { kind: 'user', id: user.id },
@@ -111,7 +183,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
         publishStage(deps, created.study.intent, created.study.stage);
         if (created.study.job !== null) publishJob(deps, created.study.intent, created.study.job);
         reply.status(201);
-        return toProjectDto(created.project);
+        return projectDto(created.project);
       } catch (error: unknown) {
         if (isPgUniqueViolation(error)) throw new HttpError('CONFLICT', 'Project key already exists');
         throw error;
@@ -128,7 +200,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
         response: { 200: ProjectSchema, 403: ApiErrorSchema, 404: ApiErrorSchema },
       },
     },
-    async (request) => toProjectDto(currentProject(request)),
+    async (request) => projectDto(currentProject(request)),
   );
 
   typed.patch(
@@ -163,7 +235,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
         target: project.key,
         meta: { fields: Object.keys(body) },
       });
-      return toProjectDto(updated);
+      return projectDto(updated);
     },
   );
 

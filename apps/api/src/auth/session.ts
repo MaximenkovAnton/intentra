@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt } from 'drizzle-orm';
 import type { CookieSerializeOptions } from '@fastify/cookie';
-import type { Theme } from '@intentra/contracts';
+import type { Density, Theme } from '@intentra/contracts';
 import type { AppConfig } from '../config.js';
 import type { Database } from '../db/client.js';
-import { projects, sessions, users, type SessionRow, type UserRow } from '../db/schema.js';
+import { projects, sessions, users, workspaces, type SessionRow, type UserRow } from '../db/schema.js';
 
 export const SESSION_COOKIE = 'intentra_session';
 export const OIDC_STATE_COOKIE = 'intentra_oidc';
@@ -19,8 +19,10 @@ export interface AuthUser {
   readonly locale: 'ru' | 'en';
   readonly isAdmin: boolean;
   readonly theme: Theme;
+  readonly density: Density;
   readonly timezone: string | null;
   readonly activeProject: string | null;
+  readonly activeWorkspace: string | null;
 }
 
 export interface AuthSession {
@@ -33,9 +35,14 @@ export interface AuthenticatedSession {
   readonly user: UserRow;
   readonly session: SessionRow;
   readonly activeProjectKey: string | null;
+  readonly activeWorkspaceKey: string | null;
 }
 
-export function toAuthUser(row: UserRow, activeProjectKey: string | null): AuthUser {
+export function toAuthUser(
+  row: UserRow,
+  activeProjectKey: string | null,
+  activeWorkspaceKey: string | null,
+): AuthUser {
   return {
     id: row.id,
     email: row.email,
@@ -44,8 +51,10 @@ export function toAuthUser(row: UserRow, activeProjectKey: string | null): AuthU
     locale: row.locale,
     isAdmin: row.isAdmin,
     theme: row.theme,
+    density: row.density,
     timezone: row.timezone,
     activeProject: activeProjectKey,
+    activeWorkspace: activeWorkspaceKey,
   };
 }
 
@@ -86,14 +95,22 @@ export async function createSession(
 
 export async function findSession(db: Database, token: string, now: Date): Promise<AuthenticatedSession | null> {
   const rows = await db
-    .select({ user: users, session: sessions, projectKey: projects.key })
+    .select({ user: users, session: sessions, projectKey: projects.key, workspaceKey: workspaces.key })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
     .leftJoin(projects, eq(users.activeProjectId, projects.id))
+    .leftJoin(workspaces, eq(users.activeWorkspaceId, workspaces.id))
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, now)))
     .limit(1);
   const row = rows[0];
-  return row === undefined ? null : { user: row.user, session: row.session, activeProjectKey: row.projectKey };
+  return row === undefined
+    ? null
+    : {
+        user: row.user,
+        session: row.session,
+        activeProjectKey: row.projectKey,
+        activeWorkspaceKey: row.workspaceKey,
+      };
 }
 
 export async function touchSession(db: Database, session: SessionRow, now: Date): Promise<SessionRow> {

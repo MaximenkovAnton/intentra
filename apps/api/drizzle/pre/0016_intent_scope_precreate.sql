@@ -1,0 +1,10 @@
+SET lock_timeout = '10s';
+ALTER TABLE intents ADD COLUMN IF NOT EXISTS workspace_id uuid;
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS workspace_id uuid;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS intents_workspace_created_idx ON intents (workspace_id, created_at);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS intents_workspace_status_created_idx ON intents (workspace_id, status, created_at);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS decisions_workspace_created_idx ON decisions (workspace_id, created_at);
+UPDATE intents i SET workspace_id = p.workspace_id FROM projects p WHERE i.project_id = p.id AND i.workspace_id IS NULL;
+UPDATE decisions d SET workspace_id = p.workspace_id FROM projects p WHERE d.project_id = p.id AND d.workspace_id IS NULL;
+ANALYZE intents;
+ANALYZE decisions;

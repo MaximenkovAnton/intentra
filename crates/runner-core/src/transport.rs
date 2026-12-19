@@ -724,10 +724,11 @@ mod tests {
                     ws.send(Message::text(offer.to_string())).await.unwrap();
                 }
                 if kind == "job.question" {
+                    let batch_id = value["question"]["batchId"].as_str().unwrap().to_string();
                     let answer = json!({
                         "type": "job.answer",
                         "jobId": "job-1",
-                        "answer": {"answers": [{"id": "q1", "selected": ["a"]}]}
+                        "answer": {"batchId": batch_id, "answers": [{"optionId": "a"}]}
                     });
                     ws.send(Message::text(answer.to_string())).await.unwrap();
                 }
@@ -749,12 +750,12 @@ mod tests {
             .expect("the center receives the question and the result")
             .unwrap();
         assert_eq!(
-            find(&seen, "job.question")[0]["question"]["question"],
+            find(&seen, "job.question")[0]["question"]["questions"][0]["question"],
             "Which?"
         );
         let result = find(&seen, "job.result")[0];
         let summary = result["result"]["summary"].as_str().unwrap();
-        assert!(summary.contains("selected"), "{summary}");
+        assert!(summary.contains("\"selected\":[\"A\"]"), "{summary}");
         shutdown_tx.send(true).unwrap();
         tokio::time::timeout(Duration::from_secs(5), client)
             .await

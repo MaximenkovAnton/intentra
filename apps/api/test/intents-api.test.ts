@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Plan } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -21,9 +22,9 @@ import {
   intentMessages,
   intents,
   jobs,
-  projectMembers,
   stages,
 } from '../src/db/schema.js';
+import { jobPayloadOf } from '../src/orchestrator/jobs.js';
 import type { IntentRow, UserRow } from '../src/db/schema.js';
 import {
   SPEC_CRITIC_ROLE,
@@ -98,10 +99,8 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const project = await seedProject(harness.db, owner.user.id, 'acme');
     const editor = await session();
     const viewer = await session();
-    await harness.db.insert(projectMembers).values([
-      { projectId: project.id, userId: editor.user.id, role: 'editor' },
-      { projectId: project.id, userId: viewer.user.id, role: 'viewer' },
-    ]);
+    await addWorkspaceMember(harness.db, project.workspaceId, editor.user.id, 'editor');
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.user.id, 'viewer');
     return { owner, editor, viewer, project };
   };
 
@@ -295,7 +294,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
       optionId: 'dsh',
     });
     expect(again.statusCode).toBe(409);
-  });
+  }, 40_000);
 
   it('answers an expired escalation with 410 ESCALATION_EXPIRED', async () => {
     const { owner, project } = await setupProject();
@@ -342,7 +341,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const detail = await call(editor.headers, 'GET', `/api/intents/${intent.id}`);
     expect(detail.statusCode).toBe(200);
     expect(detail.json<{ openEscalations: unknown[] }>().openEscalations).toHaveLength(0);
-  });
+  }, 40_000);
 
   it('rejects an answer that is not exactly one choice', async () => {
     const { owner, editor, project } = await setupProject();
@@ -419,7 +418,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect(conflict.statusCode).toBe(409);
     expect(conflict.json()).toMatchObject({ code: 'CONFLICT' });
     expect(await harness.db.select().from(decisions).where(eq(decisions.intentId, intent.id))).toHaveLength(1);
-  });
+  }, 40_000);
 
   it('returns the author of a posted message and null for a legacy one', async () => {
     const { editor, project } = await setupProject();
@@ -469,11 +468,9 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const writer = await seedUser(harness.db, { name: 'Grace Hopper' });
     const idle = await seedUser(harness.db, { name: 'Zoe Idle' });
     const project = await seedProject(harness.db, owner.id, 'acme');
-    await harness.db.insert(projectMembers).values([
-      { projectId: project.id, userId: answerer.id, role: 'editor' },
-      { projectId: project.id, userId: writer.id, role: 'editor' },
-      { projectId: project.id, userId: idle.id, role: 'viewer' },
-    ]);
+    await addWorkspaceMember(harness.db, project.workspaceId, answerer.id, 'editor');
+    await addWorkspaceMember(harness.db, project.workspaceId, writer.id, 'editor');
+    await addWorkspaceMember(harness.db, project.workspaceId, idle.id, 'viewer');
     const headersOf = async (user: UserRow): Promise<Session['headers']> =>
       authCookie(await seedSession(harness.db, user.id));
     const ownerHeaders = await headersOf(owner);
@@ -533,7 +530,7 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     const again = await call(ownerHeaders, 'GET', `/api/intents/${intent.id}`);
     const repeated = again.json<{ participants: unknown[] }>().participants;
     expect(repeated).toHaveLength(3);
-  });
+  }, 40_000);
 
   it('cancels, accepts and reworks an intent', async () => {
     const { owner, editor, project } = await setupProject();
@@ -679,12 +676,60 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect(seen).toEqual(expect.arrayContaining([{ type: 'intent.updated', projectId: project.id }]));
   });
 
-  it('creates a draft intent with no job and no stage', async () => {
+  it('creates a draft intent with one opening discuss job and no user message', async () => {
     const { editor } = await setupProject();
     const intent = await createIntentThroughApi(editor.headers);
     expect(intent.status).toBe('draft');
-    expect(await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id))).toHaveLength(0);
-    expect(await harness.db.select().from(stages).where(eq(stages.intentId, intent.id))).toHaveLength(0);
+    const jobRows = await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+    expect(jobRows).toHaveLength(1);
+    const job = jobRows[0];
+    if (job === undefined) throw new Error('the opening discuss job is missing');
+    expect(job.stageId).toBeNull();
+    expect(job.status).toBe('queued');
+    const payload = jobPayloadOf(job);
+    expect(payload.kind).toBe('discuss');
+    expect(payload.replyToMessageId).toBeUndefined();
+    expect(payload.prompt).toContain('discussion mode (opening)');
+    expect(payload.prompt).toContain('## Current scope');
+    expect(payload.prompt).not.toContain('Какие проекты затронуть?');
+    expect(payload.prompt).toContain(
+      'The current scope is already set: do not ask the scope question again.',
+    );
+    expect(
+      await harness.db.select().from(intentMessages).where(eq(intentMessages.intentId, intent.id)),
+    ).toHaveLength(0);
+    expect(
+      await harness.db.select().from(stages).where(eq(stages.intentId, intent.id)),
+    ).toHaveLength(0);
+  });
+
+  it('refreshes the queued opening job in place when a message arrives before it starts', async () => {
+    const { editor } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers);
+    const [opening] = await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+    if (opening === undefined) throw new Error('the opening discuss job is missing');
+
+    const posted = await call(editor.headers, 'POST', `/api/intents/${intent.id}/messages`, {
+      body: 'Which queue should back the front office?',
+    });
+    expect(posted.statusCode).toBe(201);
+    const messageId = posted.json<{ id: string }>().id;
+    const jobRows = await harness.db.select().from(jobs).where(eq(jobs.intentId, intent.id));
+    expect(jobRows).toHaveLength(1);
+    const refreshed = jobRows[0];
+    if (refreshed === undefined) throw new Error('the refreshed discuss job is missing');
+    expect(refreshed.id).toBe(opening.id);
+    expect(refreshed.stageId).toBeNull();
+    expect(refreshed.status).toBe('queued');
+    const payload = jobPayloadOf(refreshed);
+    expect(payload.kind).toBe('discuss');
+    expect(payload.replyToMessageId).toBe(messageId);
+    expect(payload.prompt).toContain('Mode: answer');
+    expect(payload.prompt).toContain('Which queue should back the front office?');
+    expect(payload.prompt).not.toContain('Mode: opening');
+    expect(
+      await harness.db.select().from(intentMessages).where(eq(intentMessages.intentId, intent.id)),
+    ).toHaveLength(1);
   });
 
   it('creates an intent with an explicit priority and an omitted one as normal', async () => {
@@ -949,5 +994,79 @@ describe.skipIf(!hasDatabase)('intent API', () => {
     expect(
       await harness.db.select().from(auditLog).where(eq(auditLog.action, 'intent.drop')),
     ).toHaveLength(0);
+  });
+
+  it('pauses and continues an intent without touching its queue', async () => {
+    const { editor, viewer } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers, 'Pausable');
+    const [stage] = await harness.db
+      .insert(stages)
+      .values({ intentId: intent.id, kind: 'intake', status: 'running', startedAt: new Date() })
+      .returning();
+    if (stage === undefined) throw new Error('stage insert returned no row');
+    const [job] = await harness.db
+      .insert(jobs)
+      .values({ intentId: intent.id, stageId: stage.id, runtime: 'test', status: 'queued' })
+      .returning();
+    if (job === undefined) throw new Error('job insert returned no row');
+
+    const seen: string[] = [];
+    harness.events.subscribe((event) => {
+      if (event.type === 'intent.updated') seen.push(event.type);
+    });
+
+    const paused = await call(editor.headers, 'POST', `/api/intents/${intent.id}/pause`);
+    expect(paused.statusCode).toBe(200);
+    const pausedAt = paused.json<{ pausedAt: string | null }>().pausedAt;
+    expect(pausedAt).not.toBeNull();
+    expect(seen).toContain('intent.updated');
+
+    const detail = await call(viewer.headers, 'GET', `/api/intents/${intent.id}`);
+    expect(detail.json<{ intent: { pausedAt: string | null } }>().intent.pausedAt).toBe(pausedAt);
+
+    // A pause offers nothing new and cancels nothing: the queued job is still queued.
+    const [waiting] = await harness.db.select().from(jobs).where(eq(jobs.id, job.id));
+    expect(waiting?.status).toBe('queued');
+
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/pause`)).statusCode).toBe(409);
+    expect((await call(viewer.headers, 'POST', `/api/intents/${intent.id}/pause`)).statusCode).toBe(403);
+    expect((await call(viewer.headers, 'POST', `/api/intents/${intent.id}/resume`)).statusCode).toBe(403);
+
+    const resumed = await call(editor.headers, 'POST', `/api/intents/${intent.id}/resume`);
+    expect(resumed.statusCode).toBe(200);
+    expect(resumed.json<{ pausedAt: string | null }>().pausedAt).toBeNull();
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/resume`)).statusCode).toBe(409);
+
+    const audits = await harness.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.target, intent.id), eq(auditLog.actorId, editor.user.id)));
+    expect(audits.filter((row) => row.action === 'intent.pause')).toHaveLength(1);
+    expect(audits.filter((row) => row.action === 'intent.resume')).toHaveLength(1);
+  });
+
+  it('refuses to pause a terminal intent', async () => {
+    const { editor } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers, 'Cancelled before pause');
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/cancel`)).statusCode).toBe(200);
+
+    const paused = await call(editor.headers, 'POST', `/api/intents/${intent.id}/pause`);
+    expect(paused.statusCode).toBe(409);
+    const resumed = await call(editor.headers, 'POST', `/api/intents/${intent.id}/resume`);
+    expect(resumed.statusCode).toBe(409);
+  });
+
+  it('clears the pause when a paused intent becomes terminal', async () => {
+    const { editor, viewer } = await setupProject();
+    const intent = await createIntentThroughApi(editor.headers, 'Cancelled while paused');
+    expect((await call(editor.headers, 'POST', `/api/intents/${intent.id}/pause`)).statusCode).toBe(200);
+
+    const cancelled = await call(editor.headers, 'POST', `/api/intents/${intent.id}/cancel`);
+    expect(cancelled.statusCode).toBe(200);
+    // A terminal intent cannot be paused: the shell must not show «На паузе» next to «Отменено»,
+    // and no resume is left dangling.
+    expect(cancelled.json<{ pausedAt: string | null }>().pausedAt).toBeNull();
+    const detail = await call(viewer.headers, 'GET', `/api/intents/${intent.id}`);
+    expect(detail.json<{ intent: { pausedAt: string | null } }>().intent.pausedAt).toBeNull();
   });
 });

@@ -7,6 +7,320 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-18
+
+### Fixed
+
+- The merge resolver waits up to 30 minutes for a large base sync and keeps its reason and the
+  full conflicted-file list in the job error; only the git output is shortened.
+- Each review job sees only its task's changed files and findings, and a review or verify diff
+  report no longer replaces the task diff. The centre stores one finding per acceptance criterion
+  and class in a review pass.
+- Build prompts receive only the findings their task's acceptance covers, and a blocked review
+  resume reopens only the tasks named by the latest pass; findings carried from an earlier pass no
+  longer reopen finished tasks.
+
+## [0.13.0] - 2026-12-17
+
+### Changed
+
+- Task verify is light: it runs the linters, the typecheck, the unit tests that cover the changed
+  lines, the task compliance and the security blockers, and no longer runs the full suite, e2e or
+  architecture tests. A task verify does not modify its worktree.
+- The intent workflow verifies the merged branch once after review and before acceptance. The
+  runner syncs the intent branch with the workspace base, the verifier rebuilds and runs the full
+  unit and integration suite, e2e and architecture tests, checks every DoD row, fixes a cross-task
+  integration issue in place when it is safe, or sends the tasks whose DoD rows failed back to
+  build with the report as their context. Acceptance reads the intent verify report and keeps the
+  task verify fallback for older intents.
+- A quick-fix spec aims for 2-4 acceptance criteria and a shorter spec, and its plan prefers one
+  task, with the tests and documents inside the task that changes the behaviour.
+- The seeded verifier goal and the plan and build prompts describe the light task verify and the
+  full intent verify.
+- The landing page uses the approved eyebrow, headline, lead and step copy, with four steps in one
+  row on desktop and a stack on phone. The desktop live footer shows the current workspace's online
+  and offline runner counts. The intent message composer sits inside the open discussion card,
+  below the scrolling messages, and spans the card width.
+
+### Fixed
+
+- A failed task verify of a test-authoring task returns to its `tests` stage instead of throwing
+  on a hardcoded `build` stage and leaving the intent stuck in `building`.
+- A task verify no longer commits its worktree; a verify that changes files fails and leaves the
+  branch at the build tip. The repository ignores `.pnpm-store`, and the prompts keep package
+  manager caches out of the worktree.
+- The intent verify job has a two-hour budget, and a base sync conflict is resolved by the runner
+  before the full verify starts.
+- Browser Back closes the top dialog or sheet without leaving the route; panels keep their
+  `?panel=` history, and a nested confirmation closes before the sheet below it.
+- Deleting a workspace removes queued node, point and edge outbox rows and calls the memory
+  adapters to delete the FalkorDB nodes and Qdrant points after the commit. Cleanup is best effort
+  and the delete still returns 204; graph-edge rows without a project id remain replayable.
+
+## [0.12.0] - 2026-12-16
+
+### Added
+
+- A visual regression gate with 56 Linux baselines for the authenticated and public surfaces; CI
+  runs `web-visual` with its own artifacts, and `apps/web/e2e/visual/README.md` documents the
+  update flow.
+- Workspace memory reads and search: `GET /api/workspaces/{key}/memory` and
+  `GET /api/workspaces/{key}/memory/search`, used by the memory surface to read workspace claims
+  and decisions and to search across projects. The CLI `memory search --kind` accepts the contract
+  kinds `rule` and `fact` and maps them to the stored `trap` and `claim` rows.
+- Workspace danger zone: any member can leave through `POST /api/workspaces/{key}/leave`, and an
+  owner can delete the workspace through `DELETE /api/workspaces/{key}` with transactional cleanup
+  and an audit entry; the last owner gets 409.
+- Project health and last activity: project and context read models expose `lastActivityAt` and
+  `health` (`onlineRunners`, `totalRunners`, `activeJobs`, `failedChecks`), shown in the project
+  list and project header.
+- Agents carry a required `role` and a read-only `runs` count from jobs whose payload records the
+  agent slug; the admin catalogue shows both, and migration 0022 backfills existing agents.
+- An account density preference (`comfortable` or `compact`) through `PATCH /api/auth/me`, cached
+  in the browser and synced across devices; migration 0022 adds `users.density` and `agents.role`.
+- Acceptance criteria, DoD rows and gate checks carry project ids and keys from the API, and the
+  intent panels group by those fields with the plan fallback.
+
+### Changed
+
+- The web UI follows the approved redesign and closes the high, medium and low findings of the UX
+  audit across the shell, Work, Intent, projects, runners, memory, settings, agents, CLI and
+  landing pages. The work includes the shared workspace switcher, command palette, notification
+  grouping and live footer; attention summaries, the composer and queue strip on Work; the
+  statement card, batch questions, collapsible conversation, separate composer, execution
+  hierarchy, grouped checks and one acceptance decision on the intent screen; workspace memory,
+  type filters, the freshness legend and search on memory; project-grouped runners with working,
+  free and reserved slots; language, theme, animation and density settings; and a one-page
+  landing page.
+- The design system updates its tokens, typography, focus treatment, motion rules, dialogs,
+  sheets, toasts and overlays, with unit tests for contrast, labels, reflow and motion. The shell
+  and the phone layouts add keyboard, focus and read-only fixes for viewers.
+
+### Fixed
+
+- The reply banner, header status, state primary action, batch answers, accept and cancel
+  confirmations, memory search and reader states now follow the approved contract on desktop,
+  tablet and phone. Labels, touch targets, contrast and reflow regressions are covered by the web
+  and accessibility suites.
+
+## [0.11.0] - 2026-12-16
+
+### Added
+
+- Front office starts with the intent: creating an intent opens one stage-less `discuss` job, so
+  the assistant answers immediately and can ask a structured batch through `user-question/ask`.
+  While the intent has no project scope, the first question is the scope question with project
+  keys and multi-select; the detected set is recommended, not preselected. An empty-scope intent's
+  discussion job reaches a runner bound to any project of its workspace, the scope answer writes
+  the scope and the anchor, and a front-office reply is offered before every other queued job. The
+  assistant ends with a readiness sentence when the scope and the work are clear, and never starts
+  the work itself. The conversation is a bounded scroll region anchored to the newest message, and
+  the viewer's own messages align right without the «это я» badge or an author row. Decisions:
+  [2026-12-15-front-office-starts-with-the-intent.md](docs/adr/2026-12-15-front-office-starts-with-the-intent.md).
+
+### Changed
+
+- Runner cards show the runner's working, free and reserved slots from the workspace queue instead
+  of one active job. The runner detail lists every visible active job as a link to its intent;
+  `RunnerSummary` drops `activeJob` and `RunnerDetail` replaces it with `activeJobs`.
+
+## [0.10.0] - 2026-12-15
+
+### Added
+
+- Modern web guidance in the seeded catalogue: the `react-dev` agent carries the `modern-web-guidance`
+  skill, which searches and retrieves GoogleChrome guidance for HTML, CSS, client-side JavaScript,
+  accessibility, performance, security and PWA work with the `npx modern-web-guidance@latest`
+  command, and its goal requires loading the skill before every HTML, CSS or client-side JavaScript
+  change. Source: [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance).
+  The built-in catalogue now holds 16 skills.
+- External skill sources: a skill carries an optional HTTPS `sourceUrl` and a `sourceUpdatedAt`
+  timestamp, shown in the agent team screen; `POST /api/admin/skills/{id}/refresh-source` fetches
+  the source on the server, strips its front matter, replaces only the body and records a
+  `skill.refresh` audit entry. The fetch is admin-only, uses HTTPS without redirects, blocks
+  private DNS results, and caps time and response size. Decisions:
+  [2026-12-15-skill-source-refresh.md](docs/adr/2026-12-15-skill-source-refresh.md).
+
+### Fixed
+
+- Retrying a failed build stage continues each task at its latest task run instead of starting
+  every task at its first stage. A task whose verify succeeded is skipped because it already
+  merged, a task whose next stage never ran resumes that stage on its branch, a failed verify
+  sends the task back to build with the failed report, and a crashed work stage resumes on its
+  branch. The review after the continued pass covers every task of the failed pass.
+- The runner accepts a job when the workspace checkout has uncommitted changes to tracked files.
+  The job worktree is created from a commit and the checkout's changes stay untouched, so a
+  dirty checkout no longer fails an intent stage with `worktree is dirty`.
+- The work read model orders intent scope project keys by their stored position, so attention
+  cards do not depend on the database row order.
+
+## [0.9.0] - 2026-12-14
+
+### Added
+
+- Automatic merge conflict resolution: when a finished task branch conflicts with the intent
+  branch, the runner keeps the conflicted merge worktree and runs a non-interactive resolver
+  session with the job's runtime and model in it. The resolver keeps both sides' behaviour and
+  removes the markers; the runner stages the conflicted and tracked files, commits the merge,
+  pushes the intent branch and records the conflict files in the job result. A resolver error,
+  a remaining marker or a binary conflict aborts the merge, leaves both branches untouched and
+  fails the job with the conflicted files in the error. Decisions:
+  [2026-12-14-automatic-merge-conflict-resolution.md](docs/adr/2026-12-14-automatic-merge-conflict-resolution.md).
+
+## [0.8.0] - 2026-12-13
+
+### Added
+
+- Intent scope: an intent belongs to one workspace and spans zero or more of its projects through
+  `intent_projects`. One create stores the ordered scope, and the anchor project is optional
+  (`projectId: null`, `projects: []`). Detail, list, today, overview, notifications, search, memory
+  and SSE carry the workspace id, the workspace key and the ordered project list, and the assistant
+  asks the scope question first. `POST /api/workspaces/{key}/intents` creates a workspace intent;
+  the kept `POST /api/projects/{key}/intents` seeds the path project. A start answers `400
+  VALIDATION` when the intent has neither an anchor nor a scope row. Decisions:
+  [2026-12-10-intent-scope-and-workspace-settings.md](docs/adr/2026-12-10-intent-scope-and-workspace-settings.md).
+- Workspace settings and invitations: the owner edits the name, the key and
+  `reservedInteractiveShare`; a key collision answers `409` and an out-of-range share answers `400`.
+  Invitations live in `workspace_invitations`: email-bound or link, single use, stored as
+  `sha256(token)`, valid for 7 days. The raw token travels only in the accept body and in the
+  emailed `/invite#<token>` fragment.
+- Workspace member routes: `PATCH` and `DELETE /api/workspaces/{key}/members/{userId}` change and
+  remove a membership with the last-owner guard. The project member `GET` keeps reading the derived
+  `project_members` view as the inherited list; the project member `POST` and `DELETE` handlers are
+  removed, so no project-level membership write exists.
+- Runner binding sync: on every hello the centre binds the project keys the runner declares where
+  its owner keeps editor or owner, marks a missing key stale in `project_runners.stale_at`, clears
+  the mark when the key returns, deletes the row on lost access and writes no binding at
+  registration. The dispatcher reads the active bindings at offer time, so a demoted owner stops
+  receiving offers at once.
+- Batched questions and the runner protocol: one intake round asks every material question in one
+  `user-question/ask` call with the scope question first, and migration 0017 stores the batch on
+  `escalations` (nullable `batch_id` and `kind`, `position`, one-question backfill).
+  `POST /api/intents/{id}/answers` stores one decision per question, writes the scope
+  `projectKeys` in the same transaction and rejects a partial batch; the kept
+  `POST /api/intents/{id}/answer` answers one open row and stays `deprecated`. The wire carries
+  `batchId`/`questions`/`answers` at `PROTOCOL_VERSION = 1`, a released runner's single-question
+  path keeps working, the DSH host keys pending by `batchId`, and SSE publishes
+  `question.batch_created`/`question.batch_answered`. Decisions:
+  [2026-12-11-batched-questions-and-runner-protocol.md](docs/adr/2026-12-11-batched-questions-and-runner-protocol.md).
+- Queue, interactive lane and batch pause: every job stores its lane (`batch` or `interactive`,
+  written by one mapper), a capacity above 1 reserves interactive slots by the D6 formula from the
+  workspace `reservedInteractiveShare`, and batch offers fill only the unreserved slots.
+  `PUT /api/runners/{id}/batch-pause` pauses new batch offers for the runner owner while
+  interactive work keeps flowing, and `GET /api/workspaces/{key}/queue` returns the per-project
+  queue with position, reason, lane and `wait: null`, plus the bound runners and the workspace
+  total. SSE publishes `queue.updated`. Decisions:
+  [2026-12-12-queue-lane-and-read-model.md](docs/adr/2026-12-12-queue-lane-and-read-model.md).
+- Work home: `/work` is the workspace-scoped home with one composer, five segments with server
+  counts, the project filter, the attention cards with exact targets, the queue strip and system
+  health. `GET /api/workspaces/{key}/work` is the one read model, `/api/today` stays the CLI read
+  model, the bell and search are workspace-scoped, and `/overview`, `/today` and `/intents`
+  redirect to `/work`. Decisions:
+  [2026-12-12-work-home-and-read-model.md](docs/adr/2026-12-12-work-home-and-read-model.md).
+- Remaining surfaces: `/workspace` composes the workspace name, key and `reservedInteractiveShare`
+  edits, the member and invitation blocks and the project list, and the invite sheet returns the
+  link without rendering the token. The public `/invite` page takes the token only from the link
+  fragment and `sessionStorage["intentra.invite.token"]`, clears the fragment and survives the
+  `returnTo` login round-trip. The public `/cli` page is a static transcript of the four jobs and
+  the CLI flags. The project member `POST` and `DELETE` handlers and their web controls are
+  removed; project access is the inherited workspace membership and
+  `GET /api/projects/{key}/members` stays as the read-only list. The runner surface adds the
+  capacity hero, the per-project queue table, the owner-only batch pause and the active and stale
+  bindings, the memory surface adds `?workspace=`, and the time zone becomes a searchable
+  `Combobox`. Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- Project filter and keyboard help: `GET /api/me/context` carries `counts.openIntents`, the
+  non-terminal intents of a project, and the `Есть открытые интенты` filter selects on it, so a
+  project whose intents are all terminal no longer matches. `/settings` gains the persisted
+  «Сочетания клавиш» switch and `?` opens the shortcuts help; off disables the single-letter `/`
+  and `?` globally, while `Cmd/Ctrl+K` stays. Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- Grouped bell: the bell reads `GET /api/workspaces/{key}/notifications/active`, one row per
+  unseen decision (`intent:<id>`, `runner:<id>` or `notification:<id>`) with its question count and
+  underlying ids, and marks every id of an opened group read. The badge is the group total, the
+  Work attention count stays the unresolved decisions, and the Journal keeps one row per event.
+  Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- Push tag: a notification push carries `intent:<intentId>` when the source has an intent id, else
+  `runner:<runnerId>`, else `digest`, so a later push of the same intent replaces the earlier
+  notification and the tag stays an id inside the 2048 byte payload bound. Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- Delivery proof: the surface matrix covers every owned surface and overlay at 1440, 1024 and
+  390 px in both themes, `pulse-invite.spec.ts` and `pulse-cli.spec.ts` prove the two public
+  pages, the 18 AA items run against the delivered tree, the PWA proof runs on the built image and
+  the 120 ms skeleton gate closes the state-matrix gap. Decisions:
+  [2026-12-12-remaining-surfaces-and-proof.md](docs/adr/2026-12-12-remaining-surfaces-and-proof.md).
+- CLI client v3: `workspace` covers list, create, show, update, use and accept, `queue`, `work` and
+  `workflow` are active, `notifications` covers list, unread-count, read, read-all and active,
+  `intent` gains `pause`, `continue`, `answers`, `runner-groups`, `wait` and `watch`, `runner` gains
+  `batch-pause` and `update-policy`, and `memory bundle` prints the project freshness claims and
+  recent decisions. A coverage test maps every session-authenticated OpenAPI operation to a shipped
+  command path or the named exclusion list and fails when either list drifts; `intentra agent-guide`
+  prints the walkthrough for an agent; the public `/cli` page renders the committed
+  `apps/web/src/generated/cli-catalogue.json`, which `scripts/cli-catalogue.sh` writes from the real
+  binary. Both binaries run the CLI on a thread with an 8 MB stack, so `help`, the completions, the
+  man pages and the REPL no longer overflow the one-megabyte main thread on Windows. Decisions:
+  [2026-12-03-cli-client.md](docs/adr/2026-12-03-cli-client.md).
+- Invitation revocation: the owner revokes a pending invitation through
+  `DELETE /api/workspaces/{key}/invitations/{id}`. The row gains `revoked_at` and `revoked_by`, the
+  invitation list reports `status: "revoked"` with `revokedAt`, a repeat revoke answers `204` and
+  writes no second audit entry, an accepted invitation answers `409` and keeps the membership, and a
+  revoked token answers `404` on accept like an unknown one. The web settings page offers Revoke on
+  pending rows and the CLI adds `workspace invitations revoke`. Decisions:
+  [2026-12-13-invitation-revocation.md](docs/adr/2026-12-13-invitation-revocation.md).
+- Intent pause, continue and retry: `pausedAt` on the intent stops `nextQueuedJob` from offering
+  its queued jobs and `claimJob` re-checks it, while the running job finishes; Continue clears the
+  pause and offers the waiting job again; Retry restarts the latest failed stage of the same kind
+  under the intent row lock with a fresh round budget and never restarts a `blocked` stage, which a
+  resume reopens instead. The intent header shows the «На паузе» badge with Pause, Continue and
+  «Повторить стадию» next to Cancel. Migration `0014` adds the nullable column, the API records
+  `intent.pause` and `intent.resume` audits, and the contract and OpenAPI carry `pausedAt`.
+
+### Changed
+
+- One intent screen and the Journal: `/intents/:id` is the only intent route and carries the panels
+  `spec`, `plan`, `execution`, `checks`, `files` and `acceptance` behind `?panel=`, one task behind
+  `?panel=execution&task=<id>` and one question behind `?q=<id>`. Every legacy tab, the office page
+  and the task page redirect with `replace`. One batch card answers every open question of a batch
+  with one `POST /api/intents/:id/answers`, and the advanced runner groups live in «Детали». The
+  no-longer-active notification rows become the read-only Journal at `/notifications`, grouped by
+  date with exact targets, and `notificationTargetPath` is the one target rule for the bell, the
+  Journal and every channel; `/runners?runner=<id>` scrolls to and highlights the row without
+  opening the sheet. No migration and no new route. Decisions:
+  [2026-12-12-single-intent-screen-and-journal.md](docs/adr/2026-12-12-single-intent-screen-and-journal.md).
+- Migrations 0015 and 0016 take a read-only window. 0015 replaces `project_members` with a derived
+  view and holds `ACCESS EXCLUSIVE` on `projects` for the whole file. 0016 runs as one transaction
+  that starts with `SET lock_timeout = '10s';` and holds `ACCESS EXCLUSIVE` on `intents` and
+  `decisions` until it commits, so reads and writes on both tables queue for the whole file. Above
+  one million intents or decisions, or a measured window over the agreed budget, run
+  `apps/api/drizzle/pre/0016_intent_scope_precreate.sql` before the deploy. `docs/operations/deploy.md`
+  states the windows and the trigger. 0017 contracts the nullable workspace columns later.
+- Migration 0019 takes a read-only window on `jobs` and `runners`. The first `ALTER TABLE "jobs"`
+  holds `ACCESS EXCLUSIVE` for the whole file while it adds the lane column, validates its CHECK
+  and rewrites the interactive rows; that backfill scans all of `jobs` once under the lock, even
+  though only some rows change. Run the migration before the api rollout, and roll back the
+  previous image first, then `rollback/0019_queue_lane_down.sql`. Above 500,000 jobs run
+  `apps/api/drizzle/pre/0019_queue_lane_precreate.sql` first; it removes the CHECK validation
+  scan, not the backfill scan. `docs/operations/deploy.md` states the window and the trigger.
+- The CLI command groups are singular (`intent`, `project`, `runner`), and the plural aliases are
+  removed, so a script that calls `intentra intents` must call `intentra intent`.
+- The workspace version is now `0.8.0`; `intentra --version`, `intentra-runner --version` and the
+  `hello` message report it.
+
+### Fixed
+
+- The verify job status is now the verdict of the verify: a report with a failing gate, a
+  contradicted claim or a failed DoD row closes the job `failed`, keeps the report in
+  `jobs.result` and sends the task back to build on the same branch, so a failed verify no longer
+  shows as a green job. Decisions:
+  [2026-12-08-verify-job-status.md](docs/adr/2026-12-08-verify-job-status.md).
+- A retried build pass numbers its attempt above every attempt already journaled for the intent, so
+  the unique index on `(intent, task, stage kind, attempt)` accepts the retry instead of answering
+  `500`.
+- The verify rework budget counts the verify rounds of the task inside the current build stage, not
+  the journal attempt, so a human retry starts a fresh stage and a verify from an earlier pass does
+  not count.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added
@@ -197,7 +511,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workspace version is now `0.2.0`; `intentra-runner --version` and the `hello` message report it.
 
-[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/MaximenkovAnton/intentra/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/MaximenkovAnton/intentra/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/MaximenkovAnton/intentra/compare/v0.5.0...v0.6.0

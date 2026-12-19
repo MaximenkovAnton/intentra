@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import type { FindingInput, Plan, VerdictDecision } from '@intentra/contracts';
 import { parseSpec, SPEC_MAX_BYTES, type ParsedSpec } from './parse.js';
-import { validatePlan } from './plan.js';
+import { validatePlan, type PlanScopeProject } from './plan.js';
 import type { TestRefChecker } from './test-refs.js';
 
 export interface AcceptedDecisionSummary {
@@ -16,6 +16,7 @@ export interface CriticInput {
   readonly acceptedDecisions?: readonly AcceptedDecisionSummary[];
   readonly supersededDecisions?: readonly AcceptedDecisionSummary[];
   readonly plan?: Plan | null;
+  readonly scope?: readonly PlanScopeProject[];
 }
 
 export interface CriticResult {
@@ -143,7 +144,9 @@ export function critiqueSpec(input: CriticInput): CriticResult {
   }
 
   if (input.plan) {
-    findings.push(...validatePlan(input.plan, new Set(parsed.parsed.acRows.map((row) => row.acId))));
+    findings.push(
+      ...validatePlan(input.plan, new Set(parsed.parsed.acRows.map((row) => row.acId)), input.scope ?? []),
+    );
   }
 
   const unique = dedupe(findings);

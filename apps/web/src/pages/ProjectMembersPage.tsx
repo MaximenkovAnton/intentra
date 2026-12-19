@@ -1,48 +1,24 @@
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
-import { useMembers, useRemoveMember } from "../api/queries"
-import { canManage } from "../auth/permissions"
-import { AddMemberForm } from "../components/AddMemberForm"
+import { useMembers } from "../api/queries"
 import { Badge, Banner, Button, DataTable, Skeleton } from "../ui/primitives"
-import { useProjectContext } from "./ProjectShellPage"
 
 export const ProjectMembersPage = ({ projectKey }: { projectKey: string }) => {
   const { t } = useTranslation()
   const members = useMembers(projectKey)
-  const context = useProjectContext(projectKey)
-  const removeMember = useRemoveMember()
   const apiErrorMessage = useApiErrorMessage()
-  const manage = canManage(context.access)
-
-  const refresh = () => {
-    void members.refetch()
-    void context.query.refetch()
-  }
-
-  const columns = [
-    { key: "name", label: t("projects.members.name") },
-    { key: "email", label: t("projects.members.emailColumn") },
-    { key: "role", label: t("projects.members.role") },
-    ...(manage ? [{ key: "actions", label: t("projects.members.remove") }] : []),
-  ]
 
   return (
     <section className="p-screen__section" aria-labelledby="project-members-title">
       <header className="p-screen__header">
         <div className="p-screen__heading">
           <h2 id="project-members-title">{t("projects.members.title")}</h2>
+          <p className="p-screen__meta">{t("projects.access.inherited")}</p>
         </div>
         <div className="p-screen__toolbar">
-          <Button variant="secondary" size="sm" onClick={refresh}>
-            {t("projects.refresh")}
-          </Button>
+          <a href="/workspace">{t("projects.access.workspaceLink")}</a>
         </div>
       </header>
-      {manage ? (
-        <AddMemberForm projectKey={projectKey} />
-      ) : (
-        <p className="p-screen__meta">{t("projects.members.readOnly")}</p>
-      )}
       {members.isPending ? <Skeleton lines={3} /> : null}
       {members.isError ? (
         <Banner
@@ -62,7 +38,11 @@ export const ProjectMembersPage = ({ projectKey }: { projectKey: string }) => {
         ) : (
           <DataTable
             caption={t("projects.members.title")}
-            columns={columns}
+            columns={[
+              { key: "name", label: t("projects.members.name") },
+              { key: "email", label: t("projects.members.emailColumn") },
+              { key: "role", label: t("projects.members.role") },
+            ]}
             rows={members.data.items.map((member) => ({
               id: member.userId,
               name: member.name,
@@ -70,25 +50,10 @@ export const ProjectMembersPage = ({ projectKey }: { projectKey: string }) => {
               role: (
                 <Badge tone="neutral">{t(`projects.members.roles.${member.role}`)}</Badge>
               ),
-              actions: manage ? (
-                <Button
-                  variant="danger"
-                  size="sm"
-                  disabled={removeMember.isPending}
-                  onClick={() =>
-                    removeMember.mutate({ key: projectKey, userId: member.userId })
-                  }
-                >
-                  {t("projects.members.remove")}
-                </Button>
-              ) : null,
             }))}
             getRowKey={(row) => String(row.id)}
           />
         )
-      ) : null}
-      {removeMember.isError ? (
-        <Banner severity="actionError">{apiErrorMessage(removeMember.error)}</Banner>
       ) : null}
     </section>
   )

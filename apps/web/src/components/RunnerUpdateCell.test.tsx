@@ -27,6 +27,7 @@ const runner = (overrides: Partial<Runner> = {}): Runner => ({
   memoryTotalBytes: null,
   status: "online",
   lastSeenAt: "2026-11-20T09:00:00.000Z",
+  batchPausedAt: null,
   revokedAt: null,
   pinnedVersion: null,
   autoUpdate: true,

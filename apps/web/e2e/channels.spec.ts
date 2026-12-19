@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import type { BrowserContext, Page, Route } from "@playwright/test"
+import { activeNotifications, platformWorkView } from "./support/pulse"
 
 test.use({ channel: "chromium" })
 
@@ -41,6 +42,7 @@ const intent = {
   createdBy: userId,
   createdAt: "2026-01-01T00:00:00.000Z",
   acceptedAt: null,
+  pausedAt: null,
 }
 
 const stage = {
@@ -79,15 +81,20 @@ const installApi = async (context: BrowserContext): Promise<void> => {
   await context.route("**/api/me/context", (route) =>
     json(route, {
       user,
+      workspaces: [{ key: "platform", name: "Платформа", role: "owner" }],
+      activeWorkspace: { key: "platform", name: "Платформа", role: "owner" },
       activeProject: { key: "alpha", name: "Alpha", role: "owner" },
       projects: [
         {
           ...project,
           role: "owner",
-          counts: { intents: 1, members: 1, runners: 0, openEscalations: 0 },
+          counts: { intents: 1, openIntents: 1, members: 1, runners: 0, openEscalations: 0 },
         },
       ],
     }),
+  )
+  await context.route("**/api/workspaces/platform/work*", (route) =>
+    json(route, platformWorkView()),
   )
   await context.route("**/api/today*", (route) =>
     json(route, {
@@ -101,9 +108,12 @@ const installApi = async (context: BrowserContext): Promise<void> => {
   await context.route("**/api/intents*", (route) =>
     json(route, { items: [], nextCursor: null }),
   )
-  await context.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
-  await context.route("**/api/notifications", (route) =>
+  await context.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
+  await context.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
+  await context.route("**/api/workspaces/*/notifications/active", (route) =>
+    json(route, activeNotifications),
   )
   await context.route("**/api/channels", (route) =>
     json(route, {
@@ -209,8 +219,8 @@ test("shows a desktop push notification and opens its deep link", async ({ conte
   })
   await cdp.send("ServiceWorker.enable")
 
-  await page.goto("/overview?sw=1")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await page.goto("/work?sw=1")
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
 
   await expect
     .poll(async () => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state))
@@ -229,7 +239,7 @@ test("shows a desktop push notification and opens its deep link", async ({ conte
   if (registration === undefined) throw new Error("push registration not found")
 
   await page.reload()
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
     .toBe(true)

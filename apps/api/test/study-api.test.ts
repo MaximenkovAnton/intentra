@@ -3,12 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import type { IntentStatus, StageKind, StageStatus, WorkflowId } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
   seedSession,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
 import {
@@ -16,7 +18,6 @@ import {
   intents,
   jobs,
   memoryClaims,
-  projectMembers,
   projectRunners,
   projects,
   runners,
@@ -42,6 +43,11 @@ describe.skipIf(!hasDatabase)('project study state and source set API', () => {
     sourcePaths?: string[] | null;
   } = {}) => {
     const user = await seedUser(harness.db, { name: 'Study Owner' });
+    const workspace = await seedWorkspace(
+      harness.db,
+      `study-${options.key ?? 'acme'}-${randomUUID().slice(0, 8)}`,
+      'Study',
+    );
     const [project] = await harness.db
       .insert(projects)
       .values({
@@ -51,14 +57,13 @@ describe.skipIf(!hasDatabase)('project study state and source set API', () => {
         ...(options.sourcePaths === undefined ? {} : { sourcePaths: options.sourcePaths }),
         defaultBranch: 'main',
         createdBy: user.id,
+        workspaceId: workspace.id,
       })
       .returning();
     if (!project) throw new Error('project insert returned no row');
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: project.id, userId: user.id, role: 'owner' });
+    await addWorkspaceMember(harness.db, workspace.id, user.id, 'owner');
     const headers = authCookie(await seedSession(harness.db, user.id));
-    return { user, project, headers };
+    return { user, workspace, project, headers };
   };
 
   const seedStudy = async (
@@ -626,11 +631,9 @@ describe.skipIf(!hasDatabase)('project study state and source set API', () => {
   });
 
   it('starts a refresh run for an editor with the saved sources and existing claims', async () => {
-    const { project } = await seedProjectWith({ sourcePaths: ['docs'] });
+    const { workspace, project } = await seedProjectWith({ sourcePaths: ['docs'] });
     const editor = await seedUser(harness.db, { name: 'Study Editor' });
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: project.id, userId: editor.id, role: 'editor' });
+    await addWorkspaceMember(harness.db, workspace.id, editor.id, 'editor');
     const editorHeaders = authCookie(await seedSession(harness.db, editor.id));
     await harness.db.insert(memoryClaims).values({
       id: '11111111-1111-4111-8111-111111111111',
@@ -726,11 +729,9 @@ describe.skipIf(!hasDatabase)('project study state and source set API', () => {
   });
 
   it('rejects a viewer refresh with 403 and creates no study intent', async () => {
-    const { project } = await seedProjectWith();
+    const { workspace, project } = await seedProjectWith();
     const viewer = await seedUser(harness.db, { name: 'Study Viewer' });
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: project.id, userId: viewer.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, workspace.id, viewer.id, 'viewer');
     const viewerHeaders = authCookie(await seedSession(harness.db, viewer.id));
 
     const response = await harness.app.inject({

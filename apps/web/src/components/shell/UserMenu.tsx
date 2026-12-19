@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { Avatar, Button, initialsOf, Popover } from "../../ui/primitives"
-import { ProjectSwitcher } from "./ProjectSwitcher"
-import type { ProjectSummary } from "./ProjectSwitcher"
+import { LanguageChoice, ThemeChoice } from "./PreferenceControls"
 
 export type UserSummary = {
   name: string
@@ -13,8 +12,6 @@ export type UserSummary = {
 type UserMenuProps = {
   user: UserSummary
   isAdmin: boolean
-  projects: ProjectSummary[]
-  currentKey?: string
   open: boolean
   onOpenChange: (open: boolean) => void
   onLogout: () => void
@@ -23,8 +20,6 @@ type UserMenuProps = {
 export const UserMenu = ({
   user,
   isAdmin,
-  projects,
-  currentKey,
   open,
   onOpenChange,
   onLogout,
@@ -60,12 +55,10 @@ export const UserMenu = ({
             <p className="p-usermenu__email">{user.email}</p>
           </div>
         </div>
-        <ProjectSwitcher
-          projects={projects}
-          currentKey={currentKey}
-          onSwitch={() => onOpenChange(false)}
-        />
         <nav className="p-usermenu__nav" aria-label={t("userMenu.label")}>
+          <Link className="p-usermenu__link" to="/workspace" onClick={() => onOpenChange(false)}>
+            {t("nav.workspace")}
+          </Link>
           <Link className="p-usermenu__link" to="/settings" onClick={() => onOpenChange(false)}>
             {t("userMenu.settings")}
           </Link>
@@ -75,6 +68,14 @@ export const UserMenu = ({
             </Link>
           ) : null}
         </nav>
+        <div className="p-usermenu__section">
+          <p className="p-usermenu__section-title">{t("userMenu.language")}</p>
+          <LanguageChoice />
+        </div>
+        <div className="p-usermenu__section">
+          <p className="p-usermenu__section-title">{t("userMenu.theme")}</p>
+          <ThemeChoice />
+        </div>
         <Button variant="ghost" size="sm" onClick={onLogout}>
           {t("userMenu.logout")}
         </Button>

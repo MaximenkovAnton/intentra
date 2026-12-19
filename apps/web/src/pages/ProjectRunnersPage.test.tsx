@@ -1,4 +1,5 @@
 import { act, configure, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { RunnerSummary } from "../api/types"
 import { i18n } from "../i18n"
@@ -7,6 +8,7 @@ import {
   meContext,
   member,
   project,
+  queueView,
   runnerDetail,
   runnerId,
   runnerList,
@@ -64,6 +66,7 @@ const projectRunnerRoutes = () => ({
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member("owner")], nextCursor: null }),
   "GET /api/projects/alpha/runners": () => jsonResponse(runnerSummaryList),
   "GET /api/runners": () => jsonResponse(runnerList),
+  "GET /api/workspaces/platform/queue": () => jsonResponse(queueView),
   [`GET /api/runners/${runnerId}`]: () => jsonResponse(runnerDetail),
 })
 
@@ -77,19 +80,76 @@ describe("ProjectRunnersPage", () => {
     FakeEventSource.instances = []
   })
 
-  it("reads the project runner summaries and shows the active job", async () => {
+  it("reads the project runner summaries and shows the runner slots", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
-    const fetchMock = installApiMock(projectRunnerRoutes())
+    const fetchMock = installApiMock({
+      ...projectRunnerRoutes(),
+      "GET /api/workspaces/platform/queue": () =>
+        jsonResponse({
+          ...queueView,
+          totals: { queued: 1, active: 3, capacity: 5, free: 2, reserved: 1 },
+          runners: [
+            {
+              runnerId,
+              name: "build-box",
+              online: true,
+              capacity: 5,
+              reserved: 1,
+              free: 2,
+              batchPausedAt: null,
+            },
+          ],
+        }),
+    })
     renderApp("/projects/alpha/runners")
 
-    expect(await screen.findByText("Хранить интенты")).toBeInTheDocument()
-    expect(screen.getByText("build-box")).toBeInTheDocument()
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    const card = screen.getByText("build-box").closest(".p-card")
+    if (card === null) throw new Error("the runner card is absent")
+    expect(await within(card as HTMLElement).findByText("В работе")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("3")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("Свободно")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("2")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("Резерв под ответы")).toBeInTheDocument()
+    expect(within(card as HTMLElement).getByText("1")).toBeInTheDocument()
     expect(
       await screen.findByRole("button", { name: "Создать токен регистрации" }),
     ).toBeInTheDocument()
     expect(countPath(fetchMock, "/api/projects/alpha/runners")).toBe(1)
     expect(countPath(fetchMock, "/api/runners")).toBe(0)
+    expect(countPath(fetchMock, "/api/workspaces/platform/queue")).toBe(1)
+  })
+
+  it("asks before revoking a project runner", async () => {
+    await i18n.changeLanguage("ru")
+    installShellApi()
+    let deleteCalls = 0
+    installApiMock({
+      ...projectRunnerRoutes(),
+      [`DELETE /api/runners/${runnerId}`]: () => {
+        deleteCalls += 1
+        return new Response(null, { status: 204 })
+      },
+    })
+    const user = userEvent.setup()
+    renderApp("/projects/alpha/runners")
+
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Отозвать" }))
+    const confirm = await screen.findByRole("dialog", { name: "Отозвать раннер?" })
+    expect(deleteCalls).toBe(0)
+    expect(
+      within(confirm).getByText("«build-box» потеряет доступ к центру и перестанет получать задачи."),
+    ).toBeInTheDocument()
+
+    await user.click(within(confirm).getByRole("button", { name: "Отозвать раннер" }))
+    await waitFor(() => {
+      expect(deleteCalls).toBe(1)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Отозвать раннер?" })).toBeNull()
+    })
   })
 
   it("refetches the project tab on a runner event", async () => {
@@ -99,7 +159,7 @@ describe("ProjectRunnersPage", () => {
     const fetchMock = installApiMock(projectRunnerRoutes())
     renderApp("/projects/alpha/runners")
 
-    expect(await screen.findByText("Хранить интенты")).toBeInTheDocument()
+    expect(await screen.findByText("build-box")).toBeInTheDocument()
     const source = FakeEventSource.instances[0]
     if (source === undefined) throw new Error("expected a shell stream")
     expect(source.url).toBe("/api/events")
@@ -119,7 +179,7 @@ describe("ProjectRunnersPage", () => {
     })
   })
 
-  it("groups the project runners by owner and keeps the active job", async () => {
+  it("groups the project runners by project and shows each runner owner", async () => {
     await i18n.changeLanguage("ru")
     installShellApi()
     installApiMock({
@@ -140,7 +200,6 @@ describe("ProjectRunnersPage", () => {
               name: "marina-runner",
               ownerUserId: "marina-owner",
               ownerName: "Marina",
-              activeJob: null,
             },
           ],
           nextCursor: null,
@@ -149,10 +208,12 @@ describe("ProjectRunnersPage", () => {
     renderApp("/projects/alpha/runners")
 
     expect(await screen.findByText("Marina")).toBeInTheDocument()
+    expect(screen.getByText("Яна")).toBeInTheDocument()
     expect(
-      [...document.querySelectorAll(".runner-owner-group__title")].map((element) => element.textContent),
-    ).toEqual(["Вы", "Marina"])
-    expect(screen.getByText("Хранить интенты")).toBeInTheDocument()
+      [...document.querySelectorAll(".runner-project-group > .p-screen__header h3")].map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(["Alpha"])
   })
 
   it("keeps revoked project runners out of the groups and in the collapsed section", async () => {
@@ -178,7 +239,6 @@ describe("ProjectRunnersPage", () => {
               name: "marina-active",
               ownerUserId: "marina-owner",
               ownerName: "Marina",
-              activeJob: null,
             },
             revoked("old-alpha", user.id, "Яна"),
             revoked("old-alpha-2", user.id, "Яна"),
@@ -196,7 +256,7 @@ describe("ProjectRunnersPage", () => {
     expect(revokedDetails.open).toBe(false)
     expect(revokedDetails.querySelector("summary")?.textContent).toBe("Отозванные")
 
-    const groups = document.querySelectorAll(".runner-owner-group")
+    const groups = document.querySelectorAll(".runner-project-group")
     const groupText = [...groups].map((element) => element.textContent ?? "").join(" ")
     for (const name of ["old-alpha", "old-alpha-2", "old-marina"]) {
       expect(groupText).not.toContain(name)
@@ -205,7 +265,7 @@ describe("ProjectRunnersPage", () => {
     expect(
       lastGroup.compareDocumentPosition(revokedDetails) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    expect(revokedDetails.closest(".runner-owner-group")).toBeNull()
+    expect(revokedDetails.closest(".runner-project-group")).toBeNull()
     expect(within(revokedDetails).getAllByText("Отозван")).toHaveLength(3)
     const revokedText = revokedDetails.textContent ?? ""
     for (const literal of ["old-alpha", "old-alpha-2", "old-marina", "Детали", "Только просмотр"]) {

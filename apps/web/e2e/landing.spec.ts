@@ -3,8 +3,8 @@ import type { Page } from "@playwright/test"
 import { collectConsoleErrors, expectNoConsoleErrors, installPulseApi } from "./support/pulse"
 
 const RU = {
-  h1: "Расскажите Intentra, чего вы хотите достичь.",
-  getStarted: "Начать работу",
+  h1: "Скажите, что нужно. Получите проверенный код.",
+  cta: "Войти через Pocket ID",
   signIn: "Войти",
   demoLabel:
     "Иллюстрация: Intentra превращает намерение в организованный проверенный результат",
@@ -14,30 +14,22 @@ const RU = {
   notice: "Регистрация пока закрыта",
   pocketId: "Войти через Pocket ID",
   back: "На главную",
-  home: "Обзор",
+  home: "Работа",
 } as const
 
 const EN = {
-  h1: "Tell Intentra what you want to achieve.",
-  getStarted: "Get started",
+  h1: "Say what you need. Get verified code.",
+  cta: "Sign in with Pocket ID",
   signIn: "Sign in",
   language: "Interface language",
   theme: "Theme",
 } as const
 
-const SECTION_IDS = [
-  "hero",
-  "problem",
-  "new-way",
-  "how-it-works",
-  "platform",
-  "trust",
-  "final-cta",
-] as const
+const SECTION_IDS = ["hero", "how-it-works"] as const
 
 const WIDTHS = [1440, 1200, 1024, 768, 390, 320] as const
 
-const LOGIN_HREF = "/api/auth/login?redirect=%2Foverview"
+const LOGIN_HREF = "/api/auth/login?redirect=%2Fwork"
 
 const setPreferences = async (page: Page, theme: "dark" | "light", locale: "ru" | "en") => {
   await page.addInitScript(
@@ -56,22 +48,27 @@ const openLanding = async (page: Page, locale: "ru" | "en" = "ru"): Promise<void
   ).toBeVisible()
 }
 
-test("shows the hero, both CTAs and the illustrative demo at 1440", async ({ page }) => {
+test("shows the hero, the sign-in CTA, the guarantees and the illustrative demo at 1440", async ({ page }) => {
   await installPulseApi(page, { signedIn: false })
   await page.setViewportSize({ width: 1440, height: 900 })
   await openLanding(page)
 
   const main = page.locator("main#main-content")
-  const getStarted = main.getByRole("link", { name: RU.getStarted }).first()
-  await expect(getStarted).toBeVisible()
-  await expect(getStarted).toHaveAttribute("href", "/register")
-  const signIn = main.getByRole("link", { name: RU.signIn })
-  await expect(signIn).toBeVisible()
-  await expect(signIn).toHaveAttribute("href", LOGIN_HREF)
+  const cta = main.getByRole("link", { name: RU.cta }).first()
+  await expect(main.getByRole("link", { name: RU.cta })).toHaveCount(1)
+  await expect(cta).toBeVisible()
+  await expect(cta).toHaveAttribute("href", LOGIN_HREF)
+  await expect(main.getByRole("link", { name: "Как это работает" })).toHaveAttribute(
+    "href",
+    "#how-it-works",
+  )
+  for (const guarantee of ["Код остаётся на вашей машине", "Без паролей", "RU / EN"]) {
+    await expect(main.locator(".p-landing__guarantees").getByText(guarantee, { exact: true })).toBeVisible()
+  }
   await expect(page.getByRole("figure", { name: RU.demoLabel })).toBeVisible()
 })
 
-test("renders the seven sections in order", async ({ page }) => {
+test("renders the one-screen landing in order", async ({ page }) => {
   await installPulseApi(page, { signedIn: false })
   await openLanding(page)
 
@@ -79,16 +76,42 @@ test("renders the seven sections in order", async ({ page }) => {
     .locator("#main-content section")
     .evaluateAll((sections) => sections.map((section) => section.id))
   expect(ids).toEqual([...SECTION_IDS])
+  await expect(page.getByRole("heading", { name: "Один объект, четыре действия" })).toBeVisible()
   for (const heading of [
-    "Инструменты стали быстрее. Дойти до результата по-прежнему приходится самому.",
-    "Вы определяете результат. Дальше Intentra берёт это на себя.",
-    "Как это работает",
-    "Одна платформа. Любые амбиции.",
-    "Автономность, которую можно проверить.",
-    "Вы приносите намерение. Intentra доводит его до результата.",
+    "Сформулируйте намерение",
+    "Ответьте на решения",
+    "Следите за работой",
+    "Примите результат",
   ]) {
     await expect(page.getByRole("heading", { name: heading })).toBeVisible()
   }
+  for (const removed of ["problem", "new-way", "platform", "trust", "final-cta"]) {
+    await expect(page.locator(`#${removed}`)).toHaveCount(0)
+  }
+})
+
+test("lays out the four steps in a row on desktop and a stack on phone", async ({ page }) => {
+  await installPulseApi(page, { signedIn: false })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openLanding(page)
+
+  const desktopTops = await page
+    .locator(".p-landing__step-row")
+    .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().top)))
+  expect(new Set(desktopTops).size).toBe(1)
+
+  await page.setViewportSize({ width: 390, height: 900 })
+  await openLanding(page)
+  const phoneBoxes = await page
+    .locator(".p-landing__step-row")
+    .evaluateAll((rows) =>
+      rows.map((row) => {
+        const rect = row.getBoundingClientRect()
+        return { top: Math.round(rect.top), left: Math.round(rect.left) }
+      }),
+    )
+  expect(new Set(phoneBoxes.map((box) => box.top)).size).toBe(4)
+  expect(new Set(phoneBoxes.map((box) => box.left)).size).toBe(1)
 })
 
 test("uses the 1280 container and a dominant hero at 1440", async ({ page }, testInfo) => {
@@ -157,7 +180,7 @@ for (const width of WIDTHS) {
         const labels = locale === "ru" ? RU : EN
         const cta = page
           .locator("main#main-content")
-          .getByRole("link", { name: labels.getStarted })
+          .getByRole("link", { name: labels.cta })
           .first()
         await expect(cta).toBeVisible()
         const clipped = await cta.evaluate((link) => {
@@ -215,35 +238,31 @@ test("keeps the public header aligned and the switches working", async ({ page }
   }
 })
 
-test("sends Get started to the closed registration", async ({ page }) => {
+test("starts Pocket ID sign-in from the primary hero CTA", async ({ page }) => {
   const consoleErrors = collectConsoleErrors(page)
   await installPulseApi(page, { signedIn: false })
   await openLanding(page)
 
   await page
     .locator("main#main-content")
-    .getByRole("link", { name: RU.getStarted })
+    .getByRole("link", { name: RU.cta })
     .first()
     .click()
-  await expect(page).toHaveURL(/\/register$/)
-  await expect(page.getByRole("heading", { level: 1, name: RU.register })).toBeVisible()
-  await expect(page.getByRole("note")).toHaveText(RU.notice)
-  await expect(page.getByRole("link", { name: RU.pocketId })).toHaveAttribute(
-    "href",
-    LOGIN_HREF,
-  )
-  await expect(page.getByRole("link", { name: RU.back })).toHaveAttribute("href", "/")
+  await expect(page).toHaveURL(/\/work$/)
+  await expect(page.getByRole("heading", { level: 1, name: RU.home })).toBeVisible()
   expectNoConsoleErrors(consoleErrors)
 })
 
-test("redirects a signed-in visitor from / and /register to /overview", async ({ page }) => {
+test("redirects a signed-in visitor from / and /register to the Work home", async ({ page }) => {
   await installPulseApi(page, { signedIn: true })
   await page.goto("/")
-  await expect(page).toHaveURL(/\/overview/)
+  await expect(page).toHaveURL(/\/work(\?.*)?$/)
+  expect(new URL(page.url()).pathname).toBe("/work")
   await expect(page.getByRole("heading", { level: 1, name: RU.home })).toBeVisible()
 
   await page.goto("/register")
-  await expect(page).toHaveURL(/\/overview/)
+  await expect(page).toHaveURL(/\/work(\?.*)?$/)
+  expect(new URL(page.url()).pathname).toBe("/work")
 })
 
 test("reaches the content by keyboard with a visible focus ring", async ({ page }) => {
@@ -251,7 +270,7 @@ test("reaches the content by keyboard with a visible focus ring", async ({ page 
   await openLanding(page)
 
   await page.keyboard.press("Tab")
-  await expect(page.getByRole("link", { name: "Перейти к содержимому" })).toBeFocused()
+  await expect(page.getByRole("link", { name: "К содержимому" })).toBeFocused()
   const ring = await page.evaluate(() => {
     const style = getComputedStyle(document.activeElement ?? document.body)
     return { width: style.outlineWidth, style: style.outlineStyle }

@@ -4,7 +4,7 @@ import type { Database } from '../db/client.js';
 import { jobs, type IntentRow, type JobRow } from '../db/schema.js';
 import { HttpError } from '../errors.js';
 import {
-  escalate,
+  storeQuestionBatch,
   submitFindings,
   submitVerdict,
   SPEC_CRITIC_ROLE,
@@ -29,6 +29,7 @@ export interface IngestControl {
   setJobActive(jobId: string, active: boolean): void;
   dispatch(): Promise<void>;
   answer(answer: JobAnswer): void;
+  expireDue(intent: IntentRow): Promise<void>;
 }
 
 const loadJob = async (db: Database, jobId: string, runnerId: string): Promise<JobRow> => {
@@ -78,6 +79,7 @@ const intentsDeps = (deps: OrchestratorDeps): IntentDeps => ({
   events: deps.events,
   memory: deps.memory,
   now: deps.now,
+  logger: deps.logger,
   ...(deps.channels === undefined ? {} : { channels: deps.channels }),
 });
 export async function handleRunnerMessage(
@@ -188,8 +190,9 @@ export async function handleRunnerMessage(
       const job = await loadJob(deps.db, message.jobId, runnerId);
       if (!requireSeq(job, message.seq)) return;
       const intent = await loadIntentRow(deps.db, job);
+      await control.expireDue(intent);
       try {
-        await escalate(intentsDeps(deps), runnerActor(runnerId), intent, message.question);
+        await storeQuestionBatch(intentsDeps(deps), runnerActor(runnerId), intent, message.question);
       } catch (error: unknown) {
         if (!(error instanceof HttpError)) throw error;
         control.answer({ type: 'job.answer', jobId: job.id, answer: { cancelled: true } });

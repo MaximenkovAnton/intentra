@@ -1,16 +1,18 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { MemoryStage } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
   seedSession,
   seedUser,
+  seedWorkspace,
   type Harness,
 } from './harness.js';
 import {
@@ -20,7 +22,6 @@ import {
   jobs,
   memoryClaims,
   outbox,
-  projectMembers,
   projectRunners,
   projects,
   requirements,
@@ -32,6 +33,7 @@ import { buildContextPack } from '../src/memory/context-pack.js';
 import { DegradedRegistry } from '../src/memory/degraded.js';
 import { memoryId } from '../src/memory/id.js';
 import { DbOutboxStore, OutboxWorker } from '../src/memory/outbox.js';
+import type { MemoryServices } from '../src/memory/index.js';
 import type { GraphNodeView, GraphWriter } from '../src/memory/types.js';
 import { ClaimService } from '../src/memory/claims.js';
 import type { Database } from '../src/db/client.js';
@@ -200,8 +202,43 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     return { intent, stage, job };
   };
 
+  const seedOwnedProject = async (input: {
+    readonly user: { readonly id: string };
+    readonly key: string;
+    readonly name: string;
+    readonly id?: string;
+    readonly description?: string | null;
+    readonly repoUrl?: string | null;
+    readonly sourcePaths?: string[];
+    readonly defaultBranch?: string;
+  }) => {
+    const workspace = await seedWorkspace(
+      harness.db,
+      `study-${input.key}-${Math.random().toString(36).slice(2, 10)}`,
+      'Study',
+    );
+    const [project] = await harness.db
+      .insert(projects)
+      .values({
+        ...(input.id === undefined ? {} : { id: input.id }),
+        key: input.key,
+        name: input.name,
+        description: input.description ?? null,
+        repoUrl: input.repoUrl === undefined ? null : input.repoUrl,
+        ...(input.sourcePaths === undefined ? {} : { sourcePaths: input.sourcePaths }),
+        defaultBranch: input.defaultBranch ?? 'main',
+        createdBy: input.user.id,
+        workspaceId: workspace.id,
+      })
+      .returning();
+    if (project === undefined) throw new Error('project insert returned no row');
+    await addWorkspaceMember(harness.db, workspace.id, input.user.id, 'owner');
+    return { project, workspace };
+  };
+
   const seed = async () => {
     const user = await seedUser(harness.db);
+    const workspace = await seedWorkspace(harness.db, 'memory', 'Memory');
     await harness.db.insert(projects).values({
       id: PROJECT_ID,
       key: 'memory',
@@ -210,8 +247,9 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       repoUrl: null,
       defaultBranch: 'main',
       createdBy: user.id,
+      workspaceId: workspace.id,
     });
-    await harness.db.insert(projectMembers).values({ projectId: PROJECT_ID, userId: user.id, role: 'owner' });
+    await addWorkspaceMember(harness.db, workspace.id, user.id, 'owner');
     cookie = authCookie(await seedSession(harness.db, user.id));
     return user;
   };
@@ -341,6 +379,25 @@ describe.skipIf(!hasDatabase)('memory API', () => {
     expect(kinds).toContain('qdrant.point');
     const node = rows.find((row) => row.kind === 'graph.node');
     expect(node?.payload).toMatchObject({ type: 'graph.node', node: { kind: 'claim', key: 'outbox' } });
+    const edge = rows.find((row) => row.kind === 'graph.edge');
+    expect(edge?.payload).toMatchObject({
+      type: 'graph.edge',
+      edge: { relation: 'ON', projectId: PROJECT_ID },
+    });
+  });
+
+  it('deletes project memory through both adapters', async () => {
+    const services = harness.memory as MemoryServices;
+    const graph = vi.spyOn(services.graph, 'deleteProjects').mockResolvedValue(undefined);
+    const qdrant = vi.spyOn(services.qdrant, 'deleteProjects').mockResolvedValue(undefined);
+    try {
+      await services.deleteProjects([PROJECT_ID]);
+      expect(graph).toHaveBeenCalledWith([PROJECT_ID]);
+      expect(qdrant).toHaveBeenCalledWith([PROJECT_ID]);
+    } finally {
+      graph.mockRestore();
+      qdrant.mockRestore();
+    }
   });
 
   it('drains a queued write through the real outbox store and backs off a failing one', async () => {
@@ -771,21 +828,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'src'));
       await writeFile(join(repo, 'src', 'app.ts'), 'export const app = true;\n');
       const user = await seedUser(harness.db, { name: 'Snapshot Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'snapshot-study',
-          name: 'Snapshot Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
-      await harness.db
-        .insert(projectMembers)
-        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const { project } = await seedOwnedProject({ user, key: 'snapshot-study', name: 'Snapshot Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const cookie = authCookie(await seedSession(harness.db, user.id));
 
       const refreshed = await harness.app.inject({
@@ -859,18 +902,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'docs'));
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       const user = await seedUser(harness.db, { name: 'Large Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'over-50-study',
-          name: 'Over 50 Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
+      const { project } = await seedOwnedProject({ user, key: 'over-50-study', name: 'Over 50 Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const [previousStudy] = await harness.db
         .insert(intents)
         .values({
@@ -987,18 +1019,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'docs'));
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       const user = await seedUser(harness.db, { name: 'Atomic Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'atomic-study',
-          name: 'Atomic Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
+      const { project } = await seedOwnedProject({ user, key: 'atomic-study', name: 'Atomic Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const [previousStudy] = await harness.db
         .insert(intents)
         .values({
@@ -1135,21 +1156,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'docs'));
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       const user = await seedUser(harness.db, { name: 'Verify Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'verify-failure',
-          name: 'Verify Failure',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
-      await harness.db
-        .insert(projectMembers)
-        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const { project } = await seedOwnedProject({ user, key: 'verify-failure', name: 'Verify Failure', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const cookie = authCookie(await seedSession(harness.db, user.id));
 
       const claimsService = new ClaimService({
@@ -1238,21 +1245,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'src'));
       await writeFile(join(repo, 'src', 'app.ts'), 'export const app = true;\n');
       const user = await seedUser(harness.db, { name: 'Outside Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'outside-study',
-          name: 'Outside Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
-      await harness.db
-        .insert(projectMembers)
-        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const { project } = await seedOwnedProject({ user, key: 'outside-study', name: 'Outside Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const ownerCookie = authCookie(await seedSession(harness.db, user.id));
 
       const refreshed = await harness.app.inject({
@@ -1321,17 +1314,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       await writeFile(join(repo, 'README.md'), '# Repeat\n');
       const user = await seedUser(harness.db, { name: 'Repeat Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'repeat-study',
-          name: 'Repeat Study',
-          repoUrl: repo,
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
+      const { project } = await seedOwnedProject({ user, key: 'repeat-study', name: 'Repeat Study', repoUrl: repo, defaultBranch: 'main' });
 
       const first = await seedStudyRun(project.id, user.id, 'First study');
       await onJobResult(studyDeps(), first.job, 'succeeded', {
@@ -1406,18 +1389,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'src'));
       await writeFile(join(repo, 'src', 'app.ts'), 'export const app = true;\n');
       const user = await seedUser(harness.db, { name: 'Stale Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'stale-study',
-          name: 'Stale Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
+      const { project } = await seedOwnedProject({ user, key: 'stale-study', name: 'Stale Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const [previousStudy] = await harness.db
         .insert(intents)
         .values({
@@ -1615,21 +1587,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'src'));
       await writeFile(join(repo, 'src', 'app.ts'), 'export const app = true;\n');
       const user = await seedUser(harness.db, { name: 'Snapshot Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'snapshot-study',
-          name: 'Snapshot Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
-      await harness.db
-        .insert(projectMembers)
-        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const { project } = await seedOwnedProject({ user, key: 'snapshot-study', name: 'Snapshot Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const cookie = authCookie(await seedSession(harness.db, user.id));
 
       const refreshed = await harness.app.inject({
@@ -1707,21 +1665,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'docs'));
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       const user = await seedUser(harness.db, { name: 'Bulk Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'bulk-study',
-          name: 'Bulk Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
-      await harness.db
-        .insert(projectMembers)
-        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const { project } = await seedOwnedProject({ user, key: 'bulk-study', name: 'Bulk Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const cookie = authCookie(await seedSession(harness.db, user.id));
       const [previousStudy] = await harness.db
         .insert(intents)
@@ -1864,18 +1808,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       await writeFile(join(repo, 'docs', 'old.md'), '# Old\n');
       const user = await seedUser(harness.db, { name: 'Race Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'race-study',
-          name: 'Race Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
+      const { project } = await seedOwnedProject({ user, key: 'race-study', name: 'Race Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const [previousStudy] = await harness.db
         .insert(intents)
         .values({
@@ -2003,18 +1936,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'docs'));
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       const user = await seedUser(harness.db, { name: 'Absent Race Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'absent-race-study',
-          name: 'Absent Race Study',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
+      const { project } = await seedOwnedProject({ user, key: 'absent-race-study', name: 'Absent Race Study', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const run = await seedStudyRun(project.id, user.id, 'Absent race');
       const externalKey = 'outside-absent';
       const externalId = memoryId(project.id, 'claim', externalKey);
@@ -2129,18 +2051,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'docs'));
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       const user = await seedUser(harness.db, { name: 'Absent Race Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'absent-race',
-          name: 'Absent Race',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
+      const { project } = await seedOwnedProject({ user, key: 'absent-race', name: 'Absent Race', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const run = await seedStudyRun(project.id, user.id, 'Absent race');
       const key = 'absent-key';
       const verifiedAt = harness.now();
@@ -2242,18 +2153,15 @@ describe.skipIf(!hasDatabase)('memory API', () => {
 
   it('leaves the research stage open when a finished study job is requeued', async () => {
     const user = await seedUser(harness.db, { name: 'Requeue Owner' });
-    await harness.db.insert(projects).values({
+    await seedOwnedProject({
       id: PROJECT_ID,
+      user,
       key: 'requeue-study',
       name: 'Requeue Study',
       description: null,
       repoUrl: null,
       defaultBranch: 'main',
-      createdBy: user.id,
     });
-    await harness.db
-      .insert(projectMembers)
-      .values({ projectId: PROJECT_ID, userId: user.id, role: 'owner' });
     const [runner] = await harness.db
       .insert(runners)
       .values({
@@ -2309,21 +2217,7 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await mkdir(join(repo, 'docs'));
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
       const user = await seedUser(harness.db, { name: 'Verify Owner' });
-      const [project] = await harness.db
-        .insert(projects)
-        .values({
-          key: 'verify-fail',
-          name: 'Verify Fail',
-          repoUrl: repo,
-          sourcePaths: ['docs'],
-          defaultBranch: 'main',
-          createdBy: user.id,
-        })
-        .returning();
-      if (project === undefined) throw new Error('project insert returned no row');
-      await harness.db
-        .insert(projectMembers)
-        .values({ projectId: project.id, userId: user.id, role: 'owner' });
+      const { project } = await seedOwnedProject({ user, key: 'verify-fail', name: 'Verify Fail', repoUrl: repo, sourcePaths: ['docs'], defaultBranch: 'main' });
       const cookie = authCookie(await seedSession(harness.db, user.id));
       const run = await seedStudyRun(project.id, user.id, 'Verify');
       const base = studyClaimWriter(harness.db, harness.now);

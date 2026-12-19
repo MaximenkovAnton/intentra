@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Intentra UX · все экраны макета</title>
+<style>
+  :root{ --bg:#0B0E12; --surface:#121821; --line:#24303D; --text:#E8EEF5; --muted:#A6B3C2; --faint:#7C8B9C; --accent:#4FF0C2; }
+  *{ box-sizing:border-box; }
+  html{ background:var(--bg); }
+  body{ margin:0; color:var(--text); background:var(--bg); font:15px/1.5 "Inter","Segoe UI",system-ui,sans-serif; }
+  header{ position:sticky; top:0; z-index:10; padding:18px 24px 12px; background:rgba(11,14,18,.94); border-bottom:1px solid var(--line); backdrop-filter:blur(8px); }
+  h1{ margin:0 0 4px; font-size:22px; letter-spacing:-.01em; }
+  .lead{ margin:0; color:var(--muted); font-size:13px; max-width:900px; }
+  nav{ display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  nav a{ padding:5px 9px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:12px; text-decoration:none; }
+  nav a:hover{ color:var(--accent); border-color:#3A4B5C; }
+  main{ max-width:1120px; margin:0 auto; padding:8px 24px 64px; }
+  section{ margin-top:34px; }
+  h2{ display:flex; align-items:center; gap:10px; margin:0 0 10px; font-size:16px; }
+  .count{ padding:0 7px; border-radius:999px; background:var(--surface); border:1px solid var(--line); color:var(--faint); font:600 11px/18px ui-monospace,monospace; }
+  table{ width:100%; border-collapse:collapse; background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  th{ text-align:left; padding:8px 12px; color:var(--faint); font:600 10px/1.2 ui-monospace,monospace; letter-spacing:.06em; text-transform:uppercase; border-bottom:1px solid var(--line); }
+  td{ padding:9px 12px; border-top:1px solid #1A2430; vertical-align:middle; }
+  tr:first-child td{ border-top:0; }
+  .name{ display:block; font-weight:500; }
+  code{ display:block; margin-top:2px; color:var(--faint); font:11px/1.4 ui-monospace,monospace; }
+  td.links{ white-space:nowrap; text-align:right; }
+  .go{ display:inline-block; margin-left:4px; padding:4px 9px; border:1px solid var(--line); border-radius:7px; color:var(--muted); font-size:12px; text-decoration:none; }
+  .go:hover{ color:#04120E; background:var(--accent); border-color:var(--accent); }
+  .note{ margin:0 0 10px; color:var(--faint); font-size:12px; }
+  footer{ max-width:1120px; margin:0 auto; padding:24px; color:var(--faint); font-size:12px; }
+  footer a{ color:var(--accent); }
+  @media (max-width:720px){
+    header{ position:static; }
+    main{ padding:8px 12px 48px; }
+    th:nth-child(2), td.links{ text-align:left; }
+    td.links{ white-space:normal; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Intentra UX · все экраны</h1>
+  <p class="lead">82 экранов и 77 состояний. Каждая ссылка открывает макет на нужном экране в этой же вкладке; «Назад» возвращает каталог. Макет: <a href="ux-overhaul.html" style="color:var(--accent)">ux-overhaul.html</a>.</p>
+  <nav><a href="#Работа">Работа</a><a href="#Интенты">Интенты</a><a href="#Панели-интента">Панели интента</a><a href="#Проекты">Проекты</a><a href="#Пространство">Пространство</a><a href="#Раннеры">Раннеры</a><a href="#Память">Память</a><a href="#Журнал">Журнал</a><a href="#Настройки">Настройки</a><a href="#Публичные">Публичные</a><a href="#Роли">Роли</a><a href="#Оверлеи">Оверлеи</a><a href="#Состояния">Состояния</a></nav>
+</header>
+<main>
+
+    <section id="Работа">
+      <h2>Работа<span class="count">7</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Работа</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Работа · пусто</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;scenario=empty&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;scenario=empty&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;scenario=empty&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;scenario=empty&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Работа · ошибка загрузки</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;scenario=error&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;scenario=error&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;scenario=error&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;scenario=error&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Работа · офлайн</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;scenario=offline&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;scenario=offline&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;scenario=offline&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;scenario=offline&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Работа · телефон</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Работа · планшет</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Работа · светлая</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Интенты">
+      <h2>Интенты<span class="count">12</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Черновик · обсуждение</span><code>/intents/i-draft</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-draft" title="/intents/i-draft">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-draft" title="/intents/i-draft">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-draft" title="/intents/i-draft">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-draft" title="/intents/i-draft">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Ждёт ответа</span><code>/intents/i-markdown</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Идёт исполнение</span><code>/intents/i-onboarding</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-onboarding" title="/intents/i-onboarding">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-onboarding" title="/intents/i-onboarding">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-onboarding" title="/intents/i-onboarding">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-onboarding" title="/intents/i-onboarding">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Ждёт свободный слот</span><code>/intents/i-queue</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-queue" title="/intents/i-queue">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-queue" title="/intents/i-queue">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-queue" title="/intents/i-queue">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-queue" title="/intents/i-queue">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Сбой проверки</span><code>/intents/i-failed</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-failed" title="/intents/i-failed">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-failed" title="/intents/i-failed">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-failed" title="/intents/i-failed">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-failed" title="/intents/i-failed">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Готова приёмка</span><code>/intents/i-mobile</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-mobile" title="/intents/i-mobile">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-mobile" title="/intents/i-mobile">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-mobile" title="/intents/i-mobile">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-mobile" title="/intents/i-mobile">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Пауза</span><code>/intents/i-search</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-search" title="/intents/i-search">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-search" title="/intents/i-search">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-search" title="/intents/i-search">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-search" title="/intents/i-search">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Принят</span><code>/intents/i-done</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-done" title="/intents/i-done">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-done" title="/intents/i-done">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-done" title="/intents/i-done">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-done" title="/intents/i-done">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Релиз · несколько проектов</span><code>/intents/i-release</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-release" title="/intents/i-release">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-release" title="/intents/i-release">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-release" title="/intents/i-release">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-release" title="/intents/i-release">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Наблюдатель</span><code>/intents/i-markdown</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;viewer=1&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;viewer=1&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;viewer=1&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;viewer=1&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Интент · телефон</span><code>/intents/i-markdown</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Интент · светлая</span><code>/intents/i-markdown</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Панели-интента">
+      <h2>Панели интента<span class="count">6</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Панель спецификации</span><code>/intents/i-markdown?panel=spec</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dspec" title="/intents/i-markdown?panel=spec">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dspec" title="/intents/i-markdown?panel=spec">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dspec" title="/intents/i-markdown?panel=spec">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dspec" title="/intents/i-markdown?panel=spec">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Панель плана</span><code>/intents/i-markdown?panel=plan</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dplan" title="/intents/i-markdown?panel=plan">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dplan" title="/intents/i-markdown?panel=plan">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dplan" title="/intents/i-markdown?panel=plan">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dplan" title="/intents/i-markdown?panel=plan">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Панель исполнения · задача</span><code>/intents/i-markdown?panel=execution&amp;task=t2</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dexecution%26task%3Dt2" title="/intents/i-markdown?panel=execution&amp;task=t2">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dexecution%26task%3Dt2" title="/intents/i-markdown?panel=execution&amp;task=t2">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dexecution%26task%3Dt2" title="/intents/i-markdown?panel=execution&amp;task=t2">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dexecution%26task%3Dt2" title="/intents/i-markdown?panel=execution&amp;task=t2">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Панель проверок</span><code>/intents/i-markdown?panel=checks</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dchecks" title="/intents/i-markdown?panel=checks">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dchecks" title="/intents/i-markdown?panel=checks">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dchecks" title="/intents/i-markdown?panel=checks">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dchecks" title="/intents/i-markdown?panel=checks">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Панель приёмки</span><code>/intents/i-release?panel=acceptance</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-release%3Fpanel%3Dacceptance" title="/intents/i-release?panel=acceptance">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-release%3Fpanel%3Dacceptance" title="/intents/i-release?panel=acceptance">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-release%3Fpanel%3Dacceptance" title="/intents/i-release?panel=acceptance">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-release%3Fpanel%3Dacceptance" title="/intents/i-release?panel=acceptance">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Спецификация · телефон</span><code>/intents/i-markdown?panel=spec</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dspec" title="/intents/i-markdown?panel=spec">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dspec" title="/intents/i-markdown?panel=spec">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dspec" title="/intents/i-markdown?panel=spec">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fintents%2Fi-markdown%3Fpanel%3Dspec" title="/intents/i-markdown?panel=spec">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Проекты">
+      <h2>Проекты<span class="count">11</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Список проектов</span><code>/projects</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects" title="/projects">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects" title="/projects">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects" title="/projects">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects" title="/projects">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Проекты · телефон</span><code>/projects</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects" title="/projects">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects" title="/projects">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects" title="/projects">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects" title="/projects">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Проекты · светлая</span><code>/projects</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects" title="/projects">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects" title="/projects">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects" title="/projects">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects" title="/projects">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Новый проект · владелец</span><code>/projects/new</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects%2Fnew" title="/projects/new">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects%2Fnew" title="/projects/new">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects%2Fnew" title="/projects/new">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects%2Fnew" title="/projects/new">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Новый проект · редактор</span><code>/projects/new</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=editor&amp;route=%2Fprojects%2Fnew" title="/projects/new">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;role=editor&amp;route=%2Fprojects%2Fnew" title="/projects/new">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;role=editor&amp;route=%2Fprojects%2Fnew" title="/projects/new">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;role=editor&amp;route=%2Fprojects%2Fnew" title="/projects/new">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Проект backend · обзор</span><code>/projects/backend</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects%2Fbackend" title="/projects/backend">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects%2Fbackend" title="/projects/backend">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects%2Fbackend" title="/projects/backend">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects%2Fbackend" title="/projects/backend">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Проект backend · доступ</span><code>/projects/backend/members</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Fmembers" title="/projects/backend/members">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Fmembers" title="/projects/backend/members">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Fmembers" title="/projects/backend/members">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects%2Fbackend%2Fmembers" title="/projects/backend/members">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Проект backend · настройки</span><code>/projects/backend/settings</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Fsettings" title="/projects/backend/settings">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Fsettings" title="/projects/backend/settings">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Fsettings" title="/projects/backend/settings">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects%2Fbackend%2Fsettings" title="/projects/backend/settings">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Проект backend · раннеры</span><code>/projects/backend/runners</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Frunners" title="/projects/backend/runners">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Frunners" title="/projects/backend/runners">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects%2Fbackend%2Frunners" title="/projects/backend/runners">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects%2Fbackend%2Frunners" title="/projects/backend/runners">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Проект tokens · второе пространство</span><code>/projects/tokens</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects%2Ftokens" title="/projects/tokens">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects%2Ftokens" title="/projects/tokens">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects%2Ftokens" title="/projects/tokens">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects%2Ftokens" title="/projects/tokens">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Проект · телефон</span><code>/projects/backend</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fprojects%2Fbackend" title="/projects/backend">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fprojects%2Fbackend" title="/projects/backend">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fprojects%2Fbackend" title="/projects/backend">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fprojects%2Fbackend" title="/projects/backend">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Пространство">
+      <h2>Пространство<span class="count">4</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Пространство «Платформа»</span><code>/workspace</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fworkspace" title="/workspace">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Пространство «Дизайн-система»</span><code>/workspace</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;workspace=design&amp;route=%2Fworkspace" title="/workspace">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;workspace=design&amp;route=%2Fworkspace" title="/workspace">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;workspace=design&amp;route=%2Fworkspace" title="/workspace">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;workspace=design&amp;route=%2Fworkspace" title="/workspace">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Пространство · телефон</span><code>/workspace</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fworkspace" title="/workspace">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Пространство · светлая</span><code>/workspace</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fworkspace" title="/workspace">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fworkspace" title="/workspace">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Раннеры">
+      <h2>Раннеры<span class="count">3</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Раннеры</span><code>/runners</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Frunners" title="/runners">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Frunners" title="/runners">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Frunners" title="/runners">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Frunners" title="/runners">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Раннеры · телефон</span><code>/runners</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Frunners" title="/runners">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Frunners" title="/runners">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Frunners" title="/runners">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Frunners" title="/runners">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Раннеры · офлайн-раннер (цель уведомления)</span><code>/runners?runner=ci-builder</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Frunners%3Frunner%3Dci-builder" title="/runners?runner=ci-builder">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Frunners%3Frunner%3Dci-builder" title="/runners?runner=ci-builder">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Frunners%3Frunner%3Dci-builder" title="/runners?runner=ci-builder">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Frunners%3Frunner%3Dci-builder" title="/runners?runner=ci-builder">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Память">
+      <h2>Память<span class="count">2</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Память</span><code>/memory</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fmemory" title="/memory">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fmemory" title="/memory">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fmemory" title="/memory">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fmemory" title="/memory">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Память · телефон</span><code>/memory</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fmemory" title="/memory">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fmemory" title="/memory">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fmemory" title="/memory">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fmemory" title="/memory">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Журнал">
+      <h2>Журнал<span class="count">2</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Журнал</span><code>/notifications</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fnotifications" title="/notifications">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fnotifications" title="/notifications">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fnotifications" title="/notifications">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fnotifications" title="/notifications">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Журнал · телефон</span><code>/notifications</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fnotifications" title="/notifications">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fnotifications" title="/notifications">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fnotifications" title="/notifications">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fnotifications" title="/notifications">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Настройки">
+      <h2>Настройки<span class="count">7</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Настройки</span><code>/settings</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fsettings" title="/settings">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fsettings" title="/settings">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fsettings" title="/settings">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fsettings" title="/settings">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Настройки · телефон</span><code>/settings</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fsettings" title="/settings">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fsettings" title="/settings">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fsettings" title="/settings">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fsettings" title="/settings">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Настройки · светлая</span><code>/settings</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fsettings" title="/settings">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fsettings" title="/settings">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fsettings" title="/settings">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fsettings" title="/settings">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Уведомления</span><code>/settings/notifications</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fsettings%2Fnotifications" title="/settings/notifications">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fsettings%2Fnotifications" title="/settings/notifications">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fsettings%2Fnotifications" title="/settings/notifications">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fsettings%2Fnotifications" title="/settings/notifications">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Агенты · администратор</span><code>/agents</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;route=%2Fagents" title="/agents">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;role=admin&amp;route=%2Fagents" title="/agents">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;role=admin&amp;route=%2Fagents" title="/agents">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;role=admin&amp;route=%2Fagents" title="/agents">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Агенты · владелец (закрыто)</span><code>/agents</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fagents" title="/agents">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fagents" title="/agents">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fagents" title="/agents">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fagents" title="/agents">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">CLI</span><code>/cli</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fcli" title="/cli">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fcli" title="/cli">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fcli" title="/cli">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fcli" title="/cli">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Публичные">
+      <h2>Публичные<span class="count">8</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Лендинг</span><code>/</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2F" title="/">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2F" title="/">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2F" title="/">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2F" title="/">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Лендинг · телефон</span><code>/</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2F" title="/">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2F" title="/">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2F" title="/">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2F" title="/">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Лендинг · светлая</span><code>/</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2F" title="/">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2F" title="/">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2F" title="/">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2F" title="/">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Вход</span><code>/login</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Flogin" title="/login">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Flogin" title="/login">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Flogin" title="/login">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Flogin" title="/login">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Регистрация закрыта</span><code>/register</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fregister" title="/register">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fregister" title="/register">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fregister" title="/register">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fregister" title="/register">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Ошибка входа</span><code>/auth-error</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fauth-error" title="/auth-error">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fauth-error" title="/auth-error">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fauth-error" title="/auth-error">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fauth-error" title="/auth-error">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Публичная 404</span><code>/missing</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fmissing" title="/missing">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fmissing" title="/missing">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fmissing" title="/missing">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fmissing" title="/missing">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">404 внутри приложения</span><code>/nope</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;route=%2Fnope" title="/nope">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;route=%2Fnope" title="/nope">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;route=%2Fnope" title="/nope">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;route=%2Fnope" title="/nope">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Роли">
+      <h2>Роли<span class="count">4</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Не участник</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=nonmember&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;role=nonmember&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;role=nonmember&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;role=nonmember&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Редактор</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=editor&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;role=editor&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;role=editor&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;role=editor&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Наблюдатель</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=viewer&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;role=viewer&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;role=viewer&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;role=viewer&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Администратор инстанса</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;role=admin&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;role=admin&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;role=admin&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+    <section id="Оверлеи">
+      <h2>Оверлеи<span class="count">16</span></h2>
+      <table>
+        <thead><tr><th>Экран</th><th>Открыть</th></tr></thead>
+        <tbody>
+      <tr>
+        <td><span class="name">Командная палитра</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=palette&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=palette&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=palette&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=palette&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Колокол</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=bell&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=bell&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=bell&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=bell&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Меню пользователя</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=user&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=user&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=user&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=user&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Переключатель пространства</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=workspace&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=workspace&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=workspace&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=workspace&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Область интента</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=scope&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=scope&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=scope&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=scope&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Фильтр проектов</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=project-filter&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=project-filter&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=project-filter&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=project-filter&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Переполнение</span><code>/intents/i-markdown</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=overflow&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=overflow&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=overflow&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=overflow&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Часовой пояс</span><code>/settings</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=tz&amp;route=%2Fsettings" title="/settings">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=tz&amp;route=%2Fsettings" title="/settings">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=tz&amp;route=%2Fsettings" title="/settings">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=tz&amp;route=%2Fsettings" title="/settings">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Ещё · телефон</span><code>/work</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=more&amp;route=%2Fwork" title="/work">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=more&amp;route=%2Fwork" title="/work">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=more&amp;route=%2Fwork" title="/work">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=more&amp;route=%2Fwork" title="/work">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Подключить раннер</span><code>/runners</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=runner&amp;route=%2Frunners" title="/runners">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=runner&amp;route=%2Frunners" title="/runners">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=runner&amp;route=%2Frunners" title="/runners">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=runner&amp;route=%2Frunners" title="/runners">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Пригласить участника</span><code>/workspace</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=invite&amp;route=%2Fworkspace" title="/workspace">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=invite&amp;route=%2Fworkspace" title="/workspace">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=invite&amp;route=%2Fworkspace" title="/workspace">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=invite&amp;route=%2Fworkspace" title="/workspace">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Роль участника</span><code>/workspace</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=member&amp;route=%2Fworkspace" title="/workspace">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=member&amp;route=%2Fworkspace" title="/workspace">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=member&amp;route=%2Fworkspace" title="/workspace">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=member&amp;route=%2Fworkspace" title="/workspace">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Редактор агента</span><code>/agents</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;overlay=agent&amp;route=%2Fagents" title="/agents">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;role=admin&amp;overlay=agent&amp;route=%2Fagents" title="/agents">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;role=admin&amp;overlay=agent&amp;route=%2Fagents" title="/agents">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;role=admin&amp;overlay=agent&amp;route=%2Fagents" title="/agents">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Детали интента</span><code>/intents/i-markdown</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=details&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=details&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=details&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=details&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Приёмка</span><code>/intents/i-mobile</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=accept&amp;route=%2Fintents%2Fi-mobile" title="/intents/i-mobile">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=accept&amp;route=%2Fintents%2Fi-mobile" title="/intents/i-mobile">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=accept&amp;route=%2Fintents%2Fi-mobile" title="/intents/i-mobile">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=accept&amp;route=%2Fintents%2Fi-mobile" title="/intents/i-mobile">светлая</a></td>
+      </tr>
+      <tr>
+        <td><span class="name">Отмена интента</span><code>/intents/i-markdown</code></td>
+        <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;overlay=cancel&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1440</a><a class="go" href="ux-overhaul.html?frame=tablet&amp;theme=dark&amp;overlay=cancel&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">1024</a><a class="go" href="ux-overhaul.html?frame=phone&amp;theme=dark&amp;overlay=cancel&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">390</a><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=light&amp;overlay=cancel&amp;route=%2Fintents%2Fi-markdown" title="/intents/i-markdown">светлая</a></td>
+      </tr></tbody>
+      </table>
+    </section>
+
+    <section id="Состояния">
+      <h2>Состояния экранов<span class="count">77</span></h2>
+      <p class="note">Каждая поверхность в семи состояниях: загрузка, пусто, ошибка, офлайн, устаревшие данные, только чтение, успех.</p>
+      <table>
+        <thead><tr><th>Экран</th><th>Загрузка</th><th>Пусто</th><th>Ошибка</th><th>Офлайн</th><th>Устарело</th><th>Только чтение</th><th>Успех</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="name">Проекты</span><code>/projects</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fprojects">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fprojects">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fprojects">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fprojects">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fprojects">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fprojects">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fprojects">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Проект backend</span><code>/projects/backend</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fprojects%2Fbackend">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fprojects%2Fbackend">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fprojects%2Fbackend">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fprojects%2Fbackend">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fprojects%2Fbackend">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fprojects%2Fbackend">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fprojects%2Fbackend">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Новый проект</span><code>/projects/new</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fprojects%2Fnew">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fprojects%2Fnew">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fprojects%2Fnew">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fprojects%2Fnew">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fprojects%2Fnew">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fprojects%2Fnew">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fprojects%2Fnew">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Пространство</span><code>/workspace</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fworkspace">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fworkspace">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fworkspace">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fworkspace">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fworkspace">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fworkspace">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fworkspace">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Раннеры</span><code>/runners</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Frunners">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Frunners">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Frunners">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Frunners">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Frunners">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Frunners">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Frunners">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Память</span><code>/memory</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fmemory">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fmemory">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fmemory">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fmemory">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fmemory">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fmemory">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fmemory">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Журнал</span><code>/notifications</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fnotifications">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fnotifications">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fnotifications">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fnotifications">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fnotifications">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fnotifications">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fnotifications">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Настройки</span><code>/settings</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fsettings">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fsettings">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fsettings">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fsettings">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fsettings">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fsettings">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fsettings">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Уведомления</span><code>/settings/notifications</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fsettings%2Fnotifications">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fsettings%2Fnotifications">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fsettings%2Fnotifications">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fsettings%2Fnotifications">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fsettings%2Fnotifications">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fsettings%2Fnotifications">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fsettings%2Fnotifications">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">Агенты</span><code>/agents</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;state=loading&amp;route=%2Fagents">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;state=empty&amp;route=%2Fagents">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;state=error&amp;route=%2Fagents">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;state=offline&amp;route=%2Fagents">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;state=stale&amp;route=%2Fagents">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;state=readonly&amp;route=%2Fagents">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;role=admin&amp;state=success&amp;route=%2Fagents">success</a></td>
+          </tr>
+          <tr>
+            <td><span class="name">CLI</span><code>/cli</code></td>
+            <td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=loading&amp;route=%2Fcli">loading</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=empty&amp;route=%2Fcli">empty</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=error&amp;route=%2Fcli">error</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=offline&amp;route=%2Fcli">offline</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=stale&amp;route=%2Fcli">stale</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=readonly&amp;route=%2Fcli">readonly</a></td><td class="links"><a class="go" href="ux-overhaul.html?frame=desktop&amp;theme=dark&amp;state=success&amp;route=%2Fcli">success</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+</main>
+<footer>
+  Скриншоты: <a href="../.working/shots/round2/index.pdf">PDF-альбом (239 снимков)</a>. Контракт: <a href="../EXPERIENCE.md">EXPERIENCE.md</a> и <a href="../DESIGN.md">DESIGN.md</a>.
+</footer>
+</body>
+</html>

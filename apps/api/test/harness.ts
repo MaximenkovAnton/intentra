@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import type { Logger } from 'pino';
 import type { Pool, PoolClient } from 'pg';
+import { WebSocket } from 'ws';
 import { loadConfig, type AppConfig } from '../src/config.js';
 import { createDatabase, type Database } from '../src/db/client.js';
 import { buildApp } from '../src/app.js';
@@ -16,7 +18,17 @@ import type { ChannelTransportOverrides } from '../src/channels/transports.js';
 import { createOidcService, type OidcService } from '../src/auth/oidc.js';
 import { createSession, SESSION_COOKIE } from '../src/auth/session.js';
 import { provisionUser } from '../src/auth/provisioning.js';
-import { projectMembers, projects, users, type ProjectRow, type UserRow } from '../src/db/schema.js';
+import { createSkillSourceFetcher, type SkillSourceFetcher } from '../src/agents/skill-source.js';
+import type { ProjectRole } from '@intentra/contracts';
+import {
+  projects,
+  runners,
+  users,
+  workspaceMembers,
+  workspaces,
+  type ProjectRow,
+  type UserRow,
+} from '../src/db/schema.js';
 import { createReleaseService } from '../src/services/releases.js';
 import {
   createReleaseArtifacts,
@@ -75,6 +87,8 @@ export interface HarnessOptions {
     memory: MemoryApi,
     now: () => Date,
   ) => StudyClaimsClient;
+  readonly logger?: Logger;
+  readonly skillSource?: SkillSourceFetcher;
 }
 
 export async function createHarness(
@@ -120,12 +134,13 @@ export async function createHarness(
     config,
     db,
     pool,
-    logger: createLogger('silent'),
+    logger: options.logger ?? createLogger('silent'),
     oidc,
     events,
     memory,
     releases,
     releaseArtifacts,
+    skillSource: options.skillSource ?? createSkillSourceFetcher(),
     now,
     studyClaims,
     sseHeartbeatMs: options.sseHeartbeatMs,
@@ -194,7 +209,7 @@ export async function waitForLockWaiters(client: PoolClient, expected: number): 
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
     const result = await client.query<{ count: string }>(
-      "select count(*)::text as count from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%for update%'",
+      "select count(*)::text as count from pg_stat_activity where wait_event_type = 'Lock' and (query ilike '%for update%' or query ilike '%for share%')",
     );
     if (Number(result.rows[0]?.count) >= expected) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -204,7 +219,7 @@ export async function waitForLockWaiters(client: PoolClient, expected: number): 
 
 export async function seedUser(
   db: Database,
-  overrides: Partial<Pick<UserRow, 'email' | 'name' | 'isAdmin' | 'locale'>> = {},
+  overrides: Partial<Pick<UserRow, 'email' | 'name' | 'isAdmin' | 'locale' | 'density'>> = {},
 ): Promise<UserRow> {
   const suffix = Math.random().toString(36).slice(2, 10);
   const [row] = await db
@@ -216,6 +231,7 @@ export async function seedUser(
       avatarUrl: null,
       groups: [],
       locale: overrides.locale ?? 'ru',
+      density: overrides.density ?? 'comfortable',
       isAdmin: overrides.isAdmin ?? false,
       status: 'active',
     })
@@ -235,17 +251,65 @@ export async function seedSession(db: Database, userId: string): Promise<string>
   return session.token;
 }
 
+export type WorkspaceRow = typeof workspaces.$inferSelect;
+export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
+
+export async function seedWorkspace(
+  db: Database,
+  key = 'default',
+  name = 'Пространство',
+): Promise<WorkspaceRow> {
+  const [workspace] = await db.insert(workspaces).values({ key, name }).returning();
+  if (!workspace) throw new Error('seedWorkspace: insert returned no row');
+  return workspace;
+}
+
+export async function addWorkspaceMember(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  role: ProjectRole = 'owner',
+  direct = false,
+): Promise<WorkspaceMemberRow> {
+  const [member] = await db
+    .insert(workspaceMembers)
+    .values({ workspaceId, userId, role, direct })
+    .returning();
+  if (!member) throw new Error('addWorkspaceMember: insert returned no row');
+  return member;
+}
+
+export async function seedProjectInWorkspace(
+  db: Database,
+  workspaceId: string,
+  createdBy: string,
+  key = 'intentra',
+  name = 'Intentra',
+): Promise<ProjectRow> {
+  const [project] = await db
+    .insert(projects)
+    .values({
+      key,
+      name,
+      description: null,
+      repoUrl: null,
+      defaultBranch: 'main',
+      createdBy,
+      workspaceId,
+    })
+    .returning();
+  if (!project) throw new Error('seedProjectInWorkspace: insert returned no row');
+  return project;
+}
+
 export async function seedProject(
   db: Database,
   ownerId: string,
   key = 'intentra',
 ): Promise<ProjectRow> {
-  const [project] = await db
-    .insert(projects)
-    .values({ key, name: 'Intentra', description: null, repoUrl: null, defaultBranch: 'main', createdBy: ownerId })
-    .returning();
-  if (!project) throw new Error('seedProject: insert returned no row');
-  await db.insert(projectMembers).values({ projectId: project.id, userId: ownerId, role: 'owner' });
+  const workspace = await seedWorkspace(db, key, 'Intentra');
+  const project = await seedProjectInWorkspace(db, workspace.id, ownerId, key);
+  await addWorkspaceMember(db, workspace.id, ownerId, 'owner');
   return project;
 }
 
@@ -268,4 +332,159 @@ export async function provisionTestUser(
   adminGroup = 'intentra-admins',
 ): Promise<UserRow> {
   return provisionUser(db, { emailVerified: true, avatarUrl: null, ...identity }, adminGroup);
+}
+
+export type WsMessage = Record<string, unknown>;
+
+const isWsMessage = (value: unknown): value is WsMessage =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export interface MockRunner {
+  readonly runnerId: string;
+  readonly ws: WebSocket;
+  next(timeoutMs?: number): Promise<WsMessage>;
+  send(message: WsMessage): void;
+  close(): void;
+}
+
+export const RUNNER_HELLO: WsMessage = {
+  type: 'hello',
+  protocolVersion: 1,
+  runnerVersion: '0.1.0',
+  os: 'linux',
+  arch: 'x86_64',
+  adapters: [{ id: 'dsh', label: 'DSH' }],
+  workspaces: ['acme'],
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function createMockRunner(
+  port: number,
+  runnerId: string,
+  token: string,
+  describe?: () => Promise<string>,
+): Promise<MockRunner> {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/runners/ws?token=${encodeURIComponent(token)}`);
+  const queue: WsMessage[] = [];
+  const waiters: { resolve: (message: WsMessage) => void; timer: NodeJS.Timeout }[] = [];
+  ws.on('message', (data: { toString(): string }) => {
+    const parsed: unknown = JSON.parse(data.toString());
+    if (!isWsMessage(parsed)) return;
+    const waiter = waiters.shift();
+    if (waiter === undefined) {
+      queue.push(parsed);
+      return;
+    }
+    clearTimeout(waiter.timer);
+    waiter.resolve(parsed);
+  });
+  await new Promise<void>((resolve, reject) => {
+    ws.once('open', () => resolve());
+    ws.once('error', reject);
+  });
+  return {
+    runnerId,
+    ws,
+    next: (timeoutMs = 15_000) => {
+      const queued = queue.shift();
+      if (queued !== undefined) return Promise.resolve(queued);
+      const callSite = new Error('next() call site').stack ?? '';
+      return new Promise((resolve, reject) => {
+        const waiter = {
+          resolve,
+          timer: setTimeout(() => {
+            const index = waiters.indexOf(waiter);
+            if (index !== -1) waiters.splice(index, 1);
+            void (async () => {
+              let state = 'runner state unavailable';
+              try {
+                state = describe === undefined ? state : await describe();
+              } catch {
+                // The snapshot is a diagnostic; the timeout is the failure.
+              }
+              reject(new Error(`timeout waiting for a runner message (${state})\n${callSite}`));
+            })();
+          }, timeoutMs),
+        };
+        waiters.push(waiter);
+      });
+    },
+    send: (message) => ws.send(JSON.stringify(message)),
+    close: () => ws.close(),
+  };
+}
+
+export async function registerRunner(
+  app: FastifyInstance,
+  cookie: Record<string, string>,
+  name = 'dsh-laptop',
+  projectKey = 'acme',
+): Promise<{ runnerId: string; token: string }> {
+  const tokenResponse = await app.inject({
+    method: 'POST',
+    url: `/api/projects/${projectKey}/runners/registration-token`,
+    headers: cookie,
+  });
+  if (tokenResponse.statusCode !== 201) {
+    throw new Error(
+      `runner registration token failed with ${String(tokenResponse.statusCode)}: ${tokenResponse.body}`,
+    );
+  }
+  const registrationToken = tokenResponse.json<{ token: string }>().token;
+  const registered = await app.inject({
+    method: 'POST',
+    url: '/api/runners/register',
+    payload: {
+      registrationToken,
+      name,
+      os: 'linux',
+      arch: 'x86_64',
+      version: '0.1.0',
+      capabilities: ['dsh'],
+    },
+  });
+  if (registered.statusCode !== 201) {
+    throw new Error(`runner registration failed with ${String(registered.statusCode)}: ${registered.body}`);
+  }
+  return registered.json<{ runnerId: string; token: string }>();
+}
+
+export async function connectRunner(
+  app: FastifyInstance,
+  db: Database,
+  port: number,
+  cookie: Record<string, string>,
+  name?: string,
+  hello: WsMessage = RUNNER_HELLO,
+): Promise<MockRunner> {
+  const runner = await registerRunner(app, cookie, name);
+  const mock = await createMockRunner(port, runner.runnerId, runner.token);
+  mock.send(hello);
+  const onlineDeadline = Date.now() + 5_000;
+  for (;;) {
+    const [row] = await db.select().from(runners).where(eq(runners.id, runner.runnerId));
+    if (row?.status === 'online') break;
+    if (Date.now() > onlineDeadline) throw new Error(`runner ${runner.runnerId} did not come online`);
+    await sleep(20);
+  }
+  mock.send({
+    type: 'heartbeat',
+    activeJobs: 0,
+    lastSeenAt: new Date().toISOString(),
+    cpuLoadPercent: 1,
+  });
+  const heartbeatDeadline = Date.now() + 5_000;
+  for (;;) {
+    const [row] = await db
+      .select({ cpuLoadPercent: runners.cpuLoadPercent })
+      .from(runners)
+      .where(eq(runners.id, runner.runnerId));
+    if (row?.cpuLoadPercent === 1) break;
+    if (Date.now() > heartbeatDeadline) {
+      throw new Error(`runner ${runner.runnerId} did not store the heartbeat`);
+    }
+    await sleep(20);
+  }
+  return mock;
 }

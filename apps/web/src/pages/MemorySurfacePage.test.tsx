@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Claim, MemoryHealth } from "../api/types"
 import { i18n } from "../i18n"
 import { installApiMock, jsonResponse } from "../test/apiMock"
-import { meContext, member, project, user } from "../test/fixtures"
+import { designWorkspace, meContext, member, project, user } from "../test/fixtures"
 import { renderApp } from "../test/render"
 
 const claim = (over: Partial<Claim>): Claim => ({
@@ -49,6 +49,21 @@ const studyOverview = {
   refreshBlockedBy: ["no_runner", "no_source"],
 }
 
+const alphaProject = {
+  ...project,
+  workspaceId: "00000000-0000-4000-8000-000000000010",
+  workspaceKey: "platform",
+}
+const betaProject = {
+  ...project,
+  id: "00000000-0000-4000-8000-000000000012",
+  key: "beta",
+  name: "Beta",
+  workspaceId: "00000000-0000-4000-8000-000000000010",
+  workspaceKey: "platform",
+}
+const designProject = { ...betaProject, workspaceKey: "design" }
+
 const contextFor = (role: "owner" | "editor" | "viewer") => ({
   ...meContext,
   activeProject: { ...meContext.activeProject, role },
@@ -57,16 +72,21 @@ const contextFor = (role: "owner" | "editor" | "viewer") => ({
   ),
 })
 
-const baseRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
+const baseRoutes = (
+  role: "owner" | "editor" | "viewer" = "owner",
+  projects = [alphaProject],
+) => ({
   "GET /api/auth/me": () => jsonResponse(user),
   "GET /api/me/context": () => jsonResponse(contextFor(role)),
-  "GET /api/projects": () => jsonResponse({ items: [], nextCursor: null }),
+  "GET /api/projects": () => jsonResponse({ items: projects, nextCursor: null }),
   "GET /api/projects/alpha": () => jsonResponse(project),
   "GET /api/projects/alpha/members": () => jsonResponse({ items: [member(role)], nextCursor: null }),
   "GET /api/projects/alpha/sources": () => jsonResponse({ mode: "empty", paths: [] }),
   "GET /api/projects/alpha/study": () => jsonResponse(studyOverview),
   "GET /api/projects/alpha/memory/graph": () =>
     jsonResponse({ nodes: [], edges: [], updatedAt: "2026-11-26T10:00:00.000Z" }),
+  "GET /api/workspaces/platform/memory": () => jsonResponse({ claims: [], decisions: [] }),
+  "GET /api/workspaces/platform/memory/search": () => jsonResponse({ items: [], degraded: false }),
   "GET /api/memory/health": () => jsonResponse(healthy),
 })
 
@@ -91,44 +111,162 @@ describe("MemorySurfacePage", () => {
     window.dispatchEvent(new Event("online"))
   })
 
-  it("shows the project breadcrumb and heading on the project memory", async () => {
+  it("shows the project breadcrumb, workspace eyebrow and memory purpose", async () => {
     renderMemory({ ...baseRoutes(), ...bundleRoutes([claim({})]) })
 
-    expect(await screen.findByRole("heading", { name: "Alpha", level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
+    expect(await screen.findByText("Пространство: Платформа")).toBeInTheDocument()
+    expect(screen.getByText("Решения, правила и проверенные факты.")).toBeInTheDocument()
     const crumbs = screen.getByRole("navigation", { name: "Навигационная цепочка" })
     expect(within(crumbs).getByRole("link", { name: "Память" })).toHaveAttribute(
       "href",
       "/memory",
     )
-    expect(within(crumbs).getByText("Alpha")).toBeInTheDocument()
+    expect(await within(crumbs).findByText("Alpha")).toBeInTheDocument()
+    const scope = screen.getByRole("navigation", { name: "Область памяти" })
+    expect(within(scope).getByRole("link", { name: "Все" })).toHaveAttribute(
+      "href",
+      "/memory?workspace=platform",
+    )
+    expect(await within(scope).findByRole("link", { name: "alpha" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    )
   })
 
+  it("loads the workspace claim list from one workspace read and labels each row", async () => {
+    const fetchMock = installApiMock({
+      ...baseRoutes("owner", [alphaProject, betaProject]),
+      "GET /api/workspaces/platform/memory": () =>
+        jsonResponse({
+          claims: [
+            claim({ id: "alpha-claim", statement: "Alpha claim" }),
+            claim({
+              id: "beta-claim",
+              projectId: betaProject.id,
+              statement: "Beta claim",
+            }),
+          ],
+          decisions: [],
+        }),
+    })
+    renderApp("/memory")
+
+    expect(await screen.findByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
+    expect(await screen.findByText("Пространство: Платформа")).toBeInTheDocument()
+    expect(await screen.findByText("Alpha claim")).toBeInTheDocument()
+    expect(await screen.findByText("Beta claim")).toBeInTheDocument()
+    expect(screen.getByText("Alpha")).toBeInTheDocument()
+    expect(screen.getByText("Beta")).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Навигационная цепочка" })).toBeNull()
+
+    const scope = screen.getByRole("navigation", { name: "Область памяти" })
+    expect(within(scope).getByRole("link", { name: "Все" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    )
+    expect(within(scope).getByRole("link", { name: "alpha" })).toHaveAttribute(
+      "href",
+      "/memory?workspace=platform&project=alpha",
+    )
+    expect(within(scope).getByRole("link", { name: "beta" })).toHaveAttribute(
+      "href",
+      "/memory?workspace=platform&project=beta",
+    )
+    await waitFor(() => {
+      const paths = fetchMock.mock.calls.map(([input]) =>
+        new URL(String(input.url), "http://localhost").pathname,
+      )
+      expect(paths).toContain("/api/workspaces/platform/memory")
+      expect(paths).not.toContain("/api/projects/alpha/memory/bundle")
+      expect(paths).not.toContain("/api/projects/beta/memory/bundle")
+    })
+  })
+
+  it("scopes the workspace memory list to the requested workspace", async () => {
+    const fetchMock = installApiMock({
+      ...baseRoutes("owner", [alphaProject, designProject]),
+      "GET /api/workspaces/design/memory": () =>
+        jsonResponse({ claims: [], decisions: [] }),
+    })
+    renderApp("/memory?workspace=design")
+
+    expect(await screen.findByText("Пространство: Дизайн-система")).toBeInTheDocument()
+    const scope = screen.getByRole("navigation", { name: "Область памяти" })
+    expect(await within(scope).findByRole("link", { name: "beta" })).toBeInTheDocument()
+    expect(within(scope).queryByRole("link", { name: "alpha" })).toBeNull()
+    await waitFor(() => {
+      const paths = fetchMock.mock.calls.map(([input]) =>
+        new URL(String(input.url), "http://localhost").pathname,
+      )
+      expect(paths).toContain("/api/workspaces/design/memory")
+      expect(paths).not.toContain("/api/workspaces/platform/memory")
+    })
+  })
+
+  it.each(["/memory?project=alpha", "/memory?workspace=design&project=alpha"])(
+    "ignores a project outside the workspace for %s and shows the workspace scope",
+    async (path) => {
+      const fetchMock = installApiMock({
+        ...baseRoutes("owner", [alphaProject, designProject]),
+        "GET /api/me/context": () =>
+          jsonResponse({ ...meContext, activeWorkspace: designWorkspace }),
+        "GET /api/workspaces/design/memory": () =>
+          jsonResponse({
+            claims: [
+              claim({
+                id: "beta-claim",
+                projectId: designProject.id,
+                statement: "Beta claim",
+              }),
+            ],
+            decisions: [],
+          }),
+      })
+      renderApp(path)
+
+      expect(await screen.findByText("Пространство: Дизайн-система")).toBeInTheDocument()
+      expect(await screen.findByText("Beta claim")).toBeInTheDocument()
+      expect(screen.queryByRole("navigation", { name: "Навигационная цепочка" })).toBeNull()
+      const scope = screen.getByRole("navigation", { name: "Область памяти" })
+      expect(within(scope).getByRole("link", { name: "Все" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      )
+      expect(within(scope).getByRole("link", { name: "Все" })).toHaveAttribute(
+        "href",
+        "/memory?workspace=design",
+      )
+      expect(within(scope).queryByRole("link", { name: "alpha" })).toBeNull()
+      expect(await within(scope).findByRole("link", { name: "beta" })).not.toHaveAttribute(
+        "aria-current",
+      )
+      await waitFor(() => {
+        const paths = fetchMock.mock.calls.map(([input]) =>
+          new URL(String(input.url), "http://localhost").pathname,
+        )
+        expect(paths).toContain("/api/workspaces/design/memory")
+        expect(paths).not.toContain("/api/workspaces/platform/memory")
+        expect(paths).not.toContain("/api/projects/alpha/memory/bundle")
+        expect(paths).not.toContain("/api/projects/alpha")
+      })
+    },
+  )
+
   it.each(["/memory?project=", "/memory?project=%20"])(
-    "treats the blank project param of %s as the memory entry",
+    "treats the blank project param of %s as the workspace view",
     async (path) => {
       installApiMock({
-        "GET /api/auth/me": () => jsonResponse(user),
-        "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
+        ...baseRoutes(),
+        ...bundleRoutes([claim({})]),
       })
       renderApp(path)
 
       expect(await screen.findByRole("heading", { name: "Память", level: 1 })).toBeInTheDocument()
-      expect(await screen.findByRole("link", { name: "Alpha" })).toBeInTheDocument()
+      expect(await screen.findByText("Пространство: Платформа")).toBeInTheDocument()
+      expect(screen.queryByRole("navigation", { name: "Навигационная цепочка" })).toBeNull()
     },
   )
-
-  it("lists projects as intent rows that open the project memory", async () => {
-    installApiMock({
-      "GET /api/auth/me": () => jsonResponse(user),
-      "GET /api/projects": () => jsonResponse({ items: [project], nextCursor: null }),
-    })
-    renderApp("/memory")
-
-    const link = await screen.findByRole("link", { name: "Alpha" })
-    expect(link).toHaveAttribute("href", "/memory?project=alpha")
-    expect(document.querySelectorAll(".p-intent-row")).toHaveLength(1)
-    expect(screen.getByText("alpha")).toBeInTheDocument()
-  })
 
   it("degrades honestly with a reason", async () => {
     const degraded = renderMemory({
@@ -194,7 +332,7 @@ describe("MemorySurfacePage", () => {
       ...bundleRoutes([claim({})]),
     })
     expect(await screen.findByText("Только чтение и поиск")).toBeInTheDocument()
-    expect(screen.getByText("The embedding cache returns a hit")).toBeInTheDocument()
+    expect(await screen.findByText("The embedding cache returns a hit")).toBeInTheDocument()
     expect(screen.queryByText(/изменить|удалить|проверить/)).toBeNull()
     viewer.unmount()
 
@@ -215,11 +353,13 @@ describe("MemorySurfacePage", () => {
           resolveBundle = resolve
         }),
     })
-    await screen.findByRole("heading", { name: "Alpha" })
-    expect(await screen.findByText("Загрузка…")).toBeInTheDocument()
+    await screen.findByRole("heading", { name: "Память" })
+    await screen.findByRole("navigation", { name: "Навигационная цепочка" })
+    await waitFor(() => {
+      expect(screen.getByText("Загрузка…")).toBeInTheDocument()
+    })
     const loadingStatus = screen.getByText("Загрузка…").closest('[role="status"]')
     expect(loadingStatus).not.toBeNull()
-    expect(loadingStatus?.querySelector(".p-skeleton-group")).not.toBeNull()
     await waitFor(() => {
       expect(document.querySelector(".p-skeleton-group")).not.toBeNull()
     })
@@ -251,10 +391,13 @@ describe("MemorySurfacePage", () => {
       ...bundleRoutes([claim({ status: "fresh" })]),
     })
 
-    expect(await screen.findByText("Свежо")).toBeInTheDocument()
-    expect(screen.getByRole("textbox", { name: "Поиск по памяти" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /Тип/ })).toBeInTheDocument()
+    expect(await screen.findByText("The embedding cache returns a hit")).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Поиск по памяти" })).toHaveAttribute(
+      "data-surface-search",
+    )
+    expect(screen.getByRole("group", { name: "Тип" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Свежесть/ })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Свежесть" })).toBeInTheDocument()
 
     Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false })
     window.dispatchEvent(new Event("offline"))
@@ -266,17 +409,20 @@ describe("MemorySurfacePage", () => {
     })
   })
 
-  it("keeps the cached project list when a refetch fails", async () => {
-    await i18n.changeLanguage("ru")
+  it("keeps the cached workspace claims when the project list refetch fails", async () => {
     let fail = false
     installApiMock({
-      "GET /api/auth/me": () => jsonResponse(user),
+      ...baseRoutes(),
+      "GET /api/workspaces/platform/memory": () =>
+        jsonResponse({ claims: [claim({})], decisions: [] }),
       "GET /api/projects": () =>
-        fail ? Promise.reject(new Error("offline")) : jsonResponse({ items: [project], nextCursor: null }),
+        fail
+          ? Promise.reject(new Error("offline"))
+          : jsonResponse({ items: [alphaProject], nextCursor: null }),
     })
     const view = renderApp("/memory")
 
-    expect(await screen.findByText("Alpha")).toBeInTheDocument()
+    expect(await screen.findByText("The embedding cache returns a hit")).toBeInTheDocument()
     fail = true
     await act(async () => {
       await view.queryClient.refetchQueries({ queryKey: ["projects"] })
@@ -285,6 +431,6 @@ describe("MemorySurfacePage", () => {
     expect(
       await screen.findByText("Нет связи. Показаны последние загруженные данные."),
     ).toBeInTheDocument()
-    expect(screen.getByText("Alpha")).toBeInTheDocument()
+    expect(screen.getByText("The embedding cache returns a hit")).toBeInTheDocument()
   })
 })

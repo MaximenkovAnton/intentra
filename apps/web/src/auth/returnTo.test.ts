@@ -22,7 +22,7 @@ const cases: ReadonlyArray<{ candidate: string | null | undefined; expected: str
 
 describe("sanitizeReturnTo", () => {
   it("accepts one-slash same-origin paths up to 500 characters", () => {
-    expect(DEFAULT_RETURN_TO).toBe("/overview")
+    expect(DEFAULT_RETURN_TO).toBe("/work")
     for (const { candidate, expected } of cases) {
       expect(sanitizeReturnTo(candidate), String(candidate)).toBe(expected)
     }

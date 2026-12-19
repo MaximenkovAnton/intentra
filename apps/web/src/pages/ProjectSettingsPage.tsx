@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router"
 import { useId, useState } from "react"
 import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
@@ -5,10 +6,12 @@ import { useApiErrorMessage } from "../api/errorMessages"
 import { useProject, useUpdateProject } from "../api/queries"
 import type { Project } from "../api/types"
 import { canManage } from "../auth/permissions"
+import { ConnectRunnerDialog } from "../components/ConnectRunnerDialog"
+import { ProjectRunnersTable } from "../components/ProjectRunnersTable"
 import { formatDateTime } from "../i18n/format"
 import { useUnsavedWork } from "../pwa/unsavedWork"
 import { Banner, Button, Input, Skeleton, Textarea } from "../ui/primitives"
-import { useProjectContext } from "./ProjectShellPage"
+import { useProjectContext, useProjectRunnersQuery } from "./ProjectShellPage"
 
 const PROJECT_NAME_MAX_LENGTH = 120
 
@@ -105,14 +108,11 @@ export const ProjectSettingsPage = ({ projectKey }: { projectKey: string }) => {
   const { t, i18n } = useTranslation()
   const project = useProject(projectKey)
   const context = useProjectContext(projectKey)
+  const projectRunners = useProjectRunnersQuery()
   const apiErrorMessage = useApiErrorMessage()
   const locale = i18n.resolvedLanguage ?? "ru"
   const manage = canManage(context.access)
-
-  const refresh = () => {
-    void project.refetch()
-    void context.query.refetch()
-  }
+  const [connectOpen, setConnectOpen] = useState(false)
 
   if (project.isPending) {
     return (
@@ -145,11 +145,6 @@ export const ProjectSettingsPage = ({ projectKey }: { projectKey: string }) => {
         <div className="p-screen__heading">
           <h2 id="project-settings-title">{t("projects.settings.title")}</h2>
         </div>
-        <div className="p-screen__toolbar">
-          <Button variant="secondary" size="sm" onClick={refresh}>
-            {t("projects.refresh")}
-          </Button>
-        </div>
       </header>
       {manage ? (
         <>
@@ -173,6 +168,66 @@ export const ProjectSettingsPage = ({ projectKey }: { projectKey: string }) => {
           </dl>
         </>
       )}
+      <section className="p-screen__section" aria-labelledby="project-settings-runners-title">
+        <header className="p-screen__header">
+          <div className="p-screen__heading">
+            <h2 id="project-settings-runners-title">{t("projects.settings.runnersTitle")}</h2>
+            <p className="p-screen__meta">{t("projects.settings.runnersHint")}</p>
+          </div>
+          <div className="p-screen__toolbar">
+            {manage && context.project !== null ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setConnectOpen(true)
+                }}
+              >
+                {t("runners.connect")}
+              </Button>
+            ) : null}
+            <Link
+              className="p-button p-button--secondary p-button--sm"
+              to="/projects/$key/runners"
+              params={{ key: projectKey }}
+            >
+              {t("projects.settings.openRunners")}
+            </Link>
+          </div>
+        </header>
+        {projectRunners.status === "pending" ? <Skeleton lines={2} /> : null}
+        {projectRunners.status === "error" ? (
+          <Banner
+            severity="actionError"
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void projectRunners.refetch()}
+              >
+                {t("projects.retry")}
+              </Button>
+            }
+          >
+            {t("projects.settings.runnersError")}
+          </Banner>
+        ) : null}
+        {projectRunners.status === "success" ? (
+          projectRunners.data.items.length === 0 ? (
+            <p className="p-screen__meta">{t("projects.settings.noRunners")}</p>
+          ) : (
+            <ProjectRunnersTable projectKey={projectKey} runners={projectRunners.data.items} />
+          )
+        ) : null}
+      </section>
+      {connectOpen && context.project !== null ? (
+        <ConnectRunnerDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setConnectOpen(false)
+          }}
+          projects={[context.project]}
+        />
+      ) : null}
     </section>
   )
 }

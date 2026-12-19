@@ -13,9 +13,10 @@ describe('workflow navigation', () => {
     const delivery = workflowById('delivery', 'intent');
     expect(nextStageOf(delivery, null)?.kind).toBe('intake');
     expect(nextStageOf(delivery, 'intake')?.kind).toBe('spec');
-    // Verify runs inside each task pipeline now; the review is the last stage before acceptance.
-    expect(nextStageOf(delivery, 'review')?.kind).toBe('accept');
-    expect(hasStage(delivery, 'verify')).toBe(false);
+    // The task verify is light; the full verify of the merged branch runs after review.
+    expect(nextStageOf(delivery, 'review')?.kind).toBe('verify');
+    expect(hasStage(delivery, 'verify')).toBe(true);
+    expect(nextStageOf(delivery, 'verify')?.kind).toBe('accept');
     expect(nextStageOf(delivery, 'accept')).toBeNull();
   });
 

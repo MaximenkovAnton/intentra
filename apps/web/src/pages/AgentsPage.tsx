@@ -2,6 +2,9 @@ import { useState } from "react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { useApiErrorMessage } from "../api/errorMessages"
+import { formatDateTime } from "../i18n/format"
+import { pluralCategory } from "../i18n/plural"
+import { formatRelativeTime } from "../i18n/time"
 import {
   useAgents,
   useCreateAgent,
@@ -10,6 +13,7 @@ import {
   useDeleteSkill,
   useDetachAgentSkill,
   useMeContext,
+  useRefreshSkillSource,
   useSetAgentEnabled,
   useSkills,
   useUpdateAgent,
@@ -37,7 +41,7 @@ type SkillFormState = { mode: "create" } | { mode: "edit"; skill: Skill }
 type DeleteTarget = { kind: "agent"; agent: Agent } | { kind: "skill"; skill: Skill }
 
 export const AgentsPage = () => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const apiErrorMessage = useApiErrorMessage()
   const context = useMeContext()
   const isAdmin = context.data?.user.isAdmin === true
@@ -50,6 +54,7 @@ export const AgentsPage = () => {
   const detachAgentSkill = useDetachAgentSkill()
   const createSkill = useCreateSkill()
   const updateSkill = useUpdateSkill()
+  const refreshSkill = useRefreshSkillSource()
   const deleteSkill = useDeleteSkill()
   const [tab, setTab] = useState<TabValue>("agents")
   const [agentForm, setAgentForm] = useState<AgentFormState | null>(null)
@@ -136,7 +141,9 @@ export const AgentsPage = () => {
         ? deleteAgent.error
         : deleteSkill.isError
           ? deleteSkill.error
-          : undefined
+          : refreshSkill.isError
+            ? refreshSkill.error
+            : undefined
 
   const agentFormError =
     agentForm === null
@@ -165,6 +172,8 @@ export const AgentsPage = () => {
   const stageLabels = (agent: Agent): string =>
     agent.stages.map((stage) => t(`agents.stages.${stage}`)).join(", ")
 
+  const skillTitles = new Map(skillItems.map((entry) => [entry.slug, entry.title]))
+
   const toggleLabel = (id: string): string =>
     expanded.has(id) ? t("agents.row.collapse") : t("agents.row.expand")
 
@@ -178,19 +187,36 @@ export const AgentsPage = () => {
             <span className="badge-row">
               {agent.fallback ? <Badge tone="warning">{t("agents.badge.fallback")}</Badge> : null}
               {agent.builtin ? <Badge tone="neutral">{t("agents.badge.builtin")}</Badge> : null}
+              <span>{agent.role === "" ? "—" : agent.role}</span>
+              <span>{agent.description === "" ? "—" : agent.description}</span>
               <span>{stageLabels(agent)}</span>
+              {agent.skillSlugs.map((slug) => (
+                <Badge key={slug} tone="neutral">
+                  {skillTitles.get(slug) ?? slug}
+                </Badge>
+              ))}
+              <span>{t(`agents.row.runs.${pluralCategory(agent.runs)}`, { count: agent.runs })}</span>
             </span>
           }
           actions={
-            <Switch
-              checked={agent.enabled}
-              onChange={(checked) => {
-                setAgentEnabled.mutate({ id: agent.id, enabled: checked })
-              }}
-              label={t("agents.columns.enabled")}
-              disabled={agent.fallback}
-            />
+            <span className="badge-row">
+              <Button variant="secondary" size="sm" onClick={() => openEditAgent(agent)}>
+                {t("agents.action.edit")}
+              </Button>
+              <Switch
+                checked={agent.enabled}
+                onChange={(checked) => {
+                  setAgentEnabled.mutate({ id: agent.id, enabled: checked })
+                }}
+                label={t("agents.columns.enabled")}
+                disabled={agent.fallback}
+              />
+            </span>
           }
+          time={formatRelativeTime(agent.updatedAt, new Date(), i18n.language)}
+          timeTitle={t("agents.row.updated", {
+            date: formatDateTime(agent.updatedAt, i18n.language),
+          })}
           toggleLabel={toggleLabel(agent.id)}
           expanded={open}
           onToggle={() => toggleRow(agent.id)}
@@ -200,19 +226,18 @@ export const AgentsPage = () => {
               <dl className="p-row-detail">
                 <dt>{t("agents.columns.slug")}</dt>
                 <dd>{agent.slug}</dd>
+                <dt>{t("agents.columns.role")}</dt>
+                <dd>{agent.role === "" ? "—" : agent.role}</dd>
+                <dt>{t("agents.columns.runs")}</dt>
+                <dd>{agent.runs}</dd>
                 <dt>{t("agents.columns.stages")}</dt>
                 <dd>{stageLabels(agent)}</dd>
                 <dt>{t("agents.columns.skills")}</dt>
                 <dd>{agent.skillSlugs.length === 0 ? "—" : agent.skillSlugs.join(", ")}</dd>
-                <dt>{t("agents.form.description")}</dt>
-                <dd>{agent.description === "" ? "—" : agent.description}</dd>
                 <dt>{t("agents.form.goal")}</dt>
                 <dd>{agent.goal === "" ? "—" : agent.goal}</dd>
               </dl>
               <div className="p-screen__actions">
-                <Button variant="secondary" size="sm" onClick={() => openEditAgent(agent)}>
-                  {t("agents.action.edit")}
-                </Button>
                 <Button
                   variant="danger"
                   size="sm"
@@ -252,10 +277,36 @@ export const AgentsPage = () => {
                 <dd>{skill.slug}</dd>
                 <dt>{t("agents.skills.description")}</dt>
                 <dd>{skill.description === "" ? "—" : skill.description}</dd>
+                <dt>{t("agents.skills.sourceUrl")}</dt>
+                <dd>
+                  {skill.sourceUrl === null ? (
+                    "—"
+                  ) : (
+                    <a href={skill.sourceUrl} target="_blank" rel="noreferrer">
+                      {skill.sourceUrl}
+                    </a>
+                  )}
+                </dd>
+                <dt>{t("agents.skills.sourceUpdatedAt")}</dt>
+                <dd>
+                  {skill.sourceUpdatedAt === null
+                    ? "—"
+                    : formatDateTime(skill.sourceUpdatedAt, i18n.language)}
+                </dd>
                 <dt>{t("agents.skills.body")}</dt>
                 <dd className="p-row-detail__body">{skill.body === "" ? "—" : skill.body}</dd>
               </dl>
               <div className="p-screen__actions">
+                {skill.sourceUrl === null ? null : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={refreshSkill.isPending && refreshSkill.variables === skill.id}
+                    onClick={() => refreshSkill.mutate(skill.id)}
+                  >
+                    {t("agents.skills.refreshSource")}
+                  </Button>
+                )}
                 <Button variant="secondary" size="sm" onClick={() => openEditSkill(skill)}>
                   {t("agents.action.edit")}
                 </Button>
@@ -340,6 +391,7 @@ export const AgentsPage = () => {
     <section className="p-screen" aria-labelledby="agents-title">
       <header className="p-screen__header">
         <div className="p-screen__heading">
+          <p className="p-screen__meta">{t("agents.eyebrow")}</p>
           <h1 id="agents-title">{t("titles.agents")}</h1>
           <p className="p-screen__meta">{t("agents.subtitle")}</p>
         </div>
@@ -359,7 +411,10 @@ export const AgentsPage = () => {
       </header>
 
       {!isAdmin ? (
-        <Banner severity="warning">{t("agents.forbidden")}</Banner>
+        <EmptyState
+          title={t("agents.forbidden")}
+          description={t("agents.forbiddenHint")}
+        />
       ) : (
         <>
           {actionError === undefined ? null : (

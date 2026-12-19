@@ -5,15 +5,17 @@ import {
   LONG_OUTPUT_POLICY,
   ONE_PROOF_POLICY,
   TEST_ISOLATION_POLICY,
+  WORKTREE_CACHE_POLICY,
 } from '../prompts/policies.js';
 import { cardLines } from '../prompts/templates.js';
 import { TASK_WORKFLOWS } from '../workflows/catalog.js';
 
 export const BUILD_VERIFICATION_POLICY = [
-  'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: the verify stage of this task runs them on its branch before it merges. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.',
+  'Run the linters and only the unit/integration tests affected by your change; do not run the full suite, e2e or architecture tests: the intent verify runs them once on the merged branch after review. Exceptions: the task itself is to write or change such a test, or a test that used to pass now fails (run it). Report the commands and exit codes.',
   LONG_OUTPUT_POLICY,
   ONE_PROOF_POLICY,
   TEST_ISOLATION_POLICY,
+  WORKTREE_CACHE_POLICY,
   DELIVERY_DOCUMENTS_POLICY,
 ].join(' ');
 
@@ -75,13 +77,21 @@ export interface BuildWorkView {
   readonly link?: BuildLinkView;
 }
 
+export interface PlanScopeView {
+  readonly id: string;
+  readonly key: string;
+  readonly name: string;
+}
+
 export interface PlanPromptOptions {
   readonly stacks?: readonly string[];
   readonly lenses?: readonly string[];
+  readonly scope?: readonly PlanScopeView[];
   readonly agentSection?: string;
   readonly previousPlan?: Plan | null;
   readonly findings?: readonly FindingView[];
   readonly reworkReason?: string;
+  readonly quickFix?: boolean;
 }
 
 export type BuildPromptVariant = 'full' | 'quick-fix';
@@ -106,9 +116,16 @@ export interface ReviewPromptOptions {
   readonly variant?: ReviewVariant;
 }
 
+export interface VerifyTaskView {
+  readonly id: string;
+  readonly title: string;
+  readonly acceptance: readonly string[];
+}
+
 export interface VerifyPromptOptions {
   readonly agentSection?: string;
   readonly task?: { readonly id: string; readonly title: string };
+  readonly tasks?: readonly VerifyTaskView[];
   readonly changedFiles?: readonly ChangedFileView[];
   readonly links?: readonly BuildLinkView[];
   readonly verdicts?: readonly ReviewVerdictView[];
@@ -130,6 +147,7 @@ export interface ResearchPromptOptions {
 
 export interface ReproducePromptOptions {
   readonly findings?: readonly FindingView[];
+  readonly verify?: VerifyContextView | null;
   readonly reworkReason?: string;
   readonly agentSection?: string;
 }
@@ -228,9 +246,22 @@ export function planPrompt(
     'The plan carries the project expectations, not only the tasks: the gates that must be green at accept (build, tests, lint, format and the architecture tests), the documents the delivery owes (a date-named ADR, docs/architecture/, docs/capabilities/, AGENTS.md), the architecture test that holds each boundary the change touches, and the isolated environment the tests need.',
     'Every task spec names the part it owns: the observable result, the files it may touch, the command that proves it, the gate it must leave green, the documents it updates, and how its tests isolate themselves. A task without that is not executable.',
     'Route a document the delivering task can ship inside that task; plan a separate docs task only when the documents need their own diff or their own reviewer.',
-    'Plan one proof per result: the verify stage of a task runs the full suite, e2e and architecture tests once on the task branch before it merges, and a build task runs only the linter and the tests its change touches. Two tasks that run the same proof on the same worktree are one task.',
+    'Plan one proof per result: the task verify runs only the linters, the typecheck and the unit tests that cover the changed lines, while the intent verify runs the full suite, e2e and architecture tests once on the merged intent branch. A build task runs only the linter and the tests its change touches. Two tasks that run the same proof on the same worktree are one task.',
+    ...(options.quickFix === true
+      ? [
+          'This is a quick-fix. Prefer one task unless the change has truly independent deliverables. Keep the tests and the documents in the task that changes the behaviour; do not create a separate test-authoring task for tests that cover the same change. Plan only the files the behaviour change needs and do not add an ADR or a new architecture test unless the change moves a boundary or records a lasting decision.',
+        ]
+      : []),
     '',
     `## Acceptance criteria\n${acIds.map((acId) => `- ${acId}`).join('\n')}`,
+    ...((options.scope ?? []).length === 0
+      ? []
+      : [
+          '',
+          `## Intent scope projects\n${(options.scope ?? []).map((project) => `- ${project.id} — ${project.key} (${project.name})`).join('\n')}`,
+          'Every task names `projectId` from this list; a task that touches only shared files still names the project it serves.',
+          'Every project in this list must be served by at least one task.',
+        ]),
   ];
   if (options.previousPlan !== undefined && options.previousPlan !== null) {
     lines.push(
@@ -257,7 +288,7 @@ export function planPrompt(
     '',
     'Call submit_plan with the plan; do not return it any other way.',
     '',
-    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"stack":"react","reviewLens":"code-reviewer","reviewers":["code-reviewer","test-reviewer"],"workflow":"feature-delivery"}]}}',
+    '## submit_plan input schema\n{"plan":{"tasks":[{"id":"api","title":"...","spec":"...","dependsOn":[],"paths":["apps/api/src"],"acceptance":["AC-1"],"projectId":"<uuid>","stack":"react","reviewLens":"code-reviewer","reviewers":["code-reviewer","test-reviewer"],"workflow":"feature-delivery"}]}}',
   );
   return withAgentSection(lines.join('\n'), options.agentSection ?? '');
 }
@@ -336,7 +367,8 @@ export function reviewPrompt(
   const lens = options.lens ?? task.reviewLens;
   const lines = [
     `You are the review lens "${lens}" for Intentra. ${opening}`,
-    'The build stage runs only the linter and the tests its change touches: do not re-run the full suite here, it runs once at the verify stage.',
+    'Review only the changed files listed below. Another task reviews its own changes; report a finding outside this list only when it is caused by this task.',
+    'The build stage runs only the linter and the tests its change touches: do not re-run the full suite here, it runs once at the intent verify stage.',
     LONG_OUTPUT_POLICY,
     'Judge the project expectations: a change that adds a module, a port, an adapter or a dependency direction without the architecture test that fails on the wrong import is a blocking finding, and so is an ADR, architecture document or capability row the task spec named that the diff does not carry.',
     'Blocking findings need evidence; report them through job.findings, then a verdict through job.verdict.',
@@ -389,6 +421,9 @@ const taskPromptBody = (
       '',
       'The previous review rejected this task for these findings. Fix every blocking one.',
     );
+  }
+  if (options.verify !== undefined && options.verify !== null) {
+    lines.push('', `## Previous verify\n${verifyContextLines(options.verify)}`);
   }
   if (options.reworkReason !== undefined && options.reworkReason !== '') {
     lines.push('', `## Human rework request\n${options.reworkReason}`);
@@ -473,21 +508,38 @@ export function verifyPrompt(
   dodRows: readonly VerifyDodRow[],
   options: VerifyPromptOptions = {},
 ): string {
-  const lines = [
-    ...(options.task === undefined
-      ? []
+  const task = options.task;
+  const reportShape =
+    '{"gates":[{"criterion":"build","status":"pass","durationMs":0,"exitCode":0}],"claims":[{"statement":"...","status":"fresh"}],"dodRows":[{"dodRowId":"...","status":"pass"}]}';
+  const lines =
+    task === undefined
+      ? [
+          'Verify the whole intent on the merged intent branch. The runner has already synced the branch with the workspace base; do not rebase or merge branches yourself.',
+          'Rebuild the project and run the full unit and integration suite, e2e and architecture tests in the worktree, then call submit_report with:',
+          reportShape,
+          'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
+          ONE_PROOF_POLICY,
+          LONG_OUTPUT_POLICY,
+          TEST_ISOLATION_POLICY,
+          WORKTREE_CACHE_POLICY,
+          'Check the project expectations the change owes: the architecture test for every boundary it touches, the capability row when observable behaviour changes, and the ADR when a decision outlives the change. A missing one is a contradicted claim, not a pass.',
+          'Decide the outcome from the results. A mechanical or cross-task integration failure that does not change a task acceptance may be fixed here: edit the worktree, re-run the affected gates and report the final statuses; the runner commits and merges a passing report. A failure that belongs to a task (its DoD row, its accepted behaviour, a security blocker in its change) must go back to that task: fail the DoD row or contradict the claim that task owns, and name the task in your summary. A failed gate or claim with no failed DoD row sends the whole plan back, so name the owning task in a failed DoD row when the failure is task-specific.',
+        ]
       : [
-          `Verify build task ${options.task.id} ("${options.task.title}") on its own branch. The branch holds only this task's work; the intent branch does not have it until this verify passes.`,
-          'A failed gate, claim or DoD row sends this task alone back to build; the other tasks of the intent keep their merged work.',
-          '',
-        ]),
-    'Run the project gates, the full unit and integration suite, e2e and architecture tests in the worktree, then call submit_report with:',
-    '{"gates":[{"criterion":"build","status":"pass","durationMs":0,"exitCode":0}],"claims":[{"statement":"...","status":"fresh"}],"dodRows":[{"dodRowId":"...","status":"pass"}]}',
-    'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
-    ONE_PROOF_POLICY,
-    LONG_OUTPUT_POLICY,
-    TEST_ISOLATION_POLICY,
-    'Check the project expectations the change owes: the architecture test for every boundary it touches, the capability row when observable behaviour changes, and the ADR when a decision outlives the change. A missing one is a contradicted claim, not a pass.',
+          `Verify task ${task.id} ("${task.title}") on its own branch. The branch holds only this task's work; the intent branch does not have it until this verify passes.`,
+          'Run only the light checks on this task change: the linters and typecheck, and the unit tests that cover the changed lines. Do not run the full unit and integration suite, e2e, architecture or database tests; the intent verify runs them once on the merged branch. Use the changed files to pick the tests; a test that used to pass and now fails is a reason to fail this verify.',
+          'Check the task against its spec and acceptance: every DoD row of this task, its files and scope, the documents it owes, and no security blocker in the changed lines (secrets, auth bypass, missing validation at a trust boundary, injection, unsafe HTML or SQL, a vulnerable dependency). Report the security check as a claim and a blocker as a contradicted claim or a failed DoD row.',
+          'Do not modify files in this verify: it judges the branch, and the orchestrator sends a failed task back to the stage that produced its work.',
+          'Run these light checks directly in this session; do not spawn subagents for them.',
+          WORKTREE_CACHE_POLICY,
+          'Call submit_report with:',
+          reportShape,
+          'Report only statuses, durations, exit codes and hashes; never return command output, file contents or diffs.',
+          ONE_PROOF_POLICY,
+          TEST_ISOLATION_POLICY,
+          'Check the project expectations the task owes: the architecture test for every boundary it touches, the capability row when observable behaviour changes, and the ADR when a decision outlives the change. A missing one is a contradicted claim, not a pass.',
+        ];
+  lines.push(
     '',
     `## Gates\n${criteria.map((criterion) => `- ${criterion}`).join('\n')}`,
     '',
@@ -501,7 +553,18 @@ export function verifyPrompt(
             )
             .join('\n')
     }`,
-  ];
+  );
+  if ((options.tasks ?? []).length > 0) {
+    lines.push(
+      '',
+      `## Plan tasks\n${(options.tasks ?? [])
+        .map(
+          (item) =>
+            `- ${item.id}: ${item.title} (acceptance: ${item.acceptance.length === 0 ? '(none)' : item.acceptance.join(', ')})`,
+        )
+        .join('\n')}`,
+    );
+  }
   if ((options.changedFiles ?? []).length > 0) {
     lines.push(
       '',

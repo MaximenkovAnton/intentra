@@ -30,7 +30,7 @@ describe("web app manifest", () => {
 
     expect(manifest.name).toBe("Intentra")
     expect(manifest.short_name).toBe("Intentra")
-    expect(manifest.start_url).toBe("/overview")
+    expect(manifest.start_url).toBe("/work")
     expect(manifest.scope).toBe("/")
     expect(manifest.display).toBe("standalone")
     expect(manifest.lang).toBe("ru")

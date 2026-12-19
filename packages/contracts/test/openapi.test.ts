@@ -24,6 +24,9 @@ describe('OpenAPI 3.1 document', () => {
     '/api/projects',
     '/api/projects/{key}',
     '/api/projects/{key}/members',
+    '/api/workspaces',
+    '/api/workspaces/{key}',
+    '/api/workspaces/{key}/members',
     '/api/runners',
     '/api/runners/register',
     '/api/runners/ws',
@@ -129,6 +132,8 @@ describe('OpenAPI 3.1 document', () => {
   it('registers the memory read paths and the committed contract matches', () => {
     for (const path of [
       '/api/projects/{key}/memory/bundle',
+      '/api/workspaces/{key}/memory',
+      '/api/workspaces/{key}/memory/search',
       '/api/intents/{id}/memory',
       '/api/memory/health',
     ]) {
@@ -140,6 +145,8 @@ describe('OpenAPI 3.1 document', () => {
     const committed = JSON.parse(read('packages/contracts/openapi.json')) as typeof document;
     expect(Object.keys(committed.paths ?? {})).toEqual(expect.arrayContaining([
       '/api/projects/{key}/memory/bundle',
+      '/api/workspaces/{key}/memory',
+      '/api/workspaces/{key}/memory/search',
       '/api/intents/{id}/memory',
       '/api/memory/health',
     ]));
@@ -149,6 +156,8 @@ describe('OpenAPI 3.1 document', () => {
 
     const webTypes = read('apps/web/src/api/schema.d.ts');
     expect(webTypes).toContain('"/api/projects/{key}/memory/bundle"');
+    expect(webTypes).toContain('"/api/workspaces/{key}/memory"');
+    expect(webTypes).toContain('"/api/workspaces/{key}/memory/search"');
     expect(webTypes).toContain('"/api/intents/{id}/memory"');
     expect(webTypes).toContain('"/api/memory/health"');
     expect(webTypes).toContain('MemoryBundle: {');
@@ -285,6 +294,7 @@ describe('OpenAPI 3.1 document', () => {
     '/api/admin/agents/{id}/skills/{slug}': ['delete'],
     '/api/admin/skills': ['get', 'post'],
     '/api/admin/skills/{id}': ['patch', 'delete'],
+    '/api/admin/skills/{id}/refresh-source': ['post'],
   } as const;
 
   type AgentMethod = 'get' | 'post' | 'patch' | 'delete';
@@ -376,6 +386,9 @@ describe('OpenAPI 3.1 document', () => {
     expect(responseSchema('/api/admin/skills', 'post', '201')).toEqual(document.components?.schemas?.Skill);
     expect(responseSchema('/api/admin/agents/{id}', 'patch', '200')).toEqual(document.components?.schemas?.Agent);
     expect(responseSchema('/api/admin/skills/{id}', 'patch', '200')).toEqual(document.components?.schemas?.Skill);
+    expect(responseSchema('/api/admin/skills/{id}/refresh-source', 'post', '200')).toEqual(
+      document.components?.schemas?.Skill,
+    );
 
     for (const [path, method] of [
       ['/api/admin/agents/{id}', 'delete'],
@@ -396,6 +409,7 @@ describe('OpenAPI 3.1 document', () => {
       ['/api/admin/skills', 'get', ['200', '400', '401', '403']],
       ['/api/admin/skills', 'post', ['201', '400', '401', '403', '409']],
       ['/api/admin/skills/{id}', 'patch', ['200', '400', '401', '403', '404']],
+      ['/api/admin/skills/{id}/refresh-source', 'post', ['200', '400', '401', '403', '404', '502']],
       ['/api/admin/skills/{id}', 'delete', ['204', '401', '403', '404']],
     ] as const) {
       expect(Object.keys(agentOperation(path, method)?.responses ?? {}).sort()).toEqual([...statuses].sort());
@@ -471,7 +485,51 @@ describe('OpenAPI 3.1 document', () => {
       (operation) =>
         Array.isArray(operation.security) && operation.security.some((entry) => 'session' in entry),
     );
-    expect(sessionOperations).toHaveLength(75);
+    expect(sessionOperations).toHaveLength(102);
+    expect(document.paths?.['/api/intents/{id}/answers']?.post).toBeDefined();
+    expect(document.paths?.['/api/intents/{id}/answer']?.post?.deprecated).toBe(true);
+    expect(document.components?.schemas?.AnswerBatchInput).toBeDefined();
+    expect(document.components?.schemas?.BatchAnswerChoice).toBeDefined();
+    expect(document.components?.schemas?.IntentBatchAnswerResult).toBeDefined();
+    expect(document.paths?.['/api/workspaces']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces']?.post).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}']?.patch).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/members']?.get).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/members']?.post).toBeDefined();
+    expect(document.paths?.['/api/workspaces/{key}/invitations/{id}']?.delete?.security).toEqual([
+      { session: [] },
+      { bearerSession: [] },
+    ]);
+    const invitationList = document.paths?.['/api/workspaces/{key}/invitations']?.get?.responses?.[200];
+    const invitationListSchema =
+      invitationList !== undefined && 'content' in invitationList
+        ? invitationList.content?.['application/json']?.schema
+        : undefined;
+    expect(invitationListSchema).toMatchObject({
+      properties: {
+        items: {
+          items: {
+            properties: {
+              status: { enum: ['pending', 'accepted', 'expired', 'revoked'] },
+              revokedAt: { type: ['string', 'null'], format: 'date-time' },
+            },
+            required: expect.arrayContaining(['revokedAt']),
+          },
+        },
+      },
+    });
+    expect(document.paths?.['/api/workspaces/{key}/queue']?.get).toBeDefined();
+    expect(document.paths?.['/api/runners/{id}/batch-pause']?.put).toBeDefined();
+    expect(document.components?.schemas?.QueueView).toBeDefined();
+    expect(document.components?.schemas?.BatchPauseInput).toBeDefined();
+    expect(document.paths?.['/api/me/context']?.patch).toBeDefined();
+    expect(document.components?.schemas?.Workspace).toBeDefined();
+    expect(document.components?.schemas?.WorkspaceDetail).toBeDefined();
+    expect(document.components?.schemas?.WorkspaceList).toBeDefined();
+    expect(document.components?.schemas?.CreateWorkspaceInput).toBeDefined();
+    expect(document.components?.schemas?.UpdateWorkspaceInput).toBeDefined();
+    expect(document.components?.schemas?.SetActiveWorkspaceInput).toBeDefined();
     expect(document.paths?.['/api/intents/{id}']?.patch).toBeDefined();
     expect(document.components?.schemas?.IntentPriority).toBeDefined();
     expect(document.components?.schemas?.UpdateIntentInput).toBeDefined();

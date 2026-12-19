@@ -849,11 +849,13 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
 name = "intentra-runner"
-version = "0.7.0"
+version = "0.13.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -861,6 +863,7 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "futures-util",
+ "indexmap",
  "intentra-runner-core",
  "reqwest",
  "rustyline",
@@ -878,12 +881,13 @@ dependencies = [
 
 [[package]]
 name = "intentra-runner-core"
-version = "0.7.0"
+version = "0.13.1"
 dependencies = [
  "ed25519-dalek",
  "flate2",
  "futures-util",
  "getrandom 0.3.4",
+ "indexmap",
  "regex",
  "reqwest",
  "rustls",

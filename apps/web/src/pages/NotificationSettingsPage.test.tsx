@@ -1,5 +1,12 @@
 import type { ChannelPreference, ChannelSettings, NotificationKind } from "@intentra/contracts"
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { i18n } from "../i18n"
@@ -8,6 +15,27 @@ import { renderWithProviders } from "../test/render"
 import { NotificationSettingsPage } from "./NotificationSettingsPage"
 
 configure({ asyncUtilTimeout: 5_000 })
+
+const renderNotificationSettings = (initialPath = "/settings/notifications") => {
+  const rootRoute = createRootRoute()
+  const routeTree = rootRoute.addChildren([
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings",
+      component: NotificationSettingsPage,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings/notifications",
+      component: NotificationSettingsPage,
+    }),
+  ])
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
+  })
+  return { ...renderWithProviders(<RouterProvider router={router} />), router }
+}
 
 const KINDS: readonly NotificationKind[] = [
   "escalation",
@@ -120,15 +148,29 @@ describe("NotificationSettingsPage", () => {
     setNotification("denied", vi.fn(async (): Promise<NotificationPermission> => "denied"))
     installApiMock({ "GET /api/channels": () => jsonResponse(settingsFixture()) })
 
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     expect(await screen.findByRole("heading", { name: "Настройки уведомлений" })).toBeInTheDocument()
+    expect(screen.getByText("Настройки / уведомления")).toBeInTheDocument()
+    const nav = screen.getByRole("navigation", { name: "Разделы настроек" })
+    expect(within(nav).getByRole("link", { name: "Общие" })).toHaveAttribute("href", "/settings")
+    expect(within(nav).getByRole("link", { name: "Уведомления" })).toHaveAttribute(
+      "href",
+      "/settings/notifications",
+    )
+    expect(within(nav).getByRole("link", { name: "Уведомления" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    )
+    expect(within(nav).getByRole("link", { name: "Общие" })).not.toHaveAttribute(
+      "aria-current",
+    )
     expect(screen.queryByRole("table")).toBeNull()
     expect(document.querySelector(".p-channels__matrix-scroll")).toBeNull()
 
     const groups = await screen.findAllByRole("group")
     expect(groups).toHaveLength(4)
-    for (const name of ["Требуется ответ", "Приёмка", "Гейт не пройден", "Раннер офлайн"]) {
+    for (const name of ["Вопрос", "Приёмка", "Проверка не прошла", "Раннер офлайн"]) {
       expect(screen.getByRole("group", { name })).toBeInTheDocument()
     }
   })
@@ -138,7 +180,7 @@ describe("NotificationSettingsPage", () => {
     setNotification("denied", vi.fn(async (): Promise<NotificationPermission> => "denied"))
     installApiMock({ "GET /api/channels": () => jsonResponse(settingsFixture()) })
 
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     const groups = await screen.findAllByRole("group")
     expect(groups).toHaveLength(4)
@@ -168,9 +210,9 @@ describe("NotificationSettingsPage", () => {
       },
     })
     const user = userEvent.setup()
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
-    const group = await screen.findByRole("group", { name: "Гейт не пройден" })
+    const group = await screen.findByRole("group", { name: "Проверка не прошла" })
     const telegram = within(group).getByRole("checkbox", { name: "Telegram" })
     expect(telegram).not.toBeChecked()
     await user.click(telegram)
@@ -181,7 +223,7 @@ describe("NotificationSettingsPage", () => {
       ])
     })
     expect(
-      within(screen.getByRole("group", { name: "Гейт не пройден" })).getByRole("checkbox", {
+      within(screen.getByRole("group", { name: "Проверка не прошла" })).getByRole("checkbox", {
         name: "Telegram",
       }),
     ).toBeChecked()
@@ -200,7 +242,7 @@ describe("NotificationSettingsPage", () => {
       "PATCH /api/channels": () => failure,
     })
     const user = userEvent.setup()
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     const email = (): HTMLElement =>
       within(screen.getByRole("group", { name: "Приёмка" })).getByRole("checkbox", {
@@ -226,7 +268,7 @@ describe("NotificationSettingsPage", () => {
     setNotification("denied", vi.fn(async (): Promise<NotificationPermission> => "denied"))
     installApiMock({ "GET /api/channels": () => jsonResponse(settingsFixture()) })
 
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     const groups = await screen.findAllByRole("group")
     expect(groups).toHaveLength(4)
@@ -252,7 +294,7 @@ describe("NotificationSettingsPage", () => {
         })
       },
     })
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     const start = await screen.findByLabelText("Начало")
     fireEvent.change(start, { target: { value: "23:00" } })
@@ -269,7 +311,7 @@ describe("NotificationSettingsPage", () => {
     setNotification("denied", vi.fn(async (): Promise<NotificationPermission> => "denied"))
     installApiMock({ "GET /api/channels": () => jsonResponse(settingsFixture()) })
 
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     const quietHours = await screen.findByRole("switch", { name: "Тихие часы" })
     expect(quietHours).toHaveAttribute("aria-checked", "true")
@@ -286,7 +328,7 @@ describe("NotificationSettingsPage", () => {
     setNotification("denied", vi.fn(async (): Promise<NotificationPermission> => "denied"))
     const fetchMock = installApiMock({ "GET /api/channels": () => jsonResponse(settingsFixture()) })
 
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     expect(await screen.findByRole("heading", { name: "Настройки уведомлений" })).toBeInTheDocument()
     await screen.findAllByRole("group")
@@ -312,7 +354,7 @@ describe("NotificationSettingsPage", () => {
       },
     })
     const user = userEvent.setup()
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     await screen.findByText("MacBook")
     await user.click(screen.getAllByRole("button", { name: "Удалить устройство" })[0] as HTMLElement)
@@ -341,10 +383,10 @@ describe("NotificationSettingsPage", () => {
     const deniedRequest = vi.fn(async (): Promise<NotificationPermission> => "denied")
     setNotification("denied", deniedRequest)
     const deniedMock = installApiMock({ "GET /api/channels": () => jsonResponse(allPushDisabled()) })
-    const deniedView = renderWithProviders(<NotificationSettingsPage />)
+    const deniedView = renderNotificationSettings()
 
     const escalationPush = async (): Promise<HTMLElement> =>
-      within(await screen.findByRole("group", { name: "Требуется ответ" })).getByRole("checkbox", {
+      within(await screen.findByRole("group", { name: "Вопрос" })).getByRole("checkbox", {
         name: "Push",
       })
     await escalationPush()
@@ -379,7 +421,7 @@ describe("NotificationSettingsPage", () => {
       "PATCH /api/channels": () =>
         jsonResponse(settingsFixture({ preferences: KINDS.map((kind) => preference(kind)) })),
     })
-    const grantedView = renderWithProviders(<NotificationSettingsPage />)
+    const grantedView = renderNotificationSettings()
 
     await user.click(await escalationPush())
 
@@ -421,7 +463,7 @@ describe("NotificationSettingsPage", () => {
     const refusedRequest = vi.fn(async (): Promise<NotificationPermission> => "denied")
     setNotification("default", refusedRequest)
     const refusedMock = installApiMock({ "GET /api/channels": () => jsonResponse(allPushDisabled()) })
-    const refusedView = renderWithProviders(<NotificationSettingsPage />)
+    const refusedView = renderNotificationSettings()
     await user.click(await escalationPush())
 
     expect(
@@ -445,7 +487,7 @@ describe("NotificationSettingsPage", () => {
       "POST /api/channels/telegram/link": () => jsonResponse(linkCode),
     })
     const user = userEvent.setup()
-    const view = renderWithProviders(<NotificationSettingsPage />)
+    const view = renderNotificationSettings()
 
     await user.click(await screen.findByRole("button", { name: "Подключить Telegram" }))
     expect(await screen.findByText("ABCD2345")).toBeInTheDocument()
@@ -466,7 +508,7 @@ describe("NotificationSettingsPage", () => {
       "DELETE /api/channels/telegram/link": () =>
         jsonResponse({ linked: false, username: null }),
     })
-    renderWithProviders(<NotificationSettingsPage />)
+    renderNotificationSettings()
 
     expect(await screen.findByText("@ada")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Отключить" }))

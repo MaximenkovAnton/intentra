@@ -3,10 +3,12 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
+  pgView,
   primaryKey,
   text,
   timestamp,
@@ -20,17 +22,20 @@ import type {
   NotificationChannel,
   ClaimStatus,
   DecisionStatus,
+  Density,
   EscalationOption,
   EscalationStatus,
   FindingClass,
   FindingStatus,
   IntentPriority,
   IntentStatus,
+  JobLane,
   JobStatus,
   MemoryCodeRef,
   MemoryProbe,
   NotificationKind,
   ProjectRole,
+  QuestionKind,
   RunnerStatus,
   SpecStatus,
   StageKind,
@@ -45,6 +50,21 @@ import type {
 const createdAt = () => timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
+export const workspaces = pgTable(
+  'workspaces',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    reservedInteractiveShare: integer('reserved_interactive_share').notNull().default(20),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('workspaces_key_uq').on(table.key),
+    check('workspaces_reserved_interactive_share_check', sql`${table.reservedInteractiveShare} between 0 and 100`),
+  ],
+);
+
 export const users = pgTable(
   'users',
   {
@@ -56,8 +76,12 @@ export const users = pgTable(
     groups: jsonb('groups').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     locale: text('locale').$type<'ru' | 'en'>().notNull().default('ru'),
     theme: text('theme').$type<Theme>().notNull().default('dark'),
+    density: text('density').$type<Density>().notNull().default('comfortable'),
     timezone: text('timezone'),
     activeProjectId: uuid('active_project_id').references((): AnyPgColumn => projects.id, {
+      onDelete: 'set null',
+    }),
+    activeWorkspaceId: uuid('active_workspace_id').references((): AnyPgColumn => workspaces.id, {
       onDelete: 'set null',
     }),
     isAdmin: boolean('is_admin').notNull().default(false),
@@ -68,7 +92,29 @@ export const users = pgTable(
     uniqueIndex('users_idp_subject_uq').on(table.idpSubject),
     uniqueIndex('users_email_uq').on(table.email),
     check('users_theme_check', sql`${table.theme} in ('light', 'dark', 'system')`),
+    check('users_density_check', sql`${table.density} in ('comfortable', 'compact')`),
     index('users_active_project_idx').on(table.activeProjectId),
+    index('users_active_workspace_idx').on(table.activeWorkspaceId),
+  ],
+);
+
+export const workspaceMembers = pgTable(
+  'workspace_members',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role').$type<ProjectRole>().notNull(),
+    direct: boolean('direct').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId] }),
+    index('workspace_members_user_idx').on(table.userId),
+    index('workspace_members_workspace_created_idx').on(table.workspaceId, table.createdAt),
   ],
 );
 
@@ -119,6 +165,9 @@ export const projects = pgTable(
   'projects',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'restrict' }),
     key: text('key').notNull(),
     name: text('name').notNull(),
     description: text('description'),
@@ -133,30 +182,19 @@ export const projects = pgTable(
   },
   (table) => [
     uniqueIndex('projects_key_uq').on(table.key),
+    index('projects_workspace_idx').on(table.workspaceId),
     index('projects_created_at_idx').on(table.createdAt),
     index('projects_created_by_idx').on(table.createdBy),
     index('projects_name_trgm_idx').using('gin', table.name.op('gin_trgm_ops')),
   ],
 );
 
-export const projectMembers = pgTable(
-  'project_members',
-  {
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    role: text('role').$type<ProjectRole>().notNull(),
-    createdAt: createdAt(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.projectId, table.userId] }),
-    index('project_members_user_idx').on(table.userId),
-    index('project_members_project_created_idx').on(table.projectId, table.createdAt),
-  ],
-);
+export const projectMembers = pgView('project_members', {
+  projectId: uuid('project_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  role: text('role').$type<ProjectRole>().notNull(),
+  createdAt: createdAt(),
+}).existing();
 
 export const runners = pgTable(
   'runners',
@@ -179,6 +217,8 @@ export const runners = pgTable(
     memoryTotalBytes: bigint('memory_total_bytes', { mode: 'number' }),
     status: text('status').$type<RunnerStatus>().notNull().default('offline'),
     lastSeenAt: at('last_seen_at'),
+    batchPausedAt: at('batch_paused_at'),
+    capacity: integer('capacity').notNull().default(1),
     revokedAt: at('revoked_at'),
     pinnedVersion: text('pinned_version'),
     autoUpdate: boolean('auto_update').notNull().default(true),
@@ -187,6 +227,7 @@ export const runners = pgTable(
     uniqueIndex('runners_token_hash_uq').on(table.tokenHash),
     index('runners_owner_idx').on(table.ownerUserId),
     index('runners_name_trgm_idx').using('gin', table.name.op('gin_trgm_ops')),
+    check('runners_capacity_check', sql`${table.capacity} >= 1`),
   ],
 );
 
@@ -255,6 +296,7 @@ export const projectRunners = pgTable(
     runnerId: uuid('runner_id')
       .notNull()
       .references(() => runners.id, { onDelete: 'cascade' }),
+    staleAt: at('stale_at'),
   },
   (table) => [
     primaryKey({ columns: [table.projectId, table.runnerId] }),
@@ -266,9 +308,8 @@ export const intents = pgTable(
   'intents',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
+    workspaceId: uuid('workspace_id').references(() => workspaces.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
     title: text('title').notNull(),
     statement: text('statement').notNull(),
     status: text('status').$type<IntentStatus>().notNull().default('draft'),
@@ -279,15 +320,80 @@ export const intents = pgTable(
       .references(() => users.id, { onDelete: 'restrict' }),
     createdAt: createdAt(),
     acceptedAt: at('accepted_at'),
+    pausedAt: at('paused_at'),
   },
   (table) => [
     index('intents_project_status_created_idx').on(table.projectId, table.status, table.createdAt),
+    index('intents_workspace_created_idx').on(table.workspaceId, table.createdAt),
+    index('intents_workspace_status_created_idx').on(table.workspaceId, table.status, table.createdAt),
     index('intents_created_at_idx').on(table.createdAt),
     index('intents_created_by_idx').on(table.createdBy),
     index('intents_status_created_idx').on(table.status, table.createdAt),
     index('intents_project_accepted_idx').on(table.projectId, table.acceptedAt),
     index('intents_title_trgm_idx').using('gin', table.title.op('gin_trgm_ops')),
     index('intents_statement_trgm_idx').using('gin', table.statement.op('gin_trgm_ops')),
+  ],
+);
+
+export const intentProjects = pgTable(
+  'intent_projects',
+  {
+    intentId: uuid('intent_id')
+      .notNull()
+      .references(() => intents.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.intentId, table.projectId] }),
+    uniqueIndex('intent_projects_intent_position_uq').on(table.intentId, table.position),
+    index('intent_projects_project_idx').on(table.projectId),
+  ],
+);
+
+export const intentRunnerGroups = pgTable(
+  'intent_runner_groups',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    intentId: uuid('intent_id')
+      .notNull()
+      .references(() => intents.id, { onDelete: 'cascade' }),
+    runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
+    position: integer('position').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('intent_runner_groups_intent_position_uq').on(table.intentId, table.position),
+    uniqueIndex('intent_runner_groups_intent_id_uq').on(table.intentId, table.id),
+    index('intent_runner_groups_intent_idx').on(table.intentId),
+    index('intent_runner_groups_runner_idx').on(table.runnerId),
+  ],
+);
+
+export const intentRunnerGroupProjects = pgTable(
+  'intent_runner_group_projects',
+  {
+    intentId: uuid('intent_id').notNull(),
+    groupId: uuid('group_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.groupId, table.projectId] }),
+    uniqueIndex('intent_runner_group_projects_intent_project_uq').on(
+      table.intentId,
+      table.projectId,
+    ),
+    index('intent_runner_group_projects_group_idx').on(table.groupId),
+    foreignKey({
+      columns: [table.intentId, table.groupId],
+      foreignColumns: [intentRunnerGroups.intentId, intentRunnerGroups.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.intentId, table.projectId],
+      foreignColumns: [intentProjects.intentId, intentProjects.projectId],
+    }).onDelete('cascade'),
   ],
 );
 
@@ -359,9 +465,8 @@ export const decisions = pgTable(
   'decisions',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
+    workspaceId: uuid('workspace_id').references(() => workspaces.id, { onDelete: 'restrict' }),
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
     intentId: uuid('intent_id').references(() => intents.id, { onDelete: 'set null' }),
     question: text('question').notNull(),
     answer: text('answer').notNull(),
@@ -376,8 +481,36 @@ export const decisions = pgTable(
   },
   (table) => [
     index('decisions_project_created_idx').on(table.projectId, table.createdAt),
+    index('decisions_workspace_created_idx').on(table.workspaceId, table.createdAt),
     index('decisions_intent_idx').on(table.intentId),
     index('decisions_supersedes_idx').on(table.supersedesId),
+  ],
+);
+
+export const workspaceInvitations = pgTable(
+  'workspace_invitations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    email: text('email'),
+    role: text('role').$type<ProjectRole>().notNull(),
+    tokenHash: text('token_hash').notNull(),
+    invitedBy: uuid('invited_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    createdAt: createdAt(),
+    expiresAt: at('expires_at').notNull(),
+    acceptedAt: at('accepted_at'),
+    acceptedBy: uuid('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+    revokedAt: at('revoked_at'),
+    revokedBy: uuid('revoked_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => [
+    uniqueIndex('workspace_invitations_token_hash_uq').on(table.tokenHash),
+    index('workspace_invitations_workspace_created_idx').on(table.workspaceId, table.createdAt),
+    check('workspace_invitations_role_check', sql`${table.role} in ('owner', 'editor', 'viewer')`),
   ],
 );
 
@@ -388,6 +521,9 @@ export const escalations = pgTable(
     intentId: uuid('intent_id')
       .notNull()
       .references(() => intents.id, { onDelete: 'cascade' }),
+    batchId: text('batch_id'),
+    kind: text('kind').$type<QuestionKind>(),
+    position: integer('position').notNull().default(0),
     stage: text('stage').notNull(),
     question: text('question').notNull(),
     context: text('context').notNull(),
@@ -405,6 +541,7 @@ export const escalations = pgTable(
   },
   (table) => [
     index('escalations_intent_status_idx').on(table.intentId, table.status),
+    index('escalations_intent_batch_idx').on(table.intentId, table.batchId),
     index('escalations_answered_by_idx').on(table.answeredBy),
     index('escalations_decision_idx').on(table.decisionId),
     index('escalations_status_created_idx').on(table.status, table.createdAt),
@@ -442,6 +579,7 @@ export const jobs = pgTable(
     runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
     runtime: text('runtime').notNull(),
     status: text('status').$type<JobStatus>().notNull().default('queued'),
+    lane: text('lane').$type<JobLane>().notNull().default('batch'),
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
     result: jsonb('result').$type<Record<string, unknown>>(),
     leaseUntil: at('lease_until'),
@@ -458,6 +596,7 @@ export const jobs = pgTable(
     index('jobs_lease_until_idx').on(table.leaseUntil),
     index('jobs_stage_idx').on(table.stageId),
     index('jobs_runner_idx').on(table.runnerId),
+    check('jobs_lane_check', sql`${table.lane} in ('batch', 'interactive')`),
   ],
 );
 
@@ -787,6 +926,7 @@ export const agents = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     slug: text('slug').notNull(),
     title: text('title').notNull(),
+    role: text('role').notNull().default(''),
     description: text('description').notNull().default(''),
     goal: text('goal').notNull(),
     stages: text('stages').array().$type<StageKind[]>().notNull().default(sql`'{}'::text[]`),
@@ -814,6 +954,8 @@ export const skills = pgTable(
     description: text('description').notNull().default(''),
     body: text('body').notNull(),
     builtin: boolean('builtin').notNull().default(false),
+    sourceUrl: text('source_url'),
+    sourceUpdatedAt: timestamp('source_updated_at', { withTimezone: true, mode: 'date' }),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
@@ -843,6 +985,8 @@ export type AgentSkillRow = typeof agentSkills.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type CliLoginFlowRow = typeof cliLoginFlows.$inferSelect;
+export type WorkspaceRow = typeof workspaces.$inferSelect;
+export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
 export type ProjectMemberRow = typeof projectMembers.$inferSelect;
 export type RunnerRow = typeof runners.$inferSelect;

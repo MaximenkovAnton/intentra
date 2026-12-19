@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -48,6 +48,11 @@ describe("announces by severity and persists action toasts", () => {
     expect(onDismiss).not.toHaveBeenCalled()
     act(() => {
       vi.advanceTimersByTime(1)
+    })
+    expect(onDismiss).not.toHaveBeenCalled()
+    expect(screen.getByRole("status")).toHaveAttribute("data-state", "closed")
+    act(() => {
+      vi.advanceTimersByTime(120)
     })
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
@@ -139,7 +144,10 @@ describe("announces by severity and persists action toasts", () => {
     expect(close).toHaveClass("p-toast__close")
     expectTouchTarget(".p-toast__close")
     await user.click(close)
-    expect(onDismiss).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("status")).toHaveAttribute("data-state", "closed")
+    await waitFor(() => {
+      expect(onDismiss).toHaveBeenCalledTimes(1)
+    })
   })
 
   it.each(["info", "warning", "danger", "success"] as const)(

@@ -10,6 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
+    "visual": "playwright test --config playwright.visual.config.ts",
+    "visual:update": "playwright test --config playwright.visual.config.ts --update-snapshots",
     "api:types": "openapi-typescript ../../packages/contracts/openapi.json -o src/api/schema.d.ts",
     "budget": "node scripts/check-budget.mjs"
   },

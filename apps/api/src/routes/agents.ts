@@ -26,6 +26,7 @@ import {
   detachAgentSkill,
   listAgents,
   listSkills,
+  refreshSkillSource,
   updateAgent,
   updateSkill,
 } from '../agents/service.js';
@@ -204,6 +205,28 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AppDeps, guards:
     async (request) => {
       const user = currentUser(request);
       return updateSkill(deps.db, user.id, request.params.id, request.body);
+    },
+  );
+
+  typed.post(
+    '/api/admin/skills/:id/refresh-source',
+    {
+      preHandler: [guards.requireAdmin],
+      schema: {
+        params: SkillParams,
+        response: {
+          200: SkillSchema,
+          400: ApiErrorSchema,
+          401: ApiErrorSchema,
+          403: ApiErrorSchema,
+          404: ApiErrorSchema,
+          502: ApiErrorSchema,
+        },
+      },
+    },
+    async (request) => {
+      const user = currentUser(request);
+      return refreshSkillSource(deps.db, user.id, request.params.id, deps.skillSource);
     },
   );
 

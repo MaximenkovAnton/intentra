@@ -20,7 +20,7 @@ test("renders four event groups as a channel multi-select and patches one prefer
     await expect(box).toBeChecked()
   }
 
-  const escalation = page.locator("fieldset.p-channels__event", { hasText: "Требуется ответ" })
+  const escalation = page.locator("fieldset.p-channels__event", { hasText: "Вопрос" })
   const email = escalation.getByRole("checkbox", { name: "Email" })
   await email.click()
 
@@ -52,13 +52,51 @@ test("saves quiet hours and points the time zone to general settings", async ({ 
   expect(state.channelPatches).toEqual([{ quietHours: { enabled: false } }])
 })
 
-test("opens the notification inbox from the settings page", async ({ page }) => {
+test("shows the read-only Journal grouped by date", async ({ page }) => {
   await installPulseApi(page, { role: "owner", signedIn: true })
-  await page.goto("/settings/notifications")
+  await page.goto("/notifications?workspace=platform")
 
-  await page.getByRole("link", { name: "Открыть уведомления" }).click()
+  await expect(page.getByRole("heading", { name: "Журнал", level: 1 })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Сегодня" })).toBeVisible()
+  await expect(page.getByText("Решённое").first()).toBeVisible()
+  await expect(page.getByText("Прочитанное").first()).toBeVisible()
 
-  await expect(page).toHaveURL(/\/notifications$/)
-  await expect(page.getByRole("heading", { name: "Уведомления", level: 1 })).toBeVisible()
-  await expect(page.getByText("Новых уведомлений нет…")).toBeVisible()
+  const rows = page.locator(".p-notification-row")
+  await expect(rows).toHaveCount(4)
+  await expect(rows.locator("button")).toHaveCount(0)
+  await expect(rows.nth(0)).toHaveAttribute(
+    "href",
+    /\/intents\/[0-9a-f-]+\?q=[0-9a-f-]+$/,
+  )
+  await expect(rows.nth(1)).toHaveAttribute(
+    "href",
+    /\/intents\/[0-9a-f-]+\?panel=acceptance$/,
+  )
+  await expect(rows.nth(2)).toHaveAttribute(
+    "href",
+    /\/intents\/[0-9a-f-]+\?panel=execution&task=task-1$/,
+  )
+  await expect(rows.nth(3)).toHaveAttribute(
+    "href",
+    /\/runners\?runner=[0-9a-f-]+$/,
+  )
+
+  const resolvedRequest = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === "/api/notifications" &&
+      new URL(request.url()).searchParams.get("status") === "resolved",
+  )
+  await page.getByRole("button", { name: "Решённые" }).click()
+  await resolvedRequest
+  await expect(rows).toHaveCount(1)
+})
+
+test("opens the exact question target from the bell", async ({ page }) => {
+  await installPulseApi(page, { role: "owner", signedIn: true })
+  await page.goto("/work")
+
+  await page.getByRole("button", { name: /Уведомления/ }).click()
+  await page.locator(".p-notification-row").first().click()
+
+  await expect(page).toHaveURL(/^.*\/intents\/[0-9a-f-]+\?q=[0-9a-f-]+$/)
 })

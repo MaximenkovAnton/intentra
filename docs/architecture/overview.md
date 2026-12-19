@@ -6,8 +6,8 @@ user's machine executes agent jobs locally. The control plane never receives cod
 transcripts or keys (privacy boundary, spec §3.3).
 
 Status: the v1 slice and the work-type pipelines are implemented. The contracts package, the
-control plane (OIDC + RBAC, projects/members, intents and the front office, the discussion and
-explicit start before the orchestrator, specs with AC/DoD and the mechanical critic that
+control plane (OIDC + RBAC, projects/members, intents and the front office, the discussion from
+creation and explicit start before the orchestrator, specs with AC/DoD and the mechanical critic that
 asks the user when a contradiction cannot be resolved from decisions or code, the
 planner, the orchestrator with work-type pipelines, per-task workflows and job
 leases/verify/accept, the global agent and skill catalogue
@@ -26,7 +26,7 @@ DSH/generic-CLI/mock adapters) are in the tree. Deployment and operating steps a
 | ingress | `infra/compose/ingress.conf` | nginx 1.29, Docker DNS resolver | The only published port (`${WEB_PORT:-8090}`); proxies to the web upstream and re-resolves it so a rolled web container is picked up without a restart. |
 | api | `apps/api` | Fastify 5, Node 24, TypeScript strict, Zod, Drizzle + `pg`, pino, `openid-client`, SSE | OIDC login/session, RBAC, projects/members/runners; the resting place for orchestration (stages, jobs, leases, retries, budgets), the global agent/skill catalogue with agent selection, memory context API and the WSS runner hub. |
 | contracts | `packages/contracts` | Zod, OpenAPI 3.1 via `@asteasolutions/zod-to-openapi`, WS protocol and adapter types | Single source of REST/WS shapes; emits the OpenAPI document consumed by web via `openapi-typescript`. |
-| Postgres 18 | external instance | — | Users, sessions, projects, members, runners, and the intent/spec/job/finding tables. |
+| Postgres 18 | external instance | — | Users, sessions, workspaces, workspace members, `workspace_invitations`, projects, runners, `intent_projects`, and the intent, decision, spec, job and finding tables. Decisions carry their workspace, and an intent without a project carries `workspace_id` with `project_id` null. |
 
 Supporting services are deployed separately and reached by URL, not by this compose file: Pocket
 ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
@@ -60,20 +60,52 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 2. Login: web redirects to `/api/auth/login`; api performs OIDC authorization code + PKCE with
    Pocket ID and returns to `/api/auth/callback`; api stores a server-side session and sets an
    httpOnly, Secure, SameSite=Lax cookie. Intentra has no passwords, registration or reset.
-3. Authenticated requests carry the session cookie; api resolves the user and the project role
-   from `project_members` (`owner`, `editor`, `viewer`). The CLI sends the same session as
-   `Authorization: Bearer <token>`: `requireUser` resolves it to the same user, and the web
-   cookie and CSRF behaviour are unchanged. The instance-admin flag (`users.is_admin`)
-   is not a project role and grants no project access: an instance admin who is not a member is
-   treated like any non-member (`403` on project surfaces). The flag only unlocks instance-wide
-   administration — the agent and skill catalogue under `/api/admin/*` is guarded by
-   `requireAdmin` — and labels the instance profile in the UI.
-4. Intent lifecycle: a new intent is stored as `draft` and enqueues nothing. Until the human starts
-   it, each user message enqueues at most one stage-less `discuss` job; the job reads the last 20
-   messages, answers in chat under the front-office prompt and has no stage row, and its reply
-   becomes an assistant intent message. A burst of messages drains through one follow-up that
-   answers the newest message. `POST /api/intents/{id}/start` cancels the queued discuss jobs (a
-   running one finishes and keeps its reply) and starts the intake grill as the first stage.
+3. Authenticated requests carry the session cookie; api resolves the workspace role from
+   `workspace_members` (`owner`, `editor`, `viewer`), and project access is inherited from the
+   project's workspace. An intent belongs to one workspace and spans zero or more of its projects
+   through `intent_projects`; access resolves from the intent's workspace and, while
+   `intents.workspace_id` is null between migrations 0016 and 0017, from the anchor project's
+   workspace as a temporary fallback. `project_members` is a read-only derived view over `projects`
+   and `workspace_members`, kept for one release: the database rejects every write to it. The
+   project member `GET` serves the inherited members from that view; the project member `POST` and
+   `DELETE` handlers are removed, so the workspace member routes are the only membership write
+   path. The CLI
+   sends the same session as `Authorization: Bearer <token>`: `requireUser` resolves it to the
+   same user, and the web cookie and CSRF behaviour are unchanged. The instance-admin flag
+   (`users.is_admin`) is not a workspace role and grants no project or workspace access without
+   membership: an instance admin who is not a member is treated like any non-member (`403` on
+   project and workspace surfaces). The flag only unlocks instance-wide administration — the
+   agent and skill catalogue under `/api/admin/*` and workspace creation on `POST /api/workspaces`
+   are guarded by `requireAdmin` — and labels the instance profile in the UI. On `/api/events`
+   without `?project=`, an intent event reaches a member when its project is in the member's
+   allowed projects, or, for a project-less event, when its `workspaceId` is in the member's
+   allowed workspaces; `?project=` keeps project filtering. Both sets are recomputed from
+   `workspace_members` on every event and heartbeat, so a removed member receives no further
+   project-less frame.
+4. Product reads: the web home reads one workspace-scoped read model,
+   `GET /api/workspaces/{key}/work`. One response carries the workspace, its projects, the
+   attention cards, the five segment counts, one page of intents, the queue and the system health,
+   and the web composes nothing. `GET /api/today` is the CLI read model after this slice: the
+   released `intentra` CLI reads it and the web stops calling it. The bell reads a second read
+   model, `GET /api/workspaces/{key}/notifications/active`: `activeNotificationGroups` in
+   `apps/api/src/read-models/notifications.ts` groups the unresolved rows by intent
+   (`intent:<id>`), runner (`runner:<id>`) or loose row (`notification:<id>`), and its `total` is
+   the unseen decision count, so it may differ from the Work attention count. A notification push
+   carries a derived tag: `intent:<id>` for an intent row, `runner:<id>` for a runner row and
+   `digest` for a digest. The decision is recorded in
+   [2026-12-12: Work home and the workspace read model](../adr/2026-12-12-work-home-and-read-model.md)
+   and [2026-12-12: Remaining surfaces and the delivery proof](../adr/2026-12-12-remaining-surfaces-and-proof.md).
+5. Intent lifecycle: a new intent is stored as `draft` and opens one stage-less `discuss` job; it
+   has no stage row and writes no user message. The front office reads the last 20 messages and the
+   workspace projects, answers in chat, and may ask one batch of structured questions through
+   `user-question/ask` (the scope question first while the intent has no project scope, with
+   project keys and multi-select). Its reply becomes an assistant intent message. A message or a
+   question answer arriving while that job is queued refreshes the job in place; a message arriving
+   while it runs drains through one follow-up that answers the newest message. When the scope is
+   set and the work is understood the reply ends with a readiness sentence in the human's
+   language; the front office does not start the work. `POST /api/intents/{id}/start` cancels the
+   queued or offered discuss jobs (a running one finishes and keeps its reply), requires a
+   non-empty scope and starts the intake grill as the first stage.
    `POST /api/intents/{id}/drop` closes the intent as `dropped` with the reason recorded as an
    accepted decision and in the audit, and cancels its active work.
    The intake stage is a grill: the front office asks about the work only where the answer changes
@@ -95,8 +127,9 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    `kind` selects the intent workflow by a static table: `feature` to `delivery`, `bugfix` to
    `bugfix`, `quick-fix` to `quick-fix`, `research` to `research`, `project-setup` to
    `project-setup`, and a missing kind means `feature`. `delivery` runs intake, spec, spec_critic,
-   plan, build, review and accept; `quick-fix` omits `spec_critic`; `bugfix` runs
-   `reproduce` before spec; `project-setup` runs `research` before spec; the `research` pipeline
+   plan, build, review, verify and accept; `quick-fix` omits `spec_critic` and also verifies the
+   intent after review; `bugfix` runs `reproduce` before spec; `project-setup` runs `research`
+   before spec; the `research` pipeline
    runs intake, research, review and human acceptance, writes the dated report
    `docs/research/YYYY-MM-DD-<slug>.md` on the branch and keeps only its summary, changed files and
    link as `Evidence.research`, and its review stage runs one document-review job on the report.
@@ -206,38 +239,123 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    resolved set. The memory page resolves the current user's project role from
    `GET /api/me/context`, so editors and owners keep the study refresh control regardless of the
    member page size.
+
+   A quick-fix intent gets a smaller spec (2-4 ACs and a short body) and its plan stays one task;
+   `validatePlan` rejects a split quick-fix plan so the tests and documents stay in the task that
+   changes the behaviour.
    The orchestrator takes each next stage from the workflow
    (`apps/api/src/workflows/navigation.ts`), and the human never picks a pipeline.
    Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build then verify),
    `bugfix` (reproduce, build, verify), `test-authoring` (tests, verify), `research` (research) or
    `docs` (docs). `validatePlan` rejects an unknown id, and a task without one reads as
    `feature-delivery`. The build stage runs the stages of each task workflow in order, honours
-   `dependsOn` and journals each task stage in a `task_runs` row per build attempt. The verify
-   stage of a task runs the full suite, e2e and architecture tests on the task's own branch and
-   reports only the DoD rows its acceptance covers; the runner lands the branch on the intent
-   branch only when that report passes, and a failing report sends only that task back to build on
-   the same branch. The review stage runs one job per task and reviewer lens (`reviewers`, with
+   `dependsOn` and journals each task stage in a `task_runs` row per build attempt. The task verify
+   is light: it runs the linters, the typecheck and the unit tests that cover the changed lines,
+   checks the task spec, its DoD rows and security blockers, and does not run the full suite,
+   e2e, architecture or database tests. It reports only the DoD rows its acceptance covers; the
+   runner lands the branch on the intent branch only when that report passes, and a failing report
+   sends only that task back to the stage before verify in its workflow (`tests` for
+   test-authoring, `build` otherwise) on the same branch. A task verify does not modify its
+   worktree; the runner refuses a task verify that changed it and keeps the branch at the build
+   tip. The verify job status is the verdict of that verify, not a transport status: a report with
+   no failing gate, no contradicted claim and no failed DoD row closes the job `succeeded` and the
+   task run `succeeded`; a report with any of them closes the job `failed`, keeps the report in
+   `jobs.result`, marks the task run `failed` and passes the report to the rework build as its
+   verify context. A verify job that fails without a report (an agent error, or a merge conflict
+   the runner could not resolve) still fails the job and the task run, and reworks the task with
+   the error as the note. The rework budget counts the verify rounds of one task inside the
+   current build stage: a task is reworked until that stage has seen three failed verifies of it,
+   and a human retry starts a fresh build stage with a fresh budget, so a verify of an earlier
+   stage never counts.
+   The retry of a failed build stage continues the pass instead of restarting every task: it
+   reads the latest task run of each task and gives an unfinished task one job at its resume
+   point. A task whose latest run succeeded continues with the next stage of its workflow; a
+   task whose latest run succeeded at the last stage of its workflow (verify for a code task)
+   already merged and gets no job; a failed verify sends the task back to the stage before verify
+   on its branch with the failed report; a cancelled stage and a failed work stage resume the same stage on
+   the task branch; a task with no journal starts at its first stage. The new build stage has
+   its own attempt number and a fresh verify budget, and the review that follows covers every
+   task of the failed pass, not only the tasks the retry ran.
+   The review stage runs one job per task and reviewer lens (`reviewers`, with
    `reviewLens` as the single-lens fallback) with the code, document or test review variant of its
-   workflow; a task passes only when every lens approves, and a changes pass carries its findings,
-   reopens the task workflow of every task whose acceptance covers them and re-reviews only those
-   tasks. Acceptance reads the latest verify report of every task whose workflow has a verify
-   stage.
+   workflow. Each review job sees the changed files of its task and the findings its task accepts,
+   and the task diff stays the build's diff; a review or verify job does not replace it. The centre
+   stores one finding per AC and class in a review pass, so a second lens confirms the first
+   record. A task passes only when every lens approves. A changes pass carries its findings,
+   reopens the task workflow of the tasks whose acceptance covers the blocking findings filed in
+   that pass, and re-reviews only those tasks. Findings carried from an earlier pass do not reopen
+   tasks. After the review passes, the intent verify runs once on the merged intent branch. The
+   runner first syncs that branch with the workspace base by merging the base into the intent
+   branch; an automatic resolver handles a conflicting sync, and a sync it cannot finish fails the
+   job before the verifier. The intent verify rebuilds the project, runs the full unit and
+   integration suite, e2e and architecture tests, and checks every DoD row of the intent and the
+   project expectations. Its job status is its verdict. A passing report commits and merges the
+   verify branch, so a fix the verifier made in place lands with the verification. A failed report
+   maps its failed DoD rows to the plan tasks whose acceptance they cover and sends only those
+   tasks back to `build` with the report as their verify context; a failed gate or claim with no
+   failed DoD row sends the whole plan back. The verifier may fix a mechanical or cross-task
+   integration issue in place and report the final statuses; a failure that belongs to a task is
+   reported as that task's failed DoD row. An intent verify without a report fails the stage for
+   a human retry. Acceptance reads the latest intent verify report; an intent built before the
+   split, with no intent verify job, falls back to the latest task verify reports. Every plan task
+   and every task job carries the id of the project it serves
+   (`PlanTask.projectId`, `JobPayload.projectId`); the planner prompt lists the intent scope
+   projects and plan validation rejects a task project outside the scope and a scope project that
+   no task serves, while a task without a project falls back to the intent anchor. The dispatcher
+   resolves the job's project to its runner group and then to the pinned runner or to the
+   automatic set actively bound to that project; a project without an online runner keeps its
+   jobs queued and the intent `building`, and a pinned runner that is offline, unbound or revoked
+   leaves its group waiting with the reason and the explicit continue-on-auto action, never a
+   silent fallback. Acceptance carries the per-project check summary inside `Acceptance.projects`
+   and the one accept action refuses with 409 naming every blocked project and its reason, so the
+   overall acceptance waits for every project.
+   The queue is a product object. Every job carries a lane: `intake` and `discuss` are
+   `interactive`, every other stage kind is `batch`. The dispatcher orders front-office
+   `discuss` jobs before every other kind of queued job, then by lane (interactive before batch),
+   priority, age and id, and offers interactive work whenever a slot is free. An intent with no anchor and
+   no scope rows is offered its stage-less discuss job to a runner with an active binding to any
+   project of its workspace, and the offer names one such bound project as the job's project key. Batch
+   work is offered only while the free slots stay above the reservation
+   `reservedSlots(capacity, share) = min(capacity - 1, max(1, floor(capacity × share / 100)))`:
+   at least one slot, bounded by the runner, and zero at capacity 1. The share is the workspace
+   policy `workspaces.reservedInteractiveShare` (default 20); there is no runner policy. A runner
+   owner can pause batch on one runner through `PUT /api/runners/{id}/batch-pause`; running jobs
+   finish, only new batch offers stop, and interactive work keeps flowing. The heartbeat that
+   renews a job lease also feeds the queue: a runner whose last heartbeat is older than three
+   30 s beats is stale, the sweep marks it offline once without requeueing, and dispatch skips
+   it. `GET /api/workspaces/{key}/queue` is the read model: per project the queued items with
+   their position, lane, reason (`intent_paused`, `no_runner`, `runner_offline`, `batch_paused`,
+   `reserved_for_interactive`, `waiting_slot`) and a nullable wait that stays unknown in this
+   slice, plus the distinct bound runners with their capacity and reserved slots; the workspace
+   total is the sum of its projects and a shared runner is counted once. The read model is
+   recomputed on every read, so `queue.updated` SSE events are invalidation signals, not state.
    Every stage job is isolated: the runner checks out the intent branch `intentra/<intent>-task`,
    creates a job branch `intentra/<intent>-task--<task or stage>` from it in its own worktree, and
-   when the job succeeds merges that branch back into the intent branch and pushes it. The merge
+   when the job succeeds merges that branch back into the intent branch and pushes it. A job
+   worktree is cut from a commit, not from a working tree, so uncommitted changes in the workspace
+   checkout neither block a job nor reach it, and the job leaves them untouched. The merge
    commit is the job's commit, and a dependent task starts from the intent branch tip that already
    contains the merges of its dependencies, so independent tasks of one build run at the same
    time. A task pipeline merges only at its last stage: the earlier jobs run with
    `mergeOnSuccess: false`, keep their branch and hand it to the next job, which reattaches it
    with `worktreeMode: "resume"` and uses the merge-base with the intent branch as its diff base.
-   A verify that fails to merge (or a merge conflict) reworks that task on its branch. A runner
-   that does not advertise `parallelJobs` keeps working on the intent branch directly and still
-   gets one job at a time.
+   A merge conflict is resolved automatically before it fails the job: the runner keeps the
+   conflicted merge worktree and runs a non-interactive resolver session with the job's runtime and
+   model in that worktree. The resolver edits the conflicted files, keeps the intent of both
+   branches and removes every conflict marker; the runner then stages the conflicted and tracked
+   files, commits the merge in the temporary worktree and pushes the intent branch. The job result
+   records the conflict files and that the conflict was resolved. A resolver error, a remaining
+   marker or a binary conflict aborts the merge, removes the worktree, leaves both branches
+   untouched and fails the job; that failure reworks the task on its branch. Merges of one intent
+   are serialized while a resolver works, so two merges cannot check out the intent branch in two
+   worktrees at once. A runner that does not advertise `parallelJobs` keeps working on the intent
+   branch directly and still gets one job at a time.
    Intent status stays coarse and follows the artifact that moved it: the intake card sets
    `clarifying`, the spec `specified`, the critic `critiqued`, the plan `planned`, the build
-   `building`, verify `verifying` (kept for an intent whose old workflow still carried the
-   intent-level verify) and the stage before acceptance `awaiting_acceptance`; a review pass that
-   approves moves from `building` straight to `awaiting_acceptance`.
+   `building`, the intent verify `verifying` and the stage before acceptance
+   `awaiting_acceptance`; a review pass that approves starts the intent verify, and a passing
+   verify moves to `awaiting_acceptance`; the research workflow, which has no verify, moves from
+   review straight to acceptance.
    `dropped` is a new terminal status next to `accepted`, `rejected` and `cancelled`, and the web
    lists it under the finished intents.
    An intent carries a priority `low`, `normal`, `high` or `urgent` (default `normal`), set at
@@ -250,40 +368,54 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    jobs and stays at one. It never runs two jobs of one intent at the same time when one of them
    works on the intent branch directly, because that branch can only be checked out once; jobs of
    different intents have separate branches and run together.
-5. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
+6. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
    context pack as it is at that stage, and every stage prompt carries the results of the stages
    before it: the writer revises the previous spec against the current findings and may change only
    the criteria those findings name (drift is a mechanical `scope` finding), the spec critic
    re-checks the findings of the rejected round, the
-   planner revises its rejected plan with the plan findings, build sees the review findings, the
-   previous verify report, its previous attempt and a human rework reason, review re-checks its
-   carried findings and the previous verify, the verify of a task sees the changed files, the
-   build links and its previous report, and a requeued job carries the reason it was requeued. The plan prompt names
+   planner revises its rejected plan with the plan findings, build sees the review findings its task
+   accepts, the previous verify report, its previous attempt and a human rework reason, review
+   re-checks the previous pass findings its task accepts and the previous verify, the task verify
+   sees the changed files, the build links and its previous report, the intent verify sees the plan
+   tasks, the merged diff, review results, open findings and its previous report, and a requeued job
+   carries the reason it was requeued. The plan prompt names
    the project expectations, not only the tasks: the gates green at accept, the documents the
    delivery owes, the architecture test that holds each boundary and the isolated environment the
-   tests need. Build, review and verify keep one proof per worktree (the verify of a task runs the
-   full suite once on its branch), send a command that prints a long log to a subagent that returns the exit code and the
-   proving lines, and check the architecture test and the documents the change owes.
+   tests need. Build, review and task verify keep one proof per worktree; the task verify runs only
+   the light checks, while the intent verify runs the full suite, e2e and architecture tests once
+   on the merged branch. A command that prints a long log goes to a subagent that returns the exit
+   code and the proving lines; a light task verify runs its checks directly and does not spawn
+   subagents. The plan and verify check the architecture test and the documents the change owes.
    When a job is created, the orchestrator selects an agent from the global catalogue by stage — a
    build task also by its plan `stack`, review by a reviewer lens — except a build task
    whose plan entry has no `stack`, which runs with no agent section and the unchanged stage
    prompt. A matching agent
    section is prepended to the stage prompt and the agent's skill catalogue goes into the payload;
    the runner exposes the catalogue through the MCP tools `skills_list` and `skill_load`, and the
-   agent loads the skills the task needs. A research stage returns a study result: the agent calls
-   the MCP tool `submit_study` with a summary, source-linked claims and the paths it could not
-   read, or a generic CLI puts the same object in the final JSON `study` field. The runner checks
-   the object against the centre's `StudyResultSchema` limits (summary, claim, probe, `codeRef`
-   and `missingPaths`) and the relative-path rule for `missingPaths`, and requires every
-   `codeRef.path` to be a relative existing file inside the job worktree; a study with no claims
-   needs a non-empty reason. `finish_job` puts the adapter's study, or the one the report stored,
-   in `job.result.study`. Dev agents verify their change with the linters and the
-   unit/integration tests it touches; the full unit/integration suite, e2e and architecture tests
-   run once at the `verify` stage of a task.
-   A `draft` intent whose intake
-   failed or expired is restarted through `POST /api/intents/{id}/retry`, which enqueues a fresh
-   intake stage and job. A job carries a 90 s lease that the runner renews with its heartbeat;
-   the centre renews the lease while the runner's live connection still claims the job instead
+   agent loads the skills the task needs. A skill may declare an HTTPS `sourceUrl`; an administrator
+   refreshes its body from that source through `POST /api/admin/skills/{id}/refresh-source`, which
+   fetches on the server with private-address, size and time guards and keeps the name and
+   description. A research stage returns a study result: the agent calls the MCP tool `submit_study`
+   with a summary, source-linked claims and the paths it could not read, or a generic CLI puts the
+   same object in the final JSON `study` field. The runner checks the object against the centre's
+   `StudyResultSchema` limits (summary, claim, probe, `codeRef` and `missingPaths`) and the
+   relative-path rule for `missingPaths`, and requires every `codeRef.path` to be a relative
+   existing file inside the job worktree; a study with no claims needs a non-empty reason.
+   `finish_job` puts the adapter's study, or the one the report stored, in `job.result.study`.
+   Dev agents verify their change with the linters and the unit/integration tests it touches; the
+   task verify runs only the light checks, and the full unit/integration suite, e2e and architecture
+   tests run once at the intent verify.
+   A failed stage has no automated exit: `POST /api/intents/{id}/retry` restarts the latest stage
+   when its status is `failed`, creating a new stage of the same kind under the intent row lock,
+   and a `draft` intent with no stage at all is retried into its intake stage. A failed build
+   stage continues each task at its latest task run instead of starting every task again: a task
+   whose verify succeeded is skipped, a failed verify sends the task back to the stage before
+   verify with the report, and a crashed or cancelled task stage resumes on its branch. The other
+   stages create their full job set again. A `blocked` stage is not retried — the failure block
+   resumes it. The retry writes an `intent.retry` audit entry, which resets the round budget of the
+   stage kinds that count rounds (`spec_critic`, `review`) exactly like a human resume. A job
+   carries a 90 s lease that the runner renews with its heartbeat; the centre renews the lease
+   while the runner's live connection still claims the job instead
    of requeueing it, and every job it requeues, expires or cancels is also cancelled on the
    runner. A late heartbeat therefore cannot discard finished work or leave the connection
    claimed by a job the queue has taken back, which would stall every following stage. A spec
@@ -293,18 +425,28 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    lens has voted: the first `changes` verdict no longer cancels the rest, so one rework sees every
    blocking finding instead of discovering one per cycle. A changes pass reopens the stage before
    `review`: `build` for an intent with a build stage, only for the tasks whose plan acceptance
-   covers the findings (the other tasks already landed on the branch), and `research` for a research
-   intent, so the report is rewritten with those findings. A pass with no blocking finding closes
-   the findings and starts acceptance. When `spec_critic` or `review` reaches its round
+   covers the blocking findings of the current pass (the other tasks already landed on the
+   branch), and `research` for a research intent, so the report is rewritten with those findings.
+   A pass with no blocking finding closes the findings and starts acceptance. The current pass
+   alone drives that scope and the build prompts; a carried finding from an earlier pass does not
+   reopen a finished task. When `spec_critic` or `review` reaches its round
    limit the stage becomes `blocked` and the human decides:
    `POST /api/intents/{id}/stages/resume` gives the stage its next real input — the grill when the
    card still has open questions, otherwise the writer with the open findings; a blocked review
-   carries its findings and reopens the stage before `review` with them, `build` or `research`,
-   instead of re-running the reviewers on unchanged bytes; the blocked stage closes before the
-   resume audit, so the round budget counts
+   carries its findings and reopens the stage before `review` with the findings of its latest
+   pass, `build` or `research`, instead of re-running the reviewers on unchanged bytes; the blocked
+   stage closes before the resume audit, so the round budget counts
    the new work. `POST /api/intents/{id}/spec/accept` accepts the spec as written, keeps the open
    spec findings as `waived` and continues to the plan.
-6. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
+   A human may also pause a non-terminal intent without cancelling anything:
+   `POST /api/intents/{id}/pause` sets the nullable `pausedAt` timestamp, which does not change the
+   intent status, and `POST /api/intents/{id}/resume` clears it. While an intent is paused the
+   dispatcher offers none of its queued jobs — `nextQueuedJob` skips the intent and the `claimJob`
+   update re-checks the pause so an offer cannot overtake it — and every job that was already
+   running keeps running and reports as usual. Both actions need the editor role and write an
+   `intent.pause`/`intent.resume` audit entry; the intent payloads carry `pausedAt` so the client
+   shows the paused state.
+7. Privacy: the centre receives intent/spec/AC/findings texts, statuses, metadata
    (path/symbol/blobSha), links and numbers — never file contents, diffs, logs, test output,
    transcripts or keys.
 
@@ -317,6 +459,8 @@ and in the Intentra prompts and agent seeds (`apps/api/src/agents/seed/agents.ts
 `apps/api/src/orchestrator/prompts.ts`), so a project worked on by Intentra uses it. The work-type
 pipelines and the discussion before start are recorded in
 [2026-12-05: Orchestrator work-type pipelines](../adr/2026-12-05-orchestrator-work-type-pipelines.md);
+the opening front-office turn and the scope question before Start are in
+[2026-12-15: Front office starts with the intent](../adr/2026-12-15-front-office-starts-with-the-intent.md);
 the client side of the catalog is in
 [2026-12-05: Web workflow catalog](../adr/2026-12-05-web-workflow-catalog.md).
 

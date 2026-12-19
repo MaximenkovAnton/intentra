@@ -12,6 +12,7 @@ import {
   type SkillMaterial,
 } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
@@ -28,7 +29,7 @@ import {
   agents,
   intents,
   jobs,
-  projectMembers,
+  projects,
   skills,
   specs,
   type IntentRow,
@@ -130,6 +131,18 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     return intent;
   };
 
+  const scopeOf = async (
+    intent: IntentRow,
+  ): Promise<{ readonly key: string; readonly name: string }[]> => {
+    if (intent.projectId === null) return [];
+    const [project] = await harness.db
+      .select({ key: projects.key, name: projects.name })
+      .from(projects)
+      .where(eq(projects.id, intent.projectId))
+      .limit(1);
+    return project === undefined ? [] : [project];
+  };
+
   const seedSpec = async (intentId: string): Promise<void> => {
     await harness.db.insert(specs).values({
       intentId,
@@ -180,6 +193,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     expect(job.payload.kind).toBe('build');
     expect(agentOf(job)).toEqual({ slug: 'react-dev', title: 'React dev' });
     expect(skillsOf(job).map((skill) => skill.slug).sort()).toEqual([
+      'modern-web-guidance',
       'react-19',
       'typescript-strict',
       'web-accessibility',
@@ -228,7 +242,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     expect(intakeJob.payload.agent).toBeUndefined();
     expect(intakeJob.payload.skills).toBeUndefined();
     const intakePack = await harness.memory.buildContextPack({
-      projectId: empty.projectId,
+      projectId: empty.projectId ?? '',
       intentId: empty.id,
       stage: 'intake',
     });
@@ -236,6 +250,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
       frontOfficePrompt({
         title: empty.title,
         statement: empty.statement,
+        currentScope: await scopeOf(empty),
         messages: [],
         contextPack: intakePack,
       }),
@@ -383,7 +398,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     expect(job.payload.agent).toBeUndefined();
     expect(job.payload.skills).toBeUndefined();
     const intakePack = await harness.memory.buildContextPack({
-      projectId: intent.projectId,
+      projectId: intent.projectId ?? '',
       intentId: intent.id,
       stage: 'intake',
     });
@@ -391,6 +406,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
       frontOfficePrompt({
         title: intent.title,
         statement: intent.statement,
+        currentScope: await scopeOf(intent),
         messages: [],
         contextPack: intakePack,
       }),
@@ -404,7 +420,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     const owner = await seedUser(harness.db, { name: 'Owner' });
     const project = await seedProject(harness.db, owner.id, 'acme');
     const viewer = await seedUser(harness.db, { name: 'Viewer' });
-    await harness.db.insert(projectMembers).values({ projectId: project.id, userId: viewer.id, role: 'viewer' });
+    await addWorkspaceMember(harness.db, project.workspaceId, viewer.id, 'viewer');
     const headers = authCookie(await seedSession(harness.db, viewer.id));
     const [intent] = await harness.db
       .insert(intents)
@@ -431,6 +447,7 @@ describe.skipIf(!hasDatabase)('agent orchestration', () => {
     if (item === undefined) throw new Error('job list is empty');
     expect(AgentRefSchema.parse(item.payload.agent).slug).toBe('react-dev');
     expect(SkillCatalogueSchema.parse(item.payload.skills).map((skill) => skill.slug).sort()).toEqual([
+      'modern-web-guidance',
       'react-19',
       'typescript-strict',
       'web-accessibility',

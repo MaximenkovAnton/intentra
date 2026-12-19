@@ -39,6 +39,7 @@ fn runner_value() -> Value {
         "memoryTotalBytes": 4096,
         "status": "online",
         "lastSeenAt": AT,
+        "batchPausedAt": null,
         "revokedAt": null,
         "pinnedVersion": null,
         "autoUpdate": true,
@@ -53,7 +54,7 @@ fn runner_detail_body() -> String {
         "runner": runner_value(),
         "ownerName": "Ada",
         "projectKeys": ["demo"],
-        "activeJob": null,
+        "activeJobs": [],
         "lastJob": null,
         "heartbeat": {"lastSeenAt": AT, "ageMs": 12},
         "branch": "main",
@@ -182,6 +183,20 @@ fn memory_health_body() -> String {
     .to_string()
 }
 
+fn memory_bundle_body() -> String {
+    json!({
+        "claims": [{
+            "id": "c1",
+            "key": "deploy-probe",
+            "statement": "The deploy probe passes",
+            "status": "fresh",
+            "verifiedAt": AT,
+        }],
+        "decisions": [{"id": "d1"}],
+    })
+    .to_string()
+}
+
 fn api(request: &RecordedRequest) -> Response {
     match (request.method.as_str(), request.path()) {
         ("GET", "/api/auth/me") => Response::json(200, me_body(Some("demo"))),
@@ -205,6 +220,16 @@ fn api(request: &RecordedRequest) -> Response {
         ),
         ("POST", path) if path.ends_with("/rotate-token") => {
             Response::json(200, json!({"token": "runner-secret-2"}).to_string())
+        }
+        ("PATCH", path) if path.starts_with("/api/runners/") => {
+            let mut runner = runner_value();
+            runner["name"] = json!("build-02");
+            Response::json(200, runner.to_string())
+        }
+        ("PUT", path) if path.ends_with("/batch-pause") => {
+            let mut runner = runner_value();
+            runner["batchPausedAt"] = json!(AT);
+            Response::json(200, runner.to_string())
         }
         ("PUT", path) if path.ends_with("/update-policy") => {
             Response::new(204, "application/json", Vec::new())
@@ -231,6 +256,7 @@ fn api(request: &RecordedRequest) -> Response {
             Response::json(200, json!({"items": [], "degraded": false}).to_string())
         }
         ("GET", "/api/projects/demo/memory/graph") => Response::json(200, memory_graph_body()),
+        ("GET", "/api/projects/demo/memory/bundle") => Response::json(200, memory_bundle_body()),
         ("GET", "/api/memory/health") => Response::json(200, memory_health_body()),
         _ => Response::json(200, "{}"),
     }
@@ -273,7 +299,7 @@ fn request_body(request: &RecordedRequest) -> Value {
 fn platform_commands_send_the_documented_requests() {
     let cases: Vec<RequestCase> = vec![
         (
-            vec!["runners", "list", "--project", "demo", "--output", "json"],
+            vec!["runner", "list", "--project", "demo", "--output", "json"],
             "GET",
             "/api/projects/demo/runners".to_string(),
             None,
@@ -281,7 +307,7 @@ fn platform_commands_send_the_documented_requests() {
         ),
         (
             vec![
-                "runners",
+                "runner",
                 "list",
                 "--project",
                 "demo",
@@ -299,7 +325,7 @@ fn platform_commands_send_the_documented_requests() {
         ),
         (
             vec![
-                "runners", "list", "--all", "--limit", "10", "--output", "json",
+                "runner", "list", "--all", "--limit", "10", "--output", "json",
             ],
             "GET",
             "/api/runners".to_string(),
@@ -307,35 +333,50 @@ fn platform_commands_send_the_documented_requests() {
             None,
         ),
         (
-            vec!["runners", "show", RUNNER, "--output", "json"],
+            vec!["runner", "show", RUNNER, "--output", "json"],
             "GET",
             format!("/api/runners/{RUNNER}"),
             None,
             None,
         ),
         (
-            vec![
-                "runners",
-                "registration-token",
-                "--project",
-                "demo",
-                "--yes",
-            ],
+            vec!["runner", "registration-token", "--project", "demo", "--yes"],
             "POST",
             "/api/projects/demo/runners/registration-token".to_string(),
             None,
             None,
         ),
         (
-            vec!["runners", "rotate-token", RUNNER, "--yes"],
+            vec!["runner", "rotate-token", RUNNER, "--yes"],
             "POST",
             format!("/api/runners/{RUNNER}/rotate-token"),
             None,
             None,
         ),
         (
+            vec!["runner", "update", RUNNER, "--name", "build-02"],
+            "PATCH",
+            format!("/api/runners/{RUNNER}"),
+            None,
+            Some(json!({"name": "build-02"})),
+        ),
+        (
+            vec!["runner", "batch-pause", RUNNER, "--paused", "true"],
+            "PUT",
+            format!("/api/runners/{RUNNER}/batch-pause"),
+            None,
+            Some(json!({"paused": true})),
+        ),
+        (
+            vec!["runner", "batch-pause", RUNNER, "--paused", "false"],
+            "PUT",
+            format!("/api/runners/{RUNNER}/batch-pause"),
+            None,
+            Some(json!({"paused": false})),
+        ),
+        (
             vec![
-                "runners",
+                "runner",
                 "update-policy",
                 RUNNER,
                 "--pinned-version",
@@ -348,14 +389,14 @@ fn platform_commands_send_the_documented_requests() {
             Some(json!({"pinnedVersion": "0.4.0", "autoUpdate": true})),
         ),
         (
-            vec!["runners", "update-policy", RUNNER],
+            vec!["runner", "update-policy", RUNNER],
             "PUT",
             format!("/api/runners/{RUNNER}/update-policy"),
             None,
             Some(json!({"pinnedVersion": null, "autoUpdate": false})),
         ),
         (
-            vec!["runners", "delete", RUNNER, "--yes"],
+            vec!["runner", "delete", RUNNER, "--yes"],
             "DELETE",
             format!("/api/runners/{RUNNER}"),
             None,
@@ -470,6 +511,13 @@ fn platform_commands_send_the_documented_requests() {
             None,
         ),
         (
+            vec!["memory", "bundle", "--project", "demo", "--output", "json"],
+            "GET",
+            "/api/projects/demo/memory/bundle".to_string(),
+            None,
+            None,
+        ),
+        (
             vec!["memory", "health", "--output", "json"],
             "GET",
             "/api/memory/health".to_string(),
@@ -504,12 +552,16 @@ fn platform_commands_send_the_documented_requests() {
 fn active_project_is_the_default_target() {
     for (args, path) in [
         (
-            vec!["runners", "list", "--output", "json"],
+            vec!["runner", "list", "--output", "json"],
             "/api/projects/demo/runners",
         ),
         (
             vec!["memory", "search", "deploy", "--output", "json"],
             "/api/projects/demo/memory/search",
+        ),
+        (
+            vec!["memory", "bundle", "--output", "json"],
+            "/api/projects/demo/memory/bundle",
         ),
         (vec!["today", "--output", "json"], "/api/today"),
     ] {
@@ -582,7 +634,7 @@ fn json_and_table_output_are_stable() {
 
     let list = run(
         &home,
-        &["runners", "list", "--project", "demo", "--output", "json"],
+        &["runner", "list", "--project", "demo", "--output", "json"],
     );
     assert_eq!(exit_code(&list), Some(0), "{}", stderr_text(&list));
     let runners = json_out(&stdout_text(&list));
@@ -591,7 +643,7 @@ fn json_and_table_output_are_stable() {
 
     let list_table = run(
         &home,
-        &["runners", "list", "--project", "demo", "--output", "table"],
+        &["runner", "list", "--project", "demo", "--output", "table"],
     );
     assert_eq!(
         exit_code(&list_table),
@@ -608,7 +660,7 @@ fn json_and_table_output_are_stable() {
         assert!(table.contains(expected), "{expected}: {table}");
     }
 
-    let show = run(&home, &["runners", "show", RUNNER, "--output", "table"]);
+    let show = run(&home, &["runner", "show", RUNNER, "--output", "table"]);
     assert_eq!(exit_code(&show), Some(0), "{}", stderr_text(&show));
     let show_table = stdout_text(&show);
     for expected in ["ownerName", "Ada", "heartbeat", "abc123"] {
@@ -618,7 +670,7 @@ fn json_and_table_output_are_stable() {
     let token = run(
         &home,
         &[
-            "runners",
+            "runner",
             "registration-token",
             "--project",
             "demo",
@@ -638,7 +690,7 @@ fn json_and_table_output_are_stable() {
     let token_json = run(
         &home,
         &[
-            "runners",
+            "runner",
             "registration-token",
             "--project",
             "demo",
@@ -660,7 +712,7 @@ fn json_and_table_output_are_stable() {
     let rotated = run(
         &home,
         &[
-            "runners",
+            "runner",
             "rotate-token",
             RUNNER,
             "--yes",
@@ -677,7 +729,7 @@ fn json_and_table_output_are_stable() {
     let policy = run(
         &home,
         &[
-            "runners",
+            "runner",
             "update-policy",
             RUNNER,
             "--pinned-version",
@@ -699,7 +751,7 @@ fn json_and_table_output_are_stable() {
 
     let policy_table = run(
         &home,
-        &["runners", "update-policy", RUNNER, "--output", "table"],
+        &["runner", "update-policy", RUNNER, "--output", "table"],
     );
     assert_eq!(
         exit_code(&policy_table),
@@ -712,9 +764,58 @@ fn json_and_table_output_are_stable() {
         assert!(table.contains(expected), "{expected}: {table}");
     }
 
+    let renamed = run(
+        &home,
+        &[
+            "runner", "update", RUNNER, "--name", "build-02", "--output", "json",
+        ],
+    );
+    assert_eq!(exit_code(&renamed), Some(0), "{}", stderr_text(&renamed));
+    let renamed_json = json_out(&stdout_text(&renamed));
+    assert_eq!(renamed_json["name"], json!("build-02"), "{renamed_json}");
+
+    let paused = run(
+        &home,
+        &[
+            "runner",
+            "batch-pause",
+            RUNNER,
+            "--paused",
+            "true",
+            "--output",
+            "json",
+        ],
+    );
+    assert_eq!(exit_code(&paused), Some(0), "{}", stderr_text(&paused));
+    let paused_json = json_out(&stdout_text(&paused));
+    assert_eq!(paused_json["batchPausedAt"], json!(AT), "{paused_json}");
+
+    let bundle = run(
+        &home,
+        &["memory", "bundle", "--project", "demo", "--output", "json"],
+    );
+    assert_eq!(exit_code(&bundle), Some(0), "{}", stderr_text(&bundle));
+    let bundle_json = json_out(&stdout_text(&bundle));
+    assert_eq!(bundle_json["claims"][0]["id"], json!("c1"), "{bundle_json}");
+    let bundle_plain = run(
+        &home,
+        &["memory", "bundle", "--project", "demo", "--output", "plain"],
+    );
+    assert_eq!(
+        exit_code(&bundle_plain),
+        Some(0),
+        "{}",
+        stderr_text(&bundle_plain)
+    );
+    assert!(
+        stdout_text(&bundle_plain).contains("c1"),
+        "{}",
+        stdout_text(&bundle_plain)
+    );
+
     let deleted = run(
         &home,
-        &["runners", "delete", RUNNER, "--yes", "--output", "json"],
+        &["runner", "delete", RUNNER, "--yes", "--output", "json"],
     );
     assert_eq!(exit_code(&deleted), Some(0), "{}", stderr_text(&deleted));
     let deleted_json = json_out(&stdout_text(&deleted));
@@ -723,7 +824,7 @@ fn json_and_table_output_are_stable() {
 
     let deleted_table = run(
         &home,
-        &["runners", "delete", RUNNER, "--yes", "--output", "table"],
+        &["runner", "delete", RUNNER, "--yes", "--output", "table"],
     );
     assert_eq!(
         exit_code(&deleted_table),
@@ -843,9 +944,9 @@ fn json_and_table_output_are_stable() {
 #[test]
 fn destructive_and_token_commands_need_yes_without_a_terminal() {
     for args in [
-        vec!["runners", "delete", RUNNER],
-        vec!["runners", "rotate-token", RUNNER],
-        vec!["runners", "registration-token", "--project", "demo"],
+        vec!["runner", "delete", RUNNER],
+        vec!["runner", "rotate-token", RUNNER],
+        vec!["runner", "registration-token", "--project", "demo"],
     ] {
         let (home, stub) = setup();
         let output = run(&home, &args);
@@ -862,12 +963,12 @@ fn destructive_and_token_commands_need_yes_without_a_terminal() {
 #[test]
 fn api_errors_map_to_exit_codes() {
     let cases = [
-        (404, 6, vec!["runners", "show", RUNNER, "--output", "json"]),
+        (404, 6, vec!["runner", "show", RUNNER, "--output", "json"]),
         (
             409,
             7,
             vec![
-                "runners",
+                "runner",
                 "rotate-token",
                 RUNNER,
                 "--yes",
@@ -878,7 +979,7 @@ fn api_errors_map_to_exit_codes() {
         (
             400,
             8,
-            vec!["runners", "update-policy", RUNNER, "--output", "json"],
+            vec!["runner", "update-policy", RUNNER, "--output", "json"],
         ),
         (500, 1, vec!["memory", "health", "--output", "json"]),
     ];
@@ -919,9 +1020,12 @@ fn search_encodes_the_query_text() {
 #[test]
 fn usage_errors_send_no_request() {
     for args in [
-        vec!["runners", "show", "not a segment"],
-        vec!["runners", "list", "--project", "demo", "--limit", "0"],
-        vec!["runners", "list", "--project", "demo", "--limit", "51"],
+        vec!["runner", "show", "not a segment"],
+        vec!["runner", "update", RUNNER],
+        vec!["runner", "batch-pause", RUNNER],
+        vec!["runner", "batch-pause", RUNNER, "--paused", "maybe"],
+        vec!["runner", "list", "--project", "demo", "--limit", "0"],
+        vec!["runner", "list", "--project", "demo", "--limit", "51"],
         vec!["memory", "search", "x", "--kind", "nope"],
         vec!["notifications", "list", "--sort", "oldest"],
     ] {
@@ -941,12 +1045,12 @@ fn usage_errors_send_no_request() {
 fn help_topics_describe_the_platform_commands() {
     let home = TempHome::new();
     for (topic, expected) in [
-        ("runners", "registration-token"),
-        ("runners", "rotate-token"),
+        ("runner", "registration-token"),
+        ("runner", "rotate-token"),
         ("read-models", "notifications"),
         ("read-models", "memory"),
-        ("runners update-policy", "--pinned-version"),
-        ("runners delete", "bindings stay"),
+        ("runner update-policy", "--pinned-version"),
+        ("runner delete", "bindings stay"),
     ] {
         let output = run(&home, &["help", topic]);
         assert_eq!(
@@ -965,7 +1069,7 @@ fn help_topics_describe_the_platform_commands() {
     assert_eq!(exit_code(&help), Some(0), "{}", stderr_text(&help));
     let text = stdout_text(&help);
     for path in [
-        "runners registration-token",
+        "runner registration-token",
         "today",
         "search",
         "notifications unread-count",

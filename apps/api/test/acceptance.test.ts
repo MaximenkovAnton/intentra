@@ -3,11 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Evidence, Intent, IntentStatus, NotificationList, Plan } from '@intentra/contracts';
 import {
+  addWorkspaceMember,
   authCookie,
   createHarness,
   hasDatabase,
   resetDatabase,
   seedProject,
+  seedProjectInWorkspace,
   seedSession,
   seedUser,
   sha256,
@@ -15,13 +17,14 @@ import {
 } from './harness.js';
 import {
   dodRows,
+  intentProjects,
   intents,
   jobs,
   notifications,
-  projectMembers,
   requirements,
   specs,
   stages,
+  workspaces,
   type IntentRow,
   type NotificationRow,
   type ProjectRow,
@@ -204,9 +207,9 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
   const reloadIntent = async (intentId: string): Promise<IntentRow> =>
     first(await harness.db.select().from(intents).where(eq(intents.id, intentId)), 'intent');
 
-  const addMember = async (projectId: string, role: 'editor' | 'viewer'): Promise<UserRow> => {
+  const addMember = async (project: ProjectRow, role: 'editor' | 'viewer'): Promise<UserRow> => {
     const user = await seedUser(harness.db, { name: role });
-    await harness.db.insert(projectMembers).values({ projectId, userId: user.id, role });
+    await addWorkspaceMember(harness.db, project.workspaceId, user.id, role);
     return user;
   };
 
@@ -292,7 +295,8 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     };
     await onJobResult(orchestratorDeps(), job, 'succeeded', report);
 
-    expect((await reloadJob(jobId)).status).toBe('succeeded');
+    // The failed DoD row is the verdict: the verify job fails and sends the plan back to build.
+    expect((await reloadJob(jobId)).status).toBe('failed');
 
     const acceptanceResponse = await harness.app.inject({
       method: 'GET',
@@ -307,6 +311,10 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     expect(acceptance.met).toBe(1);
     expect(acceptance.total).toBe(4);
     expect(acceptance.requirements).toHaveLength(4);
+    for (const requirement of acceptance.requirements) {
+      expect(requirement.projectIds).toEqual([]);
+      expect(requirement.projectKeys).toEqual([]);
+    }
 
     const requirementStatusByAc = new Map(
       acceptance.requirements.map((requirement) => [requirement.acId, requirement.status]),
@@ -372,8 +380,8 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
 
   it('verify outcomes create acceptance and gate-failed notifications', async () => {
     const { owner, project } = await setup();
-    const editor = await addMember(project.id, 'editor');
-    const viewer = await addMember(project.id, 'viewer');
+    const editor = await addMember(project, 'editor');
+    const viewer = await addMember(project, 'viewer');
 
     const passing = await seedSpec({
       projectId: project.id,
@@ -428,7 +436,7 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
 
   it('accepting or reworking resolves the acceptance notification', async () => {
     const { owner, project, headers } = await setup();
-    const editor = await addMember(project.id, 'editor');
+    const editor = await addMember(project, 'editor');
 
     const awaiting = await seedSpec({
       projectId: project.id,
@@ -514,6 +522,142 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
     expect(reworkedList.json<NotificationList>().unreadCount).toBe(0);
   });
 
+  it('accepts only when every project check passes and names the blocked project', async () => {
+    const { owner, project, headers } = await setup();
+    const workspace = await harness.db
+      .select()
+      .from(workspaces)
+      .where(eq(workspaces.id, project.workspaceId))
+      .then((rows) => first(rows, 'workspace'));
+    const web = await seedProjectInWorkspace(harness.db, workspace.id, owner.id, 'web', 'Web');
+    const beta = await seedProjectInWorkspace(harness.db, workspace.id, owner.id, 'beta', 'Beta');
+    const awaiting = await seedSpec({
+      projectId: project.id,
+      ownerId: owner.id,
+      title: 'Project acceptance',
+      status: 'awaiting_acceptance',
+      requirements: [{ acId: 'AC-1', status: 'open', dodStatuses: ['pending'] }],
+    });
+    await harness.db.update(intents).set({ workspaceId: workspace.id }).where(eq(intents.id, awaiting.intent.id));
+    await harness.db.insert(intentProjects).values([
+      { intentId: awaiting.intent.id, projectId: project.id, position: 0 },
+      { intentId: awaiting.intent.id, projectId: web.id, position: 1 },
+      { intentId: awaiting.intent.id, projectId: beta.id, position: 2 },
+    ]);
+    await writeArtifact(harness.db, {
+      intentId: awaiting.intent.id,
+      kind: 'plan',
+      meta: {
+        tasks: [
+          { id: 'alpha-task', title: 'Alpha', spec: 'Serve alpha.', paths: ['apps/api/src'], acceptance: ['AC-1'], dependsOn: [], reviewLens: 'code-reviewer', projectId: project.id },
+          { id: 'web-task', title: 'Web', spec: 'Serve web.', paths: ['apps/web/src'], acceptance: ['AC-1'], dependsOn: [], reviewLens: 'code-reviewer', projectId: web.id },
+          { id: 'beta-task', title: 'Beta', spec: 'Serve beta.', paths: ['apps/api/src'], acceptance: ['AC-1'], dependsOn: [], reviewLens: 'code-reviewer', projectId: beta.id },
+        ],
+      },
+    });
+    const verifyJob = async (taskId: string, status: 'pass' | 'fail'): Promise<{ id: string }> => {
+      const row = first(
+        await harness.db
+          .insert(jobs)
+          .values({
+            intentId: awaiting.intent.id,
+            runtime: 'test',
+            status: 'succeeded',
+            attempt: 1,
+            startedAt: harness.now(),
+            finishedAt: harness.now(),
+            payload: { kind: 'verify', prompt: `verify ${taskId}`, context: '', limits: { timeoutSeconds: 3600 }, taskId, dependsOn: [], gateCriteria: ['tests'] },
+            result: { report: { gates: [{ criterion: 'tests', status, durationMs: 5 }], claims: [], dodRows: [] } },
+          })
+          .returning(),
+        `verify ${taskId}`,
+      );
+      return { id: row.id };
+    };
+    await verifyJob('alpha-task', 'pass');
+    await verifyJob('beta-task', 'pass');
+    const webJob = await verifyJob('web-task', 'fail');
+
+    const expectedProjectIds = [project.id, web.id, beta.id];
+    const expectedProjectKeys = ['acme', 'web', 'beta'];
+    const specResponse = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${awaiting.intent.id}/spec`,
+      headers,
+    });
+    expect(specResponse.statusCode).toBe(200);
+    const specBody = specResponse.json<{
+      requirements: readonly { acId: string; projectIds: readonly string[]; projectKeys: readonly string[] }[];
+      dodRows: readonly { projectIds: readonly string[]; projectKeys: readonly string[] }[];
+    }>();
+    const specRequirements = specBody.requirements;
+    expect(specRequirements.map((requirement) => requirement.acId)).toEqual(['AC-1']);
+    expect(specRequirements[0]?.projectIds).toEqual(expectedProjectIds);
+    expect(specRequirements[0]?.projectKeys).toEqual(expectedProjectKeys);
+    expect(specBody.dodRows[0]?.projectIds).toEqual(expectedProjectIds);
+    expect(specBody.dodRows[0]?.projectKeys).toEqual(expectedProjectKeys);
+
+    const evidenceBeforeAccept = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${awaiting.intent.id}/evidence`,
+      headers,
+    });
+    expect(evidenceBeforeAccept.statusCode).toBe(200);
+    const evidencePack = evidenceBeforeAccept.json<Evidence>();
+    const acceptanceRequirement = evidencePack.acceptance?.requirements[0];
+    expect(acceptanceRequirement?.acId).toBe('AC-1');
+    expect(acceptanceRequirement?.projectIds).toEqual(expectedProjectIds);
+    expect(acceptanceRequirement?.projectKeys).toEqual(expectedProjectKeys);
+    expect(evidencePack.acceptance?.dodRows[0]?.projectIds).toEqual(expectedProjectIds);
+    expect(evidencePack.acceptance?.dodRows[0]?.projectKeys).toEqual(expectedProjectKeys);
+    expect(evidencePack.gates).toHaveLength(3);
+    const gateByProject = new Map(evidencePack.gates.map((gate) => [gate.projectKey, gate]));
+    expect([...gateByProject.keys()].sort()).toEqual(['acme', 'beta', 'web']);
+    expect(gateByProject.get('acme')?.status).toBe('pass');
+    expect(gateByProject.get('beta')?.status).toBe('pass');
+    expect(gateByProject.get('web')?.status).toBe('fail');
+    expect([...gateByProject.values()].map((gate) => gate.projectId).sort()).toEqual(
+      [...expectedProjectIds].sort(),
+    );
+
+    const blocked = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(blocked.statusCode).toBe(409);
+    const blockedBody = blocked.json<{ code: string; message: string; details: { projects: readonly unknown[] } }>();
+    expect(blockedBody.code).toBe('CONFLICT');
+    expect(blockedBody.message).toBe('Accept is blocked by a project check');
+    expect(blockedBody.details.projects).toEqual([{ projectKey: 'web', state: 'failed', reason: 'verify_failed' }]);
+
+    await harness.db
+      .update(jobs)
+      .set({ result: { report: { gates: [{ criterion: 'tests', status: 'pass', durationMs: 5 }], claims: [], dodRows: [] } } })
+      .where(eq(jobs.id, webJob.id));
+
+    const accepted = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json<{ status: string }>().status).toBe('accepted');
+
+    const evidence = await harness.app.inject({
+      method: 'GET',
+      url: `/api/intents/${awaiting.intent.id}/evidence`,
+      headers,
+    });
+    expect(evidence.statusCode).toBe(200);
+    const checks = evidence.json<Evidence>().acceptance?.projects ?? [];
+    expect(checks.map((check) => ({ key: check.projectKey, state: check.state, reason: check.reason }))).toEqual([
+      { key: 'acme', state: 'passed', reason: null },
+      { key: 'web', state: 'passed', reason: null },
+      { key: 'beta', state: 'passed', reason: null },
+    ]);
+  });
+
   it('blocks acceptance until every task verify report passes', async () => {
     const { owner, project, headers } = await setup();
     const awaiting = await seedSpec({
@@ -576,6 +720,79 @@ describe.skipIf(!hasDatabase)('acceptance', () => {
       })
       .where(eq(jobs.id, verifyJob.id));
 
+    const accepted = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(accepted.statusCode).toBe(200);
+  });
+
+  it('blocks acceptance when the intent verify fails even if every task verify passed', async () => {
+    const { owner, project, headers } = await setup();
+    const awaiting = await seedSpec({
+      projectId: project.id,
+      ownerId: owner.id,
+      title: 'Intent verify precedence',
+      status: 'awaiting_acceptance',
+      requirements: [{ acId: 'AC-1', status: 'open', dodStatuses: ['pass'] }],
+    });
+    await seedPlan(awaiting.intent.id);
+    first(
+      await harness.db
+        .insert(jobs)
+        .values({
+          intentId: awaiting.intent.id,
+          runtime: 'test',
+          status: 'succeeded',
+          attempt: 1,
+          startedAt: harness.now(),
+          finishedAt: harness.now(),
+          payload: {
+            kind: 'verify',
+            prompt: 'verify task-1',
+            context: '',
+            limits: { timeoutSeconds: 3600 },
+            taskId: 'task-1',
+            dependsOn: [],
+            gateCriteria: ['tests'],
+          },
+          result: {
+            report: {
+              gates: [{ criterion: 'tests', status: 'pass', durationMs: 5 }],
+              claims: [],
+              dodRows: [],
+            },
+          },
+        })
+        .returning(),
+      'task verify job',
+    );
+    const intentVerify = await seedVerifyJob(awaiting.intent.id);
+
+    await harness.db
+      .update(jobs)
+      .set({
+        status: 'failed',
+        finishedAt: harness.now(),
+        result: { gates: [{ criterion: 'tests', status: 'fail', durationMs: 5 }], claims: [], dodRows: [] },
+      })
+      .where(eq(jobs.id, intentVerify.jobId));
+    const blocked = await harness.app.inject({
+      method: 'POST',
+      url: `/api/intents/${awaiting.intent.id}/accept`,
+      headers,
+    });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json<{ message: string }>().message).toContain('intent verify');
+
+    await harness.db
+      .update(jobs)
+      .set({
+        status: 'succeeded',
+        result: { gates: [{ criterion: 'tests', status: 'pass', durationMs: 5 }], claims: [], dodRows: [] },
+      })
+      .where(eq(jobs.id, intentVerify.jobId));
     const accepted = await harness.app.inject({
       method: 'POST',
       url: `/api/intents/${awaiting.intent.id}/accept`,

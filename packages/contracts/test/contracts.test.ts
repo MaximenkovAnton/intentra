@@ -5,8 +5,10 @@ import {
   AnswerIntentInputSchema,
   CreateIntentInputSchema,
   CreateProjectInputSchema,
+  DodRowSchema,
   ErrorCodeSchema,
   EscalationSchema,
+  GateStatusSchema,
   INTENT_PRIORITY_RANK,
   IntentDetailSchema,
   IntentMessageSchema,
@@ -15,6 +17,7 @@ import {
   IntentStatusSchema,
   JobPayloadSchema,
   RegisterRunnerInputSchema,
+  RequirementSchema,
   ResearchAcceptanceSchema,
   UpdateProjectInputSchema,
 } from '../src/index.js';
@@ -89,6 +92,8 @@ describe('escalation contract', () => {
   const escalation = (count: number) => ({
     id: '00000000-0000-4000-8000-000000000001',
     intentId: '00000000-0000-4000-8000-000000000002',
+    batchId: '00000000-0000-4000-8000-000000000001',
+    kind: 'decision',
     stage: 'intake',
     question: 'Which runtime?',
     context: 'No existing stack',
@@ -129,7 +134,10 @@ describe('intent priority contract', () => {
   const id = '00000000-0000-4000-8000-000000000001';
   const intent = {
     id,
+    workspaceId: id,
+    workspaceKey: 'demo-ws',
     projectId: id,
+    projects: [],
     title: 'Хранить интенты',
     statement: 'Нужно хранить интенты.',
     status: 'clarifying',
@@ -138,6 +146,7 @@ describe('intent priority contract', () => {
     createdBy: id,
     createdAt: '2026-01-01T00:00:00.000Z',
     acceptedAt: null,
+    pausedAt: null,
   };
 
   it('accepts the four priority levels and rejects an unknown priority', () => {
@@ -164,6 +173,36 @@ describe('intent priority contract', () => {
   });
 });
 
+describe('intent pause contract', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const intent = {
+    id,
+    workspaceId: id,
+    workspaceKey: 'demo-ws',
+    projectId: id,
+    projects: [],
+    title: 'Хранить интенты',
+    statement: 'Нужно хранить интенты.',
+    status: 'building',
+    priority: 'normal',
+    workflowId: 'delivery',
+    createdBy: id,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    acceptedAt: null,
+    pausedAt: null,
+  };
+
+  it('carries a nullable pause timestamp on every intent', () => {
+    expect(IntentSchema.parse(intent).pausedAt).toBeNull();
+    expect(IntentSchema.parse({ ...intent, pausedAt: '2026-12-08T10:00:00.000Z' }).pausedAt).toBe(
+      '2026-12-08T10:00:00.000Z',
+    );
+    // The pause is a field of the intent, not an optional extra: a payload without it is invalid.
+    expect(IntentSchema.safeParse({ ...intent, pausedAt: undefined }).success).toBe(false);
+    expect(IntentSchema.safeParse({ ...intent, pausedAt: 'yesterday' }).success).toBe(false);
+  });
+});
+
 describe('intent status contract', () => {
   it('keeps the documented states and rejects unknown ones', () => {
     expect(IntentStatusSchema.options).toContain('awaiting_acceptance');
@@ -176,7 +215,10 @@ describe('front office contracts', () => {
   const id = '00000000-0000-4000-8000-000000000001';
   const intent = {
     id,
+    workspaceId: id,
+    workspaceKey: 'demo-ws',
     projectId: id,
+    projects: [],
     title: 'Хранить интенты',
     statement: 'Нужно хранить интенты.',
     status: 'clarifying' as const,
@@ -185,6 +227,7 @@ describe('front office contracts', () => {
     createdBy: id,
     createdAt: '2026-01-01T00:00:00.000Z',
     acceptedAt: null,
+    pausedAt: null,
   };
 
   it('carries the message author, the intent participants and the custom answer', () => {
@@ -269,5 +312,56 @@ describe('evidence contract', () => {
     expect(ResearchAcceptanceSchema.safeParse({ ...research, reportPath: 'notes/report.md' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('project fields on criteria and gates', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+
+  it('defaults criterion project arrays and keeps a shared criterion in every project', () => {
+    const requirement = RequirementSchema.parse({
+      id,
+      specId: id,
+      acId: 'AC-1',
+      text: 'The intent is stored.',
+      kind: 'functional',
+      status: 'open',
+    });
+    expect(requirement.projectIds).toEqual([]);
+    expect(requirement.projectKeys).toEqual([]);
+
+    const shared = RequirementSchema.parse({
+      ...requirement,
+      projectIds: [id, '00000000-0000-4000-8000-000000000002'],
+      projectKeys: ['alpha', 'beta'],
+    });
+    expect(shared.projectIds).toHaveLength(2);
+    expect(shared.projectKeys).toEqual(['alpha', 'beta']);
+
+    const dodRow = DodRowSchema.parse({
+      id,
+      requirementId: id,
+      testRef: 'src/intents.test.ts',
+      probe: 'pnpm test',
+      status: 'pending',
+    });
+    expect(dodRow.projectIds).toEqual([]);
+    expect(dodRow.projectKeys).toEqual([]);
+  });
+
+  it('keeps gate project fields optional for runner reports and accepts API enrichment', () => {
+    const bare = GateStatusSchema.parse({ criterion: 'tests', status: 'pass', durationMs: 5 });
+    expect(bare.projectId).toBeUndefined();
+    expect(bare.projectKey).toBeUndefined();
+
+    const enriched = GateStatusSchema.parse({
+      criterion: 'tests',
+      status: 'pass',
+      durationMs: 5,
+      projectId: id,
+      projectKey: 'alpha',
+    });
+    expect(enriched.projectId).toBe(id);
+    expect(enriched.projectKey).toBe('alpha');
   });
 });

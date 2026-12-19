@@ -1,34 +1,44 @@
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import {
-  useMarkAllNotificationsRead,
-  useNotifications,
-  useUnreadCount,
-} from "../../api/readModels"
+import type { ActiveNotificationItem } from "@intentra/contracts"
+import { useActiveNotifications, useMarkAllNotificationsRead } from "../../api/readModels"
 import { BellIcon } from "../../ui/icons"
-import { Button, Popover } from "../../ui/primitives"
-import { NotificationRow } from "./NotificationRow"
+import { Button } from "../../ui/primitives/Button"
+import { CountBadge } from "../../ui/primitives/CountBadge"
+import { Popover } from "../../ui/primitives/Popover"
+import { ActiveNotificationRow } from "./ActiveNotificationRow"
+import { useRouteWorkspace } from "./useRouteWorkspace"
 
-const badgeText = (count: number): string => (count > 99 ? "99+" : String(count))
-
-const PopoverContent = ({ onNavigate }: { onNavigate: () => void }) => {
+const PopoverContent = ({
+  items,
+  workspaceName,
+  isPending,
+  onNavigate,
+}: {
+  items: ReadonlyArray<ActiveNotificationItem>
+  workspaceName: string | undefined
+  isPending: boolean
+  onNavigate: () => void
+}) => {
   const { t } = useTranslation()
-  const notifications = useNotifications({ sort: "unread_first", limit: 5 })
   const markAllRead = useMarkAllNotificationsRead()
-  const items = notifications.data?.items ?? []
 
   return (
     <div className="p-notification-popover__body">
       {items.length === 0 ? (
-        notifications.isPending ? null : (
-          <p className="p-notification-popover__empty">{t("notifications.empty")}</p>
+        isPending ? null : (
+          <p className="p-notification-popover__empty">{t("notifications.active.empty")}</p>
         )
       ) : (
         <ul className="p-notification-list">
           {items.map((item) => (
             <li key={item.id}>
-              <NotificationRow notification={item} onOpen={onNavigate} />
+              <ActiveNotificationRow
+                item={item}
+                workspaceName={workspaceName}
+                onActivate={onNavigate}
+              />
             </li>
           ))}
         </ul>
@@ -53,28 +63,26 @@ const PopoverContent = ({ onNavigate }: { onNavigate: () => void }) => {
 
 export const NotificationBell = () => {
   const { t } = useTranslation()
-  const unread = useUnreadCount()
+  const route = useRouteWorkspace()
+  const workspaceKey = route.workspace?.key ?? null
+  const active = useActiveNotifications(workspaceKey)
   const [open, setOpen] = useState(false)
-  const count = unread.data?.count ?? 0
+  const total = active.data?.total ?? 0
   const label =
-    count === 0
+    total === 0
       ? t("notifications.bellLabel")
-      : count === 1
+      : total === 1
         ? t("notifications.bellLabelOne")
-        : count > 99
+        : total > 99
           ? t("notifications.bellLabelOverflow")
-          : t("notifications.bellLabelMany", { count })
+          : t("notifications.bellLabelMany", { count: total })
 
   return (
     <Popover
       trigger={
         <button type="button" className="p-topbar__bell">
           <BellIcon />
-          {count > 0 ? (
-            <span className="p-topbar__bell-badge" aria-hidden="true">
-              {count > 99 ? t("notifications.badgeOverflow") : badgeText(count)}
-            </span>
-          ) : null}
+          <CountBadge count={total} />
         </button>
       }
       label={label}
@@ -84,6 +92,9 @@ export const NotificationBell = () => {
       onOpenChange={setOpen}
     >
       <PopoverContent
+        items={active.data?.items ?? []}
+        workspaceName={route.workspace?.name}
+        isPending={active.isPending}
         onNavigate={() => {
           setOpen(false)
         }}

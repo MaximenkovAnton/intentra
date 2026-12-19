@@ -1,8 +1,8 @@
 import type { Finding, GateStatus, IntentPriority, Job, Runner, Stage } from "../api/types"
 
-export type Tone = "neutral" | "success" | "danger" | "warning" | "info" | "memory"
+export type Tone = "neutral" | "live" | "success" | "danger" | "warning" | "info" | "memory"
 
-export const PRIORITY_LEVELS: readonly IntentPriority[] = ["low", "normal", "high", "urgent"]
+export const PRIORITY_LEVELS: readonly IntentPriority[] = ["urgent", "high", "normal", "low"]
 
 export const priorityTone = (priority: string): Tone => {
   switch (priority) {
@@ -62,17 +62,31 @@ export const findingTone = (finding: Finding): Tone =>
 
 export const intentTone = (status: string): Tone => {
   switch (status) {
+    case "building":
+      return "live"
+    case "verifying":
+    case "specified":
+    case "critiqued":
+    case "planned":
+      return "info"
+    case "clarifying":
+    case "awaiting_acceptance":
+      return "warning"
     case "accepted":
       return "success"
     case "rejected":
-    case "cancelled":
       return "danger"
-    case "awaiting_acceptance":
-      return "warning"
+    case "draft":
+    case "cancelled":
+    case "dropped":
+      return "neutral"
     default:
       return "neutral"
   }
 }
+
+/** A soft pause is not a status: the intent keeps its state and only the dispatcher stops. */
+export const pausedTone = (_pausedAt: string | null): Tone => "neutral"
 
 export const runnerDisplayStatus = (runner: Pick<Runner, "status" | "revokedAt">): Runner["status"] =>
   runner.revokedAt === null ? runner.status : "revoked"

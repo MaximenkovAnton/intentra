@@ -126,6 +126,44 @@ describe("useProjectEvents", () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["study"] })
     },
   )
+  it("invalidates the intent queries on the question batch events", () => {
+    const queryClient = createClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    render(wrap(queryClient))
+    const source = FakeEventSource.instances[0]
+    if (source === undefined) throw new Error("expected an EventSource")
+
+    const frame = (type: string) => ({
+      id: `evt-${type}`,
+      type,
+      projectId: null,
+      at: "2026-01-01T00:00:00.000Z",
+      data: {
+        batchId: "00000000-0000-4000-8000-000000000000:1796947200000000000:1",
+        questionIds: [],
+        intentId: "00000000-0000-4000-8000-000000000001",
+      },
+    })
+
+    const cases = [
+      { type: "question.batch_created", keys: [["intents"], ["today"], ["work"]] },
+      {
+        type: "question.batch_answered",
+        keys: [["intents"], ["today"], ["notifications"], ["work"]],
+      },
+    ] as const
+
+    for (const { type, keys } of cases) {
+      invalidate.mockClear()
+      act(() => {
+        source.emit(type, frame(type))
+      })
+      expect(
+        invalidate.mock.calls.map(([options]) => options?.queryKey),
+        `${type} invalidates exactly ${keys.map((key) => key.join("/")).join(", ")}`,
+      ).toEqual(keys)
+    }
+  })
 
   it("invalidates runners when a runner event arrives", () => {
     const queryClient = createClient()
@@ -144,6 +182,27 @@ describe("useProjectEvents", () => {
     })
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["runners"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["work"] })
+  })
+
+  it("refreshes shell counters when the queue changes", () => {
+    const queryClient = createClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    render(wrap(queryClient))
+    const source = FakeEventSource.instances[0]
+    if (source === undefined) throw new Error("expected an EventSource")
+
+    act(() => {
+      source.emit("queue.updated", {
+        id: "evt-queue",
+        type: "queue.updated",
+        projectId: "p-1",
+        at: "2026-01-01T00:00:00.000Z",
+      })
+    })
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["runners"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["work"] })
   })
 
   it("reconnects with the last event id after an error", () => {
@@ -309,7 +368,12 @@ describe("useShellEvents", () => {
     const source = FakeEventSource.instances[0]
     if (source === undefined) throw new Error("expected the user EventSource")
 
-    const stateChanging = ["escalation.answered", "intent.updated", "job.updated", "stage.updated"]
+    const stateChanging = [
+      "question.batch_answered",
+      "intent.updated",
+      "job.updated",
+      "stage.updated",
+    ]
     const notificationTypes = ["notification.created", "notification.read"]
     for (const type of [...notificationTypes, ...stateChanging]) {
       invalidate.mockClear()

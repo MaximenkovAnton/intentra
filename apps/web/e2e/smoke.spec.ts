@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import type { Page, Route } from "@playwright/test"
+import { activeNotifications, platformWorkView } from "./support/pulse"
 
 const user = {
   id: "00000000-0000-4000-8000-000000000002",
@@ -8,6 +9,14 @@ const user = {
   avatarUrl: null,
   locale: "ru",
   isAdmin: false,
+}
+
+const projectHealth = {
+  state: "missing_runner" as const,
+  onlineRunners: 0,
+  totalRunners: 0,
+  activeJobs: 0,
+  failedChecks: 0,
 }
 
 const project = {
@@ -20,6 +29,8 @@ const project = {
   createdBy: "00000000-0000-4000-8000-000000000002",
   createdAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
+  lastActivityAt: "2026-01-01T00:00:00.000Z",
+  health: projectHealth,
 }
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -44,12 +55,14 @@ test("opens the public landing, returns to the protected path and logs out", asy
   await page.route("**/api/me/context*", (route) =>
     json(route, {
       user,
+      workspaces: [{ key: "platform", name: "Платформа", role: "owner" }],
+      activeWorkspace: { key: "platform", name: "Платформа", role: "owner" },
       activeProject: { key: "alpha", name: "Alpha", role: "owner" },
       projects: [
         {
           ...project,
           role: "owner",
-          counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+          counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
         },
       ],
     }),
@@ -64,7 +77,7 @@ test("opens the public landing, returns to the protected path and logs out", asy
   await page.route("**/api/intents*", (route) =>
     json(route, { items: [], nextCursor: null }),
   )
-  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
   )
@@ -80,6 +93,7 @@ test("opens the public landing, returns to the protected path and logs out", asy
   await page.route("**/api/projects", (route) =>
     json(route, { items: [project], nextCursor: null }),
   )
+  await page.route("**/api/workspaces/platform/work*", (route) => json(route, platformWorkView()))
   await page.route("**/api/projects/alpha/members", (route) =>
     json(route, {
       items: [
@@ -96,7 +110,7 @@ test("opens the public landing, returns to the protected path and logs out", asy
   )
   await page.route(/\/api\/auth\/login(\?.*)?$/, (route) => {
     signedIn = true
-    return route.fulfill({ status: 302, headers: { location: "/overview" } })
+    return route.fulfill({ status: 302, headers: { location: "/work" } })
   })
   await page.route("**/api/auth/logout", (route) =>
     json(route, { redirectUrl: "/login?logged-out=1" }),
@@ -106,26 +120,26 @@ test("opens the public landing, returns to the protected path and logs out", asy
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Расскажите Intentra, чего вы хотите достичь.",
+      name: "Скажите, что нужно. Получите проверенный код.",
     }),
   ).toBeVisible()
 
-  await page.goto("/overview")
-  await expect(page).toHaveURL(/\/login\?returnTo=%2Foverview/)
+  await page.goto("/work")
+  await expect(page).toHaveURL(/\/login\?returnTo=%2Fwork/)
   await expect(page.getByRole("heading", { name: "Вход в Intentra" })).toBeVisible()
   const signIn = page.getByRole("link", { name: "Войти через Pocket ID" })
-  await expect(signIn).toHaveAttribute("href", "/api/auth/login?redirect=%2Foverview")
+  await expect(signIn).toHaveAttribute("href", "/api/auth/login?redirect=%2Fwork")
   await signIn.click()
 
-  await expect(page).toHaveURL(/\/overview/)
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await expect(page).toHaveURL(/\/work(\?.*)?$/)
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
 
   await page.getByRole("button", { name: /Меню пользователя/ }).click()
   await page.getByRole("link", { name: "Настройки" }).click()
   await expect(page.getByRole("heading", { name: "Настройки", level: 1 })).toBeVisible()
   await page.getByRole("button", { name: "English" }).click()
-  await page.goto("/overview")
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible()
+  await page.goto("/work")
+  await expect(page.getByRole("heading", { name: "Work" })).toBeVisible()
 
   await page.getByRole("button", { name: "User menu" }).click()
   await page.getByRole("button", { name: "Sign out" }).click()
@@ -144,11 +158,13 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
   await page.route("**/api/me/context*", (route) =>
     json(route, {
       user,
+      workspaces: [{ key: "platform", name: "Платформа", role: "owner" }],
+      activeWorkspace: { key: "platform", name: "Платформа", role: "owner" },
       activeProject: { key: "project-0", name: "Project 0", role: "owner" },
       projects: manyProjects.map((entry) => ({
         ...entry,
         role: "owner",
-        counts: { intents: 0, members: 1, runners: 0, openEscalations: 0 },
+        counts: { intents: 0, openIntents: 0, members: 1, runners: 0, openEscalations: 0 },
       })),
     }),
   )
@@ -162,9 +178,12 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
   await page.route("**/api/intents*", (route) =>
     json(route, { items: [], nextCursor: null }),
   )
-  await page.route("**/api/notifications/unread-count", (route) => json(route, { count: 0 }))
+  await page.route("**/api/notifications/unread-count*", (route) => json(route, { count: 0 }))
   await page.route("**/api/notifications*", (route) =>
     json(route, { items: [], nextCursor: null, unreadCount: 0 }),
+  )
+  await page.route("**/api/workspaces/*/notifications/active", (route) =>
+    json(route, activeNotifications),
   )
   await page.route("**/api/today*", (route) =>
     json(route, {
@@ -178,13 +197,17 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
   await page.route("**/api/projects", (route) =>
     json(route, { items: manyProjects, nextCursor: null }),
   )
+  await page.route("**/api/runners", (route) =>
+    json(route, { items: [], nextCursor: null }),
+  )
   await page.route(/\/api\/projects\/[^/]+\/members$/, (route) =>
     json(route, { items: [], nextCursor: null }),
   )
+  await page.route("**/api/workspaces/platform/work*", (route) => json(route, platformWorkView()))
 
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto("/overview")
-  await expect(page.getByRole("heading", { name: "Обзор" })).toBeVisible()
+  await page.goto("/work")
+  await expect(page.getByRole("heading", { name: "Работа" })).toBeVisible()
   await expect(page.locator(".p-shell__sidebar")).toBeVisible()
   await expect(page.locator(".p-shell__rail")).toBeHidden()
   await expect(page.locator(".p-shell__bottom")).toBeHidden()
@@ -219,7 +242,7 @@ test("shows the shell at 1280, 900 and 390 and restores the scroll", async ({ pa
     .poll(async () => page.evaluate(() => window.scrollY))
     .toBeGreaterThan(0)
   await page
-    .locator(".p-card", { hasText: "Project 12" })
+    .locator("table.p-table tbody tr", { hasText: "Project 12" })
     .getByRole("link", { name: "Project 12" })
     .click()
   await expect(page).toHaveURL(/\/projects\/project-12/)

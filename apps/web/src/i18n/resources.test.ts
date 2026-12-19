@@ -1,6 +1,6 @@
 import { StageKindSchema } from "@intentra/contracts"
 import { describe, expect, it } from "vitest"
-import { stageLabelKey } from "../pages/IntentOverviewTab"
+import { stageLabelKey } from "../pages/intentWorkflow"
 import { en } from "./en"
 import { ru } from "./ru"
 
@@ -85,6 +85,12 @@ describe("i18n resources", () => {
       "agents.skills.titleTooLong",
       "agents.skills.descriptionTooLong",
       "agents.skills.bodyTooLong",
+      "agents.skills.sourceUrl",
+      "agents.skills.sourceUrlHint",
+      "agents.skills.sourceUrlInvalid",
+      "agents.skills.sourceUrlTooLong",
+      "agents.skills.sourceUpdatedAt",
+      "agents.skills.refreshSource",
       "agents.delete.agentTitle",
       "agents.delete.agentText",
       "agents.delete.skillTitle",
@@ -113,10 +119,10 @@ describe("i18n resources", () => {
       expect(typeof read(ru, `agents.stacks.${stack}`), `ru agents.stacks.${stack}`).toBe("string")
       expect(typeof read(en, `agents.stacks.${stack}`), `en agents.stacks.${stack}`).toBe("string")
     }
-    expect(read(ru, "nav.agentTeam")).toBe("Команда агентов")
-    expect(read(en, "nav.agentTeam")).toBe("Agent team")
-    expect(read(ru, "titles.agents")).toBe("Команда агентов")
-    expect(read(ru, "more.agents")).toBe("Команда агентов")
+    expect(read(ru, "nav.agentTeam")).toBe("Агенты")
+    expect(read(en, "nav.agentTeam")).toBe("Agents")
+    expect(read(ru, "titles.agents")).toBe("Агенты")
+    expect(read(ru, "more.agents")).toBe("Агенты")
   })
 
   it("carries the intent workspace keys in both languages", () => {
@@ -140,7 +146,6 @@ describe("i18n resources", () => {
       "intent.office.title",
       "intent.office.backToOverview",
       "intent.office.authorUnknown",
-      "intent.office.authorSelf",
       "intent.office.intentra",
       "intent.office.customOption",
       "intent.office.customPlaceholder",
@@ -167,6 +172,23 @@ describe("i18n resources", () => {
       "intent.office.start",
       "intent.workflows.research",
       "intent.sticky.details",
+      "intentScreen.viewer",
+      "intentScreen.panels.spec",
+      "intentScreen.panels.plan",
+      "intentScreen.panels.execution",
+      "intentScreen.panels.checks",
+      "intentScreen.panels.files",
+      "intentScreen.panels.acceptance",
+      "intentScreen.batch.title",
+      "intentScreen.batch.submitAll",
+      "intentScreen.batch.sent",
+      "intentScreen.groups.reasons.runner_unbound",
+      "intentScreen.now.title",
+      "intentScreen.details.title",
+      "notifications.journal.filters.resolved",
+      "notifications.journal.filters.read",
+      "notifications.states.resolved",
+      "notifications.states.read",
     ]
 
     for (const path of required) {

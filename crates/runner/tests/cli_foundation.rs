@@ -30,6 +30,43 @@ fn unauthorized() -> String {
     json!({"code": "UNAUTHORIZED", "message": "session expired"}).to_string()
 }
 
+fn context_body(active_workspace: Option<&str>, active_project: Option<&str>) -> String {
+    let workspace_ref = json!({
+        "key": "demo-ws",
+        "name": "Demo",
+        "role": "owner",
+        "projectCount": 1,
+    });
+    let user = json!({
+        "id": "u1",
+        "email": EMAIL,
+        "name": "Ada",
+        "avatarUrl": null,
+        "locale": "en",
+        "isAdmin": false,
+        "theme": "dark",
+        "timezone": null,
+        "activeProject": active_project,
+        "activeWorkspace": active_workspace,
+    });
+    let active_workspace = match active_workspace {
+        Some(_) => workspace_ref.clone(),
+        None => Value::Null,
+    };
+    let active_project = match active_project {
+        Some(key) => json!({"id": "p1", "key": key, "name": "Demo", "role": "owner"}),
+        None => Value::Null,
+    };
+    json!({
+        "user": user,
+        "workspaces": [workspace_ref],
+        "activeWorkspace": active_workspace,
+        "activeProject": active_project,
+        "projects": [],
+    })
+    .to_string()
+}
+
 fn device_start(base: &str, interval_seconds: u32) -> String {
     json!({
         "flowId": "flow-1",
@@ -108,6 +145,13 @@ fn help_lists_the_command_groups_and_first_steps() {
             "doctor",
             "use",
             "context",
+            "workspace",
+            "project",
+            "intent",
+            "runner",
+            "queue",
+            "work",
+            "workflow",
             "daemon",
             "help",
             "schema",
@@ -564,8 +608,11 @@ fn use_sets_and_context_reads_the_active_project() {
     let base = stub.base_url();
     home.write_cli_value(&cli_config(Some(&base), &[(base.as_str(), "token-a")]));
     stub.push(Response::json(200, me_body(EMAIL, "Ada", Some("demo"))));
-    stub.push(Response::json(200, me_body(EMAIL, "Ada", Some("demo"))));
-    stub.push(Response::json(200, me_body(EMAIL, "Ada", None)));
+    stub.push(Response::json(
+        200,
+        context_body(Some("demo-ws"), Some("demo")),
+    ));
+    stub.push(Response::json(200, context_body(Some("demo-ws"), None)));
 
     let use_output = run(&home, &["use", "demo"]);
     assert_eq!(
@@ -593,11 +640,12 @@ fn use_sets_and_context_reads_the_active_project() {
         "{}",
         stderr_text(&context_output)
     );
+    let context_value = json_out(&stdout_text(&context_output));
+    assert_eq!(context_value["project"], "demo", "{context_value}");
+    assert_eq!(context_value["workspace"], "demo-ws", "{context_value}");
     assert_eq!(
-        json_out(&stdout_text(&context_output))["project"],
-        "demo",
-        "{}",
-        stdout_text(&context_output)
+        context_value["workspaces"][0]["key"], "demo-ws",
+        "{context_value}"
     );
 
     let none_output = run(&home, &["context"]);
@@ -1052,50 +1100,80 @@ fn help_catalogue_is_complete() {
             "completions",
             "man",
             "shell",
-            "projects list",
-            "projects show",
-            "projects create",
-            "projects update",
-            "projects archive",
-            "projects members list",
-            "projects members add",
-            "projects members remove",
-            "intents list",
-            "intents show",
-            "intents create",
-            "intents messages",
-            "intents message",
-            "intents answer",
-            "intents spec",
-            "intents spec-accept",
-            "intents spec-versions",
-            "intents findings",
-            "intents plan",
-            "intents jobs",
-            "intents evidence",
-            "intents overview",
-            "intents accept",
-            "intents rework",
-            "intents cancel",
-            "intents retry",
-            "intents resume",
-            "intents wait",
-            "intents watch",
-            "runners list",
-            "runners show",
-            "runners registration-token",
-            "runners rotate-token",
-            "runners update-policy",
-            "runners delete",
+            "project list",
+            "project show",
+            "project create",
+            "project update",
+            "project archive",
+            "project members list",
+            "project members add",
+            "project members remove",
+            "intent list",
+            "intent show",
+            "intent create",
+            "intent messages",
+            "intent message",
+            "intent answer",
+            "intent answers",
+            "intent update",
+            "intent start",
+            "intent pause",
+            "intent continue",
+            "intent drop",
+            "intent resume-stage",
+            "intent runner-groups show",
+            "intent runner-groups set",
+            "intent runner-groups continue-on-auto",
+            "intent memory",
+            "intent spec",
+            "intent spec-accept",
+            "intent spec-versions",
+            "intent findings",
+            "intent plan",
+            "intent jobs",
+            "intent evidence",
+            "intent overview",
+            "intent accept",
+            "intent rework",
+            "intent cancel",
+            "intent retry",
+            "intent wait",
+            "intent watch",
+            "runner list",
+            "runner show",
+            "runner registration-token",
+            "runner rotate-token",
+            "runner update",
+            "runner update-policy",
+            "runner batch-pause",
+            "runner delete",
             "today",
             "search",
             "notifications list",
             "notifications unread-count",
             "notifications read",
             "notifications read-all",
+            "notifications active",
             "memory search",
             "memory graph",
+            "memory bundle",
             "memory health",
+            "workspace list",
+            "workspace create",
+            "workspace show",
+            "workspace update",
+            "workspace use",
+            "workspace accept",
+            "workspace members list",
+            "workspace members add",
+            "workspace members role",
+            "workspace members remove",
+            "workspace invitations list",
+            "workspace invitations create",
+            "workspace invitations revoke",
+            "queue",
+            "work",
+            "workflow list",
         ]
     );
     for command in commands {
@@ -1156,13 +1234,85 @@ fn help_catalogue_is_complete() {
 }
 
 #[test]
+fn schema_tree_groups_the_shipped_commands() {
+    let home = TempHome::new();
+    let catalogue = run(&home, &["help", "--json"]);
+    let tree = run(&home, &["schema", "--tree"]);
+    assert_eq!(
+        exit_code(&catalogue),
+        Some(0),
+        "{}",
+        stderr_text(&catalogue)
+    );
+    assert_eq!(exit_code(&tree), Some(0), "{}", stderr_text(&tree));
+    let catalogue = json_out(&stdout_text(&catalogue));
+    let tree = json_out(&stdout_text(&tree));
+    assert_eq!(tree["schemaVersion"], json!(1), "{tree}");
+
+    let expected: Vec<&str> = catalogue["commands"]
+        .as_array()
+        .expect("commands array")
+        .iter()
+        .map(|command| command["path"].as_str().expect("command path"))
+        .collect();
+    let groups = tree["groups"].as_array().expect("groups array");
+    let names: Vec<&str> = groups
+        .iter()
+        .map(|group| group["name"].as_str().expect("group name"))
+        .collect();
+    assert_eq!(names.first().copied(), Some("general"), "{names:?}");
+    let mut paths = Vec::new();
+    for group in groups {
+        let name = group["name"].as_str().expect("group name");
+        let commands = group["commands"].as_array().expect("group commands");
+        assert!(!commands.is_empty(), "{name}: empty group");
+        for command in commands {
+            let path = command["path"].as_str().expect("command path");
+            let expected_group = path.split_once(' ').map_or("general", |(first, _)| first);
+            assert_eq!(name, expected_group, "{path} is in group {name}");
+            assert!(
+                command["summary"]
+                    .as_str()
+                    .is_some_and(|summary| !summary.is_empty()),
+                "{path}: summary is empty"
+            );
+            paths.push(path);
+        }
+    }
+    let mut listed = paths;
+    listed.sort_unstable();
+    let mut expected = expected;
+    expected.sort_unstable();
+    assert_eq!(listed, expected, "the tree lists a different command set");
+    for name in [
+        "project",
+        "runner",
+        "intent",
+        "workspace",
+        "workflow",
+        "notifications",
+        "memory",
+        "auth",
+        "daemon",
+    ] {
+        assert!(names.contains(&name), "{name} group is missing: {names:?}");
+    }
+    for old in ["projects", "runners", "intents"] {
+        assert!(
+            !names.contains(&old),
+            "the tree lists the old group {old}: {names:?}"
+        );
+    }
+}
+
+#[test]
 fn help_topics_and_command_help() {
     let home = TempHome::new();
     for topic in [
         "auth",
-        "projects",
-        "intents",
-        "runners",
+        "project",
+        "intent",
+        "runner",
         "read-models",
         "daemon",
         "output",
@@ -1206,7 +1356,17 @@ fn help_topics_and_command_help() {
         }
     }
 
-    for args in [vec!["help", "nope"], vec!["nope"], vec!["--nope"]] {
+    for args in [
+        vec!["help", "nope"],
+        vec!["nope"],
+        vec!["--nope"],
+        vec!["help", "projects"],
+        vec!["help", "runners"],
+        vec!["help", "intents"],
+        vec!["projects", "list"],
+        vec!["runners", "list"],
+        vec!["intents", "list"],
+    ] {
         let output = run(&home, &args);
         assert_eq!(
             exit_code(&output),
@@ -1263,6 +1423,9 @@ fn completions_cover_five_shells() {
         assert!(!text.trim().is_empty(), "{shell} script is empty");
         assert!(text.contains("intentra"), "{shell} script names intentra");
         assert!(text.contains("daemon"), "{shell} script names daemon");
+        for group in ["workspace", "queue", "workflow"] {
+            assert!(text.contains(group), "{shell} script names {group}");
+        }
         assert!(text.contains(marker), "{shell} script contains {marker}");
     }
 }
@@ -1483,19 +1646,25 @@ fn destructive_commands_require_confirmation() {
 #[test]
 fn sibling_command_modules_are_wired() {
     let root = intentra_runner::cli::args::command();
-    for group in ["projects", "intents"] {
+    for group in ["project", "intent", "runner"] {
         assert!(
             root.find_subcommand(group).is_some(),
             "{group} is missing from the command tree"
         );
     }
+    for group in ["projects", "intents", "runners"] {
+        assert!(
+            root.find_subcommand(group).is_none(),
+            "{group} is an alias of a renamed group"
+        );
+    }
     assert_eq!(
         intentra_runner::cli::commands::intents::HELP_TOPICS.to_vec(),
-        ["projects", "intents"]
+        ["project", "intent"]
     );
     assert_eq!(
         intentra_runner::cli::commands::platform::HELP_TOPICS.to_vec(),
-        ["runners", "read-models"]
+        ["runner", "read-models"]
     );
 }
 

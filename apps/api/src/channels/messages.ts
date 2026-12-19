@@ -1,4 +1,4 @@
-import type { Locale, NotificationKind } from '@intentra/contracts';
+import { notificationTargetPath, type Locale, type NotificationKind } from '@intentra/contracts';
 
 const LABELS: Record<NotificationKind, Record<Locale, string>> = {
   escalation: { ru: 'Требуется ответ', en: 'Response needed' },
@@ -26,6 +26,8 @@ export interface MessageSource {
   readonly kind: NotificationKind;
   readonly title: string;
   readonly intentId: string | null;
+  readonly questionId: string | null;
+  readonly taskId: string | null;
   readonly runnerId: string | null;
   readonly projectName: string | null;
 }
@@ -37,6 +39,7 @@ export interface PushPayload {
   readonly projectName: string | null;
   readonly title: string;
   readonly deepLink: string;
+  readonly tag: string;
   readonly body?: string;
 }
 
@@ -58,16 +61,16 @@ const absolute = (publicUrl: string, path: string): string => {
   return new URL(path.replace(/^\//, ''), base).toString();
 };
 
-export const deepLinkPath = (intentId: string | null, runnerId: string | null): string => {
-  if (intentId !== null) return `/intents/${intentId}`;
-  if (runnerId !== null) return `/runners?runner=${runnerId}`;
-  return '/notifications';
-};
-
 export const notificationBody = (projectName: string | null, title: string): string =>
   projectName === null ? title : `${projectName} · ${title}`;
 
 const pushBytes = (payload: PushPayload): number => Buffer.byteLength(JSON.stringify(payload), 'utf8');
+
+const pushTag = (source: MessageSource): string => {
+  if (source.intentId !== null) return `intent:${source.intentId}`;
+  if (source.runnerId !== null) return `runner:${source.runnerId}`;
+  return 'digest';
+};
 
 const boundedPayload = (payload: PushPayload): PushPayload => {
   if (pushBytes(payload) <= MAX_PUSH_BYTES) return payload;
@@ -85,7 +88,7 @@ export function renderNotification(
   publicUrl: string,
 ): RenderedNotification {
   const label = LABELS[source.kind][locale];
-  const path = deepLinkPath(source.intentId, source.runnerId);
+  const path = notificationTargetPath(source);
   const body = notificationBody(source.projectName, source.title);
   return {
     label,
@@ -99,6 +102,7 @@ export function renderNotification(
       projectName: source.projectName,
       title: source.title,
       deepLink: path,
+      tag: pushTag(source),
     }),
   };
 }
@@ -144,6 +148,7 @@ export function renderDigest(
       projectName: null,
       title,
       deepLink: '/notifications',
+      tag: 'digest',
       body,
     }),
     emailSubject: title,

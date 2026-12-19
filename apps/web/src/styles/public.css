@@ -16,7 +16,7 @@
 .p-public__header {
   position: sticky;
   inset-block-start: 0;
-  z-index: 30;
+  z-index: var(--layer-sticky);
   border-block-end: 1px solid var(--color-border);
   background: var(--color-bg);
 }
@@ -39,8 +39,8 @@
 }
 
 .p-public__brand .p-brand-lockup__image {
-  block-size: 38px;
-  inline-size: auto;
+  block-size: var(--logo-lockup-height-sm);
+  inline-size: var(--logo-lockup-width-sm);
 }
 
 .p-public__brand:focus-visible {

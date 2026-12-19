@@ -90,6 +90,7 @@ const installAdminApi = (
         id: agentId,
         builtin: false,
         fallback: false,
+        runs: 0,
         sortOrder: 0,
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
@@ -145,6 +146,19 @@ const installAdminApi = (
       state.skills = state.skills.map((entry) => (entry.id === skillId ? updated : entry))
       return jsonResponse(updated)
     }),
+    [`POST /api/admin/skills/${skillId}/refresh-source`]: handle(() => {
+      const current = state.skills.find((entry) => entry.id === skillId)
+      if (current === undefined) {
+        return jsonResponse({ code: "NOT_FOUND", message: "missing" }, 404)
+      }
+      const updated = {
+        ...current,
+        body: "Use beans from the source.",
+        sourceUpdatedAt: "2026-12-15T12:00:00.000Z",
+      }
+      state.skills = state.skills.map((entry) => (entry.id === skillId ? updated : entry))
+      return jsonResponse(updated)
+    }),
     [`DELETE /api/admin/skills/${skillId}`]: handle(() => {
       state.skills = state.skills.filter((entry) => entry.id !== skillId)
       return new Response(null, { status: 204 })
@@ -159,7 +173,7 @@ const requests = (recorded: RecordedRequest[], method: string, path: string) =>
   recorded.filter((entry) => entry.method === method && entry.path === path)
 
 const openAgentForm = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.click(await screen.findByRole("button", { name: "Создать агента" }))
+  await user.click(await screen.findByRole("button", { name: "Добавить агента" }))
   return screen.findByRole("dialog", { name: "Новый агент" })
 }
 
@@ -194,12 +208,13 @@ describe("AgentsPage", () => {
     const view = renderApp("/agents")
 
     expect(
-      await screen.findByRole("heading", { name: "Команда агентов", level: 1 }),
+      await screen.findByRole("heading", { name: "Агенты", level: 1 }),
     ).toBeInTheDocument()
+    expect(screen.getByText("Каталог · только администраторы")).toBeInTheDocument()
     expect(await screen.findByText("Java dev")).toBeInTheDocument()
     expect(document.querySelectorAll(".p-intent-row")).toHaveLength(1)
     expect(screen.getByRole("tab", { name: "Скиллы" })).toBeInTheDocument()
-    expect(document.title).toBe("Команда агентов — Intentra")
+    expect(document.title).toBe("Агенты — Intentra")
 
     const lists = recorded.filter(
       (entry) =>
@@ -223,6 +238,21 @@ describe("AgentsPage", () => {
     expect(within(fallbackRow).getByText("Встроенный")).toBeInTheDocument()
     const agentRow = await rowGroup("Java dev")
     expect(within(agentRow).getByText("Сборка")).toBeInTheDocument()
+  })
+
+  it("shows the available agent fields and the direct edit action", async () => {
+    await i18n.changeLanguage("ru")
+    installAdminApi({ agents: [agent], skills: [skill] })
+    renderWithProviders(<AgentsPage />)
+
+    const row = await rowGroup("Java dev")
+    expect(within(row).getByText("Implementer")).toBeInTheDocument()
+    expect(within(row).getByText("Java service developer")).toBeInTheDocument()
+    expect(within(row).getByText("Spring Boot")).toBeInTheDocument()
+    expect(within(row).getByText("3 запуска")).toBeInTheDocument()
+    expect(within(row).getByRole("button", { name: "Изменить" })).toBeInTheDocument()
+    expect(within(row).getByRole("switch")).toBeInTheDocument()
+    expect(row.querySelector("time")).not.toBeNull()
   })
 
   it("opens the agent row detail and hides it again", async () => {
@@ -260,11 +290,31 @@ describe("AgentsPage", () => {
     renderApp("/agents")
 
     expect(
-      await screen.findByRole("heading", { name: "Команда агентов", level: 1 }),
+      await screen.findByRole("heading", { name: "Агенты", level: 1 }),
     ).toBeInTheDocument()
+    expect(screen.getByText("Каталог · только администраторы")).toBeInTheDocument()
     expect(screen.getByText("Нужны права администратора интентра.")).toBeInTheDocument()
+    expect(
+      screen.getByText("Каталог агентов и скиллов доступен только администраторам интентра."),
+    ).toBeInTheDocument()
     expect(requestsTo(fetchMock, "/api/admin/agents")).toHaveLength(0)
     expect(requestsTo(fetchMock, "/api/admin/skills")).toHaveLength(0)
+  })
+
+  it("shows the empty states of both catalogue tabs for an admin", async () => {
+    await i18n.changeLanguage("ru")
+    installAdminApi({ agents: [], skills: [] })
+    renderWithProviders(<AgentsPage />)
+    const user = userEvent.setup()
+
+    expect(await screen.findByText("Агентов пока нет")).toBeInTheDocument()
+    expect(screen.getByText("Создайте первого агента каталога.")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Добавить агента" }).length).toBeGreaterThanOrEqual(2)
+
+    await user.click(screen.getByRole("tab", { name: "Скиллы" }))
+    expect(await screen.findByText("Скиллов пока нет")).toBeInTheDocument()
+    expect(screen.getByText("Создайте первый скилл каталога.")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Создать скилл" }).length).toBeGreaterThanOrEqual(2)
   })
 
   it("creates an agent and lists it", async () => {
@@ -276,6 +326,7 @@ describe("AgentsPage", () => {
     const sheet = await openAgentForm(user)
     await user.type(within(sheet).getByLabelText("Slug"), "java-dev")
     await user.type(within(sheet).getByLabelText("Название"), "Java dev")
+    await user.type(within(sheet).getByLabelText("Роль"), "Implementer")
     await user.type(within(sheet).getByLabelText("Описание"), "Java service developer")
     await user.type(within(sheet).getByLabelText("Цель"), "Write Java services")
     await user.click(within(sheet).getByRole("checkbox", { name: "Сборка" }))
@@ -288,6 +339,7 @@ describe("AgentsPage", () => {
     expect(posts[0]?.body).toEqual({
       slug: "java-dev",
       title: "Java dev",
+      role: "Implementer",
       description: "Java service developer",
       goal: "Write Java services",
       stages: ["build"],
@@ -311,6 +363,9 @@ describe("AgentsPage", () => {
     const title = within(sheet).getByLabelText("Название")
     await user.clear(title)
     await user.type(title, "Java developer")
+    const role = within(sheet).getByLabelText("Роль")
+    await user.clear(role)
+    await user.type(role, "Planner")
     await user.click(within(sheet).getByRole("checkbox", { name: "Ревью" }))
     await user.click(within(sheet).getByRole("checkbox", { name: "Spring Boot" }))
     await user.click(within(sheet).getByRole("checkbox", { name: "React 19" }))
@@ -320,6 +375,7 @@ describe("AgentsPage", () => {
     expect(patches).toHaveLength(1)
     expect(patches[0]?.body).toEqual({
       title: "Java developer",
+      role: "Planner",
       description: "Java service developer",
       goal: "Write Java services",
       stages: ["build", "review"],
@@ -459,8 +515,38 @@ describe("AgentsPage", () => {
       title: "React 19",
       description: "React rules",
       body: "Use hooks.",
+      sourceUrl: null,
     })
     expect(await screen.findByText("React 19")).toBeInTheDocument()
+  })
+
+  it("shows the skill source and refreshes the body from it", async () => {
+    await i18n.changeLanguage("ru")
+    const sourcedSkill = {
+      ...skill,
+      sourceUrl: "https://example.com/SKILL.md",
+      sourceUpdatedAt: null,
+    }
+    const { fetchMock } = installAdminApi({ agents: [agent], skills: [sourcedSkill] })
+    renderWithProviders(<AgentsPage />)
+    const user = userEvent.setup()
+
+    await openSkillsTab(user)
+    const row = await rowGroup("Spring Boot")
+    await expandRow(user, row)
+    expect(within(row).getByRole("link", { name: "https://example.com/SKILL.md" })).toHaveAttribute(
+      "href",
+      "https://example.com/SKILL.md",
+    )
+    const detail = row.querySelector(".p-row-detail") as HTMLElement
+    expect(within(detail).getAllByText("—").length).toBeGreaterThanOrEqual(1)
+
+    await user.click(within(row).getByRole("button", { name: "Обновить из источника" }))
+
+    await waitFor(() => {
+      expect(requestsTo(fetchMock, `/api/admin/skills/${skillId}/refresh-source`)).toHaveLength(1)
+    })
+    expect(await within(row).findByText("Use beans from the source.")).toBeInTheDocument()
   })
 
   it("deletes a skill after confirmation", async () => {
@@ -508,6 +594,7 @@ describe("AgentsPage", () => {
       title: "Spring Boot rules",
       description: "Spring rules",
       body: "Use beans.",
+      sourceUrl: null,
     })
     expect(await screen.findByText("Spring Boot rules")).toBeInTheDocument()
   })
@@ -527,6 +614,7 @@ describe("AgentsPage", () => {
     const sheet = await openAgentForm(user)
     await user.type(within(sheet).getByLabelText("Slug"), "java-dev")
     await user.type(within(sheet).getByLabelText("Название"), "Java dev")
+    await user.type(within(sheet).getByLabelText("Роль"), "Implementer")
     await user.type(within(sheet).getByLabelText("Цель"), "Write Java services")
     await user.click(within(sheet).getByRole("button", { name: "Сохранить" }))
 

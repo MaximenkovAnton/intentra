@@ -317,6 +317,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
         .set({
           ...(body.locale === undefined ? {} : { locale: body.locale }),
           ...(body.theme === undefined ? {} : { theme: body.theme }),
+          ...(body.density === undefined ? {} : { density: body.density }),
           ...(body.timezone === undefined ? {} : { timezone: body.timezone }),
           ...(activeProjectId === undefined ? {} : { activeProjectId }),
         })
@@ -334,6 +335,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps, guards: 
         activeProjectKey === undefined
           ? await membershipProjectKey(deps.db, user.activeProject, user.id)
           : activeProjectKey,
+        user.activeWorkspace,
       );
     },
   );

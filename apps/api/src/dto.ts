@@ -1,4 +1,5 @@
 import { IntentPrioritySchema } from '@intentra/contracts';
+import type { ProjectSummary } from './read-models/projects.js';
 import type {
   Decision,
   DodRow,
@@ -11,6 +12,7 @@ import type {
   Job,
   Member,
   Project,
+  ProjectRef,
   Requirement,
   Runner,
   RunnerLastUpdate,
@@ -19,6 +21,7 @@ import type {
   Verdict,
 } from '@intentra/contracts';
 import { expiresAtFor } from './escalation/policy.js';
+import { EMPTY_PROJECT_FIELDS, type RequirementProjectFields } from './intents/project-fields.js';
 import type {
   DecisionRow,
   DodRowRow,
@@ -41,7 +44,11 @@ import type {
 const iso = (value: Date): string => value.toISOString();
 const isoOrNull = (value: Date | null): string | null => (value ? value.toISOString() : null);
 
-export function toProjectDto(project: ProjectRow): Project {
+export function toProjectDto(
+  project: ProjectRow,
+  workspaceKey: string,
+  summary: ProjectSummary,
+): Project {
   return {
     id: project.id,
     key: project.key,
@@ -52,10 +59,17 @@ export function toProjectDto(project: ProjectRow): Project {
     createdBy: project.createdBy,
     createdAt: iso(project.createdAt),
     archivedAt: isoOrNull(project.archivedAt),
+    workspaceId: project.workspaceId,
+    workspaceKey,
+    lastActivityAt: iso(summary.lastActivityAt),
+    health: summary.health,
   };
 }
 
-export function toMemberDto(member: ProjectMemberRow, user: UserRow): Member {
+export function toMemberDto(
+  member: Pick<ProjectMemberRow, 'userId' | 'role' | 'createdAt'>,
+  user: UserRow,
+): Member {
   return {
     userId: member.userId,
     email: user.email,
@@ -98,6 +112,7 @@ export function toRunnerDto(runner: RunnerRow, view: RunnerUpdateView): Runner {
     memoryTotalBytes: runner.memoryTotalBytes,
     status: runner.status,
     lastSeenAt: isoOrNull(runner.lastSeenAt),
+    batchPausedAt: isoOrNull(runner.batchPausedAt),
     revokedAt: isoOrNull(runner.revokedAt),
     pinnedVersion: runner.pinnedVersion,
     autoUpdate: runner.autoUpdate,
@@ -112,10 +127,19 @@ export function intentPriorityOf(stored: string): IntentPriority {
   return parsed.success ? parsed.data : 'normal';
 }
 
-export function toIntentDto(intent: IntentRow): Intent {
+export interface IntentScopeDto {
+  readonly workspaceId: string;
+  readonly workspaceKey: string;
+  readonly projects: readonly ProjectRef[];
+}
+
+export function toIntentDto(intent: IntentRow, scope: IntentScopeDto): Intent {
   return {
     id: intent.id,
+    workspaceId: scope.workspaceId,
+    workspaceKey: scope.workspaceKey,
     projectId: intent.projectId,
+    projects: [...scope.projects],
     title: intent.title,
     statement: intent.statement,
     status: intent.status,
@@ -124,6 +148,7 @@ export function toIntentDto(intent: IntentRow): Intent {
     createdBy: intent.createdBy,
     createdAt: iso(intent.createdAt),
     acceptedAt: isoOrNull(intent.acceptedAt),
+    pausedAt: isoOrNull(intent.pausedAt),
   };
 }
 
@@ -157,7 +182,10 @@ export function toSpecDto(spec: SpecRow): Spec {
   };
 }
 
-export function toRequirementDto(requirement: RequirementRow): Requirement {
+export function toRequirementDto(
+  requirement: RequirementRow,
+  projectFields: RequirementProjectFields = EMPTY_PROJECT_FIELDS,
+): Requirement {
   return {
     id: requirement.id,
     specId: requirement.specId,
@@ -165,16 +193,23 @@ export function toRequirementDto(requirement: RequirementRow): Requirement {
     text: requirement.text,
     kind: requirement.kind,
     status: requirement.status,
+    projectIds: [...projectFields.projectIds],
+    projectKeys: [...projectFields.projectKeys],
   };
 }
 
-export function toDodRowDto(row: DodRowRow): DodRow {
+export function toDodRowDto(
+  row: DodRowRow,
+  projectFields: RequirementProjectFields = EMPTY_PROJECT_FIELDS,
+): DodRow {
   return {
     id: row.id,
     requirementId: row.requirementId,
     testRef: row.testRef,
     probe: row.probe,
     status: row.status,
+    projectIds: [...projectFields.projectIds],
+    projectKeys: [...projectFields.projectKeys],
   };
 }
 
@@ -182,6 +217,8 @@ export function toEscalationDto(escalation: EscalationRow): Escalation {
   return {
     id: escalation.id,
     intentId: escalation.intentId,
+    batchId: escalation.batchId ?? escalation.id,
+    kind: escalation.kind ?? 'decision',
     stage: escalation.stage,
     question: escalation.question,
     context: escalation.context,
@@ -198,10 +235,12 @@ export function toEscalationDto(escalation: EscalationRow): Escalation {
   };
 }
 
-export function toDecisionDto(decision: DecisionRow): Decision {
+export function toDecisionDto(decision: DecisionRow, projectKeys: readonly string[] = []): Decision {
   return {
     id: decision.id,
+    workspaceId: decision.workspaceId,
     projectId: decision.projectId,
+    projectKeys: [...projectKeys],
     intentId: decision.intentId,
     question: decision.question,
     answer: decision.answer,

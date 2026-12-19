@@ -103,10 +103,107 @@ describe('prompt templates', () => {
     expect(prompt).toMatchSnapshot();
   });
 
-  it('renders a discussion prompt that answers the chat and submits no card', () => {
+  it('renders the scope question first', () => {
+    const workspaceProjects = [
+      { key: 'core', name: 'Core' },
+      { key: 'api', name: 'API' },
+    ];
+    const prompt = frontOfficePrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(prompt).toContain('## Workspace projects');
+    expect(prompt).toContain('- core (Core)');
+    expect(prompt).toContain('- api (API)');
+    expect(prompt).toContain('Какие проекты затронуть?');
+    expect(prompt.indexOf('## Workspace projects')).toBeLessThan(prompt.indexOf('## Conversation'));
+
+    const discussion = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [{ role: 'user', body: 'Which projects should this touch?' }],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(discussion).toContain('## Workspace projects');
+    expect(discussion).toContain('- core (Core)');
+    expect(discussion).toContain('Какие проекты затронуть?');
+    expect(discussion.indexOf('## Workspace projects')).toBeLessThan(
+      discussion.indexOf('## Conversation'),
+    );
+  });
+
+  it('renders one batch instruction and puts the scope question first when the scope is unset', () => {
+    const workspaceProjects = [
+      { key: 'core', name: 'Core' },
+      { key: 'api', name: 'API' },
+    ];
+    const prompt = frontOfficePrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+    });
+    expect(prompt).toContain('Ask every material question in one user-question/ask call.');
+    expect(prompt).toContain(
+      'The current scope is unset, so the first structured question is the scope question: kind: scope',
+    );
+    expect(prompt).toContain('Какие проекты затронуть?');
+    expect(prompt).toContain('projectKeys: [<the project key(s) it stands for>]');
+    expect(prompt).toContain('multi-select');
+    expect(prompt).toContain('never preselect');
+    expect(prompt).not.toContain('Ask in rounds: one question per decision');
+    expect(prompt.indexOf('The current scope is unset')).toBeLessThan(
+      prompt.indexOf('## Workspace projects'),
+    );
+    expect(prompt.indexOf('The current scope is unset')).toBeLessThan(
+      prompt.indexOf('## Conversation'),
+    );
+    expect(prompt).toContain('## Current scope\n(none)');
+  });
+
+  it('does not ask the scope question again once the scope is set', () => {
+    const workspaceProjects = [
+      { key: 'core', name: 'Core' },
+      { key: 'api', name: 'API' },
+    ];
+    const frontOffice = frontOfficePrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+      currentScope: [{ key: 'core', name: 'Core' }],
+    });
+    for (const prompt of [frontOffice]) {
+      expect(prompt).toContain('The current scope is already set: do not ask the scope question again.');
+      expect(prompt).not.toContain('The current scope is unset');
+      expect(prompt).not.toContain('Какие проекты затронуть?');
+      expect(prompt).toContain('## Current scope\n- core (Core)');
+    }
+    const discussion = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      messages: [],
+      contextPack: PACK,
+      workspaceProjects,
+      currentScope: [{ key: 'core', name: 'Core' }],
+    });
+    expect(discussion).toContain('The current scope is already set: do not ask the scope question again.');
+    expect(discussion).not.toContain('The current scope is unset');
+    expect(discussion).not.toContain('Какие проекты затронуть?');
+    expect(discussion).toContain('## Current scope\n- core (Core)');
+  });
+
+  it('renders a discussion prompt that answers the chat and forbids submission tools', () => {
     const prompt = discussionPrompt({
       title: 'Intent-driven flow',
       statement: 'Turn intents into reviewed specs',
+      mode: 'answer',
       messages: [
         { role: 'assistant', body: 'What should the queue do?' },
         { role: 'user', body: 'Which queue do we use?' },
@@ -115,15 +212,39 @@ describe('prompt templates', () => {
     });
     for (const token of [
       'product_front_office',
-      'discussion mode',
+      'discussion mode (answer)',
+      'Mode: answer',
       'Answer the last user message.',
+      'ask_user_question',
+      'user-question/ask',
       'under 6 KB',
       'Which queue do we use?',
+      'kind: scope',
+      'projectKeys',
+      'multi-select',
+      'never preselect',
+      'kind, purpose, expectedOutcome, alternatives, objective, users, jobs, inScope, outOfScope, constraints, successSignals, assumptions, risks',
+      'do not call submit_intent_card, submit_spec, submit_plan',
+      'Я всё понял, готов приступить к выполнению.',
+      'I understand the task and am ready to start.',
     ]) {
       expect(prompt).toContain(token);
     }
-    expect(prompt).not.toContain('submit_intent_card');
     expect(prompt).toContain('### Decisions');
+  });
+
+  it('renders an opening discussion round without a user message', () => {
+    const prompt = discussionPrompt({
+      title: 'Intent-driven flow',
+      statement: 'Turn intents into reviewed specs',
+      mode: 'opening',
+      messages: [],
+      contextPack: PACK,
+    });
+    expect(prompt).toContain('discussion mode (opening)');
+    expect(prompt).toContain('Mode: opening');
+    expect(prompt).toContain('the user has just created the intent and has not written a message yet');
+    expect(prompt).toContain('## Conversation (last 20 messages)\n(none)');
   });
 
   it('renders the four new card fields in the front-office prompt', () => {
@@ -186,6 +307,22 @@ describe('prompt templates', () => {
     const prompt = specWriterPrompt({ card: CARD, acceptedDecisions: [], contextPack: PACK });
     expect(prompt).toContain('## Previous spec');
     expect(prompt).not.toContain('## Previous investigation');
+  });
+
+  it('keeps a quick-fix spec small', () => {
+    const prompt = specWriterPrompt({
+      card: { ...CARD, kind: 'quick-fix' },
+      acceptedDecisions: [],
+      contextPack: PACK,
+    });
+    expect(prompt).toContain('This is a quick-fix. Aim for 2-4 ACs and a spec under 4 KB');
+    expect(prompt).not.toContain('Aim for 8-12 ACs and 8-12 KB');
+  });
+
+  it('keeps a quick-fix plan to one task', () => {
+    const prompt = planPrompt('# Spec', ['AC-1'], { quickFix: true });
+    expect(prompt).toContain('This is a quick-fix. Prefer one task');
+    expect(prompt).toContain('do not create a separate test-authoring task');
   });
 
   it('builds the research, reproduce and document review prompts', () => {
@@ -388,6 +525,17 @@ describe('prompt templates', () => {
   });
 
   it('asks the planner for a task workflow from the catalog', () => {
+    const scopePrompt = planPrompt('# Spec', ['AC-1'], {
+      scope: [
+        { id: '00000000-0000-4000-8000-0000000000a1', key: 'alpha', name: 'Alpha' },
+        { id: '00000000-0000-4000-8000-0000000000a2', key: 'beta', name: 'Beta' },
+      ],
+    });
+    expect(scopePrompt).toContain('## Intent scope projects');
+    expect(scopePrompt).toContain('- 00000000-0000-4000-8000-0000000000a1 — alpha (Alpha)');
+    expect(scopePrompt).toContain('Every project in this list must be served by at least one task.');
+    expect(scopePrompt).toContain('"projectId":"<uuid>"');
+
     const prompt = planPrompt('# Spec', ['AC-1']);
     expect(prompt).toContain(
       'Choose workflow only from this list: feature-delivery, quick-fix, bugfix, test-authoring, research, docs.',
@@ -505,12 +653,36 @@ describe('prompt templates', () => {
     expect(prompt).toContain('## Gates');
   });
 
+  it('task verify runs only the light checks and the task compliance', () => {
+    const prompt = verifyPrompt(['build', 'tests'], [], {
+      task: { id: 'api', title: 'API' },
+      changedFiles: [{ path: 'apps/api/src/orchestrator/flow.ts', additions: 2, deletions: 1 }],
+    });
+    expect(prompt).toContain('Run only the light checks');
+    expect(prompt).toContain('the unit tests that cover the changed lines');
+    expect(prompt).toContain('Do not run the full unit and integration suite, e2e, architecture or database tests');
+    expect(prompt).toContain('security blocker in the changed lines');
+    expect(prompt).toContain('Do not modify files in this verify');
+    expect(prompt).not.toContain('Rebuild the project and run the full unit and integration suite');
+  });
+
+  it('intent verify names the plan tasks and the fix-in-place decision', () => {
+    const prompt = verifyPrompt(['build', 'tests', 'e2e', 'architecture'], [], {
+      tasks: [{ id: 'api', title: 'API', acceptance: ['AC-1', 'AC-2'] }],
+    });
+    expect(prompt).toContain('## Plan tasks');
+    expect(prompt).toContain('- api: API (acceptance: AC-1, AC-2)');
+    expect(prompt).toContain('may be fixed here');
+    expect(prompt).toContain('A failed gate or claim with no failed DoD row sends the whole plan back');
+  });
+
   it('plan carries the project expectations, not only the tasks', () => {
     const prompt = planPrompt('# Spec', ['AC-1']);
     expect(prompt).toContain('## Project expectations');
     expect(prompt).toContain('the architecture test that holds each boundary');
     expect(prompt).toContain('how its tests isolate themselves');
     expect(prompt).toContain('Two tasks that run the same proof on the same worktree are one task');
+    expect(prompt).toContain('intent verify runs the full suite, e2e and architecture tests');
   });
 
   it('build keeps a long log out of the context and proves the documents', () => {

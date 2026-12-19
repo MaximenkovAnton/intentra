@@ -34,7 +34,7 @@ describe("MemoryResult", () => {
     )
 
     expect(screen.getByText("The runbook names bubblewrap as a runner prerequisite")).toBeInTheDocument()
-    expect(screen.getByText("claim")).toBeInTheDocument()
+    expect(screen.getByText("Факт")).toBeInTheDocument()
     expect(screen.getByText("Устарело")).toBeInTheDocument()
     expect(screen.getByText("apps/api/src/memory/search.ts")).toBeInTheDocument()
     expect(screen.getByText("Почему так")).toBeInTheDocument()
@@ -42,6 +42,21 @@ describe("MemoryResult", () => {
     expect(time).not.toBeNull()
     expect(time?.getAttribute("dateTime")).toBe("2026-11-26T10:00:00.000Z")
     expect(time?.textContent).toBe(formatDateTime("2026-11-26T10:00:00.000Z", i18n.language))
+  })
+
+  it("renders the contract fact and rule labels", () => {
+    render(
+      <ul>
+        <MemoryResult
+          hit={hit({ id: "fact", kind: "fact", text: "A fact", meta: { status: "fresh" } })}
+        />
+        <MemoryResult hit={hit({ id: "rule", kind: "rule", text: "A rule" })} />
+      </ul>,
+    )
+
+    expect(screen.getByText("Факт")).toBeInTheDocument()
+    expect(screen.getByText("Свежо")).toBeInTheDocument()
+    expect(screen.getByText("Правило")).toBeInTheDocument()
   })
 
   it("renders no date without meta.createdAt and never Invalid Date", () => {
@@ -62,8 +77,19 @@ describe("MemoryResult", () => {
       </ul>,
     )
 
-    expect(screen.getByText("decision")).toBeInTheDocument()
+    expect(screen.getByText("Решение")).toBeInTheDocument()
     expect(screen.queryByText("accepted")).toBeNull()
     expect(screen.queryByText("Принято")).toBeNull()
+  })
+
+  it("falls back to a human label for an unknown kind", () => {
+    render(
+      <ul>
+        <MemoryResult hit={hit({ kind: "mystery" })} />
+      </ul>,
+    )
+
+    expect(screen.getByText("Другое")).toBeInTheDocument()
+    expect(screen.queryByText("mystery")).toBeNull()
   })
 })
