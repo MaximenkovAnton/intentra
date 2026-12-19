@@ -119,6 +119,21 @@ Releases are cut by `.github/workflows/release.yml` from a `vX.Y.Z` tag and prov
   is the decision date. There are no sequential ADR numbers: two decisions made on one day get
   distinct topic slugs, and a reference uses the file name.
 
+## Commit messages
+
+This rule applies to every Intentra commit created by a lead, teammate, subagent or
+board-task stage agent.
+
+- Write the description in English and describe the actual changed code.
+- Use the subject `taskId: description` only when a task identifier exists. When the identifier is
+  absent, empty or whitespace-only, omit the prefix and the leading colon and use the description
+  alone.
+- Do not use a pipeline stage name, a task label or `intentra` as the description.
+- End every commit message with the exact trailer `Made-by: Intentra`.
+
+The rule applies to new commits only, with no history rewrite. Enforcement uses these agent
+instructions and runner code only; no git hook or CI check enforces the rule.
+
 ## Git and publication
 
 - `origin` is the canonical GitHub remote; the runner pushes the intent integration branch
