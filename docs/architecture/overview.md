@@ -43,6 +43,16 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
 - Outbound WSS transport with reconnect, job executor, worktrees and git operations, local
   tree-sitter index, MCP stdio server, claim verifier, gate runner, diff summary, and the DSH,
   generic-CLI and mock adapters — see `docs/development/adapters.md`.
+- Commit messages have one boundary per creator. `AGENTS.md` is the agent instruction source for
+  lead, teammate, subagent and board-task stage agents: they write an English description of the
+  actual change, `taskId: description` when a task identifier exists, the description alone
+  otherwise, and the `Made-by: Intentra` trailer. The runner commit-message owner is
+  `crates/runner-core/src/git.rs`, where `commit_message` builds the subject, omits an empty task
+  identifier prefix, strips legacy `intentra:` prefixes and conflict markers, and adds the
+  trailer. `crates/runner-core/src/job.rs` selects the description from the job result change summary
+  for leftover agent changes and task merges, the base change summary for base sync, and the resolver
+  summary for conflict resolution, with a changed-file or conflicted-file description as the
+  fallback. The rule covers new commits only and adds no git hook or CI check.
 - Signed releases and self-update: a `vX.Y.Z` tag builds the binary for five targets and publishes
   an Ed25519-signed update manifest (`.github/workflows/release.yml`); the centre stores the
   manifest and streams the archives, and the runner verifies both signature and SHA-256, applies

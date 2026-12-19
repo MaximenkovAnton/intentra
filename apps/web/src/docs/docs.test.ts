@@ -1304,4 +1304,98 @@ describe("repository documentation", () => {
       expect(overview, `the overview must record ${literal}`).toContain(literal)
     }
   })
+
+  it("documents the agent commit message rule", () => {
+    const agents = readDoc("AGENTS.md")
+    const sectionAt = agents.indexOf("## Commit messages")
+    expect(sectionAt).toBeGreaterThan(-1)
+    const sectionEnd = agents.indexOf("\n## ", sectionAt + 1)
+    const section = agents.slice(sectionAt, sectionEnd === -1 ? undefined : sectionEnd)
+
+    const compactSection = section.replace(/\s+/g, " ")
+    for (const role of ["lead", "teammate", "subagent", "board-task stage"]) {
+      expect(compactSection, `the commit message rule must apply to ${role} agents`).toContain(
+        role,
+      )
+    }
+    for (const literal of [
+      "taskId: description",
+      "Made-by: Intentra",
+      "English",
+      "actual changed code",
+      "pipeline stage name",
+      "task label",
+      "intentra",
+      "new commits only",
+      "no history rewrite",
+      "git hook",
+      "CI check",
+    ]) {
+      expect(section, `the commit message rule must state ${literal}`).toContain(literal)
+    }
+  })
+
+  it("documents the runner commit message format in the capability map", () => {
+    const index = readDoc("docs/capabilities/index.md")
+    const adrPath = "docs/adr/2026-12-19-commit-message-format.md"
+    const adr = readDoc(adrPath)
+    const overview = readDoc("docs/architecture/overview.md")
+
+    expect(existsSync(join(repoRoot, adrPath)), `${adrPath} must exist`).toBe(true)
+    expect(adr).toContain("# 2026-12-19: Commit message format")
+    expect(adr).toContain("Status: accepted")
+    for (const literal of [
+      "`taskId: description`",
+      "`Made-by: Intentra`",
+      "agent changes",
+      "task merges",
+      "base sync",
+      "conflict resolution",
+      "resolver summary",
+      "agent instructions",
+      "runner code only",
+      "new commits only",
+      "## Rollback",
+    ]) {
+      expect(adr, `the commit message ADR must record ${literal}`).toContain(literal)
+    }
+
+    const row = index.split(/\r?\n/).find((line) => line.startsWith("| Commit messages:"))
+    expect(row, "the Commit messages capability row is missing").toBeDefined()
+    for (const literal of [
+      "Intentra commits describe the actual change in English, use the task identifier when present, and end with the `Made-by: Intentra` trailer",
+      "`taskId: description`",
+      "agent commits",
+      "clean task merges",
+      "base sync merges",
+      "conflict resolutions",
+      "`crates/runner-core/src/git.rs`",
+      "`crates/runner-core/tests/commit_messages.rs`",
+      "../adr/2026-12-19-commit-message-format.md",
+    ]) {
+      expect(row ?? "", `the Commit messages row must record ${literal}`).toContain(literal)
+    }
+    const paths = [...(row ?? "").matchAll(/`((?:apps|packages|crates|docs|scripts)\/[^`]+)`/g)].map(
+      (match) => match[1] ?? "",
+    )
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) {
+      expect(existsSync(join(repoRoot, path)), `${path} from the Commit messages row`).toBe(true)
+    }
+
+    const compactOverview = overview.replace(/\s+/g, " ")
+    for (const literal of [
+      "`crates/runner-core/src/git.rs`",
+      "`AGENTS.md`",
+      "runner commit-message owner",
+      "job result change summary",
+      "base change summary",
+      "resolver summary",
+      "conflict resolution",
+    ]) {
+      expect(compactOverview, `the architecture overview must record ${literal}`).toContain(
+        literal,
+      )
+    }
+  })
 })
