@@ -159,6 +159,8 @@ const STAGE_SUBJECTS: &[&str] = &[
     "docs",
     "research",
     "test",
+    "tasklabel",
+    "task label",
 ];
 
 fn legacy_prefix_rest(line: &str) -> Option<&str> {
