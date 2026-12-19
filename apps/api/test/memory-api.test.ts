@@ -633,6 +633,8 @@ describe.skipIf(!hasDatabase)('memory API', () => {
       await writeFile(join(repo, 'src', 'app.ts'), 'export const app = true;\n');
 
       const user = await seedUser(harness.db, { name: 'Study Owner' });
+      const workspace = await seedWorkspace(harness.db, 'study-repo-ws', 'Study Repo');
+      await addWorkspaceMember(harness.db, workspace.id, user.id, 'owner');
       const studyCookie = authCookie(await seedSession(harness.db, user.id));
       const created = await harness.app.inject({
         method: 'POST',

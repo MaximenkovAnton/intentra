@@ -13,7 +13,16 @@ import {
 
 const intent = {
   id: '00000000-0000-4000-8000-000000000001',
+  workspaceId: '00000000-0000-4000-8000-000000000004',
+  workspaceKey: 'demo',
   projectId: '00000000-0000-4000-8000-000000000002',
+  projects: [
+    {
+      id: '00000000-0000-4000-8000-000000000002',
+      key: 'demo',
+      name: 'Demo',
+    },
+  ],
   title: 'Study the repository',
   statement: 'Read the repository and record source-linked claims.',
   status: 'building',
@@ -22,6 +31,7 @@ const intent = {
   createdBy: '00000000-0000-4000-8000-000000000003',
   createdAt: '2026-01-01T00:00:00.000Z',
   acceptedAt: null,
+  pausedAt: null,
 };
 const overview = {
   run: {
