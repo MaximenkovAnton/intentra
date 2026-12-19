@@ -165,7 +165,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
             actor: { kind: 'user', id: user.id },
             sources: resolveProjectSources(project),
             existingClaims: [],
-            now: deps.now(),
+            now: project.createdAt,
           });
           return { project, study };
         });

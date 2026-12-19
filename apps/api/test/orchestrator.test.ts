@@ -19,6 +19,7 @@ import {
   seedProject,
   seedSession,
   seedUser,
+  seedWorkspace,
   sha256,
   type Harness,
   type MockRunner,
@@ -5357,6 +5358,8 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     try {
       await writeFile(join(repo, 'README.md'), '# Acme\n');
       const owner = await seedUser(harness.db, { isAdmin: true, name: 'Owner' });
+      const workspace = await seedWorkspace(harness.db, 'study-acme', 'Study Acme');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
       const cookie = authCookie(await seedSession(harness.db, owner.id));
       const other = await seedProject(harness.db, owner.id, 'other');
       const otherRunner = await registerRunner(cookie, 'other-runner', 'other');
@@ -5413,6 +5416,8 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
       await writeFile(join(repo, 'docs', 'guide.md'), '# Guide\n');
 
       const owner = await seedUser(harness.db, { isAdmin: true, name: 'Owner' });
+      const workspace = await seedWorkspace(harness.db, 'study-acme', 'Study Acme');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
       const cookie = authCookie(await seedSession(harness.db, owner.id));
       const created = await harness.app.inject({
         method: 'POST',
@@ -5531,6 +5536,8 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     try {
       await writeFile(join(repo, 'README.md'), '# Fail\n');
       const owner = await seedUser(harness.db, { isAdmin: true, name: 'Owner' });
+      const workspace = await seedWorkspace(harness.db, 'study-acme', 'Study Acme');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
       const cookie = authCookie(await seedSession(harness.db, owner.id));
       const created = await harness.app.inject({
         method: 'POST',
@@ -5579,6 +5586,8 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     try {
       await writeFile(join(repo, 'README.md'), '# Requeue\n');
       const owner = await seedUser(harness.db, { isAdmin: true, name: 'Owner' });
+      const workspace = await seedWorkspace(harness.db, 'study-acme', 'Study Acme');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
       const cookie = authCookie(await seedSession(harness.db, owner.id));
       const created = await harness.app.inject({
         method: 'POST',
@@ -5616,6 +5625,8 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     try {
       await writeFile(join(repo, 'README.md'), '# Race\n');
       const owner = await seedUser(harness.db, { isAdmin: true, name: 'Owner' });
+      const workspace = await seedWorkspace(harness.db, 'study-acme', 'Study Acme');
+      await addWorkspaceMember(harness.db, workspace.id, owner.id, 'owner');
       const cookie = authCookie(await seedSession(harness.db, owner.id));
       const created = await harness.app.inject({
         method: 'POST',
