@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,11 +10,39 @@ use intentra_runner_core::adapter::{
 };
 use intentra_runner_core::adapters::host::RunnerHost;
 use intentra_runner_core::daemon::{McpServer, Registry};
-use intentra_runner_core::git::{COMMIT_TRAILER, MergeAttempt, Repo, WorktreeMode, commit_message};
+use intentra_runner_core::git::{MergeAttempt, Repo, WorktreeMode, commit_message};
 use intentra_runner_core::job::{AcceptedOffer, ExecutorConfig, JobManager};
 use intentra_runner_core::protocol::{AdapterInfo, JobOffer, JobResultStatus};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+const TRAILER: &str = "Made-by: Intentra";
+const LEGACY_PREFIX: &str = concat!("intent", "ra:");
+
+const STAGE_ONLY_SUBJECTS: &[&str] = &[
+    "intentra",
+    "intake",
+    "spec",
+    "spec-critic",
+    "spec_critic",
+    "plan",
+    "build",
+    "review",
+    "verify",
+    "merge",
+    "base",
+    "reproduce",
+    "docs",
+    "research",
+    "test",
+    "tasklabel",
+    "task label",
+    "web-source-set",
+];
+
+fn legacy_message(rest: &str) -> String {
+    format!("{LEGACY_PREFIX} {rest}")
+}
 
 fn git(cwd: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -32,7 +60,7 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-fn init_repo() -> (TempDir, Repo, std::path::PathBuf) {
+fn init_repo() -> (TempDir, Repo, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
     git(path, &["init", "-q", "-b", "main"]);
@@ -44,6 +72,102 @@ fn init_repo() -> (TempDir, Repo, std::path::PathBuf) {
     let root = path.canonicalize().unwrap();
     let repo = Repo::open(&root, std::slice::from_ref(&root)).unwrap();
     (dir, repo, root)
+}
+
+fn read_commit_message(root: &Path, revision: &str) -> String {
+    git(root, &["log", "-1", "--format=%B", revision])
+}
+
+fn assert_contract<'a>(
+    message: &'a str,
+    expected_subject: &str,
+    task_id: Option<&str>,
+    forbidden_descriptions: &[&str],
+) -> &'a str {
+    let subject = message.lines().next().unwrap_or_default();
+    assert_eq!(subject, expected_subject, "{message}");
+    let description = match task_id {
+        Some(task_id) => {
+            let prefix = format!("{task_id}: ");
+            assert!(
+                subject.starts_with(&prefix),
+                "missing task prefix {prefix:?} in {message}"
+            );
+            &subject[prefix.len()..]
+        }
+        None => {
+            assert!(!subject.starts_with(':'), "leading colon in {message}");
+            assert!(
+                !subject.starts_with(LEGACY_PREFIX),
+                "legacy subject in {message}"
+            );
+            subject
+        }
+    };
+    assert!(!description.trim().is_empty(), "{message}");
+    let lower = description.trim().to_ascii_lowercase();
+    assert!(
+        !lower.starts_with(LEGACY_PREFIX),
+        "legacy description in {message}"
+    );
+    assert!(!lower.contains("merge base"), "merge base in {message}");
+    assert!(
+        !lower.starts_with("merge "),
+        "merge label subject in {message}"
+    );
+    for stage in STAGE_ONLY_SUBJECTS {
+        assert_ne!(lower, *stage, "stage-only subject in {message}");
+    }
+    for forbidden in forbidden_descriptions {
+        assert_ne!(
+            lower,
+            forbidden.to_ascii_lowercase(),
+            "forbidden description in {message}"
+        );
+    }
+    let lower_message = message.to_ascii_lowercase();
+    assert!(
+        !lower_message.contains(LEGACY_PREFIX),
+        "legacy prefix in {message}"
+    );
+    assert!(
+        !lower_message.contains("merge base"),
+        "merge base in {message}"
+    );
+    assert!(
+        !message.contains("# Conflicts:"),
+        "# Conflicts: in {message}"
+    );
+    for line in message.lines() {
+        for marker in ["<<<<<<<", "|||||||", "=======", ">>>>>>>"] {
+            assert!(!line.starts_with(marker), "conflict marker in {message}");
+        }
+    }
+    let trimmed = message.trim_end();
+    assert_eq!(
+        trimmed.lines().last(),
+        Some(TRAILER),
+        "wrong final trailer line in {message}"
+    );
+    assert!(
+        trimmed.ends_with(&format!("\n\n{TRAILER}")),
+        "trailer must be the final paragraph in {message}"
+    );
+    assert_eq!(
+        trimmed,
+        format!("{expected_subject}\n\n{TRAILER}"),
+        "unexpected commit message body in {message}"
+    );
+    subject
+}
+
+fn assert_merge_commit(root: &Path, revision: &str) {
+    let parents = git(root, &["rev-list", "--parents", "-n", "1", revision]);
+    assert_eq!(
+        parents.split_whitespace().count(),
+        3,
+        "{revision} is not a merge commit: {parents}"
+    );
 }
 
 struct TestAdapter {
@@ -172,6 +296,49 @@ async fn run_job(jobs: Arc<JobManager>, offer: JobOffer, accepted: AcceptedOffer
     }
 }
 
+fn seed_conflicting_task(
+    repo: &Repo,
+    integration: &str,
+    task_branch: &str,
+    task_id: Option<&str>,
+    task_summary: &str,
+    sibling_branch: &str,
+    sibling_summary: &str,
+) {
+    repo.ensure_branch(integration).unwrap();
+    let task = repo
+        .worktree_add(
+            "job-seed-task",
+            task_branch,
+            integration,
+            WorktreeMode::Fresh,
+        )
+        .unwrap();
+    std::fs::write(task.path.join("README.md"), "task\n").unwrap();
+    task.commit_all(task_id, task_summary).unwrap().unwrap();
+    repo.worktree_remove(&task).unwrap();
+    let sibling = repo
+        .worktree_add(
+            "job-seed-sibling",
+            sibling_branch,
+            integration,
+            WorktreeMode::Fresh,
+        )
+        .unwrap();
+    std::fs::write(sibling.path.join("README.md"), "sibling\n").unwrap();
+    sibling.commit_all(None, sibling_summary).unwrap().unwrap();
+    repo.integrate(
+        "job-seed-sibling",
+        integration,
+        &sibling.branch,
+        "web",
+        None,
+        sibling_summary,
+    )
+    .unwrap();
+    repo.worktree_remove(&sibling).unwrap();
+}
+
 #[tokio::test]
 async fn task_commit_uses_agent_summary_and_task_id() {
     let (_dir, _repo, root) = init_repo();
@@ -188,24 +355,21 @@ async fn task_commit_uses_agent_summary_and_task_id() {
         "mergeOnSuccess": false,
     }));
     let accepted = jobs.accept(&offer).unwrap();
-    let messages = run_job(jobs, offer, accepted).await;
-    assert_eq!(messages["status"], "succeeded", "{messages}");
-    let message = git(
-        &root,
-        &["log", "-1", "--format=%B", "intentra/intent-1-task--api"],
+    assert_eq!(accepted.task_id.as_deref(), Some("task-42"));
+    let result = run_job(jobs, offer, accepted).await;
+    assert_eq!(result["status"], "succeeded", "{result}");
+    let message = read_commit_message(&root, "intentra/intent-1-task--api");
+    assert_contract(
+        &message,
+        "task-42: Add the API route",
+        Some("task-42"),
+        &["api", "build", "merge api", "merge base", "intentra"],
     );
-    assert_eq!(
-        message.lines().next(),
-        Some("task-42: Add the API route"),
-        "{message}"
-    );
-    assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
-    assert!(!message.contains(concat!("intent", "ra:")), "{message}");
 }
 
 #[tokio::test]
 async fn commit_without_task_id_omits_prefix() {
-    for task_id in [None, Some(""), Some("   ")] {
+    for task_id in [None, Some(""), Some("   "), Some("\t\n")] {
         let (_dir, _repo, root) = init_repo();
         let adapter = Arc::new(TestAdapter::new(
             &[("api.txt", "api\n")],
@@ -223,29 +387,23 @@ async fn commit_without_task_id_omits_prefix() {
         }
         let offer = offer(payload);
         let accepted = jobs.accept(&offer).unwrap();
-        let messages = run_job(jobs, offer, accepted).await;
-        assert_eq!(messages["status"], "succeeded", "{messages}");
-        let message = git(
-            &root,
-            &["log", "-1", "--format=%B", "intentra/intent-1-task--api"],
-        );
-        assert_eq!(
-            message.lines().next(),
-            Some("Add the API route"),
-            "{message}"
-        );
-        assert_eq!(
-            message.trim(),
-            format!("Add the API route\n\n{COMMIT_TRAILER}")
+        assert_eq!(accepted.task_id, None);
+        let result = run_job(jobs, offer, accepted).await;
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let message = read_commit_message(&root, "intentra/intent-1-task--api");
+        assert_contract(
+            &message,
+            "Add the API route",
+            None,
+            &["api", "build", "merge api", "intentra"],
         );
         assert!(!message.starts_with(':'), "{message}");
-        assert!(!message.contains(concat!("intent", "ra:")), "{message}");
     }
 }
 
 #[tokio::test]
 async fn all_runner_commits_end_with_made_by_trailer() {
-    let mut messages = Vec::new();
+    let mut commits: Vec<(&str, String, &str, Option<&str>)> = Vec::new();
 
     {
         let (_dir, repo, root) = init_repo();
@@ -262,7 +420,12 @@ async fn all_runner_commits_end_with_made_by_trailer() {
             .commit_all(Some("task-1"), "Add the API setup file")
             .unwrap()
             .unwrap();
-        messages.push(git(&root, &["log", "-1", "--format=%B", &commit]));
+        commits.push((
+            "agent changes",
+            read_commit_message(&root, &commit),
+            "task-1: Add the API setup file",
+            Some("task-1"),
+        ));
     }
 
     {
@@ -292,7 +455,13 @@ async fn all_runner_commits_end_with_made_by_trailer() {
             )
             .unwrap()
             .unwrap();
-        messages.push(git(&root, &["log", "-1", "--format=%B", &merge]));
+        assert_merge_commit(&root, &merge);
+        commits.push((
+            "task merge",
+            read_commit_message(&root, &merge),
+            "task-2: Add the API implementation",
+            Some("task-2"),
+        ));
 
         std::fs::write(root.join("base.txt"), "base\n").unwrap();
         git(&root, &["add", "base.txt"]);
@@ -304,7 +473,7 @@ async fn all_runner_commits_end_with_made_by_trailer() {
                 integration,
                 &base,
                 "base",
-                Some("task-2"),
+                Some("task-3"),
                 "Add the base schema",
             )
             .unwrap();
@@ -314,7 +483,13 @@ async fn all_runner_commits_end_with_made_by_trailer() {
         else {
             panic!("the base sync must create a merge commit");
         };
-        messages.push(git(&root, &["log", "-1", "--format=%B", &commit]));
+        assert_merge_commit(&root, &commit);
+        commits.push((
+            "base sync",
+            read_commit_message(&root, &commit),
+            "task-3: Add the base schema",
+            Some("task-3"),
+        ));
     }
 
     {
@@ -339,10 +514,10 @@ async fn all_runner_commits_end_with_made_by_trailer() {
             .unwrap();
         std::fs::write(api.path.join("README.md"), "api\n").unwrap();
         std::fs::write(web.path.join("README.md"), "web\n").unwrap();
-        api.commit_all(Some("task-3"), "Update README.md for the API")
+        api.commit_all(Some("task-4"), "Update README.md for the API")
             .unwrap()
             .unwrap();
-        web.commit_all(Some("task-3"), "Update README.md for the web")
+        web.commit_all(Some("task-4"), "Update README.md for the web")
             .unwrap()
             .unwrap();
         repo.integrate(
@@ -350,7 +525,7 @@ async fn all_runner_commits_end_with_made_by_trailer() {
             integration,
             &api.branch,
             "api",
-            Some("task-3"),
+            Some("task-4"),
             "Update README.md for the API",
         )
         .unwrap();
@@ -360,7 +535,7 @@ async fn all_runner_commits_end_with_made_by_trailer() {
                 integration,
                 &web.branch,
                 "web",
-                Some("task-3"),
+                Some("task-4"),
                 "Update README.md for the web",
             )
             .unwrap();
@@ -371,75 +546,123 @@ async fn all_runner_commits_end_with_made_by_trailer() {
         let commit = repo
             .finish_conflict(
                 &conflict,
-                Some("task-3"),
+                Some("task-4"),
                 "Resolve the README conflict by keeping both sides",
             )
             .unwrap()
             .unwrap();
-        messages.push(git(&root, &["log", "-1", "--format=%B", &commit]));
+        assert_merge_commit(&root, &commit);
+        commits.push((
+            "conflict resolution",
+            read_commit_message(&root, &commit),
+            "task-4: Resolve the README conflict by keeping both sides",
+            Some("task-4"),
+        ));
     }
 
-    assert_eq!(messages.len(), 4);
-    for message in messages {
+    assert_eq!(commits.len(), 4);
+    for (path, message, expected_subject, task_id) in commits {
+        let subject = assert_contract(
+            &message,
+            expected_subject,
+            task_id,
+            &["api", "build", "base", "merge api", "merge base"],
+        );
+        assert_eq!(subject, expected_subject, "{path}: {message}");
         assert_eq!(
             message.trim_end().lines().last(),
-            Some(COMMIT_TRAILER),
-            "{message}"
-        );
-        assert!(
-            message
-                .trim_end()
-                .ends_with(&format!("\n\n{COMMIT_TRAILER}"))
+            Some(TRAILER),
+            "{path}: {message}"
         );
     }
 }
 
 #[tokio::test]
 async fn clean_task_merge_describes_merged_change() {
-    for (summary, expected) in [
-        ("Add the API route", "task-4: Add the API route"),
-        ("api", "task-4: Add api.txt"),
-    ] {
+    let cases: [(Option<&str>, &str, Option<&str>, &str); 6] = [
+        (
+            Some("task-4"),
+            "Add the API route",
+            Some("task-4"),
+            "task-4: Add the API route",
+        ),
+        (None, "Add the API route", None, "Add the API route"),
+        (Some(""), "Add the API route", None, "Add the API route"),
+        (Some("   "), "Add the API route", None, "Add the API route"),
+        (Some("task-4"), "api", Some("task-4"), "task-4: Add api.txt"),
+        (
+            Some("task-4"),
+            "build",
+            Some("task-4"),
+            "task-4: Add api.txt",
+        ),
+    ];
+    for (task_id, summary, effective_task_id, expected_subject) in cases {
         let (_dir, _repo, root) = init_repo();
         let adapter = Arc::new(TestAdapter::new(&[("api.txt", "api\n")], Some(summary)));
         let jobs = manager(adapter, &root).await;
-        let offer = offer(json!({
+        let mut payload = json!({
             "projectKey": "p",
             "isolation": "task",
             "taskLabel": "api",
-            "taskId": "task-4",
-        }));
+        });
+        if let Some(task_id) = task_id {
+            payload["taskId"] = json!(task_id);
+        }
+        let offer = offer(payload);
         let accepted = jobs.accept(&offer).unwrap();
-        let messages = run_job(jobs, offer, accepted).await;
-        assert_eq!(messages["status"], "succeeded", "{messages}");
-        let message = git(
-            &root,
-            &["log", "-1", "--format=%B", "intentra/intent-1-task"],
+        assert_eq!(accepted.task_id.as_deref(), effective_task_id);
+        let result = run_job(jobs, offer, accepted).await;
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let message = read_commit_message(&root, "intentra/intent-1-task");
+        let subject = assert_contract(
+            &message,
+            expected_subject,
+            effective_task_id,
+            &[
+                "api",
+                "build",
+                "merge api",
+                "merge build",
+                "merge base",
+                "intentra",
+            ],
         );
-        assert_eq!(message.lines().next(), Some(expected), "{message}");
-        assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
-        assert!(!message.contains("merge api"), "{message}");
-        assert!(!message.contains(concat!("intent", "ra:")), "{message}");
+        assert!(
+            !subject.to_ascii_lowercase().starts_with("merge "),
+            "{message}"
+        );
+        assert_merge_commit(&root, "intentra/intent-1-task");
     }
 }
 
 #[tokio::test]
 async fn base_sync_describes_base_change() {
-    let legacy = concat!("intent", "ra:");
-    let legacy_base = format!("{legacy} merge base");
-    let cases = [
+    let legacy_base = legacy_message("merge base");
+    let cases: [(&str, Option<&str>, Option<&str>, &str); 5] = [
         (
             "Add the base schema",
             Some("task-9"),
+            Some("task-9"),
             "task-9: Add the base schema",
         ),
-        ("Add the base schema", None, "Add the base schema"),
-        ("Add the base schema", Some("   "), "Add the base schema"),
-        (legacy_base.as_str(), Some("task-9"), "task-9: Add base.txt"),
+        ("Add the base schema", None, None, "Add the base schema"),
+        ("Add the base schema", Some(""), None, "Add the base schema"),
+        (
+            "Add the base schema",
+            Some("   "),
+            None,
+            "Add the base schema",
+        ),
+        (
+            legacy_base.as_str(),
+            Some("task-9"),
+            Some("task-9"),
+            "task-9: Add base.txt",
+        ),
     ];
-    for (base_message, task_id, expected) in cases {
-        let (_dir, _repo, root) = init_repo();
-        let repo = Repo::open(&root, std::slice::from_ref(&root)).unwrap();
+    for (base_message, task_id, effective_task_id, expected_subject) in cases {
+        let (_dir, repo, root) = init_repo();
         let integration = "intentra/intent-1-task";
         repo.ensure_branch(integration).unwrap();
         std::fs::write(root.join("base.txt"), "base\n").unwrap();
@@ -459,277 +682,536 @@ async fn base_sync_describes_base_change() {
         }
         let offer = offer(payload);
         let accepted = jobs.accept(&offer).unwrap();
-        let messages = run_job(jobs, offer, accepted).await;
-        assert_eq!(messages["status"], "succeeded", "{messages}");
-        let message = git(&root, &["log", "-1", "--format=%B", integration]);
-        assert_eq!(message.lines().next(), Some(expected), "{message}");
-        assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
-        assert!(!message.contains("merge base"), "{message}");
-        assert!(!message.contains(concat!("intent", "ra:")), "{message}");
+        assert_eq!(accepted.task_id.as_deref(), effective_task_id);
+        let result = run_job(jobs, offer, accepted).await;
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let message = read_commit_message(&root, integration);
+        assert_contract(
+            &message,
+            expected_subject,
+            effective_task_id,
+            &["api", "base", "build", "merge base", "merge api"],
+        );
+        assert_merge_commit(&root, integration);
     }
 }
 
 #[tokio::test]
 async fn conflict_commit_describes_resolution() {
-    let (_dir, repo, root) = init_repo();
     let integration = "intentra/intent-1-task";
     let task_branch = "intentra/intent-1-task--api";
-    repo.ensure_branch(integration).unwrap();
-    let task = repo
-        .worktree_add(
-            "job-seed-task",
+    let sibling_branch = "intentra/intent-1-task--web";
+    for task_id in [Some("task-12"), None, Some(""), Some("   ")] {
+        let effective_task_id = task_id.map(str::trim).filter(|value| !value.is_empty());
+        let (_dir, repo, root) = init_repo();
+        seed_conflicting_task(
+            &repo,
+            integration,
             task_branch,
-            integration,
-            WorktreeMode::Fresh,
-        )
-        .unwrap();
-    std::fs::write(task.path.join("README.md"), "task\n").unwrap();
-    task.commit_all(Some("task-12"), "Update README.md for the task")
-        .unwrap()
-        .unwrap();
-    repo.worktree_remove(&task).unwrap();
-    let sibling = repo
-        .worktree_add(
-            "job-seed-sibling",
-            "intentra/intent-1-task--web",
-            integration,
-            WorktreeMode::Fresh,
-        )
-        .unwrap();
-    std::fs::write(sibling.path.join("README.md"), "sibling\n").unwrap();
-    sibling
-        .commit_all(None, "Update README.md for the sibling")
-        .unwrap()
-        .unwrap();
-    repo.integrate(
-        "job-seed-sibling",
-        integration,
-        &sibling.branch,
-        "web",
-        None,
-        "Update README.md for the sibling",
-    )
-    .unwrap();
-    repo.worktree_remove(&sibling).unwrap();
+            effective_task_id,
+            "Update README.md for the task",
+            sibling_branch,
+            "Update README.md for the sibling",
+        );
 
-    let adapter: Arc<dyn AgentAdapter> = Arc::new(
-        TestAdapter::new(&[], Some("Worked on the API task")).with_resolver(
-            ("README.md", "task\nsibling\n"),
-            "Resolved the README conflict by keeping both sides",
-        ),
-    );
-    let jobs = manager(adapter, &root).await;
-    let offer = offer(json!({
-        "projectKey": "p",
-        "isolation": "task",
-        "taskLabel": "api",
-        "taskId": "task-12",
-        "worktreeMode": "resume",
-        "kind": "build",
-    }));
-    let accepted = jobs.accept(&offer).unwrap();
-    let messages = run_job(jobs, offer, accepted).await;
-    assert_eq!(messages["status"], "succeeded", "{messages}");
-    let message = git(&root, &["log", "-1", "--format=%B", integration]);
-    assert_eq!(
-        message.lines().next(),
-        Some("task-12: Resolved the README conflict by keeping both sides"),
-        "{message}"
-    );
-    assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
-    assert!(!message.contains("merge api"), "{message}");
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(
+            TestAdapter::new(&[], Some("Worked on the API task")).with_resolver(
+                ("README.md", "task\nsibling\n"),
+                "Resolved the README conflict by keeping both sides",
+            ),
+        );
+        let jobs = manager(adapter, &root).await;
+        let mut payload = json!({
+            "projectKey": "p",
+            "isolation": "task",
+            "taskLabel": "api",
+            "worktreeMode": "resume",
+            "kind": "build",
+        });
+        if let Some(task_id) = task_id {
+            payload["taskId"] = json!(task_id);
+        }
+        let offer = offer(payload);
+        let accepted = jobs.accept(&offer).unwrap();
+        assert_eq!(accepted.task_id.as_deref(), effective_task_id);
+        let result = run_job(jobs, offer, accepted).await;
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let message = read_commit_message(&root, integration);
+        let expected_subject = match effective_task_id {
+            Some(task_id) => {
+                format!("{task_id}: Resolved the README conflict by keeping both sides")
+            }
+            None => "Resolved the README conflict by keeping both sides".to_string(),
+        };
+        assert_contract(
+            &message,
+            &expected_subject,
+            effective_task_id,
+            &["api", "build", "merge", "merge api", "merge base", "web"],
+        );
+        assert_merge_commit(&root, integration);
+    }
 }
 
 #[tokio::test]
 async fn conflict_commit_has_no_conflict_markers() {
-    let (_dir, repo, root) = init_repo();
     let integration = "intentra/intent-one-task";
-    repo.ensure_branch(integration).unwrap();
-    let api = repo
-        .worktree_add(
+    for task_id in [Some("task-7"), None, Some(""), Some("   ")] {
+        let effective_task_id = task_id.map(str::trim).filter(|value| !value.is_empty());
+        let (_dir, repo, root) = init_repo();
+        repo.ensure_branch(integration).unwrap();
+        let api = repo
+            .worktree_add(
+                "job-api",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        let web = repo
+            .worktree_add(
+                "job-web",
+                "intentra/intent-one-task--web",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(api.path.join("README.md"), "api\n").unwrap();
+        std::fs::write(web.path.join("README.md"), "web\n").unwrap();
+        api.commit_all(Some("task-7"), "Update README.md for the API")
+            .unwrap()
+            .unwrap();
+        web.commit_all(None, "Update README.md for the web")
+            .unwrap()
+            .unwrap();
+        repo.integrate(
             "job-api",
-            "intentra/intent-one-task--api",
             integration,
-            WorktreeMode::Fresh,
-        )
-        .unwrap();
-    let web = repo
-        .worktree_add(
-            "job-web",
-            "intentra/intent-one-task--web",
-            integration,
-            WorktreeMode::Fresh,
-        )
-        .unwrap();
-    std::fs::write(api.path.join("README.md"), "api\n").unwrap();
-    std::fs::write(web.path.join("README.md"), "web\n").unwrap();
-    api.commit_all(None, "Update README.md for the API")
-        .unwrap()
-        .unwrap();
-    web.commit_all(None, "Update README.md for the web")
-        .unwrap()
-        .unwrap();
-    repo.integrate(
-        "job-api",
-        integration,
-        &api.branch,
-        "api",
-        None,
-        "Update README.md for the API",
-    )
-    .unwrap();
-    let attempt = repo
-        .integrate_begin(
-            "job-web",
-            integration,
-            &web.branch,
-            "web",
+            &api.branch,
+            "api",
             Some("task-7"),
-            "Update README.md for the web",
+            "Update README.md for the API",
         )
         .unwrap();
-    let MergeAttempt::Conflict(conflict) = attempt else {
-        panic!("the second merge must conflict");
-    };
-    std::fs::write(conflict.path.join("README.md"), "api\nweb\n").unwrap();
-    let commit = repo
-        .finish_conflict(
-            &conflict,
-            Some("task-7"),
-            "Resolve the README conflict by keeping both sides",
-        )
-        .unwrap()
-        .unwrap();
-    let message = git(&root, &["log", "-1", "--format=%B", &commit]);
-    assert_eq!(
-        message.lines().next(),
-        Some("task-7: Resolve the README conflict by keeping both sides"),
-        "{message}"
-    );
-    for forbidden in [
-        "# Conflicts:",
-        "Conflicts:",
-        "<<<<<<<",
-        "|||||||",
-        "=======",
-        ">>>>>>>",
-    ] {
-        assert!(!message.contains(forbidden), "{forbidden} in {message}");
+        let attempt = repo
+            .integrate_begin(
+                "job-web",
+                integration,
+                &web.branch,
+                "web",
+                effective_task_id,
+                "Update README.md for the web",
+            )
+            .unwrap();
+        let MergeAttempt::Conflict(conflict) = attempt else {
+            panic!("the second merge must conflict");
+        };
+        std::fs::write(conflict.path.join("README.md"), "api\nweb\n").unwrap();
+        let commit = repo
+            .finish_conflict(
+                &conflict,
+                effective_task_id,
+                "Resolve the README conflict by keeping both sides",
+            )
+            .unwrap()
+            .unwrap();
+        let message = read_commit_message(&root, &commit);
+        let expected_subject = match effective_task_id {
+            Some(task_id) => {
+                format!("{task_id}: Resolve the README conflict by keeping both sides")
+            }
+            None => "Resolve the README conflict by keeping both sides".to_string(),
+        };
+        assert_contract(
+            &message,
+            &expected_subject,
+            effective_task_id,
+            &[
+                "api",
+                "web",
+                "merge",
+                "merge api",
+                "merge web",
+                "merge base",
+            ],
+        );
+        assert!(!message.contains("# Conflicts:"), "{message}");
+        for marker in ["<<<<<<<", "|||||||", "=======", ">>>>>>>"] {
+            assert!(
+                !message.lines().any(|line| line.starts_with(marker)),
+                "{marker} in {message}"
+            );
+        }
+        assert_merge_commit(&root, &commit);
     }
-    assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
 }
 
 #[tokio::test]
 async fn runner_rejects_legacy_stage_subjects() {
-    let legacy = concat!("intent", "ra:");
     assert_eq!(
-        commit_message(Some("task-1"), &format!("{legacy} Add the API route")),
-        format!("task-1: Add the API route\n\n{COMMIT_TRAILER}")
+        commit_message(Some("task-1"), &legacy_message("Add the API route")),
+        format!("task-1: Add the API route\n\n{TRAILER}")
     );
-    for description in [
-        format!("{legacy} merge base\n\n# Conflicts:\n#\tREADME.md"),
-        format!("{legacy} verify"),
-        format!("{legacy} web-source-set"),
-        format!("{legacy} taskLabel"),
+    let mut descriptions = vec![
+        format!("{LEGACY_PREFIX} merge base\n\n# Conflicts:\n#\tREADME.md"),
+        legacy_message("verify"),
+        legacy_message("web-source-set"),
+        legacy_message("taskLabel"),
+        legacy_message("merge api"),
         "verify".to_string(),
         "base".to_string(),
         "merge".to_string(),
         "merge api".to_string(),
         "merge base".to_string(),
         "web-source-set".to_string(),
+        "tasklabel".to_string(),
         "intentra".to_string(),
-    ] {
-        for task_id in [Some("task-1"), None] {
+    ];
+    for description in descriptions.drain(..) {
+        for task_id in [Some("task-1"), None, Some(""), Some("   ")] {
+            let effective_task_id = task_id.map(str::trim).filter(|value| !value.is_empty());
+            let expected_subject = match effective_task_id {
+                Some(task_id) => format!("{task_id}: Update repository files"),
+                None => "Update repository files".to_string(),
+            };
             let message = commit_message(task_id, &description);
-            let subject = message.lines().next().unwrap_or_default();
-            assert!(
-                !subject
-                    .to_ascii_lowercase()
-                    .starts_with(&format!("{legacy} ")),
-                "{message}"
+            assert_contract(
+                &message,
+                &expected_subject,
+                effective_task_id,
+                &[
+                    "intentra",
+                    "tasklabel",
+                    "task label",
+                    "verify",
+                    "base",
+                    "merge",
+                    "merge api",
+                    "merge base",
+                    "web-source-set",
+                ],
             );
-            assert!(!message.contains(&format!("{legacy} ")), "{message}");
-            assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
-            if let Some(task_id) = task_id {
-                assert_eq!(subject, format!("{task_id}: Update repository files"));
-            } else {
-                assert_eq!(subject, "Update repository files");
-            }
         }
     }
 
-    let (_dir, repo, root) = init_repo();
-    let integration = "intentra/intent-one-task";
-    repo.ensure_branch(integration).unwrap();
-    let task = repo
-        .worktree_add(
-            "job-task",
-            "intentra/intent-one-task--api",
+    for summary in [
+        legacy_message("verify"),
+        "verify".to_string(),
+        "build".to_string(),
+        "api".to_string(),
+        "merge api".to_string(),
+    ] {
+        let (_dir, _repo, root) = init_repo();
+        let adapter = Arc::new(TestAdapter::new(
+            &[("api.txt", "api\n")],
+            Some(summary.as_str()),
+        ));
+        let jobs = manager(adapter, &root).await;
+        let offer = offer(json!({
+            "projectKey": "p",
+            "isolation": "task",
+            "taskLabel": "api",
+            "taskId": "task-8",
+        }));
+        let accepted = jobs.accept(&offer).unwrap();
+        let result = run_job(jobs, offer, accepted).await;
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let branch_message = read_commit_message(&root, "intentra/intent-1-task--api");
+        let merge_message = read_commit_message(&root, "intentra/intent-1-task");
+        for message in [&branch_message, &merge_message] {
+            assert_contract(
+                message,
+                "task-8: Add api.txt",
+                Some("task-8"),
+                &[
+                    "api",
+                    "build",
+                    "verify",
+                    "merge",
+                    "merge api",
+                    "merge base",
+                    "intentra",
+                ],
+            );
+        }
+        assert_merge_commit(&root, "intentra/intent-1-task");
+    }
+
+    for base_message in [legacy_message("merge base"), "base".to_string()] {
+        let (_dir, repo, root) = init_repo();
+        let integration = "intentra/intent-1-task";
+        repo.ensure_branch(integration).unwrap();
+        std::fs::write(root.join("base.txt"), "base\n").unwrap();
+        git(&root, &["add", "base.txt"]);
+        git(&root, &["commit", "-q", "-m", &base_message]);
+        let adapter = Arc::new(TestAdapter::new(&[], Some("Worked on the API task")));
+        let jobs = manager(adapter, &root).await;
+        let offer = offer(json!({
+            "projectKey": "p",
+            "isolation": "task",
+            "taskLabel": "api",
+            "taskId": "task-8",
+            "mergeOnSuccess": false,
+            "syncBase": true,
+        }));
+        let accepted = jobs.accept(&offer).unwrap();
+        let result = run_job(jobs, offer, accepted).await;
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let message = read_commit_message(&root, integration);
+        assert_contract(
+            &message,
+            "task-8: Add base.txt",
+            Some("task-8"),
+            &[
+                "api",
+                "base",
+                "build",
+                "merge",
+                "merge base",
+                "merge api",
+                "intentra",
+            ],
+        );
+        assert_merge_commit(&root, integration);
+    }
+
+    {
+        let (_dir, repo, root) = init_repo();
+        let integration = "intentra/intent-1-task";
+        repo.ensure_branch(integration).unwrap();
+        let api = repo
+            .worktree_add(
+                "job-api",
+                "intentra/intent-1-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        let web = repo
+            .worktree_add(
+                "job-web",
+                "intentra/intent-1-task--web",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(api.path.join("README.md"), "api\n").unwrap();
+        std::fs::write(web.path.join("README.md"), "web\n").unwrap();
+        api.commit_all(Some("task-8"), "Update README.md for the API")
+            .unwrap()
+            .unwrap();
+        web.commit_all(Some("task-8"), "Update README.md for the web")
+            .unwrap()
+            .unwrap();
+        repo.integrate(
+            "job-api",
             integration,
-            WorktreeMode::Fresh,
-        )
-        .unwrap();
-    std::fs::write(task.path.join("api.txt"), "api\n").unwrap();
-    task.commit_all(Some("task-8"), &format!("{legacy} verify"))
-        .unwrap()
-        .unwrap();
-    let branch_message = git(
-        &root,
-        &["log", "-1", "--format=%B", "intentra/intent-one-task--api"],
-    );
-    assert_eq!(
-        branch_message.lines().next(),
-        Some("task-8: Add api.txt"),
-        "{branch_message}"
-    );
-    let merge = repo
-        .integrate(
-            "job-task",
-            integration,
-            &task.branch,
+            &api.branch,
             "api",
             Some("task-8"),
-            "merge api",
+            "Update README.md for the API",
         )
-        .unwrap()
         .unwrap();
-    let message = git(&root, &["log", "-1", "--format=%B", &merge]);
-    assert_eq!(
-        message.lines().next(),
-        Some("task-8: Add api.txt"),
-        "{message}"
-    );
-    assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
-    assert!(!message.contains(concat!("intent", "ra:")), "{message}");
+        let attempt = repo
+            .integrate_begin(
+                "job-web",
+                integration,
+                &web.branch,
+                "web",
+                Some("task-8"),
+                "Update README.md for the web",
+            )
+            .unwrap();
+        let MergeAttempt::Conflict(conflict) = attempt else {
+            panic!("the second merge must conflict");
+        };
+        std::fs::write(conflict.path.join("README.md"), "api\nweb\n").unwrap();
+        let commit = repo
+            .finish_conflict(&conflict, Some("task-8"), &legacy_message("merge web"))
+            .unwrap()
+            .unwrap();
+        let message = read_commit_message(&root, &commit);
+        assert_contract(
+            &message,
+            "task-8: Resolve conflicts in README.md",
+            Some("task-8"),
+            &[
+                "api",
+                "web",
+                "merge",
+                "merge api",
+                "merge web",
+                "merge base",
+                "verify",
+                "build",
+                "intentra",
+            ],
+        );
+        assert_merge_commit(&root, &commit);
+    }
+}
+
+fn collect_source_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_source_files(&path, files);
+        } else if path.extension().and_then(|value| value.to_str()) == Some("rs") {
+            files.push(path);
+        }
+    }
+}
+
+fn production_source(path: &Path) -> String {
+    let source = std::fs::read_to_string(path).unwrap();
+    match source.split_once("#[cfg(test)]") {
+        Some((production, _)) => production.to_string(),
+        None => source,
+    }
+}
+
+fn function_body<'a>(source: &'a str, name: &str) -> &'a str {
+    let marker = format!("fn {name}(");
+    let start = source
+        .find(&marker)
+        .unwrap_or_else(|| panic!("missing function {name}"));
+    let line_start = source[..start].rfind('\n').map_or(0, |index| index + 1);
+    let indent = source[line_start..start]
+        .chars()
+        .take_while(|character| *character == ' ')
+        .count();
+    let closing = format!("\n{}}}", " ".repeat(indent));
+    let end = source[start..]
+        .find(&closing)
+        .unwrap_or_else(|| panic!("unterminated function {name}"));
+    &source[start..start + end + closing.len()]
 }
 
 #[test]
-fn runner_core_has_no_legacy_commit_subject_templates() {
-    fn collect(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                collect(&path, files);
-            } else if path.extension().and_then(|value| value.to_str()) == Some("rs") {
-                files.push(path);
-            }
-        }
-    }
-
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+fn runner_core_commit_construction_uses_single_formatter() {
+    let source_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let git_path = source_dir.join("git.rs");
+    let job_path = source_dir.join("job.rs");
     let mut files = Vec::new();
-    collect(&source, &mut files);
-    assert!(!files.is_empty());
-    let legacy = concat!("intent", "ra:");
-    let offenders: Vec<String> = files
+    collect_source_files(&source_dir, &mut files);
+    files.sort();
+    for pinned in [&git_path, &job_path] {
+        assert!(
+            files.contains(pinned),
+            "source scan missed pinned file {}: {files:?}",
+            pinned.display()
+        );
+    }
+    assert!(files.len() >= 2);
+
+    let production: Vec<(PathBuf, String)> = files
         .into_iter()
-        .filter_map(|path| {
-            let text = std::fs::read_to_string(&path).unwrap();
-            text.contains(legacy).then(|| path.display().to_string())
+        .map(|path| {
+            let text = production_source(&path);
+            assert!(
+                !text.trim().is_empty(),
+                "empty production source {}",
+                path.display()
+            );
+            (path, text)
         })
+        .collect();
+
+    let legacy_template = concat!("intentra", ": ");
+    let offenders: Vec<String> = production
+        .iter()
+        .filter(|(_, text)| text.contains(legacy_template))
+        .map(|(path, _)| path.display().to_string())
         .collect();
     assert!(
         offenders.is_empty(),
         "legacy commit subject templates remain in {offenders:?}"
+    );
+
+    let git_source = production
+        .iter()
+        .find(|(path, _)| *path == git_path)
+        .map(|(_, text)| text.as_str())
+        .unwrap();
+    let job_source = production
+        .iter()
+        .find(|(path, _)| *path == job_path)
+        .map(|(_, text)| text.as_str())
+        .unwrap();
+
+    assert_eq!(
+        git_source.matches("pub fn commit_message(").count(),
+        1,
+        "git.rs must define one commit formatter"
+    );
+    assert!(
+        git_source.contains("pub const COMMIT_TRAILER: &str = \"Made-by: Intentra\";"),
+        "git.rs must define the exact Made-by: Intentra trailer"
+    );
+    let formatter = function_body(git_source, "commit_message");
+    assert!(
+        formatter.contains("COMMIT_TRAILER"),
+        "the formatter must append the trailer"
+    );
+
+    for name in ["commit_all", "integrate_begin", "finish_conflict_locked"] {
+        let body = function_body(git_source, name);
+        assert_eq!(
+            body.matches("commit_message(").count(),
+            1,
+            "{name} must build its message with commit_message"
+        );
+    }
+    let finish_conflict = function_body(git_source, "finish_conflict");
+    assert!(
+        finish_conflict.contains("finish_conflict_locked("),
+        "finish_conflict must commit through finish_conflict_locked"
+    );
+
+    let message_args: Vec<&str> = git_source
+        .lines()
+        .filter(|line| line.contains("\"-m\""))
+        .collect();
+    assert_eq!(
+        message_args.len(),
+        3,
+        "unexpected git commit/merge message sites: {message_args:?}"
+    );
+    for line in message_args {
+        assert!(
+            line.contains("&message"),
+            "git commit or merge must use the formatter message: {line}"
+        );
+    }
+
+    let finish_job = function_body(job_source, "finish_job");
+    assert!(
+        finish_job.contains(".commit_all("),
+        "agent changes must commit through git.rs::commit_all"
+    );
+    assert!(
+        finish_job.contains(".integrate_begin("),
+        "task merges must go through git.rs::integrate_begin"
+    );
+    assert!(
+        finish_job.contains(".finish_conflict("),
+        "conflict resolution must finish through git.rs::finish_conflict"
+    );
+    let sync_base = function_body(job_source, "sync_base");
+    assert!(
+        sync_base.contains(".integrate_begin("),
+        "base sync merges must go through git.rs::integrate_begin"
+    );
+    assert!(
+        sync_base.contains(".finish_conflict("),
+        "base sync conflicts must finish through git.rs::finish_conflict"
+    );
+    assert!(
+        !job_source.contains("\"-m\""),
+        "job.rs must not construct git commit messages"
+    );
+    assert!(
+        !job_source.contains("Made-by:"),
+        "job.rs must not format the Made-by trailer"
     );
 }
