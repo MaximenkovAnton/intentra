@@ -218,6 +218,8 @@ pub struct AcceptedOffer {
     pub repo: Repo,
     pub workspace: PathBuf,
     pub task: String,
+    pub task_label: String,
+    pub task_id: Option<String>,
     pub intent_short: String,
     pub isolation: Isolation,
     pub worktree_mode: WorktreeMode,
@@ -239,6 +241,8 @@ impl std::fmt::Debug for AcceptedOffer {
             .field("repo", &self.repo.root)
             .field("workspace", &self.workspace)
             .field("task", &self.task)
+            .field("task_label", &self.task_label)
+            .field("task_id", &self.task_id)
             .field("intent_short", &self.intent_short)
             .field("isolation", &self.isolation)
             .field("worktree_mode", &self.worktree_mode)
@@ -364,6 +368,12 @@ impl JobManager {
             .map(slug)
             .filter(|task| !task.is_empty())
             .unwrap_or_else(|| "task".to_string());
+        let task_id = payload
+            .get("taskId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
         let intent_short = payload
             .get("intentShort")
             .and_then(Value::as_str)
@@ -396,7 +406,7 @@ impl JobManager {
             Isolation::Task => {
                 let integration = format!("intentra/{}-task", slug(&intent_short));
                 let branch = format!("{integration}--{label}");
-                (label, branch, Some(integration))
+                (label.clone(), branch, Some(integration))
             }
         };
         let prompt = payload
@@ -437,6 +447,8 @@ impl JobManager {
             repo,
             workspace: PathBuf::from(workspace),
             task,
+            task_label: label,
+            task_id,
             intent_short,
             isolation,
             worktree_mode,
@@ -687,11 +699,18 @@ impl JobManager {
         // commit and must leave the branch at the build's tip.
         let task_verify = is_task_verify(&offer.payload);
         let task_verify_modified = task_verify && worktree.has_uncommitted_changes()?;
+        let diff = worktree.diff_summary(Some(&worktree.base))?;
+        let change_description = commit_description(
+            agent.summary.as_deref(),
+            &offer.stage,
+            &accepted.task,
+            &accepted.task_label,
+            &crate::git::describe_diff(&diff),
+        );
         if !task_verify {
-            worktree.commit_all(&accepted.task)?;
+            worktree.commit_all(accepted.task_id.as_deref(), &change_description)?;
         }
         let head = worktree.head()?;
-        let diff = worktree.diff_summary(Some(&worktree.base))?;
         let tree_hash = worktree.tree_hash()?;
         let report = self.mcp.registry.take_report(&offer.job_id);
         let kind = offer.payload.get("kind").and_then(Value::as_str);
@@ -720,6 +739,8 @@ impl JobManager {
                             integration,
                             &worktree.branch,
                             &accepted.task,
+                            accepted.task_id.as_deref(),
+                            &change_description,
                         )? {
                             MergeAttempt::Merged { commit } => {
                                 let link = match commit {
@@ -734,7 +755,18 @@ impl JobManager {
                                     .await
                                     .map_err(|reason| conflict.failure(Some(&reason)))
                                     .and_then(|resolution| {
-                                        let commit = accepted.repo.finish_conflict(&conflict)?;
+                                        let description = commit_description(
+                                            resolution.summary.as_deref(),
+                                            "merge",
+                                            &accepted.task,
+                                            &accepted.task_label,
+                                            &conflict_commit_description(&conflict),
+                                        );
+                                        let commit = accepted.repo.finish_conflict(
+                                            &conflict,
+                                            accepted.task_id.as_deref(),
+                                            &description,
+                                        )?;
                                         let link = match commit {
                                             Some(_) => accepted.repo.push_branch(integration)?,
                                             None => None,
@@ -841,10 +873,28 @@ impl JobManager {
             .ensure_branch(integration)
             .map_err(|error| error.to_string())?;
         let base = accepted.repo.head().map_err(|error| error.to_string())?;
+        let base_summary = accepted
+            .repo
+            .change_summary(&base)
+            .map_err(|error| format!("cannot describe the base change: {error}"))?;
+        let description = commit_description(
+            Some(&base_summary),
+            "base",
+            &accepted.task,
+            &accepted.task_label,
+            "Integrate the latest base changes",
+        );
         let sync_id = base_sync_job_id(&offer.job_id);
         match accepted
             .repo
-            .integrate_begin(&sync_id, integration, &base, "base")
+            .integrate_begin(
+                &sync_id,
+                integration,
+                &base,
+                "base",
+                accepted.task_id.as_deref(),
+                &description,
+            )
             .map_err(|error| format!("cannot sync the base into {integration}: {error}"))?
         {
             MergeAttempt::Merged { commit } => {
@@ -861,10 +911,17 @@ impl JobManager {
                     .resolve_conflict(offer, accepted, &conflict)
                     .await
                     .map_err(|reason| conflict.failure(Some(&reason)).to_string())
-                    .and_then(|_resolution| {
+                    .and_then(|resolution| {
+                        let description = commit_description(
+                            resolution.summary.as_deref(),
+                            "merge",
+                            &accepted.task,
+                            &accepted.task_label,
+                            &conflict_commit_description(&conflict),
+                        );
                         let commit = accepted
                             .repo
-                            .finish_conflict(&conflict)
+                            .finish_conflict(&conflict, accepted.task_id.as_deref(), &description)
                             .map_err(|error| error.to_string())?;
                         if commit.is_some() {
                             accepted
@@ -974,6 +1031,39 @@ fn base_sync_job_id(job_id: &str) -> String {
     let suffix = "-base";
     let base_len = job_id.len().min(64 - suffix.len());
     format!("{}{}", &job_id[..base_len], suffix)
+}
+
+fn commit_description(
+    summary: Option<&str>,
+    stage: &str,
+    task: &str,
+    task_label: &str,
+    fallback: &str,
+) -> String {
+    let Some(summary) = summary.map(str::trim).filter(|text| !text.is_empty()) else {
+        return fallback.to_string();
+    };
+    let Some(subject) = crate::git::commit_subject_from(summary) else {
+        return fallback.to_string();
+    };
+    let subject = subject.trim_end_matches(':').trim().to_ascii_lowercase();
+    let blocked = [
+        stage.trim().to_ascii_lowercase(),
+        task.trim().to_ascii_lowercase(),
+        task_label.trim().to_ascii_lowercase(),
+    ];
+    if blocked.contains(&subject) {
+        return fallback.to_string();
+    }
+    summary.to_string()
+}
+
+fn conflict_commit_description(conflict: &MergeConflict) -> String {
+    match conflict.files.as_slice() {
+        [] => "Resolve the merge conflicts".to_string(),
+        [file] => format!("Resolve the merge conflict in {file}"),
+        files => format!("Resolve the merge conflicts in {}", files.join(", ")),
+    }
 }
 
 fn merge_conflict_prompt(conflict: &MergeConflict) -> String {
@@ -1121,6 +1211,7 @@ mod tests {
 
     struct WritingAdapter {
         files: Vec<(String, String)>,
+        summary: Option<String>,
     }
 
     impl WritingAdapter {
@@ -1130,7 +1221,13 @@ mod tests {
                     .iter()
                     .map(|(path, contents)| (path.to_string(), contents.to_string()))
                     .collect(),
+                summary: None,
             }
+        }
+
+        fn with_summary(mut self, summary: &str) -> Self {
+            self.summary = Some(summary.to_string());
+            self
         }
     }
 
@@ -1166,7 +1263,11 @@ mod tests {
                 }
                 Ok(AgentResult {
                     status: JobResultStatus::Succeeded,
-                    summary: Some("wrote test files".to_string()),
+                    summary: Some(
+                        self.summary
+                            .clone()
+                            .unwrap_or_else(|| "wrote test files".to_string()),
+                    ),
                     findings: None,
                     verdict: None,
                     usage: Usage::default(),
@@ -1542,7 +1643,10 @@ mod tests {
             .worktree_add("job-build", &task_branch, &integration, WorktreeMode::Fresh)
             .unwrap();
         std::fs::write(build.path.join("README.md"), "task\n").unwrap();
-        build.commit_all("api build").unwrap().unwrap();
+        build
+            .commit_all(None, "Add the API build")
+            .unwrap()
+            .unwrap();
         repo.worktree_remove(&build).unwrap();
         let sibling = repo
             .worktree_add(
@@ -1553,9 +1657,19 @@ mod tests {
             )
             .unwrap();
         std::fs::write(sibling.path.join("README.md"), "sibling\n").unwrap();
-        sibling.commit_all("sibling").unwrap().unwrap();
-        repo.integrate("job-sibling", &integration, &sibling.branch, "sibling")
+        sibling
+            .commit_all(None, "Add the sibling change")
+            .unwrap()
             .unwrap();
+        repo.integrate(
+            "job-sibling",
+            &integration,
+            &sibling.branch,
+            "sibling",
+            None,
+            "Add the sibling change",
+        )
+        .unwrap();
         repo.worktree_remove(&sibling).unwrap();
         let sibling_head = head_of(root, &integration);
         (repo, integration, task_branch, sibling_head)
@@ -1569,6 +1683,7 @@ mod tests {
                 "projectKey": "p",
                 "isolation": "task",
                 "taskLabel": "api",
+                "taskId": "task-12",
                 "kind": "verify",
                 "worktreeMode": "resume",
             }),
@@ -1594,9 +1709,18 @@ mod tests {
             )
             .unwrap();
         std::fs::write(task.path.join("README.md"), "task\n").unwrap();
-        task.commit_all("task build").unwrap().unwrap();
-        repo.integrate("job-task", &integration, &task.branch, "task build")
+        task.commit_all(None, "Add the task build")
+            .unwrap()
             .unwrap();
+        repo.integrate(
+            "job-task",
+            &integration,
+            &task.branch,
+            "task-build",
+            None,
+            "Add the task build",
+        )
+        .unwrap();
         repo.worktree_remove(&task).unwrap();
         std::fs::write(root.join("README.md"), "base\n").unwrap();
         crate::git::tests_support::run(root, &["add", "README.md"]);
@@ -1637,7 +1761,10 @@ mod tests {
             )
             .unwrap();
         std::fs::write(build.path.join("README.md"), "build\n").unwrap();
-        let build_commit = build.commit_all("build api").unwrap().unwrap();
+        let build_commit = build
+            .commit_all(None, "Add the API build")
+            .unwrap()
+            .unwrap();
         repo.worktree_remove(&build).unwrap();
         (integration, build_commit)
     }
@@ -1965,6 +2092,182 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_job_commit_uses_the_task_id_and_agent_summary() {
+        let (_dir, jobs) = manager(2).await;
+        let offer = offer(
+            "job-1",
+            "mock",
+            json!({"projectKey": "p", "task": "api", "taskId": "task-42"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        assert_eq!(accepted.task_id.as_deref(), Some("task-42"));
+        let root = accepted.repo.root.clone();
+        let branch = accepted.work_branch.clone();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let message = git_output(&root, &["log", "-1", "--format=%B", &branch]);
+        assert_eq!(
+            message.lines().next(),
+            Some("task-42: mock agent completed"),
+            "{message}"
+        );
+        assert_eq!(
+            message.trim_end().lines().last(),
+            Some(crate::git::COMMIT_TRAILER)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_job_commit_without_a_task_id_omits_the_prefix() {
+        for task_id in [None, Some(""), Some("   ")] {
+            let (_dir, jobs) = manager(2).await;
+            let mut payload = json!({"projectKey": "p", "task": "api"});
+            if let Some(task_id) = task_id {
+                payload["taskId"] = json!(task_id);
+            }
+            let offer = offer("job-1", "mock", payload, &lease());
+            let accepted = jobs.accept(&offer).unwrap();
+            assert_eq!(accepted.task_id, None);
+            let root = accepted.repo.root.clone();
+            let branch = accepted.work_branch.clone();
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "succeeded", "{result}");
+            let message = git_output(&root, &["log", "-1", "--format=%B", &branch]);
+            assert_eq!(
+                message.lines().next(),
+                Some("mock agent completed"),
+                "{message}"
+            );
+            assert_eq!(
+                message.trim_end().lines().last(),
+                Some(crate::git::COMMIT_TRAILER)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_legacy_stage_summary_falls_back_to_the_changed_file_description() {
+        for summary in [
+            format!("{} verify", concat!("intent", "ra:")),
+            "verify".to_string(),
+            "api".to_string(),
+        ] {
+            let adapter: Arc<dyn AgentAdapter> =
+                Arc::new(WritingAdapter::new(&[("api.txt", "api\n")]).with_summary(&summary));
+            let (_dir, jobs) = manager_with(adapter, 2).await;
+            let offer = offer(
+                "job-1",
+                "writer",
+                json!({"projectKey": "p", "task": "api", "taskId": "task-11"}),
+                &lease(),
+            );
+            let accepted = jobs.accept(&offer).unwrap();
+            let root = accepted.repo.root.clone();
+            let branch = accepted.work_branch.clone();
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "succeeded", "{result}");
+            let message = git_output(&root, &["log", "-1", "--format=%B", &branch]);
+            assert_eq!(
+                message.lines().next(),
+                Some("task-11: Add api.txt"),
+                "{message}"
+            );
+            assert_eq!(
+                message.trim_end().lines().last(),
+                Some(crate::git::COMMIT_TRAILER)
+            );
+            assert!(!message.contains(concat!("intent", "ra:")), "{message}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_clean_task_merge_uses_the_task_id_and_change_summary() {
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(
+            WritingAdapter::new(&[("api.txt", "api\n")]).with_summary("Add the API route"),
+        );
+        let (_dir, jobs) = manager_with(adapter, 2).await;
+        let offer = offer(
+            "job-1",
+            "writer",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "taskId": "task-8",
+            }),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        let root = accepted.repo.root.clone();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        let message = git_output(
+            &root,
+            &["log", "-1", "--format=%B", "intentra/intent-1-task"],
+        );
+        assert_eq!(
+            message.lines().next(),
+            Some("task-8: Add the API route"),
+            "{message}"
+        );
+        assert_eq!(
+            message.trim_end().lines().last(),
+            Some(crate::git::COMMIT_TRAILER)
+        );
+        assert!(!message.contains("merge api"), "{message}");
+        assert!(!message.contains(concat!("intent", "ra:")), "{message}");
+    }
+
+    #[tokio::test]
+    async fn a_base_sync_commit_uses_the_task_id_and_base_change_summary() {
+        for task_id in [Some("task-9"), None, Some("   ")] {
+            let (dir, jobs) = manager(2).await;
+            let root = dir.path().canonicalize().unwrap();
+            let repo = Repo::open(&root, std::slice::from_ref(&root)).unwrap();
+            let integration = "intentra/intent-1-task";
+            repo.ensure_branch(integration).unwrap();
+            std::fs::write(root.join("base.txt"), "base\n").unwrap();
+            crate::git::tests_support::run(&root, &["add", "base.txt"]);
+            crate::git::tests_support::run(&root, &["commit", "-q", "-m", "Add the base schema"]);
+            let mut payload = json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "api",
+                "kind": "build",
+                "mergeOnSuccess": false,
+                "syncBase": true,
+            });
+            if let Some(task_id) = task_id {
+                payload["taskId"] = json!(task_id);
+            }
+            let mut offer = offer("job-1", "mock", payload, &lease());
+            offer.stage = "verify".to_string();
+            let accepted = jobs.accept(&offer).unwrap();
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "succeeded", "{result}");
+            let message = git_output(&root, &["log", "-1", "--format=%B", integration]);
+            let expected = if task_id == Some("task-9") {
+                "task-9: Add the base schema"
+            } else {
+                "Add the base schema"
+            };
+            assert_eq!(message.lines().next(), Some(expected), "{message}");
+            assert_eq!(
+                message.trim_end().lines().last(),
+                Some(crate::git::COMMIT_TRAILER)
+            );
+            assert!(!message.contains("merge base"), "{message}");
+            assert!(!message.contains(concat!("intent", "ra:")), "{message}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_job_without_sync_base_does_not_merge_the_newer_base() {
         let adapter = Arc::new(ProbeAdapter::new("base.txt"));
         let (dir, jobs) = manager_with(adapter.clone(), 2).await;
@@ -2016,6 +2319,7 @@ mod tests {
                 "projectKey": "p",
                 "isolation": "task",
                 "taskLabel": "api",
+                "taskId": "task-13",
                 "kind": "verify",
                 "worktreeMode": "resume",
                 "syncBase": true,
@@ -2037,6 +2341,18 @@ mod tests {
             git_output(&root, &["show", &format!("{integration}:README.md")]),
             "task\nsibling\n"
         );
+        let message = git_output(&root, &["log", "-1", "--format=%B", &integration]);
+        assert_eq!(
+            message.lines().next(),
+            Some("task-13: resolved"),
+            "{message}"
+        );
+        assert_eq!(
+            message.trim_end().lines().last(),
+            Some(crate::git::COMMIT_TRAILER)
+        );
+        assert!(!message.contains("# Conflicts:"), "{message}");
+        assert!(!message.contains("<<<<<<<"), "{message}");
         git_output(
             &root,
             &["merge-base", "--is-ancestor", &base_head, &integration],
@@ -2159,9 +2475,18 @@ mod tests {
             )
             .unwrap();
         std::fs::write(task.path.join("task.txt"), "task\n").unwrap();
-        task.commit_all("task build").unwrap().unwrap();
-        repo.integrate("job-task", &integration, &task.branch, "task build")
+        task.commit_all(None, "Add the task build")
+            .unwrap()
             .unwrap();
+        repo.integrate(
+            "job-task",
+            &integration,
+            &task.branch,
+            "task-build",
+            None,
+            "Add the task build",
+        )
+        .unwrap();
         repo.worktree_remove(&task).unwrap();
         let integration_head = head_of(&root, &integration);
         let base_head = head_of(&root, "HEAD");
@@ -2385,10 +2710,20 @@ mod tests {
             )
             .unwrap();
         std::fs::write(sibling.path.join("web.txt"), "web\n").unwrap();
-        sibling.commit_all("web task").unwrap().unwrap();
+        sibling
+            .commit_all(None, "Add the web task")
+            .unwrap()
+            .unwrap();
         build_accepted
             .repo
-            .integrate("job-sibling", &integration, &sibling.branch, "web task")
+            .integrate(
+                "job-sibling",
+                &integration,
+                &sibling.branch,
+                "web-task",
+                None,
+                "Add the web task",
+            )
             .unwrap();
         build_accepted.repo.worktree_remove(&sibling).unwrap();
         let sibling_head = head_of(&root, &integration);
@@ -2465,6 +2800,20 @@ mod tests {
             result["result"]["mergeResolution"]["conflictFiles"],
             json!(["README.md"])
         );
+        let message = git_output(&root, &["log", "-1", "--format=%B", &integration]);
+        assert_eq!(
+            message.lines().next(),
+            Some("task-12: resolved"),
+            "{message}"
+        );
+        assert_eq!(
+            message.trim_end().lines().last(),
+            Some(crate::git::COMMIT_TRAILER)
+        );
+        assert!(!message.contains("# Conflicts:"), "{message}");
+        assert!(!message.contains("<<<<<<<"), "{message}");
+        assert!(!message.contains("======="), "{message}");
+        assert!(!message.contains(">>>>>>>"), "{message}");
         let listed = git_output(&root, &["worktree", "list"]);
         assert!(!listed.contains("merge-job-1"));
         let calls = concrete.specs.lock().unwrap().clone();
