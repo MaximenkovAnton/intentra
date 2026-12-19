@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import type { Database } from '../db/client.js';
+import type { QueryExecutor } from '../db/client.js';
 import { artifacts } from '../db/schema.js';
 
 const sha256 = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
 
 export async function writeArtifact(
-  db: Database,
+  db: QueryExecutor,
   input: {
     readonly intentId: string;
     readonly kind: string;
@@ -39,7 +39,7 @@ export async function writeArtifact(
 }
 
 export async function readArtifactMeta(
-  db: Database,
+  db: QueryExecutor,
   intentId: string,
   kind: string,
 ): Promise<Record<string, unknown> | null> {

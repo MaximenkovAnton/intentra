@@ -65,6 +65,7 @@ The API reads these environment variables (validated at startup in
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama base URL |
 | `MEMORY_EMBEDDING_MODEL` | `bge-m3` | embedding model |
 | `MEMORY_INTERNAL_TOKEN` | unset | bearer token for `/api/internal/memory/*`, used by the orchestrator/runner; when unset those routes answer 401 |
+| `INTERNAL_API_URL` | `http://127.0.0.1:${PORT}` | base URL the API uses to call its own internal memory endpoints for study claim writes |
 | `MEMORY_OUTBOX_INTERVAL_MS` | `5000` | outbox replay interval |
 
 The graph name is always `intentra`; the embedding dimension is fixed at 1024.
@@ -101,6 +102,43 @@ the runner's observation (`outcome: passed | failed | stale`, `commit`, optional
 `blobSha`) and sets `fresh`, `contradicted` or `stale`. The control plane never
 marks a claim fresh on its own. A contradicted claim is not used as evidence:
 context packs omit accepted decisions whose `evidence` references it.
+
+## Project study
+
+A study run writes claims through the internal claims API with
+`MEMORY_INTERNAL_TOKEN`; the API reaches its own internal endpoints through
+`INTERNAL_API_URL` (default `http://127.0.0.1:${PORT}`). The HTTP client validates
+every response with `ClaimSchema`, times out after 10 s, and reports a safe
+`StudyClaimsError` on a missing token, 401, another non-2xx response or a network
+error. The token never appears in an error message or log.
+
+The study resolves the project source set (a repository file path or directory
+path; the whole repository when no set is stored, empty when the project has no
+repository). It writes claims inside that set by project and key, so a repeat run
+updates an existing key instead of adding a duplicate row.
+
+`POST /api/projects/:key/study/refresh` starts a new study intent over the saved
+source set. An editor or owner calls it. In one transaction it locks the project
+row with `SELECT ... FOR UPDATE`, re-reads the project and its resolved source
+set, and returns 409 with `details.reasons` when the set is empty (`no_source`)
+or a study stage of the project is `pending` or `running`, or a study job is
+`queued`, `offered` or `running` (`study_running`). The new intent uses
+`workflowId='study'` and status `clarifying`, has its research card, research stage
+and queued job, and records a `study.refresh` audit row. The response is 201 with
+`{intent, overview}` for the new run, and `intent.updated`, `stage.updated` and
+`job.updated` are published after commit. A claim path outside the saved source
+set fails the run before any claim is written. A claim is protected
+when it has `verifiedAt` set by a verifier other than `study`, when its `intentId`
+is null, or when its intent workflow is not `study`. Protected claims keep their
+statement, status, verifier and verification time. An unprotected claim that the
+run did not rewrite and whose source is outside the set or listed in `missingPaths`
+becomes `stale`, unless it was already stale.
+
+On success the run writes a `study` artifact with the summary, written keys,
+skipped protected keys, stale keys, source set, commit and branch. The review
+stage is deterministic: it reloads the protected and written claims, checks them,
+and either succeeds to human acceptance or fails with the reason. A failed or
+requeued study job fails its research stage immediately and is not retried.
 
 The context pack (`/api/internal/memory/context-pack`) is deterministic and
 capped at 3072 bytes; the test `apps/api/test/memory-api.test.ts` snapshots it.

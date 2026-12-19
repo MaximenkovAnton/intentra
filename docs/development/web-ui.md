@@ -64,7 +64,7 @@ These are the routes registered in `src/router.tsx`:
 | `/workspace` | workspace settings: the header, three `InlineEdit` forms for the name, the key and `reservedInteractiveShare`, the member table with role change and removal under the last-owner guard, the invitation list with status, expiry and the owner's revoke action on pending rows, the project list from `GET /api/projects` filtered by `workspaceKey`, the invite button that opens `InviteMemberSheet`, and the danger zone: any member can leave after naming the loss of access, an owner can delete after typing the workspace key and reading the full consequence; the last-owner leave answers `409` in the dialog and both actions return to `/work` | `GET /api/workspaces/{key}`, `GET /api/workspaces/{key}/members`, `GET /api/workspaces/{key}/invitations`, `GET /api/projects`, `PATCH /api/workspaces/{key}`, `POST /api/workspaces/{key}/invitations`, `DELETE /api/workspaces/{key}/invitations/{id}`, `PATCH/DELETE /api/workspaces/{key}/members/{userId}`, `POST /api/workspaces/{key}/leave`, `DELETE /api/workspaces/{key}` |
 | `/runners` (`?workspace=`, `?project=`, `?runner=`) | all runners available to the user grouped by project with a collapsed «Отозванные» section; each runner row shows the working, free and reserved slots from the workspace queue; the capacity hero from `QueueView.totals`, one queue table section per project with position, reason, wait or unknown and lane, the active `projectKeys` and the `staleProjectKeys` with a stale mark on each runner row, and the owner-only batch pause with the legend «сборки на паузе · ответы идут»; detail loads on demand from the card's «Детали»; `?runner=<id>` scrolls that runner row into view and highlights it, and does not open the sheet | `GET /api/runners` (summary with `ownerName`, `projectKeys` and `staleProjectKeys`, and telemetry), `GET /api/runners/:id`, `GET /api/workspaces/{key}/queue`, `PUT /api/runners/:id/batch-pause`, `PATCH/DELETE /api/runners/:id`, registration-token mutation |
 | `/notifications` | the Journal: only read or resolved rows, the filters «Все / Решённые / Прочитанные», date grouping, the final state on every row and the exact target, no action and no mark-read mutation; workspace from `?workspace=`; authenticated shell route, lazy chunk | `GET /api/notifications` with `status=history|resolved|read`, `workspace` and `limit=50`; the bell reads the grouped active route; user-scoped SSE |
-| `/memory` (`?workspace=`, `?project=`) | workspace memory by default: the workspace eyebrow, the project chip row with «Все» and each accessible project, workspace claims and decisions from the workspace reads, claim dates, freshness, conflict and source link, the freshness legend and a «Почему так» detail sheet; the type filter offers «Все типы / Решения / Правила / Факты / Эпизоды»; `?project=` shows the project view with the breadcrumb «Память › проект», the project claim list, search and the graph. Search shows at most 12 hits with project labels; the search input carries `data-surface-search` | `GET /api/projects` filtered by `workspaceKey`, `GET /api/workspaces/{key}/memory`, `GET /api/workspaces/{key}/memory/search`, `GET /api/projects/:key/memory/bundle`, `GET /api/projects/:key/memory/search`, `GET /api/projects/:key/memory/graph` on the project view, `GET /api/memory/health` |
+| `/memory` (`?workspace=`, `?project=`) | workspace memory by default: the workspace eyebrow, the project chip row with «Все» and each accessible project, workspace claims and decisions from the workspace reads, claim dates, freshness, conflict and source link, the freshness legend and a «Почему так» detail sheet; the type filter offers «Все типы / Решения / Правила / Факты / Эпизоды»; `?project=` shows the project view with the breadcrumb «Память › проект», the project claim list, search and the graph, the `StudyPanel` latest study run from `GET /api/projects/:key/study` with its state (`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`, `failed` with the reason) and current stage kind and status, the editor and owner study refresh control (`memory.study.refresh`, separate from the offline banner `memory.refresh`) that calls `POST /api/projects/:key/study/refresh` and is disabled while `canRefresh` is false or the mutation is pending with a visible list of every `refreshBlockedBy` reason (`no_runner`, `no_source`, `study_running`) and no tooltip, while a viewer sees the run state and the offline banner refresh without the study control, and the `SourceSetEditor` source set with whole-repository, selected-path chip and empty states plus editor add, remove, save and whole-repository reset controls. Search shows at most 12 hits with project labels; the search input carries `data-surface-search` | `GET /api/projects` filtered by `workspaceKey`, `GET /api/workspaces/{key}/memory`, `GET /api/workspaces/{key}/memory/search`, `GET /api/projects/:key/memory/bundle`, `GET /api/projects/:key/memory/search`, `GET /api/projects/:key/memory/graph` on the project view, `GET /api/projects/:key/study`, `POST /api/projects/:key/study/refresh`, `GET/PUT /api/projects/:key/sources`, `GET /api/memory/health` |
 | `/settings` | settings header with «Профиль из Pocket ID», the shared «Общие / Уведомления» navigation, profile, the IANA time zone, language, theme, the animation preference, the account-backed density preference (`MeSchema.density`, cached in `localStorage["intentra.density"]`, `data-density`), the «Клавиатура» card with the persisted «Сочетания клавиш» switch (`localStorage["intentra.shortcuts"]`; off disables `/` and `?`, `Cmd/Ctrl+K` stays) and the «Настройки уведомлений» link to `/settings/notifications` | `GET/PATCH /api/auth/me`, `GET /api/me/context` |
 | `/settings/notifications` | notification settings in the same shared navigation with the context eyebrow «Настройки / уведомления»: availability and browser-permission banners, four event groups with an event multi-select (locked in-app), quiet hours (switch, start/end, read-only effective zone) and the push device list | `GET/PATCH /api/channels`, `POST/DELETE /api/channels/push/subscriptions`, `POST/DELETE /api/channels/telegram/link` |
 | `/agents` | instance-admin «Агенты» catalogue with the eyebrow «Каталог · только администраторы» and the purpose «Кто выполняет работу и какие навыки включены.»: Agents/Skills tabs of shared `IntentRow` rows showing name, role, description, stages, skill titles, run count, the enabled switch, the updated time and the «Изменить» action, with an expandable detail (slug, role, runs, stages, skills, goal or body), CRUD sheets and delete confirmation; the agent form requires a role, and `runs` comes from jobs whose payload records the agent slug; a non-admin sees the forbidden panel and the page issues no admin request | `GET/POST /api/admin/agents`, `PATCH/DELETE /api/admin/agents/:id`, `DELETE /api/admin/agents/:id/skills/:slug`, `GET/POST /api/admin/skills`, `PATCH/DELETE /api/admin/skills/:id` |
@@ -210,6 +210,10 @@ inaccessible project or intent is a `403`, and archived projects never appear.
 | `PATCH /api/notifications/{id}/read` | mark one owned row read; idempotent, a non-owner or hidden row is `404` |
 | `POST /api/notifications/read-all` | mark every unread unresolved owned row read and return `updated` |
 | `GET /api/projects/:key/memory/bundle` | the project claims (newest first, `?status=`/`?intent=` narrow) and the newest decisions |
+| `GET /api/projects/:key/sources` | the resolved source set: whole repository, selected paths or empty |
+| `GET /api/projects/:key/study` | the latest study run state (`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`, `failed` with the reason), current stage kind and status, failure reason, source set and `refreshBlockedBy` (`no_runner`, `no_source`, `study_running`) |
+| `POST /api/projects/:key/study/refresh` | creates a new study intent over the saved source set for an editor or owner and returns 201 with the new intent and overview; 409 with `details.reasons` when the source set is empty or a study run is active |
+| `PUT /api/projects/:key/sources` | replaces the source set for an editor or owner; `paths: null` restores the whole repository |
 | `GET /api/intents/:id/memory` | the claims and decisions attached to one intent |
 | `GET /api/memory/health` | per-service `falkordb`/`qdrant`/`ollama` state behind `degraded` |
 
@@ -276,7 +280,29 @@ value. The default is `comfortable`.
 ## Memory
 
 `/memory?project=` composes search (`GET /api/projects/:key/memory/search`, debounced 250 ms, kind
-filter), the claim list from `GET /api/projects/:key/memory/bundle` as shared `IntentRow`s (freshness,
+filter), the `SourceSetEditor` resolved project source set from `GET /api/projects/:key/sources` and
+its mode summary (whole repository, selected paths or empty), and the `StudyPanel` latest study run
+state from `GET /api/projects/:key/study` with every state
+(`none`, `waiting_runner`, `researching`, `reviewing`, `awaiting_acceptance`, `accepted`, `rejected`,
+`failed` with the reason) and the current stage kind and status. The caller's project role comes
+from `GET /api/me/context`, so it is complete regardless of the member count.
+`SourceSetEditor` shows the mode `whole` for the whole repository, `paths` for removable path
+chips or `empty` when no source is configured; a project with a repository and no stored set
+resolves to `whole`, and a project without a repository resolves to `empty`. An editor or owner
+adds a trimmed path, removes paths, saves through `PUT /api/projects/:key/sources` with
+`{ paths: string[] | null }` and resets to the whole repository by saving `null`. It rejects an
+empty path client side and shows the API validation message for a server 400. A viewer reads the
+set without add, remove or save controls. A save
+invalidates `["projects", "sources", key]` and `["study"]`, so the study refresh reasons update, and
+a remount reads the saved set back. An editor or owner gets the study refresh control
+`memory.study.refresh` which calls
+`POST /api/projects/:key/study/refresh` and is disabled while `canRefresh` is false or the mutation
+is pending, with a visible list of every `refreshBlockedBy` reason (`no_runner`, `no_source`,
+`study_running`) and no tooltip; a viewer keeps the offline banner refresh `memory.refresh` and has
+no study control. The study query key is `["study", key]`, a refresh success invalidates
+`["study"]`, `["intents"]` and `["memory"]`, and `runner.updated`, `intent.updated`,
+`stage.updated`, `job.updated` and `memory.updated` invalidate `["study"]`; the claim list from
+`GET /api/projects/:key/memory/bundle` renders as shared `IntentRow`s (freshness,
 source and conflict in the row, a «Почему так» detail sheet with the probe, expected result, verifier,
 commit and code reference), and the bounded graph from `GET /api/projects/:key/memory/graph` with node
 focus, a semantic list and the snapshot cap. The project list and the project detail use the same rows;
@@ -286,8 +312,8 @@ falls back to the memory entry. `GET /api/memory/health` names the down service 
 reads stay usable; offline keeps the TanStack Query cache and offers «Обновить», viewers see «Только
 чтение и поиск». The `spec` panel of the intent screen renders the same claim list for one intent
 through `IntentMemoryBlock`; the legacy `/intents/:id/memory` URL redirects there. Claims are written
-only by the runner through the internal API, and `memory.updated` invalidates the `["memory"]`
-queries over the SSE stream.
+only by the runner through the internal API, and `memory.updated` invalidates the `["memory"]` and
+`["study"]` queries over the SSE stream.
 
 ## Roles
 
@@ -314,8 +340,8 @@ back to `/projects` and no retry action, because retrying cannot grant membershi
 shares one user-scoped `GET /api/events` stream (no `project` query) and pages read its status from
 the shell context instead of opening their own. The project-scoped hook `useProjectEvents` stays in
 `src/api/events.ts` with its tests, but no page imports it. The stream listens to every contract
-event type, invalidates the affected query prefixes (`intents*`, `work`, `runners`, `memory`,
-`notifications`) and reconnects with exponential backoff from 1 s to 30 s, passing the last event
+event type, invalidates the affected query prefixes (`intents*`, `today`, `work`, `runners`, `memory`,
+`study`, `notifications`) and reconnects with exponential backoff from 1 s to 30 s, passing the last event
 id. Replay and live delivery apply the same server-side filters, including the recipient filter for
 the two notification types. The stream status drives the honest «live updates paused» banner and
 the `#live-connectivity` live region; the offline banner comes from `window` `online`/`offline`
@@ -598,7 +624,7 @@ install remains a manual Chrome checklist. See `docs/adr/2026-11-28-pwa-offline-
 | `e2e/pulse-cli.spec.ts` | the authenticated `/cli` transcript: the four job commands, the command cards, the copy button of a command, the exit codes and the exact web targets, with no memory or project request from the page |
 | `e2e/pwa.spec.ts` | the built image (`pnpm -w e2e:pwa`): installability via CDP, worker-controlled page, offline reload from the precache/persisted cache, update toast and cross-tab sign-out |
 | `e2e/pwa-push.spec.ts` | the built image: `@push` delivery of the privacy-bounded notification to the generated worker and its deep link; runs on the full Chromium channel because the headless shell denies the Notification permission |
-| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/the one screen and its panels/accept, viewer read-only, memory on a phone, landing/login/logout and the 1280/900/390 shell |
+| `e2e/channels.spec.ts`, `e2e/full-flow.spec.ts`, `e2e/memory.spec.ts`, `e2e/smoke.spec.ts` | the per-capability flows kept by earlier board tasks: push on the dev server, create/answer/the one screen and its panels/accept, viewer read-only, landing/login/logout and the 1280/900/390 shell; `e2e/memory.spec.ts` proves the workspace search, the latest study state and new claims arrive without a reload through a delayed SSE body with `stage.updated` and `memory.updated`, the awaiting-acceptance stage, the failed-with-reason cases (`the project has no repository` and `the repository has no readable file`), and memory phone parity at 390 and 320 px, with the study endpoints and source set mocked and no `page.reload`; `ProjectMemoryPage.test.tsx` proves the viewer and editor study control visibility and the disabled control with every `refreshBlockedBy` reason, and `events.test.tsx` proves `intent.updated`, `stage.updated`, `job.updated` and `runner.updated` invalidate `["study"]` |
 | `e2e/intent-workspace.spec.ts` | the one intent screen at 390 px with the bottom navigation, a deep-linked panel opened on load and closed by browser Back, the batch answered in one submit, and the execution tree → task view → browser Back round-trip |
 | `e2e/overlay-history.spec.ts` | browser Back closes a dialog, a sheet, and a confirmation above a sheet without leaving the route; the command palette navigates and Back returns to the previous route with no extra overlay entry |
 | `e2e/pulse-notifications.spec.ts` | the Journal grouped by date with no action, the exact question target opened from the bell, and the runner deep link that highlights the row without opening the sheet |

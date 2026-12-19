@@ -133,6 +133,12 @@ import {
   type OrchestratorDeps,
 } from './jobs.js';
 import { escalationAnswers, loadCard, onDiscussResult } from './discussion.js';
+import {
+  executeStudy,
+  StudyExecutionError,
+  verifyStudyExecution,
+  type StudyExecutionHandle,
+} from '../study/execution.js';
 
 const ORCHESTRATOR: Actor = { kind: 'system', id: 'orchestrator' };
 
@@ -1670,6 +1676,9 @@ export async function startReview(
   intent: IntentRow,
   options: BuildKickoffOptions = {},
 ): Promise<StageRow> {
+  if (intent.workflowId === 'study') {
+    throw new HttpError('CONFLICT', 'The study review stage is deterministic and starts no job');
+  }
   // Findings open when a pass starts are context for its reviewers, not approvals: carry them so
   // the pass decision counts only the findings this pass files against the current bytes.
   await carryOpenFindings(deps, intent.id, REVIEW_ROLE);
@@ -1736,7 +1745,11 @@ const latestStageRow = async (deps: OrchestratorDeps, intentId: string): Promise
     .select()
     .from(stages)
     .where(eq(stages.intentId, intentId))
-    .orderBy(desc(stages.startedAt), desc(stages.finishedAt))
+    .orderBy(
+      sql`${stages.startedAt} desc nulls last`,
+      sql`${stages.finishedAt} desc nulls last`,
+      desc(stages.id),
+    )
     .limit(1);
   return row ?? null;
 };
@@ -2714,6 +2727,94 @@ const retryOrBlockStage = async (
   await finishStageRow(deps, intent, stage, 'blocked', reason);
 };
 
+async function failStudyStage(
+  deps: OrchestratorDeps,
+  job: JobRow,
+  stage: StageRow,
+  intent: IntentRow,
+  reason: string,
+  result: Record<string, unknown> | undefined,
+): Promise<void> {
+  await finishJob(deps, job, 'failed', result);
+  await finishStageRow(deps, intent, stage, 'failed', reason);
+  await cancelStageJobs(deps, intent, stage.id);
+}
+
+const studyFailureReason = (error: unknown, fallback: string): string => {
+  if (error instanceof StudyExecutionError) return error.message;
+  if (error instanceof Error && error.message.trim() !== '') return error.message;
+  return fallback;
+};
+
+async function onStudyResult(
+  deps: OrchestratorDeps,
+  job: JobRow,
+  stage: StageRow,
+  intent: IntentRow,
+  result: Record<string, unknown> | undefined,
+): Promise<void> {
+  const claims = deps.studyClaims;
+  if (claims === undefined) {
+    await failStudyStage(
+      deps,
+      job,
+      stage,
+      intent,
+      'the study claim writer is not configured',
+      result,
+    );
+    return;
+  }
+  let handle: StudyExecutionHandle;
+  try {
+    handle = await executeStudy({
+      db: deps.db,
+      memory: deps.memory,
+      studyClaims: claims,
+      intentId: intent.id,
+      projectId: await promptAnchorOf(deps, intent),
+      jobId: job.id,
+      study: result?.study,
+      commit: stringOrNull(result?.commit),
+      branch: stringOrNull(result?.branch),
+    });
+  } catch (error: unknown) {
+    await failStudyStage(
+      deps,
+      job,
+      stage,
+      intent,
+      studyFailureReason(error, 'the study result could not be written'),
+      result,
+    );
+    return;
+  }
+  if ((await finishJob(deps, job, 'succeeded', result)) === null) return;
+  if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
+  const review = await startStageRow(deps, intent, 'review');
+  try {
+    await verifyStudyExecution({ memory: deps.memory, handle });
+  } catch (error: unknown) {
+    await finishStageRow(
+      deps,
+      intent,
+      review,
+      'failed',
+      studyFailureReason(error, 'the study claims could not be verified'),
+    );
+    return;
+  }
+  if ((await finishStageRow(deps, intent, review, 'succeeded')) === null) return;
+  const awaiting = await advance(deps, intent, 'awaiting_acceptance');
+  await notifyVerifyOutcome(deps, {
+    intentId: awaiting.id,
+    projectId: await promptAnchorOf(deps, awaiting),
+    title: awaiting.title,
+    outcome: 'awaiting_acceptance',
+    jobId: job.id,
+  });
+}
+
 async function onResearchResult(
   deps: OrchestratorDeps,
   job: JobRow,
@@ -2721,6 +2822,10 @@ async function onResearchResult(
   intent: IntentRow,
   result: Record<string, unknown> | undefined,
 ): Promise<void> {
+  if (intent.workflowId === 'study') {
+    await onStudyResult(deps, job, stage, intent, result);
+    return;
+  }
   const summary = result?.summary;
   const files = await diffSummaryOf(deps, job);
   const reportPath =
@@ -2822,6 +2927,11 @@ export async function onJobResult(
   const stage = await loadStage(deps.db, job.stageId);
   if (!stage || (stage.status !== 'pending' && stage.status !== 'running')) return;
   if (status !== 'succeeded') {
+    if (intent.workflowId === 'study' && payload.kind === 'research') {
+      const reason = error?.trim() || `the study job ${status}`;
+      await failStudyStage(deps, job, stage, intent, reason, result);
+      return;
+    }
     if (stage.kind === 'verify' && payload.kind === 'verify') {
       await onVerifyResult(deps, job, stage, intent, result, error ?? `job ${status}`);
       return;

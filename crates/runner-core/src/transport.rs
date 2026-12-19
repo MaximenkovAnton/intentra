@@ -560,6 +560,7 @@ mod tests {
                     summary: None,
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Default::default(),
                     links: vec![],
                 })
@@ -669,6 +670,7 @@ mod tests {
                     summary: answer.map(|answer| answer.to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Default::default(),
                     links: vec![],
                 })
