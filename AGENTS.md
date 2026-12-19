@@ -121,8 +121,9 @@ Releases are cut by `.github/workflows/release.yml` from a `vX.Y.Z` tag and prov
 
 ## Git and publication
 
-- `origin` is a local bare mirror for self-dogfood; the canonical remote is GitHub (`github`).
+- `origin` is the canonical GitHub remote; the runner pushes the intent integration branch
+  `intentra/<intent>-task` there after every stage merge.
 - Feature branches (`feat/*`, `fix/*`) push freely. `main` never takes a direct push: open a pull
-  request and merge it as a human. Ephemeral `intentra/*` and `*--bt-*` worktree branches are not
-  published. Enable the push guard once per clone with `./scripts/install-git-hooks.sh`; the full
+  request and merge it as a human. Job branches (`intentra/*--*`) and `*--bt-*` worktree branches
+  stay local. Enable the push guard once per clone with `./scripts/install-git-hooks.sh`; the full
   policy is in [`docs/operations/publishing.md`](docs/operations/publishing.md).

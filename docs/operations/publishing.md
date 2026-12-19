@@ -1,8 +1,8 @@
 # Publishing and remote policy
 
-The canonical repository is `github.com/MaximenkovAnton/intentra`. A local bare
-mirror (the `origin` remote in the dogfood setup) is scratch space for the
-runner and is not published.
+The canonical repository is `github.com/MaximenkovAnton/intentra`. The runner's
+`origin` remote points at it, so the runner publishes the intent branch there
+as soon as a stage merge lands.
 
 ## Branch layout
 
@@ -10,7 +10,8 @@ runner and is not published.
 | --- | --- | --- |
 | `main` | yes | Only through a pull request merged by a human. The default branch. |
 | `feat/*`, `fix/*` | yes, while the work is open | Push freely; open a PR into `main`. |
-| `intentra/*`, `*--bt-*` | no | Ephemeral task/worktree branches; never pushed. |
+| `intentra/<intent>-task` | yes, while the intent is open | The intent integration branch; the runner pushes it after every merge so the human can review and merge it. |
+| `intentra/*--*`, `*--bt-*` | no | Job and worktree branches; local scaffolding, never pushed. |
 | `archive/*` | no | Local history snapshots; never pushed. |
 
 `main` is protected server-side, because the repository is public: a pull
@@ -20,8 +21,8 @@ pass, force pushes and deletions are rejected, and the rules apply to
 administrators too.
 
 A second guard is client-side: `.githooks/pre-push` refuses direct
-`main`/`master` pushes and ephemeral branches on any `github.com` remote. Enable
-it once per clone:
+`main`/`master` pushes and local job or worktree branches on any `github.com`
+remote. Enable it once per clone:
 
 ```bash
 ./scripts/install-git-hooks.sh

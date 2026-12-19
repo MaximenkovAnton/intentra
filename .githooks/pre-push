@@ -2,8 +2,10 @@
 # Intentra push policy.
 #
 # Feature branches publish freely. `main`/`master` never take a direct push:
-# open a pull request and let a human merge it. Ephemeral worktree branches
-# (`intentra/*`, `*--bt-*`) are local scaffolding and are not published.
+# open a pull request and let a human merge it. An intent's integration branch
+# (`intentra/<intent>-task`) is published so the human can review and merge it.
+# Job branches (`intentra/*--*`) and worktree branches (`*--bt-*`) are local
+# scaffolding and are not published.
 #
 # A deliberate, human-approved bootstrap or release may publish main once:
 #   INTENTRA_PUBLISH_MAIN=1 git push github main
@@ -28,8 +30,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         blocked=1
       fi
       ;;
-    refs/heads/intentra/* | refs/heads/*--bt-*)
-      echo "intentra: $remote_ref is an ephemeral worktree branch and is not published" >&2
+    refs/heads/intentra/*--* | refs/heads/*--bt-*)
+      echo "intentra: $remote_ref is a local job or worktree branch and is not published" >&2
       blocked=1
       ;;
     refs/heads/archive/*)
