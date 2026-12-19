@@ -29,12 +29,15 @@ const STAGE_ONLY_SUBJECTS: &[&str] = &[
     "build",
     "review",
     "verify",
+    "accept",
+    "discuss",
+    "research",
+    "reproduce",
+    "tests",
+    "test",
+    "docs",
     "merge",
     "base",
-    "reproduce",
-    "docs",
-    "research",
-    "test",
     "tasklabel",
     "task label",
     "web-source-set",
@@ -639,7 +642,7 @@ async fn clean_task_merge_describes_merged_change() {
 #[tokio::test]
 async fn base_sync_describes_base_change() {
     let legacy_base = legacy_message("merge base");
-    let cases: [(&str, Option<&str>, Option<&str>, &str); 5] = [
+    let cases: [(&str, Option<&str>, Option<&str>, &str); 7] = [
         (
             "Add the base schema",
             Some("task-9"),
@@ -660,6 +663,13 @@ async fn base_sync_describes_base_change() {
             Some("task-9"),
             "task-9: Add base.txt",
         ),
+        (
+            "api",
+            Some("task-9"),
+            Some("task-9"),
+            "task-9: Add base.txt",
+        ),
+        ("api", None, None, "Add base.txt"),
     ];
     for (base_message, task_id, effective_task_id, expected_subject) in cases {
         let (_dir, repo, root) = init_repo();
@@ -855,18 +865,16 @@ async fn runner_rejects_legacy_stage_subjects() {
     let mut descriptions = vec![
         format!("{LEGACY_PREFIX} merge base\n\n# Conflicts:\n#\tREADME.md"),
         legacy_message("verify"),
+        legacy_message("accept"),
+        legacy_message("discuss"),
+        legacy_message("tests"),
         legacy_message("web-source-set"),
         legacy_message("taskLabel"),
         legacy_message("merge api"),
-        "verify".to_string(),
-        "base".to_string(),
-        "merge".to_string(),
         "merge api".to_string(),
         "merge base".to_string(),
-        "web-source-set".to_string(),
-        "tasklabel".to_string(),
-        "intentra".to_string(),
     ];
+    descriptions.extend(STAGE_ONLY_SUBJECTS.iter().map(|value| (*value).to_string()));
     for description in descriptions.drain(..) {
         for task_id in [Some("task-1"), None, Some(""), Some("   ")] {
             let effective_task_id = task_id.map(str::trim).filter(|value| !value.is_empty());
