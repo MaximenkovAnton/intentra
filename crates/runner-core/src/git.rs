@@ -153,12 +153,15 @@ const STAGE_SUBJECTS: &[&str] = &[
     "build",
     "review",
     "verify",
+    "accept",
+    "discuss",
+    "research",
+    "reproduce",
+    "tests",
+    "test",
+    "docs",
     "merge",
     "base",
-    "reproduce",
-    "docs",
-    "research",
-    "test",
     "tasklabel",
     "task label",
 ];
@@ -404,6 +407,12 @@ impl Repo {
         if description_is_descriptive(&subject) {
             return Ok(subject);
         }
+        self.change_diff_summary(reference)
+    }
+
+    /// A descriptive English summary of the changes in a commit against its parent, falling back
+    /// to the root commit diff when the commit has no parent.
+    pub fn change_diff_summary(&self, reference: &str) -> Result<String, GitError> {
         let parent = git(
             &self.root,
             &["rev-parse", "--verify", "--quiet", &format!("{reference}^")],
@@ -1997,11 +2006,43 @@ mod tests {
         assert!(!message.contains("# Conflicts:"), "{message}");
         assert!(!message.contains("merge base"), "{message}");
         assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
-        for forbidden in ["verify", "base", "merge", "web-source-set"] {
-            let message = commit_message(Some("task-1"), forbidden);
-            let subject = message.lines().next().unwrap_or_default();
-            assert_ne!(subject, format!("task-1: {forbidden}"), "{message}");
-            assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
+        // Every StageKindSchema value, its dashed variant and the legacy stage aliases are not
+        // usable subjects even after the task identifier prefix.
+        for forbidden in [
+            "intake",
+            "spec",
+            "spec_critic",
+            "spec-critic",
+            "plan",
+            "build",
+            "review",
+            "verify",
+            "accept",
+            "discuss",
+            "research",
+            "reproduce",
+            "tests",
+            "test",
+            "docs",
+            "merge",
+            "base",
+            "tasklabel",
+            "task label",
+            "web-source-set",
+        ] {
+            for task_id in [Some("task-1"), None] {
+                let message = commit_message(task_id, forbidden);
+                let expected = match task_id {
+                    Some(task_id) => format!("{task_id}: Update repository files"),
+                    None => "Update repository files".to_string(),
+                };
+                assert_eq!(
+                    message.lines().next(),
+                    Some(expected.as_str()),
+                    "{forbidden}: {message}"
+                );
+                assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
+            }
         }
         assert_eq!(
             commit_message(

@@ -877,12 +877,16 @@ impl JobManager {
             .repo
             .change_summary(&base)
             .map_err(|error| format!("cannot describe the base change: {error}"))?;
+        let base_diff = accepted
+            .repo
+            .change_diff_summary(&base)
+            .map_err(|error| format!("cannot describe the base diff: {error}"))?;
         let description = commit_description(
             Some(&base_summary),
             "base",
             &accepted.task,
             &accepted.task_label,
-            "Integrate the latest base changes",
+            &base_diff,
         );
         let sync_id = base_sync_job_id(&offer.job_id);
         match accepted
@@ -2225,7 +2229,19 @@ mod tests {
 
     #[tokio::test]
     async fn a_base_sync_commit_uses_the_task_id_and_base_change_summary() {
-        for task_id in [Some("task-9"), None, Some("   ")] {
+        let cases: [(Option<&str>, &str, &str); 6] = [
+            (
+                Some("task-9"),
+                "Add the base schema",
+                "task-9: Add the base schema",
+            ),
+            (None, "Add the base schema", "Add the base schema"),
+            (Some(""), "Add the base schema", "Add the base schema"),
+            (Some("   "), "Add the base schema", "Add the base schema"),
+            (Some("task-9"), "api", "task-9: Add base.txt"),
+            (None, "api", "Add base.txt"),
+        ];
+        for (task_id, base_message, expected) in cases {
             let (dir, jobs) = manager(2).await;
             let root = dir.path().canonicalize().unwrap();
             let repo = Repo::open(&root, std::slice::from_ref(&root)).unwrap();
@@ -2233,7 +2249,7 @@ mod tests {
             repo.ensure_branch(integration).unwrap();
             std::fs::write(root.join("base.txt"), "base\n").unwrap();
             crate::git::tests_support::run(&root, &["add", "base.txt"]);
-            crate::git::tests_support::run(&root, &["commit", "-q", "-m", "Add the base schema"]);
+            crate::git::tests_support::run(&root, &["commit", "-q", "-m", base_message]);
             let mut payload = json!({
                 "projectKey": "p",
                 "isolation": "task",
@@ -2252,12 +2268,11 @@ mod tests {
             let result = job_result(&messages);
             assert_eq!(result["status"], "succeeded", "{result}");
             let message = git_output(&root, &["log", "-1", "--format=%B", integration]);
-            let expected = if task_id == Some("task-9") {
-                "task-9: Add the base schema"
-            } else {
-                "Add the base schema"
-            };
-            assert_eq!(message.lines().next(), Some(expected), "{message}");
+            assert_eq!(
+                message.lines().next(),
+                Some(expected),
+                "{base_message}: {message}"
+            );
             assert_eq!(
                 message.trim_end().lines().last(),
                 Some(crate::git::COMMIT_TRAILER)
