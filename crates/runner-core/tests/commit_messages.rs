@@ -47,6 +47,40 @@ fn legacy_message(rest: &str) -> String {
     format!("{LEGACY_PREFIX} {rest}")
 }
 
+fn contract_stage_kinds() -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/contracts/src/job.ts");
+    let source = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    let marker = "export const StageKindSchema = z.enum([";
+    let start = source
+        .find(marker)
+        .unwrap_or_else(|| panic!("missing StageKindSchema in {}", path.display()))
+        + marker.len();
+    let end = source[start..]
+        .find(']')
+        .map(|offset| start + offset)
+        .unwrap_or_else(|| panic!("unterminated StageKindSchema in {}", path.display()));
+    let kinds: Vec<String> = source[start..end]
+        .split(',')
+        .map(|item| item.trim().trim_matches('\'').trim_matches('"').to_string())
+        .filter(|item| !item.is_empty())
+        .collect();
+    assert!(
+        !kinds.is_empty(),
+        "parsed zero stage kinds from {}",
+        path.display()
+    );
+    for kind in &kinds {
+        assert!(
+            kind.chars()
+                .all(|character| character.is_ascii_lowercase() || character == '_'),
+            "unexpected stage kind {kind:?} from {}",
+            path.display()
+        );
+    }
+    kinds
+}
+
 fn git(cwd: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .args(args)
@@ -862,6 +896,12 @@ async fn runner_rejects_legacy_stage_subjects() {
         commit_message(Some("task-1"), &legacy_message("Add the API route")),
         format!("task-1: Add the API route\n\n{TRAILER}")
     );
+    for stage in contract_stage_kinds() {
+        assert!(
+            STAGE_ONLY_SUBJECTS.contains(&stage.as_str()),
+            "STAGE_ONLY_SUBJECTS misses contract stage {stage:?}"
+        );
+    }
     let mut descriptions = vec![
         format!("{LEGACY_PREFIX} merge base\n\n# Conflicts:\n#\tREADME.md"),
         legacy_message("verify"),
