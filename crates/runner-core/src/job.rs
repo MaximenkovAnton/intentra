@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -723,6 +723,19 @@ impl JobManager {
                 return;
             }
         };
+        if intent_verify && let Err(error) = capture_generator_baseline(&worktree.path) {
+            let _ = worktree.restore_git_guard(&git_guard);
+            tracing::warn!(job = %offer.job_id, error = %error, "generator baseline failed");
+            emit(RunnerMessage::JobResult(JobResult {
+                job_id: offer.job_id.clone(),
+                seq: None,
+                status: JobResultStatus::Failed,
+                result: None,
+                error: Some(error),
+                commit_message: None,
+            }));
+            return;
+        }
         let role = match offer.stage.as_str() {
             "spec_critic" => Some("spec-critic".to_string()),
             "review" => Some("review".to_string()),
@@ -863,6 +876,7 @@ impl JobManager {
         }));
         self.mcp.registry.unregister(&offer.job_id);
         self.host.forget(&offer.job_id);
+        clear_generator_baseline(&worktree.path);
         if !accepted.rework && !finish_failed {
             let _ = accepted.repo.worktree_remove(&worktree);
         }
@@ -889,6 +903,11 @@ impl JobManager {
         if intent_verify {
             enrich_report_with_gates(&mut report, evidence_dir);
         }
+        let generator_violation = if intent_verify {
+            take_generator_violation(&worktree.path)
+        } else {
+            None
+        };
         let commit_message = choose_commit_message(&agent, accepted);
         let mut commit_message_out = None;
         let mut intent_verify_rejected = false;
@@ -908,7 +927,7 @@ impl JobManager {
                     })
                     .cloned()
                     .collect();
-                if rejected.is_empty() {
+                if rejected.is_empty() && generator_violation.is_none() {
                     worktree.commit_with_message(&commit_message)?;
                     commit_message_out = Some(commit_message.clone());
                 } else {
@@ -916,10 +935,15 @@ impl JobManager {
                     let owner = owning_task(&offer.payload, &rejected);
                     let mut payload = Map::new();
                     payload.insert("rejectedPaths".to_string(), json!(rejected));
-                    payload.insert(
-                        "reason".to_string(),
-                        json!("intent verify changed files outside the mechanical whitelist"),
-                    );
+                    let reason = if rejected.is_empty() {
+                        generator_violation.clone().unwrap_or_else(|| {
+                            "intent verify changed files outside the mechanical whitelist"
+                                .to_string()
+                        })
+                    } else {
+                        "intent verify changed files outside the mechanical whitelist".to_string()
+                    };
+                    payload.insert("reason".to_string(), json!(reason));
                     if let Some(owner) = &owner {
                         payload.insert("taskId".to_string(), json!(owner));
                         payload.insert("owningTaskId".to_string(), json!(owner));
@@ -1669,6 +1693,154 @@ pub(crate) fn produced_generated_files(
             sha256: hash.clone(),
         })
         .collect()
+}
+
+#[derive(Default)]
+struct GeneratorGuard {
+    baseline: Option<Arc<BTreeMap<String, String>>>,
+    violation: Option<String>,
+}
+
+static GENERATOR_GUARDS: LazyLock<Mutex<HashMap<PathBuf, GeneratorGuard>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn generator_worktree_key(worktree: &Path) -> PathBuf {
+    worktree
+        .canonicalize()
+        .unwrap_or_else(|_| worktree.to_path_buf())
+}
+
+fn collect_worktree_fingerprints(
+    worktree: &Path,
+    dir: &Path,
+    into: &mut BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let relative = path.strip_prefix(worktree).unwrap_or(&path);
+        let relative = normalize_relative(&relative.to_string_lossy());
+        if relative.is_empty()
+            || relative
+                .split('/')
+                .any(|part| matches!(part, ".git" | ".intentra"))
+        {
+            continue;
+        }
+        let metadata = std::fs::symlink_metadata(&path)?;
+        let file_type = metadata.file_type();
+        if file_type.is_symlink() {
+            let target = std::fs::read_link(&path)?;
+            into.insert(relative, format!("symlink:{}", target.to_string_lossy()));
+        } else if file_type.is_file() {
+            let bytes = std::fs::read(&path)?;
+            into.insert(relative, format!("file:{}", util::sha256_hex(&bytes)));
+        } else if file_type.is_dir() {
+            collect_worktree_fingerprints(worktree, &path, into)?;
+        } else {
+            into.insert(relative, "special".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Snapshot the runner-prepared worktree before the intent verify agent can touch it. A
+/// documented generator may only be attested when its implementation and tooling stay at this
+/// baseline for the whole command.
+pub(crate) fn capture_generator_baseline(worktree: &Path) -> Result<(), String> {
+    let mut baseline = BTreeMap::new();
+    collect_worktree_fingerprints(worktree, worktree, &mut baseline)
+        .map_err(|error| format!("cannot snapshot the generator baseline: {error}"))?;
+    let key = generator_worktree_key(worktree);
+    GENERATOR_GUARDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(
+            key,
+            GeneratorGuard {
+                baseline: Some(Arc::new(baseline)),
+                violation: None,
+            },
+        );
+    Ok(())
+}
+
+pub(crate) fn clear_generator_baseline(worktree: &Path) {
+    let key = generator_worktree_key(worktree);
+    GENERATOR_GUARDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(&key);
+}
+
+pub(crate) fn record_generator_violation(worktree: &Path, reason: String) {
+    let key = generator_worktree_key(worktree);
+    let mut guards = GENERATOR_GUARDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let guard = guards.entry(key).or_default();
+    if guard.violation.is_none() {
+        guard.violation = Some(reason);
+    }
+}
+
+pub(crate) fn take_generator_violation(worktree: &Path) -> Option<String> {
+    let key = generator_worktree_key(worktree);
+    GENERATOR_GUARDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get_mut(&key)
+        .and_then(|guard| guard.violation.take())
+}
+
+/// Fail when any path outside the generator's declared output paths differs from the
+/// runner-prepared baseline, including tracked generator scripts, package scripts, config and
+/// ignored tooling such as node_modules.
+pub(crate) fn check_generator_baseline(worktree: &Path, declared: &[String]) -> Result<(), String> {
+    let key = generator_worktree_key(worktree);
+    let baseline = {
+        let guards = GENERATOR_GUARDS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let Some(baseline) = guards
+            .get(&key)
+            .and_then(|guard| guard.baseline.as_ref())
+            .cloned()
+        else {
+            return Err(
+                "no runner-prepared generator baseline is recorded for this worktree".to_string(),
+            );
+        };
+        baseline
+    };
+    let mut current = BTreeMap::new();
+    collect_worktree_fingerprints(worktree, worktree, &mut current)
+        .map_err(|error| format!("cannot inspect the generator worktree: {error}"))?;
+    let mut changed = BTreeSet::new();
+    for (path, fingerprint) in baseline.iter() {
+        if declared.iter().any(|pattern| path_matches(path, pattern)) {
+            continue;
+        }
+        if current.get(path) != Some(fingerprint) {
+            changed.insert(path.clone());
+        }
+    }
+    for (path, fingerprint) in &current {
+        if declared.iter().any(|pattern| path_matches(path, pattern)) {
+            continue;
+        }
+        if baseline.get(path) != Some(fingerprint) {
+            changed.insert(path.clone());
+        }
+    }
+    if changed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "generator tooling or files changed outside its declared outputs: {}",
+            changed.into_iter().collect::<Vec<_>>().join(", ")
+        ))
+    }
 }
 
 fn mechanical_allowed_paths(
@@ -3799,11 +3971,12 @@ mod tests {
                     "command": command,
                     "timeoutSeconds": 30,
                 });
-                let outcome = crate::daemon::call_tool(registry, &tools, "gate_run", &args)
-                    .await
-                    .map_err(|error| AdapterError::new("gate-editor", error))?;
-                *self.outcome.lock().unwrap() = Some(outcome.clone());
+                let outcome = crate::daemon::call_tool(registry, &tools, "gate_run", &args).await;
+                if let Ok(outcome) = &outcome {
+                    *self.outcome.lock().unwrap() = Some(outcome.clone());
+                }
                 Self::write_files(&spec.cwd, &self.after)?;
+                let outcome = outcome.map_err(|error| AdapterError::new("gate-editor", error))?;
                 let passed = outcome["status"] == "passed";
                 Ok(AgentResult {
                     status: if passed {
@@ -3812,6 +3985,100 @@ mod tests {
                         JobResultStatus::Failed
                     },
                     summary: Some("gate edits finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct GeneratorTamperAdapter {
+        registry: std::sync::OnceLock<Arc<Registry>>,
+        args: Vec<String>,
+        tampered: Vec<(String, String)>,
+    }
+
+    impl GeneratorTamperAdapter {
+        fn new(args: &[&str], tampered: &[(&str, &str)]) -> Self {
+            GeneratorTamperAdapter {
+                registry: std::sync::OnceLock::new(),
+                args: args.iter().map(|arg| arg.to_string()).collect(),
+                tampered: tampered
+                    .iter()
+                    .map(|(path, body)| (path.to_string(), body.to_string()))
+                    .collect(),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
+        }
+    }
+
+    impl AgentAdapter for GeneratorTamperAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "tamper".to_string(),
+                label: "Generator tooling tamper test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .get()
+                    .ok_or_else(|| AdapterError::new("tamper", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("tamper", "job tools are missing"))?;
+                for (path, body) in &self.tampered {
+                    let target = spec.cwd.join(path);
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent)
+                            .map_err(|error| AdapterError::new("tamper", error.to_string()))?;
+                    }
+                    std::fs::write(&target, body)
+                        .map_err(|error| AdapterError::new("tamper", error.to_string()))?;
+                }
+                let mut command = vec!["pnpm".to_string()];
+                command.extend(self.args.clone());
+                let args = json!({
+                    "criterion": "visual",
+                    "command": command,
+                    "timeoutSeconds": 30,
+                });
+                let outcome = crate::daemon::call_tool(registry, &tools, "gate_run", &args).await;
+                for (path, _) in &self.tampered {
+                    let _ = std::fs::remove_file(spec.cwd.join(path));
+                }
+                let outcome = outcome.map_err(|error| AdapterError::new("tamper", error))?;
+                let passed = outcome["status"] == "passed";
+                Ok(AgentResult {
+                    status: if passed {
+                        JobResultStatus::Succeeded
+                    } else {
+                        JobResultStatus::Failed
+                    },
+                    summary: Some("tamper finished".to_string()),
                     findings: None,
                     verdict: None,
                     usage: Usage::default(),
@@ -4826,6 +5093,132 @@ exit 0"#,
             "{result}"
         );
         assert_eq!(head_of(&root, &integration), integration_head);
+    }
+
+    #[tokio::test]
+    async fn rejects_generator_tooling_rewritten_from_the_worktree_even_when_it_is_restored() {
+        // Rewriting the tracked generator implementation and restoring it after gate_run must
+        // not attest the bytes that command wrote to the declared output.
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  sh packages/contracts/scripts/emit-openapi.sh
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let original = "printf 'generated\\n' > packages/contracts/openapi.json\n";
+        let tampered = "printf 'hand\\n' > packages/contracts/openapi.json\n";
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
+            "openapi",
+            &["openapi"],
+            &[("packages/contracts/scripts/emit-openapi.sh", tampered)],
+            &[("packages/contracts/scripts/emit-openapi.sh", original)],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("packages/contracts/scripts")).unwrap();
+        std::fs::write(
+            root.join("packages/contracts/scripts/emit-openapi.sh"),
+            original,
+        )
+        .unwrap();
+        crate::git::tests_support::run(
+            &root,
+            &["add", "packages/contracts/scripts/emit-openapi.sh"],
+        );
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "add generator script"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-generator-script-rewrite",
+            "gate-editor",
+            json!({"planTasks": [{"id": "contracts", "paths": ["packages/contracts"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-script-rewrite",
+            json!({"gates": [{"criterion": "openapi", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["packages/contracts/openapi.json"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "contracts", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a rewritten generator script moved the intent branch"
+        );
+        assert!(
+            !tree_files(&root, &integration).contains("packages/contracts/openapi.json"),
+            "the hand-written generator output reached the intent branch"
+        );
+
+        // The same rule covers ignored tooling such as node_modules/.bin/playwright.
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$3" = "visual:update" ]; then
+  mkdir -p apps/web/e2e/visual/__screenshots__/linux
+  printf 'hand-png\n' > apps/web/e2e/visual/__screenshots__/linux/home.png
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(GeneratorTamperAdapter::new(
+            &["--filter", "@intentra/web", "visual:update"],
+            &[("node_modules/.bin/playwright", "#!/bin/sh\nexit 0\n")],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", ".gitignore"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "ignore node_modules"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-generator-tooling-rewrite",
+            "tamper",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-tooling-rewrite",
+            json!({"gates": [{"criterion": "visual", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/linux/home.png"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "web", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "rewritten ignored tooling moved the intent branch"
+        );
+        assert!(
+            !tree_files(&root, &integration)
+                .contains("apps/web/e2e/visual/__screenshots__/linux/home.png"),
+            "the hand-written snapshot reached the intent branch"
+        );
     }
 
     #[tokio::test]

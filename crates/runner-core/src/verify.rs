@@ -34,6 +34,8 @@ pub enum VerifyError {
         "a documented generator gate must run its exact documented command without packages, cwd or environment overrides"
     )]
     GeneratorOverride,
+    #[error("documented generator attestation rejected: {0}")]
+    GeneratorUntrusted(String),
     #[error(transparent)]
     Git(#[from] GitError),
     #[error("index error: {0}")]
@@ -346,8 +348,8 @@ pub async fn run_gate_with_cache_policy(
     // A documented generator is attested from the files it produces during verify. Only its exact
     // documented command may run: packages, a cwd or environment overrides would let an agent run
     // another command under the generator's attestation path.
-    let documented_generator =
-        crate::job::documented_generator_outputs(worktree, &spec.command).is_some();
+    let generator_outputs = crate::job::documented_generator_outputs(worktree, &spec.command);
+    let documented_generator = generator_outputs.is_some();
     if documented_generator
         && (!spec.packages.is_empty() || spec.cwd.is_some() || !spec.env.is_empty())
     {
@@ -384,6 +386,13 @@ pub async fn run_gate_with_cache_policy(
         cached.criterion = spec.criterion.clone();
         return Ok(cached);
     }
+    let generator_precheck = if documented_generator && retry_e2e {
+        generator_outputs
+            .as_deref()
+            .map(|paths| crate::job::check_generator_baseline(worktree, paths))
+    } else {
+        None
+    };
     let timeout_seconds = spec.timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
     let retry_once = retry_e2e && is_e2e_gate(spec);
     let outcome = if derived_plan.is_some() || !spec.packages.is_empty() {
@@ -463,6 +472,18 @@ pub async fn run_gate_with_cache_policy(
             produced_files: Vec::new(),
         }
     };
+    if let Some(precheck) = generator_precheck {
+        let paths = generator_outputs.as_deref().unwrap_or(&[]);
+        let postcheck = crate::job::check_generator_baseline(worktree, paths);
+        let failure = match (precheck, postcheck) {
+            (Ok(()), Ok(())) => None,
+            (Err(reason), _) | (_, Err(reason)) => Some(reason),
+        };
+        if let Some(reason) = failure {
+            crate::job::record_generator_violation(worktree, reason.clone());
+            return Err(VerifyError::GeneratorUntrusted(reason));
+        }
+    }
     if let Some((cache, key)) = &cache_key
         && outcome.status == "passed"
     {
