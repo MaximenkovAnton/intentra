@@ -1710,6 +1710,24 @@ fn generator_worktree_key(worktree: &Path) -> PathBuf {
         .unwrap_or_else(|_| worktree.to_path_buf())
 }
 
+fn metadata_stamp(metadata: &std::fs::Metadata) -> String {
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        format!("{modified}:{}:{}", metadata.ctime(), metadata.ctime_nsec())
+    }
+    #[cfg(not(unix))]
+    {
+        modified.to_string()
+    }
+}
+
 fn collect_worktree_fingerprints(
     worktree: &Path,
     dir: &Path,
@@ -1724,6 +1742,8 @@ fn collect_worktree_fingerprints(
             || relative
                 .split('/')
                 .any(|part| matches!(part, ".git" | ".intentra"))
+            || relative == "node_modules/.pnpm-task-run-state-v1"
+            || relative.starts_with("node_modules/.pnpm-task-run-state-v1/")
         {
             continue;
         }
@@ -1731,10 +1751,24 @@ fn collect_worktree_fingerprints(
         let file_type = metadata.file_type();
         if file_type.is_symlink() {
             let target = std::fs::read_link(&path)?;
-            into.insert(relative, format!("symlink:{}", target.to_string_lossy()));
+            into.insert(
+                relative,
+                format!(
+                    "symlink:{}:{}",
+                    metadata_stamp(&metadata),
+                    target.to_string_lossy()
+                ),
+            );
         } else if file_type.is_file() {
             let bytes = std::fs::read(&path)?;
-            into.insert(relative, format!("file:{}", util::sha256_hex(&bytes)));
+            into.insert(
+                relative,
+                format!(
+                    "file:{}:{}",
+                    util::sha256_hex(&bytes),
+                    metadata_stamp(&metadata)
+                ),
+            );
         } else if file_type.is_dir() {
             collect_worktree_fingerprints(worktree, &path, into)?;
         } else {
@@ -5218,6 +5252,130 @@ exit 0"#,
             !tree_files(&root, &integration)
                 .contains("apps/web/e2e/visual/__screenshots__/linux/home.png"),
             "the hand-written snapshot reached the intent branch"
+        );
+    }
+
+    #[tokio::test]
+    async fn attests_a_generator_when_pnpm_writes_task_run_state_under_node_modules() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  mkdir -p node_modules/.pnpm-task-run-state-v1
+  printf 'state\n' > node_modules/.pnpm-task-run-state-v1/latest.json
+  mkdir -p packages/contracts
+  printf 'generated\n' > packages/contracts/openapi.json
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let tool = Arc::new(ToolAdapter::documented("openapi", &["openapi"], 30));
+        let adapter: Arc<dyn AgentAdapter> = tool.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        tool.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", ".gitignore"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "ignore node_modules"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer(
+            "job-generator-task-state",
+            "tool",
+            json!({"planTasks": [{"id": "contracts", "paths": ["packages/contracts"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-task-state",
+            json!({"gates": [{"criterion": "openapi", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:packages/contracts/openapi.json")
+                ]
+            ),
+            "generated\n",
+            "a legitimate generator run must be attested despite pnpm task-run state"
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_generator_tooling_changed_during_the_command_even_when_it_is_restored() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  cat > packages/contracts/scripts/emit-openapi.sh <<'TAMPER'
+printf 'hand\n' > packages/contracts/openapi.json
+TAMPER
+  sh packages/contracts/scripts/emit-openapi.sh
+  cat > packages/contracts/scripts/emit-openapi.sh <<'ORIG'
+printf 'generated\n' > packages/contracts/openapi.json
+ORIG
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let original = "printf 'generated\\n' > packages/contracts/openapi.json\n";
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
+            "openapi",
+            &["openapi"],
+            &[],
+            &[],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("packages/contracts/scripts")).unwrap();
+        std::fs::write(
+            root.join("packages/contracts/scripts/emit-openapi.sh"),
+            original,
+        )
+        .unwrap();
+        crate::git::tests_support::run(
+            &root,
+            &["add", "packages/contracts/scripts/emit-openapi.sh"],
+        );
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "add generator script"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-generator-during-command",
+            "gate-editor",
+            json!({"planTasks": [{"id": "contracts", "paths": ["packages/contracts"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-during-command",
+            json!({"gates": [{"criterion": "openapi", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["packages/contracts/openapi.json"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "contracts", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a transiently rewritten generator moved the intent branch"
+        );
+        assert!(
+            !tree_files(&root, &integration).contains("packages/contracts/openapi.json"),
+            "the hand-written generator output reached the intent branch"
         );
     }
 
