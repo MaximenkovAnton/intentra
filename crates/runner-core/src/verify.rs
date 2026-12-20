@@ -10,6 +10,7 @@ use tokio::process::Command;
 use crate::cache::{CacheError, GateCache};
 use crate::git::{self, GitError};
 use crate::index::Index;
+use crate::packages::{PackageError, PackageOutcome, TestPackage};
 use crate::protocol::DiffSummary;
 use crate::util::{resolve_inside, sha256_hex, tail, validate_job_id};
 
@@ -39,6 +40,8 @@ pub enum VerifyError {
     JobId(String),
     #[error(transparent)]
     Cache(#[from] CacheError),
+    #[error(transparent)]
+    Package(#[from] PackageError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +61,10 @@ pub struct GateSpec {
     /// together with the inherited minimal environment.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// Independent test package units of this gate. When set, the packages run concurrently with
+    /// isolated ports, databases and temporary directories instead of the top-level command.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub packages: Vec<TestPackage>,
 }
 
 fn default_timeout() -> u64 {
@@ -92,6 +99,8 @@ pub struct GateOutcome {
     pub attempts: Vec<GateAttempt>,
     #[serde(default = "default_timeout")]
     pub timeout_seconds: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub packages: Vec<PackageOutcome>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,7 +169,7 @@ fn gate_env(spec: &GateSpec) -> BTreeMap<String, OsString> {
     env
 }
 
-fn resolve_program(program: &str) -> Result<PathBuf, VerifyError> {
+pub(crate) fn resolve_program(program: &str) -> Result<PathBuf, VerifyError> {
     let path = Path::new(program);
     if path.is_absolute() || program.contains('/') || program.contains('\\') {
         return Ok(path.to_path_buf());
@@ -275,35 +284,55 @@ pub async fn run_gate_with_cache(
         cached.criterion = spec.criterion.clone();
         return Ok(cached);
     }
-    let program = resolve_program(&spec.command[0])?;
     let timeout_seconds = spec.timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
-    let retry_once = is_e2e_gate(spec);
-    let mut attempts = Vec::with_capacity(if retry_once { 2 } else { 1 });
-    loop {
-        let attempt_number = attempts.len() as u32 + 1;
-        let attempt =
-            run_gate_once(&program, spec, &cwd, timeout_seconds, attempt_number, &env).await;
-        let passed = attempt.status == "passed";
-        attempts.push(attempt);
-        if passed || !retry_once || attempts.len() >= 2 {
-            break;
+    let outcome = if !spec.packages.is_empty() {
+        let started = Instant::now();
+        let packages = crate::packages::run_packages(
+            worktree,
+            &spec.packages,
+            &cwd,
+            timeout_seconds,
+            &env,
+            crate::packages::DEFAULT_MAX_CONCURRENCY,
+        )
+        .await?;
+        crate::packages::aggregate_outcome(
+            spec,
+            packages,
+            started.elapsed().as_millis() as u64,
+            timeout_seconds,
+        )
+    } else {
+        let program = resolve_program(&spec.command[0])?;
+        let retry_once = is_e2e_gate(spec);
+        let mut attempts = Vec::with_capacity(if retry_once { 2 } else { 1 });
+        loop {
+            let attempt_number = attempts.len() as u32 + 1;
+            let attempt =
+                run_gate_once(&program, spec, &cwd, timeout_seconds, attempt_number, &env).await;
+            let passed = attempt.status == "passed";
+            attempts.push(attempt);
+            if passed || !retry_once || attempts.len() >= 2 {
+                break;
+            }
         }
-    }
-    let last = attempts
-        .last()
-        .cloned()
-        .expect("run_gate records at least one attempt");
-    let duration_ms = attempts.iter().map(|attempt| attempt.duration_ms).sum();
-    let outcome = GateOutcome {
-        criterion: spec.criterion.clone(),
-        status: last.status,
-        exit_code: last.exit_code,
-        duration_ms,
-        output_sha256: last.output_sha256,
-        output_tail: last.output_tail,
-        command: spec.command.clone(),
-        attempts,
-        timeout_seconds,
+        let last = attempts
+            .last()
+            .cloned()
+            .expect("run_gate records at least one attempt");
+        let duration_ms = attempts.iter().map(|attempt| attempt.duration_ms).sum();
+        GateOutcome {
+            criterion: spec.criterion.clone(),
+            status: last.status,
+            exit_code: last.exit_code,
+            duration_ms,
+            output_sha256: last.output_sha256,
+            output_tail: last.output_tail,
+            command: spec.command.clone(),
+            attempts,
+            timeout_seconds,
+            packages: Vec::new(),
+        }
     };
     if let Some((cache, key)) = &cache_key
         && outcome.status == "passed"
@@ -427,6 +456,7 @@ pub async fn verify_claim(worktree: &Path, claim: &Claim) -> Result<ClaimVerdict
                     timeout_seconds: timeout_seconds.unwrap_or(DEFAULT_GATE_TIMEOUT_SECONDS),
                     input_paths: Vec::new(),
                     env: BTreeMap::new(),
+                    packages: Vec::new(),
                 },
             )
             .await?;
@@ -537,6 +567,7 @@ mod tests {
                 timeout_seconds: 30,
                 input_paths: Vec::new(),
                 env: BTreeMap::new(),
+                packages: Vec::new(),
             },
         )
         .await
@@ -553,6 +584,7 @@ mod tests {
                 timeout_seconds: 30,
                 input_paths: Vec::new(),
                 env: BTreeMap::new(),
+                packages: Vec::new(),
             },
         )
         .await
@@ -585,6 +617,7 @@ mod tests {
                 timeout_seconds: 30,
                 input_paths: Vec::new(),
                 env: BTreeMap::new(),
+                packages: Vec::new(),
             },
         )
         .await
@@ -609,6 +642,7 @@ mod tests {
                 timeout_seconds: 1,
                 input_paths: Vec::new(),
                 env: BTreeMap::new(),
+                packages: Vec::new(),
             },
         )
         .await
@@ -628,6 +662,7 @@ mod tests {
                 timeout_seconds: 5,
                 input_paths: Vec::new(),
                 env: BTreeMap::new(),
+                packages: Vec::new(),
             },
         )
         .await
@@ -742,6 +777,7 @@ mod tests {
                 timeout_seconds: 10,
                 input_paths: Vec::new(),
                 env: BTreeMap::new(),
+                packages: Vec::new(),
             },
         )
         .await

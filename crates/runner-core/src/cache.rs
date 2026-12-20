@@ -149,6 +149,19 @@ impl GateCache {
             hash_field(&mut hasher, "env-key", key.as_bytes());
             hash_field(&mut hasher, "env-value", os_bytes(value));
         }
+        for package in &spec.packages {
+            hash_field(&mut hasher, "package-name", package.name.as_bytes());
+            for part in &package.command {
+                hash_field(&mut hasher, "package-command", part.as_bytes());
+            }
+            if let Some(cwd) = &package.cwd {
+                hash_field(&mut hasher, "package-cwd", cwd.as_bytes());
+            }
+            for (key, value) in &package.env {
+                hash_field(&mut hasher, "package-env-key", key.as_bytes());
+                hash_field(&mut hasher, "package-env-value", value.as_bytes());
+            }
+        }
         let inputs = if spec.input_paths.is_empty() {
             hash_tree(&root)?
         } else {
@@ -412,6 +425,7 @@ mod tests {
                 .iter()
                 .map(|(key, value)| (key.to_string(), value.to_string()))
                 .collect(),
+            packages: Vec::new(),
         }
     }
 
@@ -547,6 +561,7 @@ mod tests {
             command: vec!["tool".to_string()],
             attempts: Vec::new(),
             timeout_seconds: 30,
+            packages: Vec::new(),
         };
         assert_eq!(cache.lookup("key").unwrap(), None);
         cache.store("key", &outcome).unwrap();
