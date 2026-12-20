@@ -307,19 +307,59 @@ fn resolve_input_path(root: &Path, input: &str) -> Result<PathBuf, CacheError> {
     } else {
         candidate
     };
+    let invalid = || CacheError::InvalidInputPath {
+        input: input.to_string(),
+    };
+    let mut lexical = root.to_path_buf();
     let mut resolved = root.to_path_buf();
+    let mut missing = false;
     for component in relative.components() {
         match component {
             Component::CurDir => {}
-            Component::Normal(part) => resolved.push(part),
+            Component::Normal(part) => {
+                lexical.push(part);
+                if missing {
+                    continue;
+                }
+                resolved.push(part);
+                let metadata = match std::fs::symlink_metadata(&resolved) {
+                    Ok(metadata) => metadata,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        missing = true;
+                        continue;
+                    }
+                    Err(source) => {
+                        return Err(CacheError::HashIo {
+                            path: resolved,
+                            source,
+                        });
+                    }
+                };
+                if metadata.file_type().is_symlink() {
+                    let target = match std::fs::canonicalize(&resolved).map(strip_verbatim) {
+                        Ok(target) => target,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            return Err(invalid());
+                        }
+                        Err(source) => {
+                            return Err(CacheError::HashIo {
+                                path: resolved,
+                                source,
+                            });
+                        }
+                    };
+                    if !target.starts_with(root) {
+                        return Err(invalid());
+                    }
+                    resolved = target;
+                }
+            }
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(CacheError::InvalidInputPath {
-                    input: input.to_string(),
-                });
+                return Err(invalid());
             }
         }
     }
-    Ok(resolved)
+    Ok(lexical)
 }
 
 fn hash_directory(
@@ -665,6 +705,68 @@ mod tests {
             )
             .unwrap_err();
         assert!(matches!(error, CacheError::InvalidInputPath { .. }));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn rejects_input_paths_through_escaping_directory_symlinks_and_broken_links() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = GateCache::new(dir.path().join("cache"));
+        let worktree = dir.path().join(".intentra").join("worktrees").join("job-1");
+        std::fs::create_dir_all(&worktree).unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(outside.join("dir")).unwrap();
+        std::fs::write(outside.join("file.txt"), "secret\n").unwrap();
+        std::fs::write(outside.join("dir/nested.txt"), "secret\n").unwrap();
+        symlink(&outside, worktree.join("link")).unwrap();
+        let env = BTreeMap::new();
+        for input in ["link/file.txt", "link/dir", "link"] {
+            let error = cache
+                .key(&worktree, &spec(&["tool"], &[input], &[]), &worktree, &env)
+                .unwrap_err();
+            assert!(
+                matches!(error, CacheError::InvalidInputPath { .. }),
+                "input {input} escaped the worktree: {error:?}"
+            );
+        }
+
+        symlink(outside.join("missing"), worktree.join("broken")).unwrap();
+        for input in ["broken", "broken/child"] {
+            let error = cache
+                .key(&worktree, &spec(&["tool"], &[input], &[]), &worktree, &env)
+                .unwrap_err();
+            assert!(
+                matches!(error, CacheError::InvalidInputPath { .. }),
+                "broken escaping link {input} must be rejected: {error:?}"
+            );
+        }
+
+        std::fs::create_dir_all(worktree.join("real")).unwrap();
+        std::fs::write(worktree.join("real/file.txt"), "one\n").unwrap();
+        symlink("real", worktree.join("inside")).unwrap();
+        let before = cache
+            .key(
+                &worktree,
+                &spec(&["tool"], &["inside/file.txt"], &[]),
+                &worktree,
+                &env,
+            )
+            .unwrap();
+        std::fs::write(worktree.join("real/file.txt"), "two\n").unwrap();
+        let after = cache
+            .key(
+                &worktree,
+                &spec(&["tool"], &["inside/file.txt"], &[]),
+                &worktree,
+                &env,
+            )
+            .unwrap();
+        assert_ne!(
+            before, after,
+            "an in-worktree directory symlink must hash its resolved target contents"
+        );
     }
 
     #[test]
