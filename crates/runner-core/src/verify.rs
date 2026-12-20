@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,10 @@ pub enum VerifyError {
     EmptyCommand,
     #[error("gate command {0} has no executable")]
     MissingExecutable(String),
+    #[error(
+        "a documented generator gate must run its exact documented command without packages, cwd or environment overrides"
+    )]
+    GeneratorOverride,
     #[error(transparent)]
     Git(#[from] GitError),
     #[error("index error: {0}")]
@@ -298,10 +303,20 @@ pub async fn run_gate_with_cache_policy(
     if spec.command.is_empty() {
         return Err(VerifyError::EmptyCommand);
     }
+    // A documented generator is attested from the files it produces during verify. Only its exact
+    // documented command may run: packages, a cwd or environment overrides would let an agent run
+    // another command under the generator's attestation path.
+    let documented_generator =
+        crate::job::documented_generator_outputs(worktree, &spec.command).is_some();
+    if documented_generator
+        && (!spec.packages.is_empty() || spec.cwd.is_some() || !spec.env.is_empty())
+    {
+        return Err(VerifyError::GeneratorOverride);
+    }
     // Full intent verify passes the workspace test command without a caller-supplied package list.
     // Derive the independent package units from the workspace manifests so the production verify
     // path runs them in parallel instead of running the single top-level command.
-    let derived_packages = if spec.packages.is_empty() && retry_e2e {
+    let derived_packages = if spec.packages.is_empty() && retry_e2e && !documented_generator {
         crate::packages::derive_test_packages(worktree, &spec.command)
     } else {
         Vec::new()
@@ -409,8 +424,21 @@ pub async fn run_gate_with_cache_policy(
     Ok(outcome)
 }
 
-/// Read the gate evidence the daemon recorded for a job. Older evidence files without the
-/// attempts or timeout fields decode with their defaults.
+/// Evidence files written by the runner during this process, keyed by the file path and the hash
+/// of the exact body the runner wrote. A gate command can run unsandboxed and write into the
+/// repository, so evidence read from disk is accepted only when the runner itself recorded it.
+fn runner_evidence_hashes() -> &'static Mutex<HashMap<PathBuf, String>> {
+    static HASHES: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
+    HASHES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn evidence_path_key(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Read the gate evidence the runner recorded for a job. Older evidence files without the
+/// attempts or timeout fields decode with their defaults. Files the runner did not write in this
+/// process are ignored, so a gate command cannot forge a mechanical-edit attestation.
 pub fn recorded_gates(evidence_dir: &Path) -> Vec<GateOutcome> {
     let Ok(entries) = std::fs::read_dir(evidence_dir) else {
         return Vec::new();
@@ -424,9 +452,17 @@ pub fn recorded_gates(evidence_dir: &Path) -> Vec<GateOutcome> {
         })
         .collect();
     files.sort();
+    let hashes = runner_evidence_hashes()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     files
         .into_iter()
-        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .filter_map(|path| {
+            let key = evidence_path_key(&path);
+            let expected = hashes.get(&key)?;
+            let body = std::fs::read_to_string(&path).ok()?;
+            (sha256_hex(body.as_bytes()) == *expected).then_some(body)
+        })
         .filter_map(|body| serde_json::from_str::<GateOutcome>(&body).ok())
         .collect()
 }
@@ -586,7 +622,21 @@ pub fn record_gate(evidence_dir: &Path, outcome: &GateOutcome) -> Result<PathBuf
         crate::util::slug(&outcome.criterion),
         &outcome.output_sha256[..12]
     );
-    write_json(evidence_dir, &name, outcome)
+    std::fs::create_dir_all(evidence_dir).map_err(|source| VerifyError::Evidence {
+        path: evidence_dir.to_path_buf(),
+        source,
+    })?;
+    let path = evidence_dir.join(name);
+    let body = serde_json::to_string_pretty(outcome).expect("evidence serializes");
+    std::fs::write(&path, &body).map_err(|source| VerifyError::Evidence {
+        path: path.clone(),
+        source,
+    })?;
+    runner_evidence_hashes()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(evidence_path_key(&path), sha256_hex(body.as_bytes()));
+    Ok(path)
 }
 
 pub fn record_claim(evidence_dir: &Path, verdict: &ClaimVerdict) -> Result<PathBuf, VerifyError> {
