@@ -353,3 +353,165 @@ describe('project-bound plan validation', () => {
     expect(validatePlan(plan, new Set(['AC-1']), scope)).toEqual([]);
   });
 });
+
+describe('plan DoD ownership and task granularity', () => {
+  it('rejects a task verify that needs a DoD file of a dependency or outside its paths', () => {
+    const dodRows = [
+      { acId: 'AC-1', testRef: 'apps/api/test/feature.test.ts::proves the feature' },
+      { acId: 'AC-2', testRef: 'apps/api/test/api.test.ts::proves the API' },
+      { acId: 'AC-3', testRef: 'apps/api/test/docs.test.ts::proves the docs' },
+    ];
+    const criteria = new Set(['AC-1', 'AC-2', 'AC-3']);
+    const rejected = planOf(
+      task({ id: 'api', acceptance: ['AC-1'], paths: ['apps/api/test'] }),
+      task({
+        id: 'tests',
+        acceptance: ['AC-2'],
+        paths: ['apps/api/test'],
+        dependsOn: ['api'],
+        spec: 'Proof command: pnpm exec vitest run apps/api/test/api.test.ts',
+      }),
+      task({ id: 'web', acceptance: ['AC-3'], paths: ['apps/web/src'] }),
+    );
+    const findings = validatePlan(rejected, criteria, [], undefined, { dodRows });
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'contradiction',
+          severity: 'blocking',
+          requirement: expect.stringContaining(
+            'Plan task "tests" verify requires DoD file "apps/api/test/api.test.ts" owned by dependency task "api"',
+          ),
+          evidence: 'apps/api/test/api.test.ts',
+          requiredChange: expect.stringContaining('overlapping DoD check'),
+        }),
+        expect.objectContaining({
+          class: 'contradiction',
+          severity: 'blocking',
+          requirement: expect.stringContaining('Plan task "web" verify requires DoD file "apps/api/test/docs.test.ts" outside its paths'),
+          evidence: 'apps/api/test/docs.test.ts',
+          requiredChange: expect.stringContaining('"web" paths'),
+        }),
+      ]),
+    );
+    expect(
+      findings.find((item) => item.requirement.includes('Plan task "tests"'))?.requirement,
+    ).toContain('owned by dependency task "api"');
+
+    const specOnly = planOf(
+      task({
+        id: 'feature',
+        acceptance: ['AC-1'],
+        paths: ['apps/api/src'],
+        spec: 'Proof command: pnpm exec vitest run apps/api/test/feature.test.ts',
+      }),
+    );
+    expect(validatePlan(specOnly, new Set(['AC-1']))).toEqual([
+      expect.objectContaining({
+        class: 'contradiction',
+        severity: 'blocking',
+        requirement: expect.stringContaining('Plan task "feature" verify requires DoD file "apps/api/test/feature.test.ts" outside its paths'),
+        requiredChange: expect.stringContaining('apps/api/test/feature.test.ts'),
+      }),
+    ]);
+
+    const accepted = planOf(
+      task({ id: 'feature', acceptance: ['AC-1'], paths: ['apps/api/test/feature.test.ts'] }),
+      task({ id: 'api-docs', acceptance: ['AC-2'], paths: ['apps/api/test/api.test.ts'] }),
+      task({ id: 'web-docs', acceptance: ['AC-3'], paths: ['apps/api/test/docs.test.ts'] }),
+    );
+    expect(validatePlan(accepted, criteria, [], undefined, { dodRows })).toEqual([]);
+  });
+
+  it('rejects a separate docs or tests task that covers a dependency behaviour change and accepts a dependent setup-only docs task', () => {
+    const dodRows = [
+      { acId: 'AC-1', testRef: 'apps/api/test/feature.test.ts::proves the feature' },
+      { acId: 'AC-2', testRef: 'apps/api/test/feature.test.ts::proves the tests' },
+      { acId: 'AC-3', testRef: 'scripts/setup.test.ts::proves setup' },
+      { acId: 'AC-4', testRef: 'docs/setup.md::documents setup' },
+      { acId: 'AC-5', testRef: 'docs/research/report.md::documents research' },
+      { acId: 'AC-6', testRef: 'apps/api/test/extra.test.ts::proves extra tests' },
+    ];
+    const feature = task({
+      id: 'feature',
+      acceptance: ['AC-1'],
+      paths: ['apps/api/src/feature.ts', 'apps/api/test/feature.test.ts'],
+    });
+    const docsSplit = task({
+      id: 'docs',
+      workflow: 'docs',
+      title: 'Document the feature',
+      acceptance: ['AC-1'],
+      paths: ['apps/api/test/feature.test.ts'],
+      dependsOn: ['feature'],
+    });
+    const testsSplit = task({
+      id: 'extra-tests',
+      workflow: 'test-authoring',
+      acceptance: ['AC-2'],
+      paths: ['apps/api/test/feature.test.ts'],
+      dependsOn: ['feature'],
+    });
+
+    const docsFindings = validatePlan(planOf(feature, docsSplit), new Set(['AC-1']), [], undefined, { dodRows });
+    expect(docsFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'scope',
+          severity: 'blocking',
+          requirement: expect.stringContaining('Plan task "docs" depends on "feature" and covers its changed behaviour'),
+          evidence: 'dependency feature',
+          requiredChange: expect.stringContaining('Merge "docs" into "feature"'),
+        }),
+      ]),
+    );
+
+    const testsFindings = validatePlan(
+      planOf(feature, testsSplit),
+      new Set(['AC-1', 'AC-2']),
+      [],
+      undefined,
+      { dodRows },
+    );
+    expect(testsFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'scope',
+          severity: 'blocking',
+          requirement: expect.stringContaining('Plan task "extra-tests" depends on "feature" and covers its changed behaviour'),
+          requiredChange: expect.stringContaining('Merge "extra-tests" into "feature"'),
+        }),
+      ]),
+    );
+
+    const setup = task({
+      id: 'setup',
+      acceptance: ['AC-3'],
+      paths: ['scripts/setup.test.ts'],
+    });
+    const setupDocs = task({
+      id: 'setup-docs',
+      workflow: 'docs',
+      title: 'Document setup',
+      acceptance: ['AC-4'],
+      paths: ['docs/setup.md'],
+      dependsOn: ['setup'],
+    });
+    const independentResearch = task({
+      id: 'research',
+      workflow: 'research',
+      acceptance: ['AC-5'],
+      paths: ['docs/research/report.md'],
+    });
+    const independentTests = task({
+      id: 'extra-tests',
+      workflow: 'test-authoring',
+      acceptance: ['AC-6'],
+      paths: ['apps/api/test/extra.test.ts'],
+    });
+    const accepted = planOf(setup, setupDocs, independentResearch, independentTests);
+    expect(
+      validatePlan(accepted, new Set(['AC-3', 'AC-4', 'AC-5', 'AC-6']), [], undefined, { dodRows }),
+    ).toEqual([]);
+  });
+});
