@@ -30,7 +30,7 @@ import { readPlan, transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
-import { normalizeAc, normalizePath, pathCoveredBy, resolveTaskDodFiles } from '../spec/plan-files.js';
+import { normalizePath, pathCoveredBy, taskDodFilesByTask, type DodFileRow } from '../spec/dod-files.js';
 import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import { taskWorkflowStages } from '../workflows/catalog.js';
 import {
@@ -130,18 +130,10 @@ export function resolveRejectionRouting(
   const acByRequirement = new Map(
     (bundle?.requirements ?? []).map((requirement) => [requirement.id, requirement.acId]),
   );
-  const specDodFiles = new Map<string, Set<string>>();
-  for (const row of bundle?.dodRows ?? []) {
-    if (row.testRef === null) continue;
+  const dodRows: DodFileRow[] = (bundle?.dodRows ?? []).flatMap((row) => {
     const acId = acByRequirement.get(row.requirementId);
-    if (acId === undefined) continue;
-    const file = normalizePath(row.testRef.split('::')[0] ?? '');
-    if (file === '') continue;
-    const normalized = normalizeAc(acId);
-    const files = specDodFiles.get(normalized) ?? new Set<string>();
-    files.add(file);
-    specDodFiles.set(normalized, files);
-  }
+    return acId === undefined ? [] : [{ acId, testRef: row.testRef }];
+  });
   const dodOwnersByFile = new Map<string, Set<string>>();
   const addDodOwner = (file: string, taskId: string): void => {
     const normalized = normalizePath(file);
@@ -150,7 +142,7 @@ export function resolveRejectionRouting(
     existing.add(taskId);
     dodOwnersByFile.set(normalized, existing);
   };
-  const dodFilesByTask = resolveTaskDodFiles(tasks, specDodFiles);
+  const dodFilesByTask = taskDodFilesByTask(tasks, dodRows);
   for (const task of tasks) {
     for (const file of dodFilesByTask.get(task.id) ?? []) addDodOwner(file, task.id);
   }

@@ -724,6 +724,24 @@ fn capture_git_metadata(
         collect_git_metadata(worktree_git_dir, &[], &mut metadata)?;
         collect_git_metadata(common_git_dir, &["objects", "worktrees"], &mut metadata)?;
     }
+    // Other runner jobs legitimately create intent branches, push tracking refs and write
+    // FETCH_HEAD while this job runs. Those shared common-dir entries are runner-owned; the
+    // worktree's own branch tip is guarded separately by `branch_ref`/`branch_tip`, and every
+    // worktree-specific file plus shared hooks, config, packed-refs and unrelated refs stay in
+    // the snapshot.
+    metadata.retain(|path, _| {
+        let Ok(relative) = path.strip_prefix(common_git_dir) else {
+            return true;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        !(worktree_git_dir != common_git_dir
+            && (relative == "FETCH_HEAD"
+                || relative == "ORIG_HEAD"
+                || relative == "COMMIT_EDITMSG"
+                || relative.starts_with("logs/")
+                || relative.starts_with("refs/heads/intentra/")
+                || relative.starts_with("refs/remotes/")))
+    });
     Ok(metadata)
 }
 
@@ -1003,6 +1021,16 @@ pub fn tree_hash_at(dir: &Path) -> Result<String, GitError> {
     Ok(sha256_hex(
         format!("{head}\n{}", status.join("\n")).as_bytes(),
     ))
+}
+
+/// Read a file from the current HEAD commit without reading the mutable worktree copy.
+pub fn file_at_head(dir: &Path, relative: &str) -> Result<Option<String>, GitError> {
+    let output = git(dir, &["show", &format!("HEAD:{relative}")])?;
+    if output.code == Some(0) {
+        Ok(Some(output.stdout))
+    } else {
+        Ok(None)
+    }
 }
 
 pub fn blob_sha_at(dir: &Path, relative: &str) -> Result<String, GitError> {

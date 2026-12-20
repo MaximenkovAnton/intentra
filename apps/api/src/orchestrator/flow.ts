@@ -1719,6 +1719,10 @@ const verifyPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise
     title: task.title,
     acceptance: task.acceptance,
   }));
+  const planTasks = (plan?.tasks ?? []).map((task) => ({
+    id: task.id,
+    paths: [...task.paths],
+  }));
   return payloadOf(
     'verify',
     verifyPrompt(INTENT_VERIFY_GATE_CRITERIA, dodRows, {
@@ -1734,6 +1738,7 @@ const verifyPayload = async (deps: OrchestratorDeps, intent: IntentRow): Promise
       limits: { timeoutSeconds: 7200 },
       syncBase: true,
       gateCriteria: [...INTENT_VERIFY_GATE_CRITERIA],
+      planTasks,
       ...agent.payload,
     },
   );

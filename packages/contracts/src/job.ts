@@ -101,6 +101,16 @@ export const JobPayloadSchema = z.object({
   // The intent verify job brings the integration branch up to the workspace base before it runs,
   // so the full suite proves the merged work against the base it will land on.
   syncBase: z.boolean().optional(),
+  // Plan task id-to-paths ownership, carried on the intent verify job so the runner can name the
+  // owning task when it rejects a non-mechanical edit.
+  planTasks: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        paths: z.array(z.string().min(1)).default([]),
+      }),
+    )
+    .optional(),
   dependsOn: z.array(z.string().min(1).max(64)).default([]),
   gateCriteria: z.array(z.string().min(1).max(100)).default([]),
   agent: AgentRefSchema.optional(),

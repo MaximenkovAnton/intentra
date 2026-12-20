@@ -50,6 +50,7 @@ pub struct JobTools {
     pub evidence_dir: PathBuf,
     pub role: Option<String>,
     pub skills: Vec<SkillMaterial>,
+    pub intent_verify: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -312,9 +313,25 @@ pub async fn call_tool(
         "gate_run" => {
             let spec: GateSpec = serde_json::from_value(args.clone())
                 .map_err(|error| format!("invalid gate_run arguments: {error}"))?;
-            let outcome = verify::run_gate(&tools.worktree, &spec)
-                .await
-                .map_err(|error| error.to_string())?;
+            let outcome = if tools.intent_verify
+                && let Some(paths) =
+                    crate::job::documented_generator_outputs(&tools.worktree, &spec.command)
+            {
+                let before = crate::job::snapshot_generated_paths(&tools.worktree, &paths);
+                let mut outcome =
+                    verify::run_gate_with_cache_policy(&tools.worktree, &spec, None, true)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                if outcome.status == "passed" {
+                    let after = crate::job::snapshot_generated_paths(&tools.worktree, &paths);
+                    outcome.produced_files = crate::job::produced_generated_files(&before, &after);
+                }
+                outcome
+            } else {
+                verify::run_gate_with_policy(&tools.worktree, &spec, tools.intent_verify)
+                    .await
+                    .map_err(|error| error.to_string())?
+            };
             verify::record_gate(&tools.evidence_dir, &outcome)
                 .map_err(|error| error.to_string())?;
             serde_json::to_value(outcome).map_err(|error| error.to_string())
@@ -836,6 +853,7 @@ mod tests {
             repo_root,
             role: None,
             skills: Vec::new(),
+            intent_verify: false,
         };
         (dir, tools)
     }

@@ -128,6 +128,23 @@ describe('job payload contract', () => {
     expect(parsed.agent).toBeUndefined();
     expect(parsed.skills).toBeUndefined();
   });
+
+  it('carries plan task paths for intent verify and keeps older payloads valid', () => {
+    const parsed = JobPayloadSchema.parse({
+      kind: 'verify',
+      prompt: 'verify the merged branch',
+      planTasks: [
+        { id: 'api', paths: ['apps/api'] },
+        { id: 'web', paths: ['apps/web'] },
+      ],
+    });
+    expect(parsed.planTasks).toEqual([
+      { id: 'api', paths: ['apps/api'] },
+      { id: 'web', paths: ['apps/web'] },
+    ]);
+    const legacy = JobPayloadSchema.parse({ kind: 'verify', prompt: 'verify the merged branch' });
+    expect(legacy.planTasks).toBeUndefined();
+  });
 });
 
 describe('intent priority contract', () => {

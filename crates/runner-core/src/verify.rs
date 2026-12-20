@@ -86,6 +86,13 @@ pub struct GateAttempt {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProducedFile {
+    pub path: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GateOutcome {
     pub criterion: String,
     pub status: String,
@@ -101,6 +108,10 @@ pub struct GateOutcome {
     pub timeout_seconds: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub packages: Vec<PackageOutcome>,
+    /// Files a documented generator produced during an intent verify run. The runner attests
+    /// each file with the hash it had right after the generator command passed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub produced_files: Vec<ProducedFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -257,13 +268,32 @@ async fn run_gate_once(
 }
 
 pub async fn run_gate(worktree: &Path, spec: &GateSpec) -> Result<GateOutcome, VerifyError> {
-    run_gate_with_cache(worktree, spec, GateCache::for_worktree(worktree)).await
+    run_gate_with_policy(worktree, spec, false).await
+}
+
+/// Run a gate with the intent-verify retry policy. Only an intent verify passes `true`, so other
+/// callers keep the single-run behaviour.
+pub async fn run_gate_with_policy(
+    worktree: &Path,
+    spec: &GateSpec,
+    retry_e2e: bool,
+) -> Result<GateOutcome, VerifyError> {
+    run_gate_with_cache_policy(worktree, spec, GateCache::for_worktree(worktree), retry_e2e).await
 }
 
 pub async fn run_gate_with_cache(
     worktree: &Path,
     spec: &GateSpec,
     cache: Option<GateCache>,
+) -> Result<GateOutcome, VerifyError> {
+    run_gate_with_cache_policy(worktree, spec, cache, false).await
+}
+
+pub async fn run_gate_with_cache_policy(
+    worktree: &Path,
+    spec: &GateSpec,
+    cache: Option<GateCache>,
+    retry_e2e: bool,
 ) -> Result<GateOutcome, VerifyError> {
     if spec.command.is_empty() {
         return Err(VerifyError::EmptyCommand);
@@ -285,26 +315,49 @@ pub async fn run_gate_with_cache(
         return Ok(cached);
     }
     let timeout_seconds = spec.timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
+    let retry_once = retry_e2e && is_e2e_gate(spec);
     let outcome = if !spec.packages.is_empty() {
-        let started = Instant::now();
-        let packages = crate::packages::run_packages(
-            worktree,
-            &spec.packages,
-            &cwd,
-            timeout_seconds,
-            &env,
-            crate::packages::DEFAULT_MAX_CONCURRENCY,
-        )
-        .await?;
-        crate::packages::aggregate_outcome(
-            spec,
-            packages,
-            started.elapsed().as_millis() as u64,
-            timeout_seconds,
-        )
+        let mut attempts: Vec<GateAttempt> = Vec::new();
+        let mut total_duration = 0;
+        let mut aggregate = loop {
+            let started = Instant::now();
+            let packages = crate::packages::run_packages(
+                worktree,
+                &spec.packages,
+                &cwd,
+                timeout_seconds,
+                &env,
+                crate::packages::DEFAULT_MAX_CONCURRENCY,
+            )
+            .await?;
+            let duration = started.elapsed().as_millis() as u64;
+            let aggregate =
+                crate::packages::aggregate_outcome(spec, packages, duration, timeout_seconds);
+            let attempt_number = attempts.len() as u32 + 1;
+            attempts.push(GateAttempt {
+                attempt: attempt_number,
+                status: aggregate.status.clone(),
+                exit_code: aggregate.exit_code,
+                duration_ms: aggregate.duration_ms,
+                output_sha256: aggregate.output_sha256.clone(),
+                output_tail: aggregate.output_tail.clone(),
+                timeout_seconds,
+            });
+            total_duration += aggregate.duration_ms;
+            let passed = aggregate.status == "passed";
+            if passed || !retry_once || attempts.len() >= 2 {
+                break aggregate;
+            }
+        };
+        aggregate.duration_ms = if retry_once {
+            total_duration
+        } else {
+            aggregate.duration_ms
+        };
+        aggregate.attempts = if retry_once { attempts } else { Vec::new() };
+        aggregate
     } else {
         let program = resolve_program(&spec.command[0])?;
-        let retry_once = is_e2e_gate(spec);
         let mut attempts = Vec::with_capacity(if retry_once { 2 } else { 1 });
         loop {
             let attempt_number = attempts.len() as u32 + 1;
@@ -332,6 +385,7 @@ pub async fn run_gate_with_cache(
             attempts,
             timeout_seconds,
             packages: Vec::new(),
+            produced_files: Vec::new(),
         }
     };
     if let Some((cache, key)) = &cache_key
@@ -763,6 +817,37 @@ mod tests {
             verify_claim(&repo.root, &claim).await.unwrap().status,
             "stale"
         );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn e2e_retry_is_opt_in_for_intent_verify() {
+        let dir = tempfile::tempdir().unwrap();
+        let count = dir.path().join("count");
+        let spec = GateSpec {
+            criterion: "e2e".to_string(),
+            command: shell(&format!(
+                r#"count=0; [ -f '{0}' ] && count=$(cat '{0}'); count=$((count+1)); printf '%s' "$count" > '{0}'; [ "$count" -eq 1 ] && exit 1; exit 0"#,
+                count.display()
+            )),
+            cwd: None,
+            timeout_seconds: 30,
+            input_paths: Vec::new(),
+            env: BTreeMap::new(),
+            packages: Vec::new(),
+        };
+        let single = run_gate(dir.path(), &spec).await.unwrap();
+        assert_eq!(single.status, "failed");
+        assert_eq!(single.attempts.len(), 1);
+        assert_eq!(std::fs::read_to_string(&count).unwrap(), "1");
+
+        std::fs::remove_file(&count).unwrap();
+        let retried = run_gate_with_policy(dir.path(), &spec, true).await.unwrap();
+        assert_eq!(retried.status, "passed");
+        assert_eq!(retried.attempts.len(), 2);
+        assert_eq!(retried.attempts[0].status, "failed");
+        assert_eq!(retried.attempts[1].status, "passed");
+        assert_eq!(std::fs::read_to_string(&count).unwrap(), "2");
     }
 
     #[tokio::test]
