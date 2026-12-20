@@ -1,8 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+#[cfg(test)]
+use std::cell::RefCell;
 
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
@@ -26,6 +30,10 @@ pub enum VerifyError {
     EmptyCommand,
     #[error("gate command {0} has no executable")]
     MissingExecutable(String),
+    #[error(
+        "a documented generator gate must run its exact documented command without packages, cwd or environment overrides"
+    )]
+    GeneratorOverride,
     #[error(transparent)]
     Git(#[from] GitError),
     #[error("index error: {0}")]
@@ -155,6 +163,38 @@ pub struct ClaimVerdict {
     pub detail: String,
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_SEARCH_PATH: RefCell<Option<OsString>> = const { RefCell::new(None) };
+}
+
+fn effective_search_path() -> Option<OsString> {
+    #[cfg(test)]
+    if let Some(path) = TEST_SEARCH_PATH.with(|slot| slot.borrow().clone()) {
+        return Some(path);
+    }
+    std::env::var_os("PATH")
+}
+
+#[cfg(test)]
+pub(crate) struct TestSearchPath {
+    previous: Option<OsString>,
+}
+
+#[cfg(test)]
+impl Drop for TestSearchPath {
+    fn drop(&mut self) {
+        TEST_SEARCH_PATH.with(|slot| *slot.borrow_mut() = self.previous.take());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_search_path(path: impl Into<OsString>) -> TestSearchPath {
+    let previous = TEST_SEARCH_PATH.with(|slot| slot.borrow().clone());
+    TEST_SEARCH_PATH.with(|slot| *slot.borrow_mut() = Some(path.into()));
+    TestSearchPath { previous }
+}
+
 fn gate_env(spec: &GateSpec) -> BTreeMap<String, OsString> {
     let mut env = BTreeMap::new();
     for key in [
@@ -170,7 +210,12 @@ fn gate_env(spec: &GateSpec) -> BTreeMap<String, OsString> {
         "LANG",
         "LC_ALL",
     ] {
-        if let Some(value) = std::env::var_os(key) {
+        let value = if key == "PATH" {
+            effective_search_path()
+        } else {
+            std::env::var_os(key)
+        };
+        if let Some(value) = value {
             env.insert(key.to_string(), value);
         }
     }
@@ -185,7 +230,7 @@ pub(crate) fn resolve_program(program: &str) -> Result<PathBuf, VerifyError> {
     if path.is_absolute() || program.contains('/') || program.contains('\\') {
         return Ok(path.to_path_buf());
     }
-    let search_path = std::env::var_os("PATH").unwrap_or_default();
+    let search_path = effective_search_path().unwrap_or_default();
     let extensions: Vec<String> = if cfg!(windows) {
         std::env::var("PATHEXT")
             .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
@@ -298,10 +343,21 @@ pub async fn run_gate_with_cache_policy(
     if spec.command.is_empty() {
         return Err(VerifyError::EmptyCommand);
     }
+    // A documented generator is attested from the files it produces during verify. Only its exact
+    // documented command may run: packages, a cwd or environment overrides would let an agent run
+    // another command under the generator's attestation path.
+    let documented_generator =
+        crate::job::documented_generator_outputs(worktree, &spec.command).is_some();
+    if documented_generator
+        && (!spec.packages.is_empty() || spec.cwd.is_some() || !spec.env.is_empty())
+    {
+        return Err(VerifyError::GeneratorOverride);
+    }
     // Full intent verify passes the workspace test command without a caller-supplied package list.
     // Derive the independent package units from the workspace manifests and root test script so
     // the production verify path runs them in parallel while preserving sequential prerequisites.
-    let derived_plan = if spec.packages.is_empty() && retry_e2e {
+    // A documented generator runs its exact documented command and is never split into packages.
+    let derived_plan = if spec.packages.is_empty() && retry_e2e && !documented_generator {
         let plan = crate::packages::derive_package_plan(worktree, &spec.command);
         (!plan.packages.is_empty()).then_some(plan)
     } else {
@@ -415,8 +471,21 @@ pub async fn run_gate_with_cache_policy(
     Ok(outcome)
 }
 
-/// Read the gate evidence the daemon recorded for a job. Older evidence files without the
-/// attempts or timeout fields decode with their defaults.
+/// Evidence files written by the runner during this process, keyed by the file path and the hash
+/// of the exact body the runner wrote. A gate command can run unsandboxed and write into the
+/// repository, so evidence read from disk is accepted only when the runner itself recorded it.
+fn runner_evidence_hashes() -> &'static Mutex<HashMap<PathBuf, String>> {
+    static HASHES: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
+    HASHES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn evidence_path_key(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Read the gate evidence the runner recorded for a job. Older evidence files without the
+/// attempts or timeout fields decode with their defaults. Files the runner did not write in this
+/// process are ignored, so a gate command cannot forge a mechanical-edit attestation.
 pub fn recorded_gates(evidence_dir: &Path) -> Vec<GateOutcome> {
     let Ok(entries) = std::fs::read_dir(evidence_dir) else {
         return Vec::new();
@@ -430,9 +499,17 @@ pub fn recorded_gates(evidence_dir: &Path) -> Vec<GateOutcome> {
         })
         .collect();
     files.sort();
+    let hashes = runner_evidence_hashes()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     files
         .into_iter()
-        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .filter_map(|path| {
+            let key = evidence_path_key(&path);
+            let expected = hashes.get(&key)?;
+            let body = std::fs::read_to_string(&path).ok()?;
+            (sha256_hex(body.as_bytes()) == *expected).then_some(body)
+        })
         .filter_map(|body| serde_json::from_str::<GateOutcome>(&body).ok())
         .collect()
 }
@@ -592,7 +669,21 @@ pub fn record_gate(evidence_dir: &Path, outcome: &GateOutcome) -> Result<PathBuf
         crate::util::slug(&outcome.criterion),
         &outcome.output_sha256[..12]
     );
-    write_json(evidence_dir, &name, outcome)
+    std::fs::create_dir_all(evidence_dir).map_err(|source| VerifyError::Evidence {
+        path: evidence_dir.to_path_buf(),
+        source,
+    })?;
+    let path = evidence_dir.join(name);
+    let body = serde_json::to_string_pretty(outcome).expect("evidence serializes");
+    std::fs::write(&path, &body).map_err(|source| VerifyError::Evidence {
+        path: path.clone(),
+        source,
+    })?;
+    runner_evidence_hashes()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(evidence_path_key(&path), sha256_hex(body.as_bytes()));
+    Ok(path)
 }
 
 pub fn record_claim(evidence_dir: &Path, verdict: &ClaimVerdict) -> Result<PathBuf, VerifyError> {

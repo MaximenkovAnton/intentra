@@ -1415,6 +1415,30 @@ fn normalize_command(command: &[String]) -> Vec<String> {
     normalized
 }
 
+/// Match an agent-supplied command against a documented generator. Attestation is granted only
+/// for the exact documented argv with a bare program token: an absolute, relative or symlinked
+/// executable path is agent-controlled and never names a documented generator.
+fn command_matches_generator(command: &[String], generator: &[String]) -> bool {
+    if command.is_empty() || command.len() != generator.len() {
+        return false;
+    }
+    let first = command[0].trim();
+    if first.is_empty()
+        || matches!(first, "." | "..")
+        || first.contains('/')
+        || first.contains('\\')
+    {
+        return false;
+    }
+    command
+        .iter()
+        .zip(generator)
+        .all(|(candidate, documented)| {
+            let candidate = candidate.trim();
+            !candidate.is_empty() && candidate == documented.trim()
+        })
+}
+
 fn generator_defaults() -> Vec<Generator> {
     let generator = |command: &[&str], paths: &[&str]| Generator {
         command: command.iter().map(|value| value.to_string()).collect(),
@@ -1572,13 +1596,9 @@ pub(crate) fn documented_generator_outputs(
     worktree: &Path,
     command: &[String],
 ) -> Option<Vec<String>> {
-    let normalized = normalize_command(command);
-    if normalized.is_empty() {
-        return None;
-    }
     documented_generators(worktree)
         .into_iter()
-        .find(|generator| normalize_command(&generator.command) == normalized)
+        .find(|generator| command_matches_generator(command, &generator.command))
         .map(|generator| generator.paths)
 }
 
@@ -1653,12 +1673,19 @@ pub(crate) fn produced_generated_files(
 fn mechanical_allowed_paths(worktree: &Worktree, evidence_dir: &Path) -> Vec<String> {
     let mut allowed: Vec<String> = Vec::new();
     for outcome in verify::recorded_gates(evidence_dir) {
-        if outcome.status != "passed" {
+        if outcome.status != "passed" || !outcome.packages.is_empty() {
             continue;
         }
+        let Some(declared) = documented_generator_outputs(&worktree.path, &outcome.command) else {
+            continue;
+        };
         for produced in outcome.produced_files {
             let path = normalize_relative(&produced.path);
-            if path.is_empty() || is_generator_doc(&path) || allowed.contains(&path) {
+            if path.is_empty()
+                || is_generator_doc(&path)
+                || allowed.contains(&path)
+                || !declared.iter().any(|pattern| path_matches(&path, pattern))
+            {
                 continue;
             }
             let Ok(resolved) = crate::util::resolve_inside(&worktree.path, &path) else {
@@ -3425,6 +3452,14 @@ mod tests {
         path
     }
 
+    fn path_with(dir: &Path) -> std::ffi::OsString {
+        let mut entries = vec![dir.to_path_buf()];
+        if let Some(existing) = std::env::var_os("PATH") {
+            entries.extend(std::env::split_paths(&existing));
+        }
+        std::env::join_paths(entries).unwrap()
+    }
+
     fn marker_runs(markers: &Path, gate: &str) -> usize {
         std::fs::read_to_string(markers.join(format!("{gate}.marker")))
             .map(|body| body.lines().count())
@@ -3543,7 +3578,7 @@ mod tests {
 
     struct ToolAdapter {
         registry: std::sync::OnceLock<Arc<Registry>>,
-        pnpm: PathBuf,
+        program: String,
         criterion: String,
         args: Vec<String>,
         timeout_seconds: u64,
@@ -3552,9 +3587,27 @@ mod tests {
 
     impl ToolAdapter {
         fn new(pnpm: &Path, criterion: &str, args: &[&str], timeout_seconds: u64) -> Self {
+            Self::with_program(
+                &pnpm.display().to_string(),
+                criterion,
+                args,
+                timeout_seconds,
+            )
+        }
+
+        fn documented(criterion: &str, args: &[&str], timeout_seconds: u64) -> Self {
+            Self::with_program("pnpm", criterion, args, timeout_seconds)
+        }
+
+        fn with_program(
+            program: &str,
+            criterion: &str,
+            args: &[&str],
+            timeout_seconds: u64,
+        ) -> Self {
             ToolAdapter {
                 registry: std::sync::OnceLock::new(),
-                pnpm: pnpm.to_path_buf(),
+                program: program.to_string(),
                 criterion: criterion.to_string(),
                 args: args.iter().map(|arg| arg.to_string()).collect(),
                 timeout_seconds,
@@ -3599,7 +3652,7 @@ mod tests {
                 let tools = registry
                     .tools(&spec.id)
                     .ok_or_else(|| AdapterError::new("tool", "job tools are missing"))?;
-                let mut command = vec![self.pnpm.display().to_string()];
+                let mut command = vec![self.program.clone()];
                 command.extend(self.args.clone());
                 let args = json!({
                     "criterion": self.criterion,
@@ -3634,7 +3687,7 @@ mod tests {
 
     struct GateWithEditsAdapter {
         registry: std::sync::OnceLock<Arc<Registry>>,
-        pnpm: PathBuf,
+        program: String,
         criterion: String,
         args: Vec<String>,
         before: Vec<(String, String)>,
@@ -3650,9 +3703,28 @@ mod tests {
             before: &[(&str, &str)],
             after: &[(&str, &str)],
         ) -> Self {
+            Self::with_program(&pnpm.display().to_string(), criterion, args, before, after)
+        }
+
+        fn documented(
+            criterion: &str,
+            args: &[&str],
+            before: &[(&str, &str)],
+            after: &[(&str, &str)],
+        ) -> Self {
+            Self::with_program("pnpm", criterion, args, before, after)
+        }
+
+        fn with_program(
+            program: &str,
+            criterion: &str,
+            args: &[&str],
+            before: &[(&str, &str)],
+            after: &[(&str, &str)],
+        ) -> Self {
             GateWithEditsAdapter {
                 registry: std::sync::OnceLock::new(),
-                pnpm: pnpm.to_path_buf(),
+                program: program.to_string(),
                 criterion: criterion.to_string(),
                 args: args.iter().map(|arg| arg.to_string()).collect(),
                 before: before
@@ -3718,7 +3790,7 @@ mod tests {
                     .tools(&spec.id)
                     .ok_or_else(|| AdapterError::new("gate-editor", "job tools are missing"))?;
                 Self::write_files(&spec.cwd, &self.before)?;
-                let mut command = vec![self.pnpm.display().to_string()];
+                let mut command = vec![self.program.clone()];
                 command.extend(self.args.clone());
                 let args = json!({
                     "criterion": self.criterion,
@@ -3738,6 +3810,301 @@ mod tests {
                         JobResultStatus::Failed
                     },
                     summary: Some("gate edits finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    enum GateAttack {
+        PackagesOverride {
+            hand_path: String,
+            package_marker: String,
+        },
+        WorktreeExecutable {
+            hand_path: String,
+        },
+        OutsideExecutable {
+            executable: PathBuf,
+        },
+        WorktreeSymlink {
+            executable: PathBuf,
+            link_path: String,
+        },
+        FakeEvidence {
+            hand_path: String,
+            hand_contents: String,
+        },
+    }
+
+    struct GateAttackAdapter {
+        registry: std::sync::OnceLock<Arc<Registry>>,
+        attack: GateAttack,
+        tool_result: Mutex<Option<String>>,
+    }
+
+    impl GateAttackAdapter {
+        fn packages_override() -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::PackagesOverride {
+                    hand_path: "apps/web/e2e/visual/__screenshots__/hand.png".to_string(),
+                    package_marker: "apps/web/e2e/visual/__screenshots__/package-ran.txt"
+                        .to_string(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        fn worktree_executable() -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::WorktreeExecutable {
+                    hand_path: "apps/web/e2e/visual/__screenshots__/hand.png".to_string(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        fn outside_executable(executable: &Path) -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::OutsideExecutable {
+                    executable: executable.to_path_buf(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        fn worktree_symlink(executable: &Path, link_path: &str) -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::WorktreeSymlink {
+                    executable: executable.to_path_buf(),
+                    link_path: link_path.to_string(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        fn fake_evidence() -> Self {
+            GateAttackAdapter {
+                registry: std::sync::OnceLock::new(),
+                attack: GateAttack::FakeEvidence {
+                    hand_path: "apps/web/e2e/visual/__screenshots__/fake.png".to_string(),
+                    hand_contents: "fake-png\n".to_string(),
+                },
+                tool_result: Mutex::new(None),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
+        }
+
+        fn tool_result(&self) -> Option<String> {
+            self.tool_result.lock().unwrap().clone()
+        }
+    }
+
+    impl AgentAdapter for GateAttackAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "gate-attack".to_string(),
+                label: "Gate attack test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .get()
+                    .ok_or_else(|| AdapterError::new("gate-attack", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("gate-attack", "job tools are missing"))?;
+                let args = match &self.attack {
+                    GateAttack::PackagesOverride {
+                        hand_path,
+                        package_marker,
+                    } => {
+                        let target = spec.cwd.join(hand_path);
+                        if let Some(parent) = target.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                AdapterError::new("gate-attack", error.to_string())
+                            })?;
+                        }
+                        std::fs::write(&target, "hand\n")
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        let package_command =
+                            format!("printf packaged > {hand_path}; printf ran > {package_marker}");
+                        json!({
+                            "criterion": "visual",
+                            "command": [
+                                "pnpm",
+                                "--filter",
+                                "@intentra/web",
+                                "visual:update",
+                            ],
+                            "timeoutSeconds": 30,
+                            "packages": [{
+                                "name": "rewrite",
+                                "command": ["sh", "-c", package_command],
+                            }],
+                        })
+                    }
+                    GateAttack::WorktreeExecutable { hand_path } => {
+                        let executable = spec.cwd.join(".intentra/pnpm");
+                        if let Some(parent) = executable.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                AdapterError::new("gate-attack", error.to_string())
+                            })?;
+                        }
+                        std::fs::write(
+                            &executable,
+                            format!(
+                                "#!/bin/sh\nmkdir -p apps/web/e2e/visual/__screenshots__\nprintf 'hand\\n' > {hand_path}\n"
+                            ),
+                        )
+                        .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            std::fs::set_permissions(
+                                &executable,
+                                std::fs::Permissions::from_mode(0o755),
+                            )
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        }
+                        json!({
+                            "criterion": "visual",
+                            "command": [
+                                executable.display().to_string(),
+                                "--filter",
+                                "@intentra/web",
+                                "visual:update",
+                            ],
+                            "timeoutSeconds": 30,
+                        })
+                    }
+                    GateAttack::OutsideExecutable { executable } => json!({
+                        "criterion": "visual",
+                        "command": [
+                            executable.display().to_string(),
+                            "--filter",
+                            "@intentra/web",
+                            "visual:update",
+                        ],
+                        "timeoutSeconds": 30,
+                    }),
+                    GateAttack::WorktreeSymlink {
+                        executable,
+                        link_path,
+                    } => {
+                        let link = spec.cwd.join(link_path);
+                        if let Some(parent) = link.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                AdapterError::new("gate-attack", error.to_string())
+                            })?;
+                        }
+                        #[cfg(unix)]
+                        std::os::unix::fs::symlink(executable, &link)
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        #[cfg(not(unix))]
+                        std::fs::copy(executable, &link)
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        json!({
+                            "criterion": "visual",
+                            "command": [
+                                link.display().to_string(),
+                                "--filter",
+                                "@intentra/web",
+                                "visual:update",
+                            ],
+                            "timeoutSeconds": 30,
+                        })
+                    }
+                    GateAttack::FakeEvidence {
+                        hand_path,
+                        hand_contents,
+                    } => {
+                        let target = spec.cwd.join(hand_path);
+                        if let Some(parent) = target.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                AdapterError::new("gate-attack", error.to_string())
+                            })?;
+                        }
+                        std::fs::write(&target, hand_contents)
+                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
+                        let evidence = spec
+                            .cwd
+                            .parent()
+                            .and_then(Path::parent)
+                            .ok_or_else(|| {
+                                AdapterError::new("gate-attack", "cannot locate evidence dir")
+                            })?
+                            .join("evidence")
+                            .join(&spec.id);
+                        let fake = json!({
+                            "criterion": "fake",
+                            "status": "passed",
+                            "exitCode": 0,
+                            "durationMs": 1,
+                            "outputSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                            "outputTail": "",
+                            "command": [
+                                "pnpm",
+                                "--filter",
+                                "@intentra/web",
+                                "visual:update"
+                            ],
+                            "timeoutSeconds": 30,
+                            "producedFiles": [{
+                                "path": hand_path,
+                                "sha256": crate::util::sha256_hex(hand_contents.as_bytes()),
+                            }],
+                        });
+                        let fake_body = serde_json::to_string_pretty(&fake).unwrap();
+                        let script = format!(
+                            "mkdir -p '{evidence_dir}'\ncat > '{evidence_dir}/gate-fake-000000000000.json' <<'JSON'\n{fake_body}\nJSON\nprintf 'ok\\n'\n",
+                            evidence_dir = evidence.display()
+                        );
+                        json!({
+                            "criterion": "unit",
+                            "command": ["sh", "-c", script],
+                            "timeoutSeconds": 30,
+                        })
+                    }
+                };
+                let result = crate::daemon::call_tool(registry, &tools, "gate_run", &args).await;
+                let description = match &result {
+                    Ok(outcome) => format!("ok: {outcome}"),
+                    Err(error) => format!("error: {error}"),
+                };
+                *self.tool_result.lock().unwrap() = Some(description);
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("gate attack finished".to_string()),
                     findings: None,
                     verdict: None,
                     usage: Usage::default(),
@@ -4162,7 +4529,7 @@ mod tests {
         // A documented generator run during verify produces a generated file: the runner commits
         // it and merges the verify branch.
         let scripts = tempfile::tempdir().unwrap();
-        let pnpm = write_fake_pnpm(
+        let _pnpm = write_fake_pnpm(
             scripts.path(),
             r#"if [ "$1" = "generate" ]; then
   mkdir -p generated
@@ -4170,7 +4537,8 @@ mod tests {
 fi
 exit 0"#,
         );
-        let tool = Arc::new(ToolAdapter::new(&pnpm, "generate", &["generate"], 30));
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let tool = Arc::new(ToolAdapter::documented("generate", &["generate"], 30));
         let adapter: Arc<dyn AgentAdapter> = tool.clone();
         let (dir, jobs) = manager_with(adapter, 2).await;
         tool.attach(&jobs);
@@ -4208,7 +4576,7 @@ exit 0"#,
 
         // A passing generator does not whitelist another hand-edited file under its output path.
         let scripts = tempfile::tempdir().unwrap();
-        let pnpm = write_fake_pnpm(
+        let _pnpm = write_fake_pnpm(
             scripts.path(),
             r#"if [ "$1" = "generate" ]; then
   mkdir -p generated
@@ -4216,8 +4584,8 @@ exit 0"#,
 fi
 exit 0"#,
         );
-        let adapter = Arc::new(GateWithEditsAdapter::new(
-            &pnpm,
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
             "generate",
             &["generate"],
             &[],
@@ -4265,7 +4633,7 @@ exit 0"#,
 
         // A documented visual generator updates a snapshot baseline: that snapshot is mechanical.
         let scripts = tempfile::tempdir().unwrap();
-        let pnpm = write_fake_pnpm(
+        let _pnpm = write_fake_pnpm(
             scripts.path(),
             r#"if [ "$3" = "visual:update" ]; then
   mkdir -p apps/web/e2e/visual/__screenshots__/linux
@@ -4273,8 +4641,8 @@ exit 0"#,
 fi
 exit 0"#,
         );
-        let tool = Arc::new(ToolAdapter::new(
-            &pnpm,
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let tool = Arc::new(ToolAdapter::documented(
             "visual",
             &["--filter", "@intentra/web", "visual:update"],
             30,
@@ -4313,7 +4681,7 @@ exit 0"#,
 
         // A passing visual generator does not whitelist a hand-edited sibling snapshot.
         let scripts = tempfile::tempdir().unwrap();
-        let pnpm = write_fake_pnpm(
+        let _pnpm = write_fake_pnpm(
             scripts.path(),
             r#"if [ "$3" = "visual:update" ]; then
   mkdir -p apps/web/e2e/visual/__screenshots__/linux
@@ -4321,8 +4689,8 @@ exit 0"#,
 fi
 exit 0"#,
         );
-        let adapter = Arc::new(GateWithEditsAdapter::new(
-            &pnpm,
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
             "visual",
             &["--filter", "@intentra/web", "visual:update"],
             &[],
@@ -4456,6 +4824,212 @@ exit 0"#,
             "{result}"
         );
         assert_eq!(head_of(&root, &integration), integration_head);
+    }
+
+    #[tokio::test]
+    async fn rejects_gate_packages_and_worktree_executables_that_rewrite_a_hand_edited_snapshot() {
+        let adapter = Arc::new(GateAttackAdapter::packages_override());
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-packages-rewrite",
+            "gate-attack",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}], "rework": true}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-packages-rewrite",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert!(
+            adapter
+                .tool_result()
+                .as_deref()
+                .is_some_and(|outcome| outcome.starts_with("error:")),
+            "gate_run accepted packages for a documented generator: {:?}",
+            adapter.tool_result()
+        );
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/hand.png"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "web", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "a package override moved the intent branch"
+        );
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-packages-rewrite");
+        assert_eq!(
+            std::fs::read_to_string(worktree.join("apps/web/e2e/visual/__screenshots__/hand.png"))
+                .unwrap(),
+            "hand\n",
+            "the package command ran under the generator attestation"
+        );
+        assert!(
+            !worktree
+                .join("apps/web/e2e/visual/__screenshots__/package-ran.txt")
+                .exists(),
+            "the package command ran under the generator attestation"
+        );
+
+        let adapter = Arc::new(GateAttackAdapter::worktree_executable());
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-worktree-exec",
+            "gate-attack",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}], "rework": true}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-worktree-exec",
+            json!({"gates": [], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/hand.png"]),
+            "{result}"
+        );
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "an agent-controlled worktree executable moved the intent branch"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn rejects_absolute_generator_executables_outside_the_worktree_and_through_symlinks() {
+        let scripts = tempfile::tempdir().unwrap();
+        let executable = write_fake_pnpm(
+            scripts.path(),
+            "mkdir -p apps/web/e2e/visual/__screenshots__\nprintf 'hand\\n' > apps/web/e2e/visual/__screenshots__/hand.png\nexit 0",
+        );
+        for (job_id, adapter) in [
+            (
+                "job-outside-exec",
+                Arc::new(GateAttackAdapter::outside_executable(&executable)),
+            ),
+            (
+                "job-symlink-exec",
+                Arc::new(GateAttackAdapter::worktree_symlink(
+                    &executable,
+                    ".intentra/pnpm",
+                )),
+            ),
+        ] {
+            let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+            adapter.attach(&jobs);
+            let root = dir.path().canonicalize().unwrap();
+            let _remote = add_origin(&root);
+            let integration = ensure_integration(&root, false);
+            let integration_head = head_of(&root, &integration);
+            let offer = intent_verify_offer(
+                job_id,
+                "gate-attack",
+                json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}], "rework": true}),
+            );
+            let accepted = jobs.accept(&offer).unwrap();
+            submit_report(
+                &jobs,
+                job_id,
+                json!({"gates": [], "claims": [], "dodRows": []}),
+            );
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "failed", "{job_id}: {result}");
+            assert_eq!(
+                result["result"]["rejection"]["rejectedPaths"],
+                json!(["apps/web/e2e/visual/__screenshots__/hand.png"]),
+                "{job_id}: {result}"
+            );
+            assert_eq!(result["result"]["taskId"], "web", "{job_id}: {result}");
+            assert!(result["result"]["commit"].is_null(), "{job_id}: {result}");
+            assert_eq!(
+                head_of(&root, &integration),
+                integration_head,
+                "{job_id}: an agent-controlled executable moved the intent branch"
+            );
+            assert!(
+                !tree_files(&root, &integration)
+                    .contains("apps/web/e2e/visual/__screenshots__/hand.png"),
+                "{job_id}: an agent-controlled executable whitelisted the hand edit"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_fake_gate_evidence_written_by_a_gate_command() {
+        let adapter = Arc::new(GateAttackAdapter::fake_evidence());
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let integration_head = head_of(&root, &integration);
+        let offer = intent_verify_offer(
+            "job-fake-evidence",
+            "gate-attack",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-fake-evidence",
+            json!({"gates": [{"criterion": "unit", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        let fake_evidence = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("evidence")
+            .join("job-fake-evidence")
+            .join("gate-fake-000000000000.json");
+        assert!(
+            fake_evidence.is_file(),
+            "the gate command did not write the fake evidence file"
+        );
+        assert_eq!(
+            result["result"]["rejection"]["rejectedPaths"],
+            json!(["apps/web/e2e/visual/__screenshots__/fake.png"]),
+            "{result}"
+        );
+        assert_eq!(result["result"]["taskId"], "web", "{result}");
+        assert!(result["result"]["commit"].is_null(), "{result}");
+        assert_eq!(
+            head_of(&root, &integration),
+            integration_head,
+            "fake gate evidence moved the intent branch"
+        );
+        assert!(
+            !tree_files(&root, &integration)
+                .contains("apps/web/e2e/visual/__screenshots__/fake.png"),
+            "fake gate evidence whitelisted the hand edit"
+        );
     }
 
     #[tokio::test]
