@@ -501,7 +501,9 @@ pub async fn verify_claim(worktree: &Path, claim: &Claim) -> Result<ClaimVerdict
             cwd,
             timeout_seconds,
         } => {
-            let outcome = run_gate(
+            // A claim command is a probe, not a cacheable project gate: every claim_verify call
+            // must execute the command and observe its current result.
+            let outcome = run_gate_with_cache(
                 worktree,
                 &GateSpec {
                     criterion: claim.id.clone(),
@@ -512,6 +514,7 @@ pub async fn verify_claim(worktree: &Path, claim: &Claim) -> Result<ClaimVerdict
                     env: BTreeMap::new(),
                     packages: Vec::new(),
                 },
+                None,
             )
             .await?;
             let status = if outcome.status == "passed" {
@@ -722,6 +725,87 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(error, VerifyError::InvalidCwd(_)));
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn claim_command_probes_execute_on_every_verify_in_a_runner_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git_repo(dir.path());
+        let worktree = repo.root.join(".intentra").join("worktrees").join("job-1");
+        std::fs::create_dir_all(&worktree).unwrap();
+        let markers = tempfile::tempdir().unwrap();
+        let log = markers.path().join("claim-runs.log");
+        let claim = Claim {
+            id: "c-command".to_string(),
+            probe: ClaimProbe::Command {
+                command: shell(&format!("printf 'run\\n' >> '{}'", log.display())),
+                cwd: None,
+                timeout_seconds: Some(10),
+            },
+            blob_sha: None,
+        };
+        for _ in 0..2 {
+            let verdict = verify_claim(&worktree, &claim).await.unwrap();
+            assert_eq!(verdict.status, "fresh", "{}", verdict.detail);
+        }
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap().lines().count(),
+            2,
+            "claim command probes must execute on every verify_claim call, not reuse the gate cache"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn symlink_input_target_change_reruns_a_cached_gate() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = dir
+            .path()
+            .join("repo")
+            .join(".intentra")
+            .join("worktrees")
+            .join("job-1");
+        std::fs::create_dir_all(&worktree).unwrap();
+        std::fs::write(worktree.join("real.txt"), "one\n").unwrap();
+        symlink("real.txt", worktree.join("alias.txt")).unwrap();
+        let markers = tempfile::tempdir().unwrap();
+        let log = markers.path().join("runs.log");
+        let spec = GateSpec {
+            criterion: "symlink-gate".to_string(),
+            command: shell(&format!("printf 'run\\n' >> '{}'", log.display())),
+            cwd: None,
+            timeout_seconds: 30,
+            input_paths: vec!["alias.txt".to_string()],
+            env: BTreeMap::new(),
+            packages: Vec::new(),
+        };
+        let cache = crate::cache::GateCache::new(dir.path().join("cache"));
+        let first = run_gate_with_cache(&worktree, &spec, Some(cache.clone()))
+            .await
+            .unwrap();
+        assert_eq!(first.status, "passed");
+        let second = run_gate_with_cache(&worktree, &spec, Some(cache.clone()))
+            .await
+            .unwrap();
+        assert_eq!(second.status, "passed");
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap().lines().count(),
+            1,
+            "an unchanged linked target must reuse the cached gate result"
+        );
+        std::fs::write(worktree.join("real.txt"), "two\n").unwrap();
+        let third = run_gate_with_cache(&worktree, &spec, Some(cache))
+            .await
+            .unwrap();
+        assert_eq!(third.status, "passed");
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap().lines().count(),
+            2,
+            "changing the linked file must rerun the gate"
+        );
     }
 
     #[tokio::test]

@@ -245,7 +245,8 @@ fn hash_field(hasher: &mut Sha256, tag: &str, bytes: &[u8]) {
 
 fn hash_tree(root: &Path) -> Result<String, CacheError> {
     let mut hasher = Sha256::new();
-    hash_directory(root, root, &mut hasher)?;
+    let mut active_dirs = Vec::new();
+    hash_directory(root, root, &mut hasher, &mut active_dirs)?;
     Ok(hasher
         .finalize()
         .iter()
@@ -264,15 +265,16 @@ fn hash_input_paths(root: &Path, inputs: &[String]) -> Result<String, CacheError
     paths.dedup_by(|left, right| left.0 == right.0);
 
     let mut hasher = Sha256::new();
+    let mut active_dirs = Vec::new();
     for (relative, path) in paths {
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 hash_field(&mut hasher, "input-symlink", relative.as_bytes());
-                hash_symlink(&path, &mut hasher)?;
+                hash_symlink(root, &path, &mut hasher, &mut active_dirs)?;
             }
             Ok(metadata) if metadata.is_dir() => {
                 hash_field(&mut hasher, "input-dir", relative.as_bytes());
-                hash_directory(root, &path, &mut hasher)?;
+                hash_directory(root, &path, &mut hasher, &mut active_dirs)?;
             }
             Ok(metadata) if metadata.is_file() => {
                 hash_field(&mut hasher, "input-file", relative.as_bytes());
@@ -320,7 +322,38 @@ fn resolve_input_path(root: &Path, input: &str) -> Result<PathBuf, CacheError> {
     Ok(resolved)
 }
 
-fn hash_directory(root: &Path, dir: &Path, hasher: &mut Sha256) -> Result<(), CacheError> {
+fn hash_directory(
+    root: &Path,
+    dir: &Path,
+    hasher: &mut Sha256,
+    active_dirs: &mut Vec<PathBuf>,
+) -> Result<(), CacheError> {
+    let canonical = std::fs::canonicalize(dir)
+        .map(strip_verbatim)
+        .map_err(|source| CacheError::HashIo {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+    if active_dirs.iter().any(|seen| seen == &canonical) {
+        hash_field(
+            hasher,
+            "directory-cycle",
+            relative_slash(root, dir).as_bytes(),
+        );
+        return Ok(());
+    }
+    active_dirs.push(canonical);
+    let result = hash_directory_entries(root, dir, hasher, active_dirs);
+    active_dirs.pop();
+    result
+}
+
+fn hash_directory_entries(
+    root: &Path,
+    dir: &Path,
+    hasher: &mut Sha256,
+    active_dirs: &mut Vec<PathBuf>,
+) -> Result<(), CacheError> {
     let mut entries = std::fs::read_dir(dir)
         .map_err(|source| CacheError::HashIo {
             path: dir.to_path_buf(),
@@ -349,10 +382,10 @@ fn hash_directory(root: &Path, dir: &Path, hasher: &mut Sha256) -> Result<(), Ca
         })?;
         if metadata.file_type().is_symlink() {
             hash_field(hasher, "symlink", relative.as_bytes());
-            hash_symlink(&path, hasher)?;
+            hash_symlink(root, &path, hasher, active_dirs)?;
         } else if metadata.is_dir() {
             hash_field(hasher, "dir", relative.as_bytes());
-            hash_directory(root, &path, hasher)?;
+            hash_directory(root, &path, hasher, active_dirs)?;
         } else if metadata.is_file() {
             hash_field(hasher, "file", relative.as_bytes());
             hash_file(&path, metadata.len(), hasher)?;
@@ -363,12 +396,51 @@ fn hash_directory(root: &Path, dir: &Path, hasher: &mut Sha256) -> Result<(), Ca
     Ok(())
 }
 
-fn hash_symlink(path: &Path, hasher: &mut Sha256) -> Result<(), CacheError> {
+fn hash_symlink(
+    root: &Path,
+    path: &Path,
+    hasher: &mut Sha256,
+    active_dirs: &mut Vec<PathBuf>,
+) -> Result<(), CacheError> {
     let target = std::fs::read_link(path).map_err(|source| CacheError::HashIo {
         path: path.to_path_buf(),
         source,
     })?;
     hash_field(hasher, "target", target.to_string_lossy().as_bytes());
+    match std::fs::canonicalize(path) {
+        Ok(resolved) => {
+            let resolved = strip_verbatim(resolved);
+            if !resolved.starts_with(root) {
+                return Err(CacheError::InvalidInputPath {
+                    input: relative_slash(root, path),
+                });
+            }
+            let target_relative = relative_slash(root, &resolved);
+            hash_field(hasher, "resolved-target", target_relative.as_bytes());
+            let metadata = std::fs::metadata(&resolved).map_err(|source| CacheError::HashIo {
+                path: path.to_path_buf(),
+                source,
+            })?;
+            if metadata.is_dir() {
+                hash_field(hasher, "resolved-dir", target_relative.as_bytes());
+                hash_directory(root, &resolved, hasher, active_dirs)?;
+            } else if metadata.is_file() {
+                hash_field(hasher, "resolved-file", target_relative.as_bytes());
+                hash_file(&resolved, metadata.len(), hasher)?;
+            } else {
+                hash_field(hasher, "resolved-other", target_relative.as_bytes());
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            hash_field(hasher, "resolved-missing", b"");
+        }
+        Err(source) => {
+            return Err(CacheError::HashIo {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    }
     Ok(())
 }
 
@@ -545,6 +617,54 @@ mod tests {
                 .unwrap(),
             "a gate with no input paths must follow any tree change"
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn symlink_input_key_hashes_target_contents_and_rejects_escape() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = GateCache::new(dir.path().join("cache"));
+        let worktree = dir.path().join(".intentra").join("worktrees").join("job-1");
+        std::fs::create_dir_all(&worktree).unwrap();
+        std::fs::write(worktree.join("real.txt"), "one\n").unwrap();
+        symlink("real.txt", worktree.join("alias.txt")).unwrap();
+        let env = BTreeMap::new();
+        let before = cache
+            .key(
+                &worktree,
+                &spec(&["tool"], &["alias.txt"], &[]),
+                &worktree,
+                &env,
+            )
+            .unwrap();
+        std::fs::write(worktree.join("real.txt"), "two\n").unwrap();
+        let after = cache
+            .key(
+                &worktree,
+                &spec(&["tool"], &["alias.txt"], &[]),
+                &worktree,
+                &env,
+            )
+            .unwrap();
+        assert_ne!(
+            before, after,
+            "changing the linked file must change the cache key"
+        );
+
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, "secret\n").unwrap();
+        symlink(&outside, worktree.join("escape.txt")).unwrap();
+        let error = cache
+            .key(
+                &worktree,
+                &spec(&["tool"], &["escape.txt"], &[]),
+                &worktree,
+                &env,
+            )
+            .unwrap_err();
+        assert!(matches!(error, CacheError::InvalidInputPath { .. }));
     }
 
     #[test]

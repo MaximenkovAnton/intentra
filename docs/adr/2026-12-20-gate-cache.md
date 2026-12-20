@@ -18,8 +18,10 @@ inputs a gate depends on, because a stale passing result would hide a regression
   never enters a worktree diff or a commit.
 - Each cache key is the SHA-256 hash of the declared gate input paths, the gate command, the
   worktree-relative working directory and the exact environment passed to the gate command. The
-  input hash covers file contents, directory entries and symlink targets under the declared input
-  paths. A gate with no declared input paths hashes the whole worktree.
+  input hash covers file contents, directory entries and the contents of symlink targets that
+  resolve inside the worktree; a symlink input that escapes the worktree is rejected. A gate with
+  no declared input paths hashes the whole worktree. Claim command probes execute without the
+  cache because they observe a command result at claim verification time.
 - A passing result with a matching key is reused without running the command. Failed results are
   never stored, so a failed gate always reruns.
 - After a tree change, only gates whose declared input paths contain a changed file rerun, plus
