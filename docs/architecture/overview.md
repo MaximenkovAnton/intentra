@@ -136,6 +136,14 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    A quick-fix intent gets a smaller spec (2-4 ACs and a short body) and its plan stays one task;
    `validatePlan` rejects a split quick-fix plan so the tests and documents stay in the task that
    changes the behaviour.
+   The plan validator also enforces task ownership of DoD files: each task owns its DoD files,
+   the DoD files its task verify checks must lie inside its task paths and not in a dependency
+   task's paths, and a DoD file outside its paths or owned by a dependency task is a blocking
+   finding. It rejects a dependent docs, research or tests task when its acceptance criteria or
+   DoD cover a dependency's changed behaviour; an independent task or a setup-only dependent task
+   stays valid. The planner prompt requires each task to own its DoD tests and forbids needless
+   splits, and recommends one reviewer for small docs, research and test-authoring tasks; the
+   validator sets no hard reviewer cap.
    The orchestrator takes each next stage from the workflow
    (`apps/api/src/workflows/navigation.ts`), and the human never picks a pipeline.
    Every plan task names a task workflow: `feature-delivery` or `quick-fix` (build then verify),
@@ -177,19 +185,29 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    record. A task passes only when every lens approves. A changes pass carries its findings,
    reopens the task workflow of the tasks whose acceptance covers the blocking findings filed in
    that pass, and re-reviews only those tasks. Findings carried from an earlier pass do not reopen
-   tasks. After the review passes, the intent verify runs once on the merged intent branch. The
-   runner first syncs that branch with the workspace base by merging the base into the intent
-   branch; an automatic resolver handles a conflicting sync, and a sync it cannot finish fails the
-   job before the verifier. The intent verify rebuilds the project, runs the full unit and
-   integration suite, e2e and architecture tests, and checks every DoD row of the intent and the
-   project expectations. Its job status is its verdict. A passing report commits and merges the
-   verify branch, so a fix the verifier made in place lands with the verification. A failed report
-   maps its failed DoD rows to the plan tasks whose acceptance they cover and sends only those
-   tasks back to `build` with the report as their verify context; a failed gate or claim with no
-   failed DoD row sends the whole plan back. The verifier may fix a mechanical or cross-task
-   integration issue in place and report the final statuses; a failure that belongs to a task is
-   reported as that task's failed DoD row. An intent verify without a report fails the stage for
-   a human retry. Acceptance reads the latest intent verify report; an intent built before the
+   tasks. After the review passes, the intent verify runs once on the merged intent branch. Before
+   intent verify the runner fetches origin/main and merges it into the intent branch through the
+   existing resolver; an automatic resolver handles a conflicting sync, and a fetch or merge
+   failure fails the job for retry before the verifier with no fallback to the local base. The
+   intent verify rebuilds the project, runs the full unit and integration suite, e2e and
+   architecture tests, and checks every DoD row of the intent and the project expectations. Its
+   job status is its verdict. Intent verify may change only the mechanical whitelist: files
+   produced by a documented project generator command run during verify and files changed by
+   resolving a merge conflict. A snapshot or e2e asset counts only when the documented generator
+   produced it; a hand edit is a test edit and is rejected. Any other edit fails verify, leaves the
+   intent branch tip unchanged and routes the rejected edit to the owning task; when no plan task
+   owns the file, verify fails without task routing and returns the whole plan. A failing e2e gate
+   is retried once and both attempts are recorded in the verify report without changing timeout
+   settings or timeout files. A passing report commits and merges the verify branch. A rejected
+   edit does not commit or merge, and the runner commits the worktree: a job result carries a
+   structured `commitMessage`, a non-empty structured message wins over the trimmed summary, and
+   the task label is the fallback only when both are blank. Every stage prompt requires no git
+   commit and no other git write command, and the agent sandbox rejects writes to `.git`. A failed
+   report maps its failed DoD rows to the plan tasks whose acceptance they cover and sends only
+   those tasks back to `build` with the report as their verify context; a failed gate or claim
+   with no failed DoD row sends the whole plan back. A failure that belongs to a task is reported
+   as that task's failed DoD row. An intent verify without a report fails the stage for a human
+   retry. Acceptance reads the latest intent verify report; an intent built before the
    split, with no intent verify job, falls back to the latest task verify reports. Every plan task
    and every task job carries the id of the project it serves
    (`PlanTask.projectId`, `JobPayload.projectId`); the planner prompt lists the intent scope
@@ -243,6 +261,12 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    are serialized while a resolver works, so two merges cannot check out the intent branch in two
    worktrees at once. A runner that does not advertise `parallelJobs` keeps working on the intent
    branch directly and still gets one job at a time.
+   The runner prepares `node_modules` in every job worktree from a shared pnpm store outside the
+   worktree with `pnpm install --offline --frozen-lockfile`; the store is populated from the
+   lockfile by an online install before jobs start, no manual symlink or `/tmp` store copy is
+   used, and no `.pnpm-store` enters the commit. A package missing from the store fails with an
+   explicit missing-package error and no symlink fallback; refresh the store online from the
+   lockfile and retry.
    Intent status stays coarse and follows the artifact that moved it: the intake card sets
    `clarifying`, the spec `specified`, the critic `critiqued`, the plan `planned`, the build
    `building`, the intent verify `verifying` and the stage before acceptance
@@ -258,9 +282,13 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    the author.
    The dispatcher keeps up to `maxConcurrentJobs` jobs in flight on one runner connection, but
    only for a runner that advertises `parallelJobs`: every older runner shares one branch between
-   jobs and stays at one. It never runs two jobs of one intent at the same time when one of them
-   works on the intent branch directly, because that branch can only be checked out once; jobs of
-   different intents have separate branches and run together.
+   jobs and stays at one. The default `max_concurrent_jobs` is 3 and the runner advertises it to
+   the centre in hello. With the default 20% workspace reservation the centre keeps two batch
+   slots and one interactive reserve slot, so two independent task verify jobs of one build pass
+   run at once while a dependent task verify waits for its dependency. It never runs two jobs of
+   one intent at the same time when one of them works on the intent branch directly, because that
+   branch can only be checked out once; jobs of different intents have separate branches and run
+   together.
 6. Execution contracts: the intake, spec writer and spec critic prompts render the project memory
    context pack as it is at that stage, and every stage prompt carries the results of the stages
    before it: the writer revises the previous spec against the current findings and may change only
@@ -276,9 +304,25 @@ ID (OIDC identity) and FalkorDB + Qdrant + Ollama with bge-m3 (memory).
    delivery owes, the architecture test that holds each boundary and the isolated environment the
    tests need. Build, review and task verify keep one proof per worktree; the task verify runs only
    the light checks, while the intent verify runs the full suite, e2e and architecture tests once
-   on the merged branch. A command that prints a long log goes to a subagent that returns the exit
-   code and the proving lines; a light task verify runs its checks directly and does not spawn
-   subagents. The plan and verify check the architecture test and the documents the change owes.
+   on the merged branch. The gate cache lives outside the worktree, is not committed and persists
+   across verify jobs, retries and runner restarts. Its key is the hash of files in the gate's
+   declared input paths, the command, the working directory and the exact environment passed to
+   the gate. A passing gate with a matching key is reused without running the command, failed
+   gates always rerun, and after a tree change only gates whose declared input paths contain a
+   changed file plus gates with no declared input paths rerun; a command, directory or
+   passed-environment change invalidates that gate. Full intent verify runs independent test
+   packages in parallel with isolated ports and databases; the verify report records each
+   package's start and end time, at least two packages overlap, no two simultaneously running
+   packages share a port or database, and the combined result equals the sequential result. The
+   gate set is `pnpm -w typecheck`, `pnpm -w lint`, `pnpm -w test`, `pnpm -w build`,
+   `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` and the affected e2e checks:
+   `pnpm -w e2e` when the diff changes a browser-visible surface, a mocked API response consumed
+   by a web e2e spec or an e2e spec; `pnpm -w e2e:visual` when a visual surface or baseline
+   changes; `pnpm -w e2e:pwa` when PWA assets, the service worker, the manifest or push behaviour
+   changes; the affected e2e set is empty when no such file changes. A command that prints a long
+   log goes to a subagent that returns the exit code and the proving lines; a light task verify
+   runs its checks directly and does not spawn subagents. The plan and verify check the
+   architecture test and the documents the change owes.
    When a job is created, the orchestrator selects an agent from the global catalogue by stage — a
    build task also by its plan `stack`, review by a reviewer lens — except a build task
    whose plan entry has no `stack`, which runs with no agent section and the unchanged stage

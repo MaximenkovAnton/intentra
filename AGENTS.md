@@ -39,6 +39,12 @@ cargo clippy -- -D warnings
 cargo test
 ```
 
+Affected e2e checks are part of the gate set. A diff that changes a browser-visible surface, a
+mocked API response consumed by a web e2e spec, or an e2e spec also runs `pnpm -w e2e`; a visual
+surface or baseline change also runs `pnpm -w e2e:visual`; a PWA asset, service worker, manifest
+or push behaviour change also runs `pnpm -w e2e:pwa`. When no such file changes, the affected e2e
+set is empty.
+
 Other commands (dev servers, database migrations, OpenAPI, Playwright, Docker Compose) are
 documented in `docs/development/commands.md`; use those names instead of inventing new ones.
 Releases are cut by `.github/workflows/release.yml` from a `vX.Y.Z` tag and proven by
@@ -118,6 +124,50 @@ Releases are cut by `.github/workflows/release.yml` from a `vX.Y.Z` tag and prov
 - ADR files are `docs/adr/YYYY-MM-DD-topic.md` with the heading `# YYYY-MM-DD: Topic`. The date
   is the decision date. There are no sequential ADR numbers: two decisions made on one day get
   distinct topic slugs, and a reference uses the file name.
+
+## Conventions — workflow verification
+
+- Plan ownership: each task owns its DoD files. The DoD files its task verify checks must lie
+  inside its task paths and not in a dependency task's paths, otherwise plan validation returns a
+  blocking finding. The plan validator rejects a dependent docs, research or tests task when its
+  acceptance criteria or DoD cover a dependency's changed behaviour; an independent task or a
+  setup-only dependent task stays valid. The planner recommends one reviewer for small docs,
+  research and test-authoring tasks; the validator sets no hard reviewer cap.
+- Intent verify edits: intent verify may change only the mechanical whitelist, which is files
+  produced by a documented project generator command run during verify and files changed by
+  resolving a merge conflict. A snapshot or e2e asset counts only when the documented generator
+  produced it, and a hand edit is a test edit and is rejected. Any other edit fails verify,
+  leaves the intent branch tip unchanged and routes the rejected edit to the owning task; when no
+  plan task owns the file, verify fails without task routing and returns the whole plan. A failing
+  e2e gate is retried once and both attempts are recorded without changing timeout settings or
+  timeout files.
+- Origin sync: before intent verify the runner fetches origin/main and merges it into the intent
+  branch through the existing resolver; a fetch or merge failure fails verify for retry with no
+  fallback to the local base.
+- Commit contract: the runner commits the worktree; a job result carries a structured
+  `commitMessage`, a non-empty structured message wins over the trimmed summary, and the task
+  label is the fallback only when both are blank. Older payloads without the structured field use
+  their summary. Every stage prompt requires no git commit and the agent sandbox rejects writes
+  to `.git`.
+- Worktree setup: the runner prepares `node_modules` from a shared pnpm store outside the
+  worktree with `pnpm install --offline --frozen-lockfile`; the store is populated from the
+  lockfile by an online install before jobs start, no manual symlink or `/tmp` store copy is
+  used, and no `.pnpm-store` enters the commit. A package missing from the store fails with an
+  explicit missing-package error and no symlink fallback; refresh the store online from the
+  lockfile and retry.
+- Gates: the gate cache lives outside the worktree and is not committed. The key is the hash of
+  files in the gate's declared input paths, the command, the working directory and the exact
+  environment passed to the gate. A passing gate with a matching key is reused, failed gates
+  always rerun, and after a tree change only gates whose declared input paths contain a changed
+  file plus gates with no declared input paths rerun; a command, directory or environment change
+  invalidates that gate. Full intent verify runs independent test packages in parallel with
+  isolated ports and databases; the verify report records each package's start and end time, at
+  least two packages overlap, no two simultaneously running packages share a port or database,
+  and the combined result equals the sequential result.
+- Runner concurrency: the default `max_concurrent_jobs` is 3 and the runner advertises it to the
+  centre in hello. With the default 20% workspace reservation the centre keeps two batch slots
+  and one interactive reserve slot, so two independent task verify jobs of one build pass run at
+  once while a dependent task verify waits for its dependency.
 
 ## Git and publication
 
