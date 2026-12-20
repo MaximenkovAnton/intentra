@@ -599,23 +599,203 @@ fn remove_worktree_path(root: &Path, path: &Path) -> Result<(), GitError> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+enum GitMetadataEntry {
+    File { bytes: Vec<u8>, mode: u32 },
+    Symlink(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitGuard {
     head: String,
     branch_ref: Option<String>,
     branch_tip: Option<String>,
     dot_git_file: Option<Vec<u8>>,
-    git_head_file: Option<Vec<u8>>,
+    worktree_git_dir: PathBuf,
+    common_git_dir: PathBuf,
+    metadata: BTreeMap<PathBuf, GitMetadataEntry>,
 }
 
-fn git_head_path(dir: &Path) -> PathBuf {
-    let path = git_ok(dir, &["rev-parse", "--git-path", "HEAD"])
-        .map(|text| PathBuf::from(text.trim()))
-        .unwrap_or_else(|_| dir.join(".git").join("HEAD"));
-    if path.is_absolute() {
+fn git_path(dir: &Path, args: &[&str]) -> Result<PathBuf, GitError> {
+    let path = PathBuf::from(git_ok(dir, args)?.trim());
+    Ok(if path.is_absolute() {
         path
     } else {
         dir.join(path)
+    })
+}
+
+#[cfg(unix)]
+fn file_mode(metadata: &std::fs::Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode()
+}
+
+#[cfg(not(unix))]
+fn file_mode(_metadata: &std::fs::Metadata) -> u32 {
+    0
+}
+
+#[cfg(unix)]
+fn set_file_mode(path: &Path, mode: u32) -> Result<(), GitError> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|source| {
+        GitError::Io {
+            path: path.to_path_buf(),
+            source,
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn set_file_mode(_path: &Path, _mode: u32) -> Result<(), GitError> {
+    Ok(())
+}
+
+fn collect_git_metadata(
+    root: &Path,
+    skip_top: &[&str],
+    into: &mut BTreeMap<PathBuf, GitMetadataEntry>,
+) -> Result<(), GitError> {
+    if !root.is_dir() {
+        return Ok(());
     }
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        let entries = std::fs::read_dir(&current).map_err(|source| GitError::Io {
+            path: current.clone(),
+            source,
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|source| GitError::Io {
+                path: current.clone(),
+                source,
+            })?;
+            let path = entry.path();
+            let file_type = entry.file_type().map_err(|source| GitError::Io {
+                path: path.clone(),
+                source,
+            })?;
+            if file_type.is_dir() {
+                let skip = current.as_path() == root
+                    && path.file_name().is_some_and(|name| {
+                        skip_top
+                            .iter()
+                            .any(|name_to_skip| name == std::ffi::OsStr::new(name_to_skip))
+                    });
+                if !skip {
+                    pending.push(path);
+                }
+            } else if file_type.is_file() {
+                let bytes = std::fs::read(&path).map_err(|source| GitError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                let metadata = entry.metadata().map_err(|source| GitError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                into.insert(
+                    path,
+                    GitMetadataEntry::File {
+                        bytes,
+                        mode: file_mode(&metadata),
+                    },
+                );
+            } else if file_type.is_symlink() {
+                let target = std::fs::read_link(&path).map_err(|source| GitError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                into.insert(path, GitMetadataEntry::Symlink(target));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn capture_git_metadata(
+    worktree_git_dir: &Path,
+    common_git_dir: &Path,
+) -> Result<BTreeMap<PathBuf, GitMetadataEntry>, GitError> {
+    let mut metadata = BTreeMap::new();
+    if worktree_git_dir == common_git_dir {
+        collect_git_metadata(worktree_git_dir, &["objects", "worktrees"], &mut metadata)?;
+    } else {
+        collect_git_metadata(worktree_git_dir, &[], &mut metadata)?;
+        collect_git_metadata(common_git_dir, &["objects", "worktrees"], &mut metadata)?;
+    }
+    Ok(metadata)
+}
+
+fn restore_git_metadata(
+    worktree_git_dir: &Path,
+    common_git_dir: &Path,
+    snapshot: &BTreeMap<PathBuf, GitMetadataEntry>,
+) -> Result<(), GitError> {
+    let current = capture_git_metadata(worktree_git_dir, common_git_dir)?;
+    for path in current.keys() {
+        if snapshot.contains_key(path) {
+            continue;
+        }
+        std::fs::remove_file(path).map_err(|source| GitError::Io {
+            path: path.clone(),
+            source,
+        })?;
+    }
+    for (path, entry) in snapshot {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|source| GitError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+        match path.symlink_metadata() {
+            Ok(metadata) if metadata.file_type().is_dir() => {
+                std::fs::remove_dir_all(path).map_err(|source| GitError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+            }
+            Ok(_) => {
+                std::fs::remove_file(path).map_err(|source| GitError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(GitError::Io {
+                    path: path.clone(),
+                    source,
+                });
+            }
+        }
+        match entry {
+            GitMetadataEntry::File { bytes, mode } => {
+                std::fs::write(path, bytes).map_err(|source| GitError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                set_file_mode(path, *mode)?;
+            }
+            GitMetadataEntry::Symlink(target) => {
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(target, path).map_err(|source| GitError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                #[cfg(not(unix))]
+                return Err(GitError::Io {
+                    path: path.clone(),
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::Unsupported,
+                        "symlink restore is unsupported on this platform",
+                    ),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
@@ -637,19 +817,13 @@ fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
         }
         None => None,
     };
+    let worktree_git_dir = git_path(dir, &["rev-parse", "--absolute-git-dir"])?;
+    let common_git_dir = git_path(dir, &["rev-parse", "--git-common-dir"])?;
+    let metadata = capture_git_metadata(&worktree_git_dir, &common_git_dir)?;
     let dot_git = dir.join(".git");
     let dot_git_file = if dot_git.is_file() {
         Some(std::fs::read(&dot_git).map_err(|source| GitError::Io {
             path: dot_git,
-            source,
-        })?)
-    } else {
-        None
-    };
-    let git_head = git_head_path(dir);
-    let git_head_file = if git_head.is_file() {
-        Some(std::fs::read(&git_head).map_err(|source| GitError::Io {
-            path: git_head,
             source,
         })?)
     } else {
@@ -660,7 +834,9 @@ fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
         branch_ref,
         branch_tip,
         dot_git_file,
-        git_head_file,
+        worktree_git_dir,
+        common_git_dir,
+        metadata,
     })
 }
 
@@ -675,12 +851,11 @@ fn git_guard_restore(dir: &Path, guard: &GitGuard) -> Result<(), GitError> {
             std::fs::write(&path, bytes).map_err(|source| GitError::Io { path, source })?;
         }
     }
-    if let Some(bytes) = &guard.git_head_file {
-        let path = git_head_path(dir);
-        if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-            std::fs::write(&path, bytes).map_err(|source| GitError::Io { path, source })?;
-        }
-    }
+    restore_git_metadata(
+        &guard.worktree_git_dir,
+        &guard.common_git_dir,
+        &guard.metadata,
+    )?;
     let current = git(dir, &["rev-parse", "HEAD"])?;
     if current.code != Some(0) || current.stdout.trim() != guard.head {
         git_ok(dir, &["reset", "--mixed", &guard.head])?;

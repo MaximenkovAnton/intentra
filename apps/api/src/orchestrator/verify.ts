@@ -30,9 +30,9 @@ import { readPlan, transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
+import { normalizeAc, normalizePath, pathCoveredBy, resolveTaskDodFiles } from '../spec/plan-files.js';
 import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import { taskWorkflowStages } from '../workflows/catalog.js';
-import { normalizePath, pathCoveredBy, taskDodFilesByTask } from '../spec/dod-files.js';
 import {
   cancelActiveWork,
   carryOpenFindings,
@@ -126,22 +126,33 @@ export function resolveRejectionRouting(
     return { paths: paths.map((path) => ({ path, taskId: null })), taskIds: [] };
   }
   const tasks = [...new Map(plan.tasks.map((task) => [task.id, task])).values()];
+  const tasksById = new Map(tasks.map((task) => [task.id, task]));
   const acByRequirement = new Map(
     (bundle?.requirements ?? []).map((requirement) => [requirement.id, requirement.acId]),
   );
-  const dodRows = (bundle?.dodRows ?? []).flatMap((row) => {
+  const specDodFiles = new Map<string, Set<string>>();
+  for (const row of bundle?.dodRows ?? []) {
+    if (row.testRef === null) continue;
     const acId = acByRequirement.get(row.requirementId);
-    return acId === undefined ? [] : [{ acId, testRef: row.testRef }];
-  });
+    if (acId === undefined) continue;
+    const file = normalizePath(row.testRef.split('::')[0] ?? '');
+    if (file === '') continue;
+    const normalized = normalizeAc(acId);
+    const files = specDodFiles.get(normalized) ?? new Set<string>();
+    files.add(file);
+    specDodFiles.set(normalized, files);
+  }
   const dodOwnersByFile = new Map<string, Set<string>>();
-  for (const [taskId, files] of taskDodFilesByTask(tasks, dodRows)) {
-    for (const file of files) {
-      const normalized = normalizePath(file);
-      if (normalized === '') continue;
-      const existing = dodOwnersByFile.get(normalized) ?? new Set<string>();
-      existing.add(taskId);
-      dodOwnersByFile.set(normalized, existing);
-    }
+  const addDodOwner = (file: string, taskId: string): void => {
+    const normalized = normalizePath(file);
+    if (normalized === '' || !tasksById.has(taskId)) return;
+    const existing = dodOwnersByFile.get(normalized) ?? new Set<string>();
+    existing.add(taskId);
+    dodOwnersByFile.set(normalized, existing);
+  };
+  const dodFilesByTask = resolveTaskDodFiles(tasks, specDodFiles);
+  for (const task of tasks) {
+    for (const file of dodFilesByTask.get(task.id) ?? []) addDodOwner(file, task.id);
   }
   const ownerOf = (path: string): string | null => {
     const normalized = normalizePath(path);

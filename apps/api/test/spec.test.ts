@@ -660,4 +660,21 @@ describe('plan DoD ownership and task granularity', () => {
       taskIds: ['feature'],
     });
   });
+
+  it('resolves rejection routing through the same DoD file mapping as plan validation', () => {
+    const plan = planOf(
+      task({
+        id: 'feature',
+        acceptance: ['AC-1'],
+        paths: ['apps/api/test', 'apps/api/test/foo.test.ts'],
+        spec: 'Definition of done: `foo.test.ts`',
+      }),
+      task({ id: 'other', acceptance: ['AC-2'], paths: ['apps/api/test'] }),
+    );
+    expect(validatePlan(plan, new Set(['AC-1', 'AC-2']))).toEqual([]);
+    expect(resolveRejectionRouting(plan, null, ['apps/api/test/foo.test.ts'])).toEqual({
+      paths: [{ path: 'apps/api/test/foo.test.ts', taskId: 'feature' }],
+      taskIds: ['feature'],
+    });
+  });
 });
