@@ -19,6 +19,7 @@ use crate::protocol::{
     JobDiffEntry, JobDiffSummary, JobLink, JobOffer, JobResult, JobResultStatus, JobStatus,
     JobStatusMessage, RunnerMessage,
 };
+use crate::store::{PnpmStore, StoreError};
 use crate::util::{self, slug, validate_job_id};
 use crate::verify;
 
@@ -230,6 +231,8 @@ pub struct JobManager {
     host: Arc<RunnerHost>,
     state: Mutex<JobState>,
     merge_locks: MergeLocks,
+    pnpm_store: Option<PnpmStore>,
+    store_lock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -279,6 +282,28 @@ impl JobManager {
         mcp: Arc<McpServer>,
         host: Arc<RunnerHost>,
     ) -> Arc<JobManager> {
+        Self::build(config, adapters, mcp, host, None)
+    }
+
+    /// Build a manager with an explicit shared pnpm store. The default store lives under the
+    /// repository's `.intentra/` directory, outside every worktree and excluded from commits.
+    pub fn with_pnpm_store(
+        config: ExecutorConfig,
+        adapters: AdapterRegistry,
+        mcp: Arc<McpServer>,
+        host: Arc<RunnerHost>,
+        store: PnpmStore,
+    ) -> Arc<JobManager> {
+        Self::build(config, adapters, mcp, host, Some(store))
+    }
+
+    fn build(
+        config: ExecutorConfig,
+        adapters: AdapterRegistry,
+        mcp: Arc<McpServer>,
+        host: Arc<RunnerHost>,
+        pnpm_store: Option<PnpmStore>,
+    ) -> Arc<JobManager> {
         Arc::new(JobManager {
             config,
             adapters,
@@ -286,7 +311,22 @@ impl JobManager {
             host,
             state: Mutex::new(JobState::default()),
             merge_locks: Mutex::new(HashMap::new()),
+            pnpm_store,
+            store_lock: tokio::sync::Mutex::new(()),
         })
+    }
+
+    fn pnpm_store_for(&self, repo_root: &Path) -> PnpmStore {
+        self.pnpm_store
+            .clone()
+            .unwrap_or_else(|| PnpmStore::for_repo(repo_root))
+    }
+
+    async fn prepare_pnpm_store(&self, repo_root: &Path) -> Result<PnpmStore, StoreError> {
+        let store = self.pnpm_store_for(repo_root);
+        let _guard = self.store_lock.lock().await;
+        store.ensure_populated(repo_root).await?;
+        Ok(store)
     }
 
     fn merge_lock(&self, root: &std::path::Path, integration: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -579,6 +619,21 @@ impl JobManager {
                 return;
             }
         }
+        let pnpm_store = match self.prepare_pnpm_store(&accepted.repo.root).await {
+            Ok(store) => store,
+            Err(error) => {
+                tracing::warn!(job = %offer.job_id, error = %error, "pnpm store preparation failed");
+                emit(RunnerMessage::JobResult(JobResult {
+                    job_id: offer.job_id.clone(),
+                    seq: None,
+                    status: JobResultStatus::Failed,
+                    result: None,
+                    error: Some(error.to_string()),
+                    commit_message: None,
+                }));
+                return;
+            }
+        };
         let created = match (accepted.isolation, accepted.integration_branch.as_deref()) {
             (Isolation::Task, Some(integration)) => {
                 accepted.repo.ensure_branch(integration).and_then(|()| {
@@ -612,6 +667,18 @@ impl JobManager {
                 return;
             }
         };
+        if let Err(error) = worktree.prepare_node_modules(&pnpm_store).await {
+            tracing::warn!(job = %offer.job_id, error = %error, "worktree pnpm setup failed");
+            emit(RunnerMessage::JobResult(JobResult {
+                job_id: offer.job_id.clone(),
+                seq: None,
+                status: JobResultStatus::Failed,
+                result: None,
+                error: Some(error.to_string()),
+                commit_message: None,
+            }));
+            return;
+        }
         let evidence_dir = match verify::evidence_dir(&accepted.repo.root, &offer.job_id) {
             Ok(dir) => dir,
             Err(error) => {
@@ -4270,6 +4337,203 @@ exit 1"#,
                 error.chars().count()
             );
         }
+    }
+
+    #[tokio::test]
+    async fn prepares_node_modules_from_the_shared_offline_pnpm_store_without_symlinks_and_reports_a_missing_store_package()
+     {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("pnpm-lock.yaml"),
+            "lockfileVersion: '9.0'\nimporters: {}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("package.json"), "{\"name\":\"offline-store\"}\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "node_modules/\n.pnpm-store/\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", "."]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "add pnpm fixture"]);
+
+        let shared = tempfile::tempdir().unwrap();
+        let store_path = shared.path().join("shared-pnpm-store");
+        let fake_bin = tempfile::tempdir().unwrap();
+        let log_path = fake_bin.path().join("pnpm.log");
+        let script = format!(
+            "log='{}'\nmode=online\ncase \" $* \" in *\" --offline \"*) mode=offline ;; esac\nprintf '%s|%s|%s\\n' \"$mode\" \"$(pwd -P)\" \"$*\" >> \"$log\"\nstore=''\nprevious=''\nfor arg in \"$@\"; do\n  if [ \"$previous\" = '--store-dir' ]; then\n    store=\"$arg\"\n  fi\n  previous=\"$arg\"\ndone\nif [ \"$mode\" = 'online' ]; then\n  mkdir -p \"$store/packages/present-package\"\n  printf 'present\\n' > \"$store/packages/present-package/index.js\"\n  exit 0\nfi\nif [ -L node_modules ] || [ -e node_modules ]; then\n  printf 'preexisting node_modules\\n' >&2\n  exit 3\nfi\nif grep -q 'missing-package' pnpm-lock.yaml; then\n  printf 'ERR_PNPM_NO_OFFLINE_TARBALL missing package missing-package not found in the store\\n' >&2\n  exit 1\nfi\nmkdir -p node_modules/fake-pkg\nprintf 'installed\\n' > node_modules/fake-pkg/index.js\nexit 0",
+            log_path.display()
+        );
+        let _ = write_fake_pnpm(fake_bin.path(), &script);
+        let mut path_entries = vec![fake_bin.path().to_path_buf()];
+        if let Some(existing) = std::env::var_os("PATH") {
+            path_entries.extend(std::env::split_paths(&existing));
+        }
+        let path_env = std::env::join_paths(path_entries).unwrap();
+        let store = PnpmStore::new(&store_path).with_path_env(path_env);
+
+        let registry = Registry::new();
+        let host = RunnerHost::new(Arc::clone(&registry));
+        let mcp = Arc::new(McpServer::bind(registry).await.unwrap());
+        let adapter: Arc<dyn AgentAdapter> = Arc::new(
+            WritingAdapter::new(&[
+                ("app.txt", "ok\n"),
+                (
+                    "pnpm-lock.yaml",
+                    "lockfileVersion: '9.0'\nimporters: {}\nmissing-package: 1.0.0\n",
+                ),
+            ])
+            .with_summary(Some("build with a lockfile change")),
+        );
+        let jobs = JobManager::with_pnpm_store(
+            ExecutorConfig {
+                roots: vec![root.clone()],
+                workspaces: BTreeMap::from([("p".to_string(), root.clone())]),
+                max_concurrent_jobs: 2,
+            },
+            AdapterRegistry::new(vec![adapter]),
+            mcp,
+            host,
+            store,
+        );
+
+        let build_offer = offer(
+            "job-store-build",
+            "writer",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "build",
+                "task": "offline-store",
+                "rework": true,
+            }),
+            &lease(),
+        );
+        let accepted = jobs.accept(&build_offer).unwrap();
+        let messages = run_accepted(&jobs, build_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-store-build");
+        let node_modules = worktree.join("node_modules");
+        let metadata = std::fs::symlink_metadata(&node_modules).unwrap();
+        assert!(
+            metadata.is_dir() && !metadata.file_type().is_symlink(),
+            "node_modules must be a real directory, not a symlink"
+        );
+        assert!(node_modules.join("fake-pkg").join("index.js").is_file());
+        assert!(
+            std::fs::symlink_metadata(worktree.join(".pnpm-store")).is_err(),
+            "a local .pnpm-store entered the worktree"
+        );
+        assert!(!store_path.starts_with(&worktree));
+        assert!(!store_path.starts_with(&root));
+        assert!(std::fs::symlink_metadata(root.join(".pnpm-store")).is_err());
+        assert!(
+            store_path
+                .join("packages")
+                .join("present-package")
+                .join("index.js")
+                .is_file(),
+            "the shared store was not populated online"
+        );
+
+        let log = std::fs::read_to_string(&log_path).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        let online: Vec<&str> = lines[0].split('|').collect();
+        assert_eq!(online[0], "online", "{log}");
+        assert_eq!(Path::new(online[1]), root.as_path(), "{log}");
+        assert_eq!(
+            online[2],
+            format!(
+                "install --frozen-lockfile --store-dir {}",
+                store_path.display()
+            ),
+            "{log}"
+        );
+        let offline: Vec<&str> = lines[1].split('|').collect();
+        assert_eq!(offline[0], "offline", "{log}");
+        assert_eq!(
+            Path::new(offline[1]),
+            worktree.canonicalize().unwrap().as_path(),
+            "{log}"
+        );
+        assert_eq!(
+            offline[2],
+            format!(
+                "install --offline --frozen-lockfile --store-dir {}",
+                store_path.display()
+            ),
+            "{log}"
+        );
+        let committed = git_output(
+            &root,
+            &["ls-tree", "-r", "--name-only", "intentra/intent-1-task"],
+        );
+        assert!(committed.contains("app.txt"), "{committed}");
+        assert!(!committed.contains("node_modules"), "{committed}");
+        assert!(!committed.contains(".pnpm-store"), "{committed}");
+
+        let integration = "intentra/intent-1-task";
+        let integration_tip = head_of(&root, integration);
+        let missing_offer = offer(
+            "job-store-missing",
+            "writer",
+            json!({
+                "projectKey": "p",
+                "isolation": "task",
+                "taskLabel": "verify",
+                "task": "offline-store",
+            }),
+            &lease(),
+        );
+        let accepted = jobs.accept(&missing_offer).unwrap();
+        let messages = run_accepted(&jobs, missing_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        let error = result["error"].as_str().unwrap_or_default();
+        assert!(error.contains("missing package"), "{error}");
+        assert!(
+            error.contains("refresh the shared store online from the lockfile and retry"),
+            "{error}"
+        );
+        assert!(error.contains(&store_path.display().to_string()), "{error}");
+        assert_eq!(
+            head_of(&root, integration),
+            integration_tip,
+            "the integration branch moved on a failed offline install"
+        );
+        let missing_worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-store-missing");
+        assert!(
+            std::fs::symlink_metadata(missing_worktree.join("node_modules")).is_err(),
+            "a symlink fallback was created after the missing package"
+        );
+        assert!(std::fs::symlink_metadata(missing_worktree.join(".pnpm-store")).is_err());
+        let log = std::fs::read_to_string(&log_path).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 3, "{log}");
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|line| line.starts_with("online|"))
+                .count(),
+            1,
+            "the shared store was refreshed from the task branch: {log}"
+        );
+        assert!(
+            lines[2].ends_with(&format!(
+                "|install --offline --frozen-lockfile --store-dir {}",
+                store_path.display()
+            )),
+            "{log}"
+        );
     }
 
     struct CatalogueAdapter {
