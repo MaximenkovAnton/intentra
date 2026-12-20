@@ -13,7 +13,7 @@ use crate::git;
 use crate::index::Index;
 use crate::protocol::{JobFindings, JobSpecMessage, JobVerdict, RunnerMessage};
 use crate::util::{random_token, validate_job_id};
-use crate::verify::{self, Claim, GateSpec};
+use crate::verify::{self, Claim, GateSpec, ProducedFile};
 
 pub const MAX_SKILLS: usize = 20;
 pub const MAX_SKILL_TITLE_CHARS: usize = 200;
@@ -53,6 +53,12 @@ pub struct JobTools {
     pub intent_verify: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratorAttestation {
+    pub command: Vec<String>,
+    pub files: Vec<ProducedFile>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct JobReport {
     pub card: Option<Value>,
@@ -75,6 +81,7 @@ pub struct Registry {
     outbox: Mutex<Option<mpsc::Sender<RunnerMessage>>>,
     next_seq: Mutex<HashMap<String, u64>>,
     reports: Mutex<HashMap<String, JobReport>>,
+    generated: Mutex<HashMap<String, Vec<GeneratorAttestation>>>,
 }
 
 impl Registry {
@@ -118,6 +125,7 @@ impl Registry {
 
     pub fn register(&self, job_id: &str, tools: JobTools) -> String {
         let token = random_token();
+        self.generated.lock().expect("registry lock").remove(job_id);
         self.jobs.lock().expect("registry lock").insert(
             job_id.to_string(),
             RegisteredJob {
@@ -132,6 +140,31 @@ impl Registry {
         self.jobs.lock().expect("registry lock").remove(job_id);
         self.next_seq.lock().expect("registry lock").remove(job_id);
         self.reports.lock().expect("registry lock").remove(job_id);
+        self.generated.lock().expect("registry lock").remove(job_id);
+    }
+
+    pub fn record_generated(&self, job_id: &str, command: &[String], files: Vec<ProducedFile>) {
+        if files.is_empty() {
+            return;
+        }
+        self.generated
+            .lock()
+            .expect("registry lock")
+            .entry(job_id.to_string())
+            .or_default()
+            .push(GeneratorAttestation {
+                command: command.to_vec(),
+                files,
+            });
+    }
+
+    pub fn generated_attestations(&self, job_id: &str) -> Vec<GeneratorAttestation> {
+        self.generated
+            .lock()
+            .expect("registry lock")
+            .get(job_id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn tools(&self, job_id: &str) -> Option<JobTools> {
@@ -325,6 +358,11 @@ pub async fn call_tool(
                 if outcome.status == "passed" {
                     let after = crate::job::snapshot_generated_paths(&tools.worktree, &paths);
                     outcome.produced_files = crate::job::produced_generated_files(&before, &after);
+                    registry.record_generated(
+                        &tools.job_id,
+                        &spec.command,
+                        outcome.produced_files.clone(),
+                    );
                 }
                 outcome
             } else {
