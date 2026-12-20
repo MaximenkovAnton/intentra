@@ -86,7 +86,14 @@ import {
   type ReviewVerdictView,
   type VerifyContextView,
 } from './prompts.js';
-import { latestVerifyJob, type VerifyJob } from './verify.js';
+import {
+  latestVerifyJob,
+  resolveRejectionRouting,
+  verifyRejectionOf,
+  type RejectionRouting,
+  type VerifyJob,
+  type VerifyRejection,
+} from './verify.js';
 import {
   hasStage,
   intentWorkflowFor,
@@ -105,7 +112,6 @@ import {
   activeBuildStage,
   cancelStageJobs,
   carryOpenFindings,
-  closeCarriedFindings,
   closeFindings,
   nextBuildAttempt,
   enqueueJob,
@@ -1483,11 +1489,13 @@ const createBuildPass = async (
   const current = await advance(deps, intent, 'building');
   const specMd = (await latestSpecMd(deps, current.id)) ?? '';
   const runTaskIds = new Set(targets.map((target) => target.task.id));
-  const [reviewFindings, work, plan] = await Promise.all([
+  const [reviewFindings, verifyFindings, work, plan] = await Promise.all([
     latestReviewFindings(deps, current.id),
+    openFindings(deps, current.id, VERIFY_ROLE),
     buildWork(deps, current.id),
     readPlan(deps.db, current.id),
   ]);
+  const reworkFindings = [...reviewFindings, ...verifyFindings];
   const planAcIds = plan === null ? new Set<string>() : acceptedAcIdsOfPlan(plan);
   const prepared: PreparedTaskStage[] = [];
   for (const target of targets) {
@@ -1505,7 +1513,7 @@ const createBuildPass = async (
       specMd,
       target.task.dependsOn.filter((dependsOn) => runTaskIds.has(dependsOn)),
       {
-        findings: findingsForTask(target.task, reviewFindings, planAcIds),
+        findings: findingsForTask(target.task, reworkFindings, planAcIds),
         verify,
         previousWork: work.get(target.task.id) ?? null,
         ...(options.reworkReason === undefined ? {} : { reworkReason: options.reworkReason }),
@@ -2494,12 +2502,14 @@ async function reworkTaskAfterVerify(
   const stages = taskWorkflowStages(task.workflow);
   const verifyIndex = stages.indexOf('verify');
   const reworkKind: StageKind = verifyIndex > 0 ? (stages[verifyIndex - 1] ?? 'build') : 'build';
-  const [findings, work, specMd, plan] = await Promise.all([
+  const [findings, verifyFindings, work, specMd, plan] = await Promise.all([
     latestReviewFindings(deps, intent.id),
+    openFindings(deps, intent.id, VERIFY_ROLE),
     buildWork(deps, intent.id),
     latestSpecMd(deps, intent.id),
     readPlan(deps.db, intent.id),
   ]);
+  const reworkFindings = [...findings, ...verifyFindings];
   const planAcIds = plan === null ? new Set<string>() : acceptedAcIdsOfPlan(plan);
   const payload = await taskStagePayload(
     deps,
@@ -2509,7 +2519,7 @@ async function reworkTaskAfterVerify(
     specMd ?? '',
     task.dependsOn,
     {
-      findings: findingsForTask(task, findings, planAcIds),
+      findings: findingsForTask(task, reworkFindings, planAcIds),
       verify,
       previousWork: work.get(task.id) ?? null,
     },
@@ -2631,6 +2641,137 @@ const verifyReworkTaskIds = async (
   return selected.length === 0 ? undefined : selected.map((task) => task.id);
 };
 
+const rejectionFindingDrafts = (
+  plan: Plan | null,
+  routing: RejectionRouting,
+  rejection: VerifyRejection,
+): readonly {
+  readonly acId: string | null;
+  readonly requirement: string;
+  readonly evidence: string;
+  readonly requiredChange: string;
+}[] => {
+  const allPaths = rejection.rejectedPaths.join(', ');
+  if (routing.taskIds.length === 0) {
+    return [
+      {
+        acId: null,
+        requirement: `Intent verify rejected non-mechanical edits: ${allPaths}`,
+        evidence: allPaths,
+        requiredChange: `Revert the rejected edits (${allPaths}) and keep the change scoped to the plan; intent verify may change only generated output and merge conflicts.`,
+      },
+    ];
+  }
+  const pathsByTask = new Map<string, string[]>();
+  for (const entry of routing.paths) {
+    if (entry.taskId === null) continue;
+    const current = pathsByTask.get(entry.taskId) ?? [];
+    current.push(entry.path);
+    pathsByTask.set(entry.taskId, current);
+  }
+  const tasksById = new Map((plan?.tasks ?? []).map((task) => [task.id, task]));
+  return routing.taskIds.flatMap((taskId) => {
+    const paths = pathsByTask.get(taskId) ?? [];
+    if (paths.length === 0) return [];
+    const task = tasksById.get(taskId);
+    const accepted = task?.acceptance[0];
+    const acId = accepted === undefined ? null : normalizedAcId(accepted);
+    const joined = paths.join(', ');
+    return [
+      {
+        acId: acId === '' ? null : acId,
+        requirement: `Intent verify rejected non-mechanical edits in task ${taskId}: ${joined}`,
+        evidence: joined,
+        requiredChange: `Revert the rejected edits (${joined}) and keep the change in task ${taskId}; intent verify may change only generated output and merge conflicts.`,
+      },
+    ];
+  });
+};
+
+async function onVerifyRejection(
+  deps: OrchestratorDeps,
+  job: JobRow,
+  stage: StageRow,
+  intent: IntentRow,
+  result: Record<string, unknown> | undefined,
+  rejection: VerifyRejection,
+  failure?: string,
+): Promise<void> {
+  const [plan, bundle] = await Promise.all([
+    readPlan(deps.db, intent.id),
+    loadSpecBundle(deps.db, intent.id),
+  ]);
+  const routing = resolveRejectionRouting(plan, bundle, rejection.rejectedPaths);
+  const drafts = rejectionFindingDrafts(plan, routing, rejection);
+  const roundRows = await deps.db
+    .select({ round: findings.round })
+    .from(findings)
+    .where(and(eq(findings.intentId, intent.id), eq(findings.role, VERIFY_ROLE)))
+    .orderBy(desc(findings.round))
+    .limit(1);
+  const round = (roundRows[0]?.round ?? 0) + 1;
+  const created: FindingRow[] = [];
+  const finished = await finishJob(deps, job, 'failed', result, async (tx) => {
+    if (drafts.length === 0) return;
+    const rows = await tx
+      .insert(findings)
+      .values(
+        drafts.map((draft) => ({
+          intentId: intent.id,
+          jobId: job.id,
+          role: VERIFY_ROLE,
+          acId: draft.acId,
+          class: 'scope' as const,
+          severity: 'blocking' as const,
+          requirement: draft.requirement,
+          evidence: draft.evidence,
+          requiredChange: draft.requiredChange,
+          status: 'open' as const,
+          round,
+        })),
+      )
+      .returning();
+    created.push(...rows);
+  });
+  if (finished === null) return;
+  for (const row of created) {
+    deps.events.publish({
+      type: 'finding.created',
+      projectId: intent.projectId,
+      data: {
+        id: row.id,
+        intentId: intent.id,
+        class: row.class,
+        severity: row.severity,
+        acId: row.acId,
+      },
+    });
+  }
+  const reason = `${failure ?? rejection.reason}: ${rejection.rejectedPaths.join(', ')}`;
+  if ((await finishStageRow(deps, intent, stage, 'failed', reason)) === null) return;
+  if (plan === null) return;
+  const current = await reload(deps, intent.id);
+  const reworking = await advance(deps, current, 'building');
+  await notifyVerifyOutcome(deps, {
+    intentId: reworking.id,
+    projectId: await promptAnchorOf(deps, reworking),
+    title: reworking.title,
+    outcome: 'building',
+    jobId: job.id,
+  });
+  const context: VerifyContextView = {
+    gates: [],
+    claims: [],
+    dodRows: [],
+    passed: false,
+    note: `intent verify rejected non-mechanical edits: ${rejection.rejectedPaths.join(', ')}`,
+  };
+  await startStage(deps, reworking, 'build', {
+    ...(routing.taskIds.length === 0 ? {} : { taskIds: routing.taskIds }),
+    verify: context,
+  });
+}
+
 // The intent verify is the full gate on the merged branch: its job status is its verdict, and a
 // failed report sends only the tasks whose DoD rows failed back to build with the report as their
 // context. A report that fixes a cross-task issue in place passes and is merged by the runner. An
@@ -2644,6 +2785,11 @@ async function onVerifyResult(
   result: Record<string, unknown> | undefined,
   failure?: string,
 ): Promise<void> {
+  const rejection = verifyRejectionOf(result);
+  if (rejection !== null) {
+    await onVerifyRejection(deps, job, stage, intent, result, rejection, failure);
+    return;
+  }
   const report = reportOf(result);
   if (report === null) {
     await finishJob(deps, job, 'failed', result);
@@ -2665,7 +2811,7 @@ async function onVerifyResult(
       await finishStageRow(deps, intent, stage, 'failed', failure);
       return;
     }
-    await closeCarriedFindings(deps, intent.id, VERIFY_ROLE);
+    await closeFindings(deps, intent.id, VERIFY_ROLE, ['open', 'carried']);
     if ((await finishStageRow(deps, intent, stage, 'succeeded')) === null) return;
     await startNext(deps, intent.id, 'verify', job.id);
     return;
