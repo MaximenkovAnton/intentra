@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
@@ -27,6 +27,10 @@ fn now_iso_precise() -> String {
 /// Upper bound on test packages that run at the same time. Independent packages still finish
 /// concurrently up to this limit, while the port and database allocator space stays bounded.
 pub const DEFAULT_MAX_CONCURRENCY: usize = 4;
+
+/// Time allowed for stdout/stderr readers to finish after the direct child exits or is killed.
+/// Background descendants that keep inherited pipes open must not block the package gate.
+const PIPE_DRAIN_GRACE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackageError {
@@ -61,6 +65,36 @@ pub struct TestPackage {
     pub cwd: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+}
+
+/// Derived package units for a workspace test command plus the root test script prerequisites
+/// that must finish before those units run.
+#[derive(Debug, Clone, Default)]
+pub struct PackagePlan {
+    pub prerequisites: Vec<TestPackage>,
+    pub packages: Vec<TestPackage>,
+}
+
+#[derive(Debug, Default)]
+pub struct PackageRun {
+    pub packages: Vec<PackageOutcome>,
+    setup_output: String,
+    setup_failure: Option<SetupOutcome>,
+}
+
+#[derive(Debug)]
+struct SetupOutcome {
+    status: String,
+    exit_code: Option<i32>,
+    output: String,
+}
+
+#[derive(Debug)]
+struct CommandResult {
+    status: String,
+    exit_code: Option<i32>,
+    output: String,
+    duration_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +167,13 @@ struct PreparedPackage {
     database_name: String,
     data_dir: PathBuf,
     _reservation: PackageReservation,
+}
+
+struct PreparedSetup {
+    command: Vec<String>,
+    program: PathBuf,
+    cwd: PathBuf,
+    env: BTreeMap<String, OsString>,
 }
 
 struct CleanupDir {
@@ -221,6 +262,7 @@ fn prepare_packages(
     packages: &[TestPackage],
     default_cwd: &Path,
     base_env: &BTreeMap<String, OsString>,
+    explicit_env: &BTreeMap<String, String>,
     root: &Path,
 ) -> Result<Vec<PreparedPackage>, PackageError> {
     let mut prepared = Vec::with_capacity(packages.len());
@@ -241,10 +283,8 @@ fn prepare_packages(
             }
         })?;
         let port_reservation = reserve_port()?;
-        let database_port_reservation = reserve_port()?;
         let database_reservation = reserve_database(&package.name)?;
         let port = port_reservation.port;
-        let database_port = database_port_reservation.port;
         let database_name = database_reservation.name.clone();
         let data_dir = root.join(format!("{index}-{}", safe_folder(&package.name)));
         std::fs::create_dir_all(&data_dir).map_err(|source| PackageError::CreateDir {
@@ -252,28 +292,28 @@ fn prepare_packages(
             source,
         })?;
         let mut env = base_env.clone();
-        for (key, value) in &package.env {
-            env.insert(key.clone(), OsString::from(value));
-        }
-        let database_url =
-            format!("postgres://intentra:intentra@127.0.0.1:{database_port}/{database_name}");
         let data_dir_text = data_dir.to_string_lossy().into_owned();
+        // Ports and temporary directories are isolated per package. Database connection
+        // variables are deliberately not injected: no database server is started for a package,
+        // so database-gated tests must skip exactly as they do in the sequential gate. Explicit
+        // gate and package environment values always win over runner defaults.
         let isolation_env = [
             ("PORT", port.to_string()),
             ("TEST_PORT", port.to_string()),
-            ("DATABASE_URL", database_url.clone()),
-            ("TEST_DATABASE_URL", database_url),
-            ("TEST_DATABASE_NAME", database_name.clone()),
-            ("TEST_DATABASE_DIR", data_dir_text.clone()),
-            ("PGDATA", data_dir_text.clone()),
             ("INTENTRA_PACKAGE", package.name.clone()),
             ("INTENTRA_PACKAGE_INDEX", index.to_string()),
+            ("INTENTRA_PACKAGE_DATA_DIR", data_dir_text.clone()),
             ("TMPDIR", data_dir_text.clone()),
             ("TMP", data_dir_text.clone()),
             ("TEMP", data_dir_text),
         ];
         for (key, value) in isolation_env {
-            env.insert(key.to_string(), OsString::from(value));
+            if !explicit_env.contains_key(key) {
+                env.insert(key.to_string(), OsString::from(value));
+            }
+        }
+        for (key, value) in &package.env {
+            env.insert(key.clone(), OsString::from(value));
         }
         prepared.push(PreparedPackage {
             name: package.name.clone(),
@@ -285,7 +325,7 @@ fn prepare_packages(
             database_name,
             data_dir,
             _reservation: PackageReservation {
-                _ports: vec![port_reservation, database_port_reservation],
+                _ports: vec![port_reservation],
                 _database: database_reservation,
             },
         });
@@ -293,47 +333,134 @@ fn prepare_packages(
     Ok(prepared)
 }
 
-async fn read_pipe<R: tokio::io::AsyncRead + Unpin>(pipe: Option<R>) -> Vec<u8> {
+async fn read_pipe<R: tokio::io::AsyncRead + Unpin>(pipe: Option<R>, buffer: Arc<Mutex<Vec<u8>>>) {
     let Some(mut pipe) = pipe else {
-        return Vec::new();
+        return;
     };
-    let mut bytes = Vec::new();
-    let _ = pipe.read_to_end(&mut bytes).await;
+    let mut chunk = [0u8; 8192];
+    loop {
+        match pipe.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                let mut guard = buffer
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                guard.extend_from_slice(&chunk[..read]);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn kill_process_group(process_id: Option<u32>) {
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    let Some(pid) = process_id.and_then(|pid| i32::try_from(pid).ok()) else {
+        return;
+    };
+    if pid <= 0 {
+        return;
+    }
+    // SAFETY: the child runs in its own process group (process_group(0)), so a negative pid
+    // signals only that group. The return value is ignored because the group may already be gone.
+    unsafe {
+        let _ = kill(-pid, 9);
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_process_group(_process_id: Option<u32>) {}
+
+async fn finish_pipe_tasks(
+    stdout_task: tokio::task::JoinHandle<()>,
+    stderr_task: tokio::task::JoinHandle<()>,
+    stdout_buffer: &Arc<Mutex<Vec<u8>>>,
+    stderr_buffer: &Arc<Mutex<Vec<u8>>>,
+    grace: Duration,
+) -> Vec<u8> {
+    let stdout_abort = stdout_task.abort_handle();
+    let stderr_abort = stderr_task.abort_handle();
+    let wait = async {
+        let _ = stdout_task.await;
+        let _ = stderr_task.await;
+    };
+    if tokio::time::timeout(grace, wait).await.is_err() {
+        stdout_abort.abort();
+        stderr_abort.abort();
+    }
+    let stdout = stdout_buffer
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let stderr = stderr_buffer
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let mut bytes = stdout;
+    bytes.extend(stderr);
     bytes
 }
 
-async fn run_package(package: PreparedPackage, timeout_seconds: u64) -> PackageOutcome {
-    let started_at = now_iso_precise();
+async fn abort_pipe_tasks(
+    stdout_task: tokio::task::JoinHandle<()>,
+    stderr_task: tokio::task::JoinHandle<()>,
+) {
+    stdout_task.abort();
+    stderr_task.abort();
+    let _ = tokio::join!(stdout_task, stderr_task);
+}
+
+async fn run_bounded_command(
+    program: &Path,
+    args: &[String],
+    cwd: &Path,
+    env: &BTreeMap<String, OsString>,
+    timeout_seconds: u64,
+    label: &str,
+) -> CommandResult {
     let started = Instant::now();
-    let mut command = Command::new(&package.program);
+    let mut command = Command::new(program);
     command
-        .args(&package.command[1..])
-        .current_dir(&package.cwd)
+        .args(args)
+        .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .env_clear();
-    for (key, value) in &package.env {
+    #[cfg(unix)]
+    command.process_group(0);
+    for (key, value) in env {
         command.env(key, value);
     }
     let (status, exit_code, output) = match command.spawn() {
         Err(error) => (
             "error".to_string(),
             None,
-            format!("cannot start test package: {error}\n"),
+            format!("cannot start {label}: {error}\n"),
         ),
         Ok(mut child) => {
+            let process_id = child.id();
             let stdout = child.stdout.take();
             let stderr = child.stderr.take();
-            let stdout_task = tokio::spawn(read_pipe(stdout));
-            let stderr_task = tokio::spawn(read_pipe(stderr));
+            let stdout_buffer = Arc::new(Mutex::new(Vec::new()));
+            let stderr_buffer = Arc::new(Mutex::new(Vec::new()));
+            let stdout_task = tokio::spawn(read_pipe(stdout, Arc::clone(&stdout_buffer)));
+            let stderr_task = tokio::spawn(read_pipe(stderr, Arc::clone(&stderr_buffer)));
             let waited =
                 tokio::time::timeout(Duration::from_secs(timeout_seconds), child.wait()).await;
             match waited {
                 Ok(Ok(exit)) => {
-                    let mut bytes = stdout_task.await.unwrap_or_default();
-                    bytes.extend(stderr_task.await.unwrap_or_default());
+                    kill_process_group(process_id);
+                    let bytes = finish_pipe_tasks(
+                        stdout_task,
+                        stderr_task,
+                        &stdout_buffer,
+                        &stderr_buffer,
+                        PIPE_DRAIN_GRACE,
+                    )
+                    .await;
                     let body = String::from_utf8_lossy(&bytes).to_string();
                     if exit.success() {
                         ("passed".to_string(), exit.code(), body)
@@ -342,39 +469,58 @@ async fn run_package(package: PreparedPackage, timeout_seconds: u64) -> PackageO
                     }
                 }
                 Ok(Err(error)) => {
-                    let _ = stdout_task.await;
-                    let _ = stderr_task.await;
+                    kill_process_group(process_id);
+                    let _ = child.kill().await;
+                    abort_pipe_tasks(stdout_task, stderr_task).await;
                     (
                         "error".to_string(),
                         None,
-                        format!("cannot run test package: {error}\n"),
+                        format!("cannot run {label}: {error}\n"),
                     )
                 }
                 Err(_) => {
+                    kill_process_group(process_id);
                     let _ = child.kill().await;
-                    let _ = child.wait().await;
-                    let _ = stdout_task.await;
-                    let _ = stderr_task.await;
+                    let _ = tokio::time::timeout(Duration::from_secs(1), child.wait()).await;
+                    abort_pipe_tasks(stdout_task, stderr_task).await;
                     (
                         "timeout".to_string(),
                         None,
-                        format!("test package timed out after {timeout_seconds}s\n"),
+                        format!("{label} timed out after {timeout_seconds}s\n"),
                     )
                 }
             }
         }
     };
-    let duration_ms = started.elapsed().as_millis() as u64;
+    CommandResult {
+        status,
+        exit_code,
+        output,
+        duration_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+async fn run_package(package: PreparedPackage, timeout_seconds: u64) -> PackageOutcome {
+    let started_at = now_iso_precise();
+    let result = run_bounded_command(
+        &package.program,
+        &package.command[1..],
+        &package.cwd,
+        &package.env,
+        timeout_seconds,
+        "test package",
+    )
+    .await;
     let finished_at = now_iso_precise();
     PackageOutcome {
         name: package.name,
-        status,
-        exit_code,
-        duration_ms,
+        status: result.status,
+        exit_code: result.exit_code,
+        duration_ms: result.duration_ms,
         started_at,
         finished_at,
-        output_sha256: sha256_hex(output.as_bytes()),
-        output_tail: tail(&output, OUTPUT_TAIL_BYTES),
+        output_sha256: sha256_hex(result.output.as_bytes()),
+        output_tail: tail(&result.output, OUTPUT_TAIL_BYTES),
         command: package.command,
         port: package.port,
         database: package.database_name,
@@ -382,30 +528,117 @@ async fn run_package(package: PreparedPackage, timeout_seconds: u64) -> PackageO
     }
 }
 
-/// Run independent test packages concurrently up to `max_concurrency`. Every package receives
-/// unique loopback ports, a unique database URL and name, and its own temporary directory. The
-/// returned outcomes stay in declaration order regardless of completion order.
-pub async fn run_packages(
+fn prepare_setup(
     worktree: &Path,
-    packages: &[TestPackage],
+    prerequisite: &TestPackage,
     default_cwd: &Path,
-    timeout_seconds: u64,
     base_env: &BTreeMap<String, OsString>,
-    max_concurrency: usize,
-) -> Result<Vec<PackageOutcome>, PackageError> {
+) -> Result<PreparedSetup, PackageError> {
+    let cwd = match prerequisite.cwd.as_deref() {
+        Some(relative) if !relative.is_empty() => {
+            resolve_inside(worktree, relative).map_err(|_| PackageError::InvalidCwd {
+                package: prerequisite.name.clone(),
+                cwd: relative.to_string(),
+            })?
+        }
+        _ => default_cwd.to_path_buf(),
+    };
+    let program = crate::verify::resolve_program(&prerequisite.command[0]).map_err(|error| {
+        PackageError::Command {
+            package: prerequisite.name.clone(),
+            reason: error.to_string(),
+        }
+    })?;
+    let mut env = base_env.clone();
+    for (key, value) in &prerequisite.env {
+        env.insert(key.clone(), OsString::from(value));
+    }
+    Ok(PreparedSetup {
+        command: prerequisite.command.clone(),
+        program,
+        cwd,
+        env,
+    })
+}
+
+pub struct PackageRunContext<'a> {
+    pub worktree: &'a Path,
+    pub default_cwd: &'a Path,
+    pub timeout_seconds: u64,
+    pub base_env: &'a BTreeMap<String, OsString>,
+    pub explicit_env: &'a BTreeMap<String, String>,
+    pub max_concurrency: usize,
+}
+
+/// Run the root test script prerequisites first, then independent test packages concurrently up
+/// to `max_concurrency`. Every package receives a unique loopback port, database name, and
+/// temporary directory. The returned outcomes stay in declaration order regardless of completion
+/// order.
+pub async fn run_package_plan(
+    prerequisites: &[TestPackage],
+    packages: &[TestPackage],
+    context: &PackageRunContext<'_>,
+) -> Result<PackageRun, PackageError> {
     if packages.is_empty() {
-        return Ok(Vec::new());
+        return Ok(PackageRun::default());
     }
     validate_packages(packages)?;
+    validate_packages(prerequisites)?;
+    let timeout_seconds = context.timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
+    let mut setup_output = String::new();
+    let mut setup_failure = None;
+    for prerequisite in prerequisites {
+        let prepared = prepare_setup(
+            context.worktree,
+            prerequisite,
+            context.default_cwd,
+            context.base_env,
+        )?;
+        let result = run_bounded_command(
+            &prepared.program,
+            &prepared.command[1..],
+            &prepared.cwd,
+            &prepared.env,
+            timeout_seconds,
+            "test prerequisite",
+        )
+        .await;
+        if result.status == "passed" {
+            setup_output.push_str(&result.output);
+            if !setup_output.is_empty() && !setup_output.ends_with('\n') {
+                setup_output.push('\n');
+            }
+        } else {
+            setup_failure = Some(SetupOutcome {
+                status: result.status,
+                exit_code: result.exit_code,
+                output: result.output,
+            });
+            break;
+        }
+    }
+    if setup_failure.is_some() {
+        return Ok(PackageRun {
+            packages: Vec::new(),
+            setup_output,
+            setup_failure,
+        });
+    }
     let root = std::env::temp_dir().join(format!("intentra-test-packages-{}", random_token()));
     std::fs::create_dir_all(&root).map_err(|source| PackageError::CreateDir {
         path: root.clone(),
         source,
     })?;
     let _cleanup = CleanupDir { path: root.clone() };
-    let prepared = prepare_packages(worktree, packages, default_cwd, base_env, &root)?;
-    let limit = max_concurrency.max(1).min(prepared.len());
-    let timeout_seconds = timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
+    let prepared = prepare_packages(
+        context.worktree,
+        packages,
+        context.default_cwd,
+        context.base_env,
+        context.explicit_env,
+        &root,
+    )?;
+    let limit = context.max_concurrency.max(1).min(prepared.len());
     let mut outcomes: Vec<(usize, PackageOutcome)> =
         futures_util::stream::iter(prepared.into_iter().enumerate())
             .map(|(index, package)| async move {
@@ -416,7 +649,11 @@ pub async fn run_packages(
             .collect()
             .await;
     outcomes.sort_by_key(|(index, _)| *index);
-    Ok(outcomes.into_iter().map(|(_, outcome)| outcome).collect())
+    Ok(PackageRun {
+        packages: outcomes.into_iter().map(|(_, outcome)| outcome).collect(),
+        setup_output,
+        setup_failure: None,
+    })
 }
 
 fn executable_stem(program: &str) -> String {
@@ -705,57 +942,265 @@ fn cargo_workspace_packages(worktree: &Path, program: &str) -> Vec<TestPackage> 
     packages
 }
 
-/// Derive independent package units for a full workspace test command. The intent verify passes
-/// the workspace test command with no package list; the runner expands it from the project
-/// manifests so parallel package execution does not depend on a caller-supplied field. Commands
-/// that already target one package, and workspaces with no testable packages, keep the top-level
-/// command.
-pub fn derive_test_packages(worktree: &Path, command: &[String]) -> Vec<TestPackage> {
-    let Some(program) = command.first() else {
-        return Vec::new();
-    };
-    let args = &command[1..];
-    match executable_stem(program).as_str() {
-        "pnpm" if is_pnpm_workspace_test(args) => pnpm_workspace_packages(worktree, program),
-        "cargo" if is_cargo_workspace_test(args) => cargo_workspace_packages(worktree, program),
-        _ => Vec::new(),
+fn split_shell_segments(script: &str) -> Vec<String> {
+    let mut segments = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let chars: Vec<char> = script.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        let ch = chars[index];
+        if escaped {
+            current.push(ch);
+            escaped = false;
+            index += 1;
+            continue;
+        }
+        if ch == '\\' && quote != Some('\'') {
+            current.push(ch);
+            escaped = true;
+            index += 1;
+            continue;
+        }
+        if let Some(active) = quote {
+            current.push(ch);
+            if ch == active {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        match ch {
+            '\'' | '"' => {
+                quote = Some(ch);
+                current.push(ch);
+            }
+            ';' | '\n' => {
+                let trimmed = current.trim();
+                if !trimmed.is_empty() {
+                    segments.push(trimmed.to_string());
+                }
+                current.clear();
+            }
+            '&' if chars.get(index + 1) == Some(&'&') => {
+                let trimmed = current.trim();
+                if !trimmed.is_empty() {
+                    segments.push(trimmed.to_string());
+                }
+                current.clear();
+                index += 1;
+            }
+            _ => current.push(ch),
+        }
+        index += 1;
+    }
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        segments.push(trimmed.to_string());
+    }
+    segments
+}
+
+fn tokenize_simple_command(segment: &str) -> Option<Vec<String>> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in segment.chars() {
+        if escaped {
+            current.push(ch);
+            in_token = true;
+            escaped = false;
+            continue;
+        }
+        if let Some(active) = quote {
+            if ch == active {
+                quote = None;
+            } else if ch == '\\' && active == '"' {
+                escaped = true;
+            } else {
+                current.push(ch);
+            }
+            continue;
+        }
+        match ch {
+            '\\' => {
+                escaped = true;
+                in_token = true;
+            }
+            '\'' | '"' => {
+                quote = Some(ch);
+                in_token = true;
+            }
+            c if c.is_whitespace() => {
+                if in_token {
+                    tokens.push(std::mem::take(&mut current));
+                    in_token = false;
+                }
+            }
+            '|' | '&' | ';' | '<' | '>' | '(' | ')' | '`' | '$' => return None,
+            _ => {
+                current.push(ch);
+                in_token = true;
+            }
+        }
+    }
+    if escaped || quote.is_some() {
+        return None;
+    }
+    if in_token {
+        tokens.push(current);
+    }
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens)
     }
 }
 
-/// Fold package outcomes into one deterministic gate result. All packages must pass for the gate
-/// to pass, and the first failing package in declaration order supplies the exit code and output
-/// ordering, so the aggregate matches running the packages sequentially.
+fn is_pnpm_workspace_test_tokens(tokens: &[String]) -> bool {
+    tokens
+        .first()
+        .is_some_and(|program| executable_stem(program) == "pnpm")
+        && is_pnpm_workspace_test(&tokens[1..])
+}
+
+fn pnpm_workspace_plan(worktree: &Path, program: &str) -> Option<PackagePlan> {
+    let packages = pnpm_workspace_packages(worktree, program);
+    if packages.is_empty() {
+        return Some(PackagePlan::default());
+    }
+    let manifest_path = worktree.join("package.json");
+    if !manifest_path.exists() {
+        return Some(PackagePlan {
+            prerequisites: Vec::new(),
+            packages,
+        });
+    }
+    let body = std::fs::read_to_string(&manifest_path).ok()?;
+    let manifest: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let script = manifest
+        .get("scripts")
+        .and_then(|scripts| scripts.get("test"))
+        .and_then(serde_json::Value::as_str)?;
+    let segments = split_shell_segments(script);
+    let tokened = segments
+        .iter()
+        .map(|segment| tokenize_simple_command(segment))
+        .collect::<Option<Vec<_>>>()?;
+    let test_index = tokened
+        .iter()
+        .rposition(|tokens| is_pnpm_workspace_test_tokens(tokens))?;
+    if test_index + 1 != tokened.len() {
+        return None;
+    }
+    let mut prerequisites = Vec::with_capacity(test_index);
+    for (index, mut tokens) in tokened.into_iter().take(test_index).enumerate() {
+        if tokens.is_empty() {
+            return None;
+        }
+        if executable_stem(&tokens[0]) == "pnpm" {
+            tokens[0] = program.to_string();
+        }
+        prerequisites.push(TestPackage {
+            name: format!("prerequisite-{}", index + 1),
+            command: tokens,
+            cwd: None,
+            env: BTreeMap::new(),
+        });
+    }
+    Some(PackagePlan {
+        prerequisites,
+        packages,
+    })
+}
+
+/// Derive independent package units for a full workspace test command plus the root test script
+/// prerequisites that must run before them. The intent verify passes the workspace test command
+/// with no package list; the runner expands it from the project manifests and root test script so
+/// parallel package execution keeps the sequential result. Commands that already target one
+/// package, workspaces with no testable packages, and root scripts whose prerequisites cannot be
+/// split safely keep the top-level command.
+pub fn derive_package_plan(worktree: &Path, command: &[String]) -> PackagePlan {
+    let Some(program) = command.first() else {
+        return PackagePlan::default();
+    };
+    let args = &command[1..];
+    match executable_stem(program).as_str() {
+        "pnpm" if is_pnpm_workspace_test(args) => {
+            pnpm_workspace_plan(worktree, program).unwrap_or_default()
+        }
+        "cargo" if is_cargo_workspace_test(args) => PackagePlan {
+            prerequisites: Vec::new(),
+            packages: cargo_workspace_packages(worktree, program),
+        },
+        _ => PackagePlan::default(),
+    }
+}
+
+/// Fold package outcomes into one deterministic gate result. A failed setup prerequisite fails the
+/// gate before any package runs. Otherwise all packages must pass, and the first failing package
+/// in declaration order supplies the exit code and output ordering, so the aggregate matches
+/// running the packages sequentially.
 pub fn aggregate_outcome(
     spec: &GateSpec,
-    packages: Vec<PackageOutcome>,
+    run: PackageRun,
     duration_ms: u64,
     timeout_seconds: u64,
 ) -> GateOutcome {
-    let passed = packages.iter().all(|package| package.status == "passed");
-    let status = if passed { "passed" } else { "failed" };
-    let exit_code = if passed {
-        Some(0)
+    let PackageRun {
+        packages,
+        setup_output,
+        setup_failure,
+    } = run;
+    let (status, exit_code, combined, packages) = if let Some(failure) = setup_failure {
+        (
+            failure.status,
+            failure.exit_code,
+            failure.output,
+            Vec::new(),
+        )
     } else {
-        packages
-            .iter()
-            .find(|package| package.status != "passed")
-            .and_then(|package| package.exit_code)
-    };
-    let mut combined = String::new();
-    for package in &packages {
-        combined.push_str("== package ");
-        combined.push_str(&package.name);
-        combined.push_str(" [");
-        combined.push_str(&package.status);
-        combined.push_str("] ==\n");
-        combined.push_str(&package.output_tail);
-        if !combined.ends_with('\n') {
-            combined.push('\n');
+        let passed = packages.iter().all(|package| package.status == "passed");
+        let status = if passed {
+            "passed".to_string()
+        } else {
+            "failed".to_string()
+        };
+        let exit_code = if passed {
+            Some(0)
+        } else {
+            packages
+                .iter()
+                .find(|package| package.status != "passed")
+                .and_then(|package| package.exit_code)
+        };
+        let mut combined = String::new();
+        if !setup_output.is_empty() {
+            combined.push_str("== setup ==\n");
+            combined.push_str(&setup_output);
+            if !combined.ends_with('\n') {
+                combined.push('\n');
+            }
         }
-    }
+        for package in &packages {
+            combined.push_str("== package ");
+            combined.push_str(&package.name);
+            combined.push_str(" [");
+            combined.push_str(&package.status);
+            combined.push_str("] ==\n");
+            combined.push_str(&package.output_tail);
+            if !combined.ends_with('\n') {
+                combined.push('\n');
+            }
+        }
+        (status, exit_code, combined, packages)
+    };
     GateOutcome {
         criterion: spec.criterion.clone(),
-        status: status.to_string(),
+        status,
         exit_code,
         duration_ms,
         output_sha256: sha256_hex(combined.as_bytes()),

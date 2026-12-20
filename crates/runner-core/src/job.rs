@@ -4713,12 +4713,16 @@ log="$PACKAGE_LOG"
 ready="$BARRIER_READY/$name.fifo"
 release="$BARRIER_RELEASE/$name.fifo"
 mkdir -p "$state"
-if [ ! -d "$TEST_DATABASE_DIR" ]; then
+if [ ! -d "$INTENTRA_PACKAGE_DATA_DIR" ]; then
   echo "missing isolated data directory" >&2
   exit 20
 fi
-printf '%s|%s|%s|%s|%s|%s\n' "$name" "$PORT" "$TEST_PORT" "$DATABASE_URL" "$TEST_DATABASE_URL" "$TEST_DATABASE_DIR" >> "$log"
-printf 'port=%s\ntest_port=%s\ndatabase_url=%s\ntest_database_url=%s\ndata_dir=%s\n' "$PORT" "$TEST_PORT" "$DATABASE_URL" "$TEST_DATABASE_URL" "$TEST_DATABASE_DIR" > "$state/$name.tmp"
+if [ -n "${DATABASE_URL+x}" ] || [ -n "${TEST_DATABASE_URL+x}" ] || [ -n "${PGDATA+x}" ] || [ -n "${TEST_DATABASE_NAME+x}" ] || [ -n "${TEST_DATABASE_DIR+x}" ]; then
+  echo "unexpected database environment" >&2
+  exit 25
+fi
+printf '%s|%s|%s|%s\n' "$name" "$PORT" "$TEST_PORT" "$INTENTRA_PACKAGE_DATA_DIR" >> "$log"
+printf 'port=%s\ntest_port=%s\ndata_dir=%s\n' "$PORT" "$TEST_PORT" "$INTENTRA_PACKAGE_DATA_DIR" > "$state/$name.tmp"
 mv "$state/$name.tmp" "$state/$name.running"
 printf '%s\n' "$name" > "$ready"
 IFS= read -r _line < "$release" || exit 24
@@ -4727,19 +4731,13 @@ for other in "$state"/*.running; do
   [ -e "$other" ] || continue
   other_port=$(sed -n 's/^port=//p' "$other")
   other_test_port=$(sed -n 's/^test_port=//p' "$other")
-  other_db=$(sed -n 's/^database_url=//p' "$other")
-  other_test_db=$(sed -n 's/^test_database_url=//p' "$other")
   other_dir=$(sed -n 's/^data_dir=//p' "$other")
   if [ "$PORT" = "$other_port" ] || [ "$PORT" = "$other_test_port" ] || [ "$TEST_PORT" = "$other_port" ] || [ "$TEST_PORT" = "$other_test_port" ]; then
     echo "shared port $PORT" >&2
     exit 21
   fi
-  if [ "$DATABASE_URL" = "$other_db" ] || [ "$DATABASE_URL" = "$other_test_db" ] || [ "$TEST_DATABASE_URL" = "$other_db" ] || [ "$TEST_DATABASE_URL" = "$other_test_db" ]; then
-    echo "shared database $DATABASE_URL" >&2
-    exit 22
-  fi
-  if [ "$TEST_DATABASE_DIR" = "$other_dir" ]; then
-    echo "shared data directory $TEST_DATABASE_DIR" >&2
+  if [ "$INTENTRA_PACKAGE_DATA_DIR" = "$other_dir" ]; then
+    echo "shared data directory $INTENTRA_PACKAGE_DATA_DIR" >&2
     exit 23
   fi
 done
@@ -4848,20 +4846,18 @@ exec sh "{}" "$name""#,
     }
 
     #[cfg(unix)]
-    fn read_package_log(log: &Path) -> Vec<(String, String, String, String, String, String)> {
+    fn read_package_log(log: &Path) -> Vec<(String, String, String, String)> {
         let body = std::fs::read_to_string(log).unwrap_or_default();
         let mut rows: Vec<_> = body
             .lines()
             .map(|line| {
                 let fields: Vec<&str> = line.split('|').collect();
-                assert_eq!(fields.len(), 6, "{line}");
+                assert_eq!(fields.len(), 4, "{line}");
                 (
                     fields[0].to_string(),
                     fields[1].to_string(),
                     fields[2].to_string(),
                     fields[3].to_string(),
-                    fields[4].to_string(),
-                    fields[5].to_string(),
                 )
             })
             .collect();
@@ -4983,13 +4979,10 @@ exec sh "{}" "$name""#,
         let rows = read_package_log(&log);
         assert_eq!(rows.len(), 3, "{rows:?}");
         let mut logged_ports = HashSet::new();
-        let mut logged_databases = HashSet::new();
         let mut logged_dirs = HashSet::new();
-        for (_, port, test_port, database, test_database, data_dir) in &rows {
+        for (_, port, test_port, data_dir) in &rows {
             assert_eq!(port, test_port);
-            assert_eq!(database, test_database);
             assert!(logged_ports.insert(port.clone()), "{rows:?}");
-            assert!(logged_databases.insert(database.clone()), "{rows:?}");
             assert!(logged_dirs.insert(data_dir.clone()), "{rows:?}");
         }
 
@@ -5062,6 +5055,258 @@ exec sh "{}" "$name""#,
         let sequential = &outcomes[0];
         assert_eq!(sequential["status"], combined["status"], "{sequential}");
         assert_eq!(sequential["exitCode"], combined["exitCode"], "{sequential}");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn derived_test_packages_preserve_workspace_prerequisites_and_environment_semantics() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("pnpm-workspace.yaml"),
+            "packages:\n  - apps/*\n  - packages/*\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("package.json"),
+            json!({
+                "name": "workspace-root",
+                "private": true,
+                "scripts": {
+                    "test": "pnpm --filter @intentra/contracts build && pnpm -r --if-present test"
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        for (relative, name) in [
+            ("packages/contracts", "@intentra/contracts"),
+            ("apps/api", "@intentra/api"),
+            ("apps/web", "@intentra/web"),
+        ] {
+            let package_dir = root.join(relative);
+            std::fs::create_dir_all(&package_dir).unwrap();
+            std::fs::write(
+                package_dir.join("package.json"),
+                json!({
+                    "name": name,
+                    "version": "0.1.0",
+                    "private": true,
+                    "scripts": {"test": "sh test.sh"}
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        crate::git::tests_support::run(&root, &["add", "."]);
+        crate::git::tests_support::run(
+            &root,
+            &["commit", "-q", "-m", "workspace prerequisite fixture"],
+        );
+
+        let scripts = tempfile::tempdir().unwrap();
+        let marker = scripts.path().join("prerequisite.marker");
+        let log = scripts.path().join("events.log");
+        let body = r#"
+log="$PACKAGE_EVENT_LOG"
+if [ "$1" = "-w" ] && [ "$2" = "test" ]; then
+  "$0" --filter @intentra/contracts build || exit $?
+  "$0" --filter @intentra/contracts test || exit $?
+  "$0" --filter @intentra/api test || exit $?
+  "$0" --filter @intentra/web test || exit $?
+  exit 0
+fi
+if [ "$1" != "--filter" ]; then
+  echo "unexpected pnpm arguments: $*" >&2
+  exit 99
+fi
+package="$2"
+action="$3"
+if [ "$action" = "build" ]; then
+  printf 'build|%s\n' "$package" >> "$log"
+  printf 'built\n' > "$PREREQ_MARKER"
+  exit 0
+fi
+if [ "$action" != "test" ]; then
+  echo "unexpected action $action" >&2
+  exit 98
+fi
+if [ ! -f "$PREREQ_MARKER" ]; then
+  echo "missing prerequisite build for $package" >&2
+  exit 43
+fi
+if [ "${EXPECT_DB_SET:-0}" = "0" ]; then
+  if [ -n "${TEST_DATABASE_URL+x}" ] || [ -n "${DATABASE_URL+x}" ]; then
+    echo "unexpected database environment for $package" >&2
+    exit 41
+  fi
+else
+  if [ "${TEST_DATABASE_URL-}" != "${EXPECTED_DB_VALUE-}" ]; then
+    echo "missing or changed database environment for $package" >&2
+    exit 42
+  fi
+fi
+printf 'test|%s\n' "$package" >> "$log"
+echo "passed $package"
+exit 0
+"#;
+        let pnpm = write_fake_pnpm(scripts.path(), body);
+
+        for (job_id, explicit_database) in [
+            ("job-prerequisite-absent-db", None),
+            (
+                "job-prerequisite-explicit-db",
+                Some("postgres://explicit:5432/explicit_test"),
+            ),
+        ] {
+            let mut env = serde_json::Map::new();
+            env.insert("PREREQ_MARKER".into(), json!(marker.display().to_string()));
+            env.insert("PACKAGE_EVENT_LOG".into(), json!(log.display().to_string()));
+            if let Some(database) = explicit_database {
+                env.insert("EXPECT_DB_SET".into(), json!("1"));
+                env.insert("EXPECTED_DB_VALUE".into(), json!(database));
+                env.insert("TEST_DATABASE_URL".into(), json!(database));
+            } else {
+                env.insert("EXPECT_DB_SET".into(), json!("0"));
+            }
+            let env_value = Value::Object(env);
+            for path in [&marker, &log] {
+                let _ = std::fs::remove_file(path);
+            }
+            let gates = json!([{
+                "criterion": "tests",
+                "args": ["-w", "test"],
+                "env": env_value,
+            }]);
+            let (result, outcomes) = run_verify_gate_job(&root, &pnpm, &gates, job_id).await;
+            assert_eq!(result["status"], "succeeded", "{job_id}: {result}");
+            let derived = &outcomes[0];
+            assert_eq!(derived["status"], "passed", "{job_id}: {derived}");
+            let packages = derived["packages"].as_array().expect("package outcomes");
+            let names: Vec<&str> = packages
+                .iter()
+                .map(|package| package["name"].as_str().unwrap_or_default())
+                .collect();
+            assert_eq!(
+                names,
+                vec!["@intentra/api", "@intentra/web", "@intentra/contracts"],
+                "{job_id}: {derived}"
+            );
+            assert!(marker.is_file(), "{job_id}: prerequisite build did not run");
+            let events = std::fs::read_to_string(&log).unwrap_or_default();
+            assert!(
+                events.lines().next() == Some("build|@intentra/contracts"),
+                "{job_id}: prerequisite build was not first: {events}"
+            );
+
+            for path in [&marker, &log] {
+                let _ = std::fs::remove_file(path);
+            }
+            let spec_env: BTreeMap<String, String> = env_value
+                .as_object()
+                .expect("env object")
+                .iter()
+                .filter_map(|(key, value)| {
+                    value.as_str().map(|value| (key.clone(), value.to_string()))
+                })
+                .collect();
+            let sequential = crate::verify::run_gate(
+                &root,
+                &crate::verify::GateSpec {
+                    criterion: "tests".to_string(),
+                    command: vec![
+                        pnpm.display().to_string(),
+                        "-w".to_string(),
+                        "test".to_string(),
+                    ],
+                    cwd: None,
+                    timeout_seconds: 30,
+                    input_paths: Vec::new(),
+                    env: spec_env,
+                    packages: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                sequential.status, derived["status"],
+                "{job_id}: {sequential:?}"
+            );
+            assert_eq!(
+                sequential.exit_code,
+                derived["exitCode"].as_i64().map(|code| code as i32),
+                "{job_id}: {sequential:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn package_pipe_drain_is_bounded_when_a_grandchild_holds_stdout_and_stderr() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        let spec = crate::verify::GateSpec {
+            criterion: "package-pipe-timeout".to_string(),
+            command: vec!["true".to_string()],
+            cwd: None,
+            timeout_seconds: 1,
+            input_paths: Vec::new(),
+            env: BTreeMap::new(),
+            packages: vec![
+                crate::packages::TestPackage {
+                    name: "grandchild-after-exit".to_string(),
+                    command: vec![
+                        "sh".to_string(),
+                        "-c".to_string(),
+                        "(sleep 30) & exit 0".to_string(),
+                    ],
+                    cwd: None,
+                    env: BTreeMap::new(),
+                },
+                crate::packages::TestPackage {
+                    name: "grandchild-on-timeout".to_string(),
+                    command: vec![
+                        "sh".to_string(),
+                        "-c".to_string(),
+                        "(sleep 30) & sleep 30".to_string(),
+                    ],
+                    cwd: None,
+                    env: BTreeMap::new(),
+                },
+            ],
+        };
+        let started = std::time::Instant::now();
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(8),
+            crate::verify::run_gate(&root, &spec),
+        )
+        .await
+        .expect("a grandchild holding the pipes hung the package gate")
+        .unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(8),
+            "the package gate did not return promptly"
+        );
+        assert_eq!(outcome.packages.len(), 2, "{outcome:?}");
+        assert_eq!(outcome.packages[0].status, "passed", "{outcome:?}");
+        assert_eq!(outcome.packages[1].status, "timeout", "{outcome:?}");
+        assert!(
+            outcome.packages[0].duration_ms < 4000,
+            "the direct child exit waited for the grandchild pipe holder: {outcome:?}"
+        );
+        assert!(
+            outcome.packages[1].duration_ms < 4000,
+            "the timed out package waited for the grandchild pipe holder: {outcome:?}"
+        );
+        for package in &outcome.packages {
+            assert!(
+                !std::path::Path::new(&package.data_dir).exists(),
+                "the isolated package directory was not cleaned up: {}",
+                package.data_dir
+            );
+        }
     }
 
     #[tokio::test]
@@ -5145,9 +5390,9 @@ exec sh "{}" "$name""#,
         let rows = read_package_log(&log);
         assert_eq!(rows.len(), 4, "{rows:?}");
         let logged_ports: HashSet<&str> = rows.iter().map(|row| row.1.as_str()).collect();
-        let logged_databases: HashSet<&str> = rows.iter().map(|row| row.3.as_str()).collect();
+        let logged_dirs: HashSet<&str> = rows.iter().map(|row| row.3.as_str()).collect();
         assert_eq!(logged_ports.len(), 4, "{rows:?}");
-        assert_eq!(logged_databases.len(), 4, "{rows:?}");
+        assert_eq!(logged_dirs.len(), 4, "{rows:?}");
     }
 
     #[tokio::test]

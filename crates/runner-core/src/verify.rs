@@ -299,15 +299,16 @@ pub async fn run_gate_with_cache_policy(
         return Err(VerifyError::EmptyCommand);
     }
     // Full intent verify passes the workspace test command without a caller-supplied package list.
-    // Derive the independent package units from the workspace manifests so the production verify
-    // path runs them in parallel instead of running the single top-level command.
-    let derived_packages = if spec.packages.is_empty() && retry_e2e {
-        crate::packages::derive_test_packages(worktree, &spec.command)
+    // Derive the independent package units from the workspace manifests and root test script so
+    // the production verify path runs them in parallel while preserving sequential prerequisites.
+    let derived_plan = if spec.packages.is_empty() && retry_e2e {
+        let plan = crate::packages::derive_package_plan(worktree, &spec.command);
+        (!plan.packages.is_empty()).then_some(plan)
     } else {
-        Vec::new()
+        None
     };
-    let derived_spec = (!derived_packages.is_empty()).then(|| GateSpec {
-        packages: derived_packages,
+    let derived_spec = derived_plan.as_ref().map(|plan| GateSpec {
+        packages: plan.packages.clone(),
         ..spec.clone()
     });
     let spec = derived_spec.as_ref().unwrap_or(spec);
@@ -329,23 +330,28 @@ pub async fn run_gate_with_cache_policy(
     }
     let timeout_seconds = spec.timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
     let retry_once = retry_e2e && is_e2e_gate(spec);
-    let outcome = if !spec.packages.is_empty() {
+    let outcome = if derived_plan.is_some() || !spec.packages.is_empty() {
+        let prerequisites = derived_plan
+            .as_ref()
+            .map(|plan| plan.prerequisites.as_slice())
+            .unwrap_or(&[]);
+        let context = crate::packages::PackageRunContext {
+            worktree,
+            default_cwd: &cwd,
+            timeout_seconds,
+            base_env: &env,
+            explicit_env: &spec.env,
+            max_concurrency: crate::packages::DEFAULT_MAX_CONCURRENCY,
+        };
         let mut attempts: Vec<GateAttempt> = Vec::new();
         let mut total_duration = 0;
         let mut aggregate = loop {
             let started = Instant::now();
-            let packages = crate::packages::run_packages(
-                worktree,
-                &spec.packages,
-                &cwd,
-                timeout_seconds,
-                &env,
-                crate::packages::DEFAULT_MAX_CONCURRENCY,
-            )
-            .await?;
+            let run =
+                crate::packages::run_package_plan(prerequisites, &spec.packages, &context).await?;
             let duration = started.elapsed().as_millis() as u64;
             let aggregate =
-                crate::packages::aggregate_outcome(spec, packages, duration, timeout_seconds);
+                crate::packages::aggregate_outcome(spec, run, duration, timeout_seconds);
             let attempt_number = attempts.len() as u32 + 1;
             attempts.push(GateAttempt {
                 attempt: attempt_number,
