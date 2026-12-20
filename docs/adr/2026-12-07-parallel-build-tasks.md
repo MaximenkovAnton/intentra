@@ -52,8 +52,10 @@ successful job back into the intent branch:
   are the contract that keeps this rare.
 - Git operations in one runner process are serialized with a process-wide lock, because parallel
   jobs add worktrees, merge and push in the same repository.
-- The default `max_concurrent_jobs` stays 1: running several agent sessions at once is a machine
-  capacity decision the operator makes. The dispatcher no longer ignores a value the runner
+- The default `max_concurrent_jobs` is now 3, with two batch slots and one interactive reserve slot
+  at the default capacity and share; see
+  [`2026-12-20: Default runner concurrency`](2026-12-20-default-runner-concurrency.md). Operators
+  can lower it on a smaller machine. The dispatcher no longer ignores a value the runner
   configured above 1.
 - Old runners keep working: they advertise no isolation capability, receive one job at a time
   and use the shared branch. Old payloads keep working on new runners for the same reason.
