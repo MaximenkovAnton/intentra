@@ -635,6 +635,7 @@ fn set_file_mode(_path: &Path, _mode: u32) -> Result<(), GitError> {
 struct GitScope {
     root: PathBuf,
     skip_top: Vec<String>,
+    filter_runner_owned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -773,6 +774,34 @@ fn resolve_git_dir(dir: &Path, flag: &str) -> Result<PathBuf, GitError> {
     Ok(std::fs::canonicalize(&joined).unwrap_or(joined))
 }
 
+fn is_runner_owned_git_entry(relative: &str) -> bool {
+    relative == "FETCH_HEAD"
+        || relative == "ORIG_HEAD"
+        || relative == "COMMIT_EDITMSG"
+        || relative.starts_with("logs/")
+}
+
+fn collect_scoped_git_metadata(
+    scopes: &[GitScope],
+) -> Result<BTreeMap<PathBuf, GitMetaEntry>, GitError> {
+    let mut entries = BTreeMap::new();
+    for scope in scopes {
+        let mut scoped = BTreeMap::new();
+        collect_git_metadata(&scope.root, &scope.skip_top, &mut scoped)?;
+        if scope.filter_runner_owned {
+            scoped.retain(|path, _| {
+                let Ok(relative) = path.strip_prefix(&scope.root) else {
+                    return true;
+                };
+                let relative = relative.to_string_lossy().replace('\\', "/");
+                !is_runner_owned_git_entry(&relative)
+            });
+        }
+        entries.extend(scoped);
+    }
+    Ok(entries)
+}
+
 fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
     let head = git_ok(dir, &["rev-parse", "HEAD"])?.trim().to_string();
     let symbolic = git(dir, &["symbolic-ref", "-q", "--short", "HEAD"])?;
@@ -802,45 +831,31 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
         "lfs".to_string(),
     ];
     let shared_git_dir = git_dir == common_dir;
-    let mut scopes = vec![];
-    if shared_git_dir {
-        scopes.push(GitScope {
-            root: common_dir.clone(),
+    let scopes = if shared_git_dir {
+        vec![GitScope {
+            root: common_dir,
             skip_top: common_skips,
-        });
+            filter_runner_owned: false,
+        }]
     } else {
-        scopes.push(GitScope {
-            root: git_dir.clone(),
-            skip_top: Vec::new(),
-        });
-        scopes.push(GitScope {
-            root: common_dir.clone(),
-            skip_top: common_skips,
-        });
-    }
-    let mut entries = BTreeMap::new();
-    for scope in &scopes {
-        collect_git_metadata(&scope.root, &scope.skip_top, &mut entries)?;
-    }
-    // Other runner jobs legitimately create intent branches, push tracking refs and write
-    // FETCH_HEAD while this job runs. Those shared common-dir entries are runner-owned; the
-    // worktree's own branch tip is guarded separately by `branch_ref`/`branch_tip`, and every
-    // worktree-specific file plus shared hooks, config, packed-refs and unrelated refs stay in
-    // the snapshot.
-    if !shared_git_dir {
-        entries.retain(|path, _| {
-            let Ok(relative) = path.strip_prefix(&common_dir) else {
-                return true;
-            };
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            !(relative == "FETCH_HEAD"
-                || relative == "ORIG_HEAD"
-                || relative == "COMMIT_EDITMSG"
-                || relative.starts_with("logs/")
-                || relative.starts_with("refs/heads/intentra/")
-                || relative.starts_with("refs/remotes/"))
-        });
-    }
+        vec![
+            GitScope {
+                root: git_dir,
+                skip_top: Vec::new(),
+                filter_runner_owned: false,
+            },
+            GitScope {
+                root: common_dir,
+                skip_top: common_skips,
+                filter_runner_owned: true,
+            },
+        ]
+    };
+    // Other runner jobs write FETCH_HEAD, ORIG_HEAD, COMMIT_EDITMSG and reflogs while this job
+    // runs; those shared common-dir entries stay out of the snapshot. Intent and remote-tracking
+    // refs remain guarded so an agent cannot write them, while runner mutations update active
+    // guards through `git_mutation`.
+    let entries = collect_scoped_git_metadata(&scopes)?;
     Ok(GitMetadata {
         head,
         branch_ref,
@@ -1026,10 +1041,7 @@ fn git_guard_restore(dir: &Path, guard: &GitGuard) -> Result<(), GitError> {
             write_git_entry(&path, entry)?;
         }
     }
-    let mut current_entries = BTreeMap::new();
-    for scope in &state.metadata.scopes {
-        collect_git_metadata(&scope.root, &scope.skip_top, &mut current_entries)?;
-    }
+    let current_entries = collect_scoped_git_metadata(&state.metadata.scopes)?;
     for path in current_entries.keys() {
         if !state.metadata.entries.contains_key(path) {
             remove_git_path(path)?;

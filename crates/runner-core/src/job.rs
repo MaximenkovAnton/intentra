@@ -4035,6 +4035,7 @@ mod tests {
     enum GitMetadataTarget {
         Index,
         Hook,
+        IntentBranch,
     }
 
     struct GitMetadataAdapter {
@@ -4094,6 +4095,19 @@ mod tests {
                         {
                             use std::os::unix::fs::PermissionsExt;
                             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
+                                .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                        }
+                    }
+                    GitMetadataTarget::IntentBranch => {
+                        let git_dir = worktree_git_dir(&spec.cwd)?;
+                        let common_dir =
+                            git_dir.parent().and_then(Path::parent).ok_or_else(|| {
+                                AdapterError::new("gitmeta", "cannot resolve the common git dir")
+                            })?;
+                        for relative in
+                            ["refs/heads/intentra/other-task", "refs/remotes/origin/main"]
+                        {
+                            std::fs::write(common_dir.join(relative), b"corrupted ref\n")
                                 .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
                         }
                     }
@@ -5604,10 +5618,19 @@ exit 0"#,
         for (job_id, target) in [
             ("job-index", GitMetadataTarget::Index),
             ("job-hook", GitMetadataTarget::Hook),
+            ("job-intent-ref", GitMetadataTarget::IntentBranch),
         ] {
             let (dir, jobs) = manager_with(Arc::new(GitMetadataAdapter { target }), 2).await;
             let root = dir.path().canonicalize().unwrap();
             let main_head = head_of(&root, "HEAD");
+            git_output(
+                &root,
+                &["update-ref", "refs/heads/intentra/other-task", &main_head],
+            );
+            git_output(
+                &root,
+                &["update-ref", "refs/remotes/origin/main", &main_head],
+            );
             let offer = offer(
                 job_id,
                 "gitmeta",
@@ -5628,6 +5651,16 @@ exit 0"#,
                 "{result}"
             );
             assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+            assert_eq!(
+                head_of(&root, "refs/heads/intentra/other-task"),
+                main_head,
+                "another intent branch was changed or removed"
+            );
+            assert_eq!(
+                head_of(&root, "refs/remotes/origin/main"),
+                main_head,
+                "the remote-tracking ref was changed or removed"
+            );
             let worktree = root
                 .join(crate::git::INTENTRA_DIR)
                 .join("worktrees")
