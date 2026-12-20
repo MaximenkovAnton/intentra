@@ -801,10 +801,11 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
         "modules".to_string(),
         "lfs".to_string(),
     ];
+    let shared_git_dir = git_dir == common_dir;
     let mut scopes = vec![];
-    if git_dir == common_dir {
+    if shared_git_dir {
         scopes.push(GitScope {
-            root: common_dir,
+            root: common_dir.clone(),
             skip_top: common_skips,
         });
     } else {
@@ -813,7 +814,7 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
             skip_top: Vec::new(),
         });
         scopes.push(GitScope {
-            root: common_dir,
+            root: common_dir.clone(),
             skip_top: common_skips,
         });
     }
@@ -826,7 +827,7 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
     // worktree's own branch tip is guarded separately by `branch_ref`/`branch_tip`, and every
     // worktree-specific file plus shared hooks, config, packed-refs and unrelated refs stay in
     // the snapshot.
-    if git_dir != common_dir {
+    if !shared_git_dir {
         entries.retain(|path, _| {
             let Ok(relative) = path.strip_prefix(&common_dir) else {
                 return true;
