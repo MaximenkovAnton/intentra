@@ -2392,6 +2392,8 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
     30_000,
   );
 
+  // The runner-core config test proves that the default hello capacity is 3. This test connects
+  // with that advertised capacity to prove the centre keeps two batch slots and one reserve slot.
   it(
     'runs two independent task verify jobs at once with default concurrency three',
     async () => {
