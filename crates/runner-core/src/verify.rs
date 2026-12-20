@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -5,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
+use crate::cache::{CacheError, GateCache};
 use crate::git::{self, GitError};
 use crate::index::Index;
 use crate::protocol::DiffSummary;
@@ -34,6 +37,8 @@ pub enum VerifyError {
     },
     #[error("invalid job id for evidence: {0}")]
     JobId(String),
+    #[error(transparent)]
+    Cache(#[from] CacheError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +50,14 @@ pub struct GateSpec {
     pub cwd: Option<String>,
     #[serde(default = "default_timeout")]
     pub timeout_seconds: u64,
+    /// Files and directories whose contents form the gate input hash. An empty list hashes the
+    /// whole worktree so any tree change reruns the gate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_paths: Vec<String>,
+    /// Extra environment variables passed to the gate command. They participate in the cache key
+    /// together with the inherited minimal environment.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 fn default_timeout() -> u64 {
@@ -122,8 +135,8 @@ pub struct ClaimVerdict {
     pub detail: String,
 }
 
-fn minimal_env(command: &mut Command) {
-    command.env_clear();
+fn gate_env(spec: &GateSpec) -> BTreeMap<String, OsString> {
+    let mut env = BTreeMap::new();
     for key in [
         "PATH",
         "HOME",
@@ -138,9 +151,13 @@ fn minimal_env(command: &mut Command) {
         "LC_ALL",
     ] {
         if let Some(value) = std::env::var_os(key) {
-            command.env(key, value);
+            env.insert(key.to_string(), value);
         }
     }
+    for (key, value) in &spec.env {
+        env.insert(key.clone(), OsString::from(value));
+    }
+    env
 }
 
 fn resolve_program(program: &str) -> Result<PathBuf, VerifyError> {
@@ -183,6 +200,7 @@ async fn run_gate_once(
     cwd: &Path,
     timeout_seconds: u64,
     attempt: u32,
+    env: &BTreeMap<String, OsString>,
 ) -> GateAttempt {
     let mut command = Command::new(program);
     command
@@ -191,8 +209,11 @@ async fn run_gate_once(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    minimal_env(&mut command);
+        .kill_on_drop(true)
+        .env_clear();
+    for (key, value) in env {
+        command.env(key, value);
+    }
     let started = Instant::now();
     let outcome =
         tokio::time::timeout(Duration::from_secs(timeout_seconds), command.output()).await;
@@ -227,6 +248,14 @@ async fn run_gate_once(
 }
 
 pub async fn run_gate(worktree: &Path, spec: &GateSpec) -> Result<GateOutcome, VerifyError> {
+    run_gate_with_cache(worktree, spec, GateCache::for_worktree(worktree)).await
+}
+
+pub async fn run_gate_with_cache(
+    worktree: &Path,
+    spec: &GateSpec,
+    cache: Option<GateCache>,
+) -> Result<GateOutcome, VerifyError> {
     if spec.command.is_empty() {
         return Err(VerifyError::EmptyCommand);
     }
@@ -235,13 +264,25 @@ pub async fn run_gate(worktree: &Path, spec: &GateSpec) -> Result<GateOutcome, V
             .map_err(|_| VerifyError::InvalidCwd(relative.to_string()))?,
         _ => worktree.to_path_buf(),
     };
+    let env = gate_env(spec);
+    let cache_key = match &cache {
+        Some(cache) => Some((cache, cache.key(worktree, spec, &cwd, &env)?)),
+        None => None,
+    };
+    if let Some((cache, key)) = &cache_key
+        && let Some(mut cached) = cache.lookup(key)?
+    {
+        cached.criterion = spec.criterion.clone();
+        return Ok(cached);
+    }
     let program = resolve_program(&spec.command[0])?;
     let timeout_seconds = spec.timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
     let retry_once = is_e2e_gate(spec);
     let mut attempts = Vec::with_capacity(if retry_once { 2 } else { 1 });
     loop {
         let attempt_number = attempts.len() as u32 + 1;
-        let attempt = run_gate_once(&program, spec, &cwd, timeout_seconds, attempt_number).await;
+        let attempt =
+            run_gate_once(&program, spec, &cwd, timeout_seconds, attempt_number, &env).await;
         let passed = attempt.status == "passed";
         attempts.push(attempt);
         if passed || !retry_once || attempts.len() >= 2 {
@@ -253,7 +294,7 @@ pub async fn run_gate(worktree: &Path, spec: &GateSpec) -> Result<GateOutcome, V
         .cloned()
         .expect("run_gate records at least one attempt");
     let duration_ms = attempts.iter().map(|attempt| attempt.duration_ms).sum();
-    Ok(GateOutcome {
+    let outcome = GateOutcome {
         criterion: spec.criterion.clone(),
         status: last.status,
         exit_code: last.exit_code,
@@ -263,7 +304,13 @@ pub async fn run_gate(worktree: &Path, spec: &GateSpec) -> Result<GateOutcome, V
         command: spec.command.clone(),
         attempts,
         timeout_seconds,
-    })
+    };
+    if let Some((cache, key)) = &cache_key
+        && outcome.status == "passed"
+    {
+        cache.store(key, &outcome)?;
+    }
+    Ok(outcome)
 }
 
 /// Read the gate evidence the daemon recorded for a job. Older evidence files without the
@@ -378,6 +425,8 @@ pub async fn verify_claim(worktree: &Path, claim: &Claim) -> Result<ClaimVerdict
                     command: command.clone(),
                     cwd: cwd.clone(),
                     timeout_seconds: timeout_seconds.unwrap_or(DEFAULT_GATE_TIMEOUT_SECONDS),
+                    input_paths: Vec::new(),
+                    env: BTreeMap::new(),
                 },
             )
             .await?;
@@ -486,6 +535,8 @@ mod tests {
                 command: shell("echo ok"),
                 cwd: None,
                 timeout_seconds: 30,
+                input_paths: Vec::new(),
+                env: BTreeMap::new(),
             },
         )
         .await
@@ -500,6 +551,8 @@ mod tests {
                 command: shell("exit 3"),
                 cwd: None,
                 timeout_seconds: 30,
+                input_paths: Vec::new(),
+                env: BTreeMap::new(),
             },
         )
         .await
@@ -530,6 +583,8 @@ mod tests {
                 command,
                 cwd: None,
                 timeout_seconds: 30,
+                input_paths: Vec::new(),
+                env: BTreeMap::new(),
             },
         )
         .await
@@ -552,6 +607,8 @@ mod tests {
                 command: vec!["sh".to_string(), "-c".to_string(), "sleep 5".to_string()],
                 cwd: None,
                 timeout_seconds: 1,
+                input_paths: Vec::new(),
+                env: BTreeMap::new(),
             },
         )
         .await
@@ -569,6 +626,8 @@ mod tests {
                 command: vec!["true".to_string()],
                 cwd: Some("../".to_string()),
                 timeout_seconds: 5,
+                input_paths: Vec::new(),
+                env: BTreeMap::new(),
             },
         )
         .await
@@ -681,6 +740,8 @@ mod tests {
                 command: shell("echo hi"),
                 cwd: None,
                 timeout_seconds: 10,
+                input_paths: Vec::new(),
+                env: BTreeMap::new(),
             },
         )
         .await

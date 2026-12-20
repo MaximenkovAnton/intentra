@@ -1812,6 +1812,19 @@ mod tests {
         manager_with(Arc::new(MockAdapter::default()), max_concurrent_jobs).await
     }
 
+    async fn manager_on(root: &Path, adapter: Arc<dyn AgentAdapter>) -> Arc<JobManager> {
+        let root = root.to_path_buf();
+        let registry = Registry::new();
+        let host = RunnerHost::new(Arc::clone(&registry));
+        let mcp = Arc::new(McpServer::bind(registry).await.unwrap());
+        let config = ExecutorConfig {
+            roots: vec![root.clone()],
+            workspaces: BTreeMap::from([("p".to_string(), root)]),
+            max_concurrent_jobs: 2,
+        };
+        JobManager::new(config, AdapterRegistry::new(vec![adapter]), mcp, host)
+    }
+
     struct ConflictingAdapter {
         resolve: bool,
         specs: Mutex<Vec<(String, bool)>>,
@@ -3433,6 +3446,41 @@ mod tests {
         path
     }
 
+    fn marker_runs(markers: &Path, gate: &str) -> usize {
+        std::fs::read_to_string(markers.join(format!("{gate}.marker")))
+            .map(|body| body.lines().count())
+            .unwrap_or(0)
+    }
+
+    fn marker_lines(markers: &Path, gate: &str) -> Vec<String> {
+        std::fs::read_to_string(markers.join(format!("{gate}.marker")))
+            .map(|body| body.lines().map(str::to_string).collect())
+            .unwrap_or_default()
+    }
+
+    async fn run_verify_gate_job(
+        root: &Path,
+        pnpm: &Path,
+        gates: &Value,
+        job_id: &str,
+    ) -> (Value, Vec<Value>) {
+        let adapter = Arc::new(GateBatchAdapter::new(pnpm, gates));
+        let jobs = manager_on(root, adapter.clone()).await;
+        adapter.attach(&jobs);
+        let offer = JobOffer {
+            job_id: job_id.to_string(),
+            intent_id: "intent-1".to_string(),
+            stage: "verify".to_string(),
+            runtime: "gate-batch".to_string(),
+            payload: json!({"projectKey": "p", "kind": "verify"}),
+            lease_until: lease(),
+        };
+        let accepted = jobs.accept(&offer).unwrap();
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages).clone();
+        (result, adapter.outcomes())
+    }
+
     fn add_origin(root: &Path) -> tempfile::TempDir {
         let remote = tempfile::tempdir().unwrap();
         crate::git::tests_support::run(remote.path(), &["init", "--bare", "-q"]);
@@ -3573,6 +3621,104 @@ mod tests {
                         JobResultStatus::Failed
                     },
                     summary: Some("tool gate finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct GateBatchAdapter {
+        pnpm: PathBuf,
+        gates: Vec<Value>,
+        registry: Mutex<Option<Arc<Registry>>>,
+        outcomes: Mutex<Vec<Value>>,
+    }
+
+    impl GateBatchAdapter {
+        fn new(pnpm: &Path, gates: &Value) -> Self {
+            GateBatchAdapter {
+                pnpm: pnpm.to_path_buf(),
+                gates: gates.as_array().cloned().unwrap_or_default(),
+                registry: Mutex::new(None),
+                outcomes: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            *self.registry.lock().unwrap() = Some(Arc::clone(&jobs.mcp.registry));
+        }
+
+        fn outcomes(&self) -> Vec<Value> {
+            self.outcomes.lock().unwrap().clone()
+        }
+    }
+
+    impl AgentAdapter for GateBatchAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "gate-batch".to_string(),
+                label: "Gate batch test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .ok_or_else(|| AdapterError::new("gate-batch", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("gate-batch", "job tools are missing"))?;
+                let mut outcomes = Vec::new();
+                for gate in &self.gates {
+                    let criterion = gate["criterion"].as_str().unwrap_or("gate");
+                    let mut command = vec![self.pnpm.display().to_string()];
+                    if let Some(args) = gate["args"].as_array() {
+                        for arg in args {
+                            command.push(arg.as_str().unwrap_or_default().to_string());
+                        }
+                    }
+                    let mut args = json!({
+                        "criterion": criterion,
+                        "command": command,
+                        "timeoutSeconds": 30,
+                    });
+                    for field in ["inputPaths", "cwd", "env"] {
+                        if let Some(value) = gate.get(field) {
+                            args[field] = value.clone();
+                        }
+                    }
+                    let outcome = crate::daemon::call_tool(&registry, &tools, "gate_run", &args)
+                        .await
+                        .map_err(|error| AdapterError::new("gate-batch", error))?;
+                    outcomes.push(outcome);
+                }
+                *self.outcomes.lock().unwrap() = outcomes;
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("gate batch finished".to_string()),
                     findings: None,
                     verdict: None,
                     usage: Usage::default(),
@@ -3939,6 +4085,188 @@ exit 1"#,
                 "{label}: the timeout file changed on the intent branch"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn reuses_cached_gates_and_reruns_failed_affected_or_environment_changed_gates() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("src/app.txt"), "initial\n").unwrap();
+        std::fs::write(root.join("docs/readme.md"), "docs\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", "src", "docs"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "fixture tree"]);
+
+        let markers = tempfile::tempdir().unwrap();
+        let log = markers.path().join("executions.log");
+        let scripts = tempfile::tempdir().unwrap();
+        let script = format!(
+            r#"marker_dir='{markers}'
+marker="$marker_dir/$1.marker"
+printf '%s|%s|%s\n' "$1" "$(pwd -P)" "${{GATE_FLAG:-}}" >> '{log}'
+printf '%s|%s\n' "$(pwd -P)" "${{GATE_FLAG:-}}" >> "$marker"
+if [ "$1" = "failed" ]; then
+  echo failing >&2
+  exit 9
+fi
+echo "passed $*"
+exit 0"#,
+            markers = markers.path().display(),
+            log = log.display(),
+        );
+        let pnpm = write_fake_pnpm(scripts.path(), &script);
+
+        let full_gates = json!([
+            {"criterion": "affected", "args": ["affected"], "inputPaths": ["src"]},
+            {"criterion": "unaffected", "args": ["unaffected"], "inputPaths": ["docs"]},
+            {"criterion": "whole", "args": ["whole"]},
+            {"criterion": "failed", "args": ["failed"], "inputPaths": ["src"]},
+            {
+                "criterion": "env",
+                "args": ["env-gate"],
+                "inputPaths": ["docs"],
+                "env": {"GATE_FLAG": "one"}
+            }
+        ]);
+
+        // First verify job runs every gate once: passing gates are cached, the failed gate is not.
+        let (first, outcomes) = run_verify_gate_job(&root, &pnpm, &full_gates, "job-gate-1").await;
+        assert_eq!(first["status"], "succeeded", "{first}");
+        assert_eq!(outcomes.len(), 5, "{outcomes:?}");
+        assert_eq!(outcomes[0]["status"], "passed", "{outcomes:?}");
+        assert_eq!(outcomes[1]["status"], "passed", "{outcomes:?}");
+        assert_eq!(outcomes[2]["status"], "passed", "{outcomes:?}");
+        assert_eq!(outcomes[3]["status"], "failed", "{outcomes:?}");
+        assert_eq!(outcomes[3]["exitCode"], 9, "{outcomes:?}");
+        assert_eq!(outcomes[4]["status"], "passed", "{outcomes:?}");
+        for gate in ["affected", "unaffected", "whole", "failed", "env-gate"] {
+            assert_eq!(marker_runs(markers.path(), gate), 1, "{gate}");
+        }
+
+        // A repeated verify job reuses every passing gate without running its command, while the
+        // failed gate always reruns.
+        let (second, outcomes) = run_verify_gate_job(&root, &pnpm, &full_gates, "job-gate-2").await;
+        assert_eq!(second["status"], "succeeded", "{second}");
+        assert_eq!(outcomes[3]["status"], "failed", "{outcomes:?}");
+        for gate in ["affected", "unaffected", "whole", "failed", "env-gate"] {
+            let expected = if gate == "failed" { 2 } else { 1 };
+            assert_eq!(marker_runs(markers.path(), gate), expected, "{gate}");
+        }
+
+        let cache_dir = root
+            .join(crate::git::INTENTRA_DIR)
+            .join(crate::cache::GATE_CACHE_DIR);
+        assert!(cache_dir.is_dir(), "the gate cache was not created");
+        assert!(
+            !cache_dir.starts_with(root.join(crate::git::INTENTRA_DIR).join("worktrees")),
+            "the gate cache must live outside every worktree"
+        );
+        assert_eq!(
+            std::fs::read_dir(&cache_dir).unwrap().count(),
+            4,
+            "only passed gate results are cached"
+        );
+        assert!(
+            !git_output(&root, &["status", "--porcelain"]).contains("gate-cache"),
+            "the gate cache entered git status"
+        );
+        let committed = tree_files(&root, "intentra/intent-1-task");
+        assert!(!committed.contains("gate-cache"), "{committed}");
+        assert!(!committed.contains(".intentra"), "{committed}");
+
+        // A tree change reruns affected gates and gates without declared input paths, but reuses
+        // gates whose declared input paths did not change.
+        let build = manager_on(
+            &root,
+            Arc::new(
+                WritingAdapter::new(&[("src/change.txt", "changed\n")])
+                    .with_summary(Some("change src tree")),
+            ),
+        )
+        .await;
+        let build_offer = offer(
+            "job-gate-build",
+            "writer",
+            json!({"projectKey": "p"}),
+            &lease(),
+        );
+        let accepted = build.accept(&build_offer).unwrap();
+        let messages = run_accepted(&build, build_offer, accepted).await;
+        let build_result = job_result(&messages);
+        assert_eq!(build_result["status"], "succeeded", "{build_result}");
+
+        let (third, outcomes) = run_verify_gate_job(&root, &pnpm, &full_gates, "job-gate-3").await;
+        assert_eq!(third["status"], "succeeded", "{third}");
+        assert_eq!(outcomes[3]["status"], "failed", "{outcomes:?}");
+        assert_eq!(marker_runs(markers.path(), "affected"), 2);
+        assert_eq!(marker_runs(markers.path(), "unaffected"), 1);
+        assert_eq!(marker_runs(markers.path(), "whole"), 2);
+        assert_eq!(marker_runs(markers.path(), "failed"), 3);
+        assert_eq!(marker_runs(markers.path(), "env-gate"), 1);
+
+        // A fresh runner manager reuses persisted cache entries, while a command, working
+        // directory or passed-environment change invalidates that gate.
+        let changed_gates = json!([
+            {"criterion": "affected", "args": ["affected-v2"], "inputPaths": ["src"]},
+            {
+                "criterion": "unaffected",
+                "args": ["unaffected"],
+                "inputPaths": ["docs"],
+                "cwd": "docs"
+            },
+            {
+                "criterion": "env",
+                "args": ["env-gate"],
+                "inputPaths": ["docs"],
+                "env": {"GATE_FLAG": "two"}
+            },
+            {"criterion": "unaffected-cached", "args": ["unaffected"], "inputPaths": ["docs"]}
+        ]);
+        let (fourth, outcomes) =
+            run_verify_gate_job(&root, &pnpm, &changed_gates, "job-gate-4").await;
+        assert_eq!(fourth["status"], "succeeded", "{fourth}");
+        assert_eq!(outcomes[0]["criterion"], "affected", "{outcomes:?}");
+        assert_eq!(outcomes[0]["status"], "passed", "{outcomes:?}");
+        assert_eq!(
+            outcomes[0]["command"][1], "affected-v2",
+            "the changed command must run instead of the cached one: {outcomes:?}"
+        );
+        assert_eq!(
+            outcomes[3]["criterion"], "unaffected-cached",
+            "{outcomes:?}"
+        );
+        assert_eq!(marker_runs(markers.path(), "affected"), 2);
+        assert_eq!(marker_runs(markers.path(), "affected-v2"), 1);
+        assert_eq!(marker_runs(markers.path(), "unaffected"), 2);
+        assert_eq!(marker_runs(markers.path(), "env-gate"), 2);
+        let unaffected_lines = marker_lines(markers.path(), "unaffected");
+        assert_eq!(unaffected_lines.len(), 2, "{unaffected_lines:?}");
+        assert!(
+            unaffected_lines[1]
+                .split('|')
+                .next()
+                .unwrap_or_default()
+                .ends_with("/docs"),
+            "the working directory change did not take effect: {unaffected_lines:?}"
+        );
+        let env_flags: Vec<String> = marker_lines(markers.path(), "env-gate")
+            .iter()
+            .filter_map(|line| line.split_once('|').map(|(_, flag)| flag.to_string()))
+            .collect();
+        assert_eq!(env_flags, vec!["one", "two"], "{env_flags:?}");
+
+        // Removing the cache directory makes the next run execute the gate again.
+        std::fs::remove_dir_all(&cache_dir).unwrap();
+        let one_gate = json!([
+            {"criterion": "affected", "args": ["affected"], "inputPaths": ["src"]}
+        ]);
+        let (fifth, outcomes) = run_verify_gate_job(&root, &pnpm, &one_gate, "job-gate-5").await;
+        assert_eq!(fifth["status"], "succeeded", "{fifth}");
+        assert_eq!(outcomes[0]["status"], "passed", "{outcomes:?}");
+        assert_eq!(marker_runs(markers.path(), "affected"), 3);
+        assert!(cache_dir.is_dir(), "the removed cache was not recreated");
     }
 
     #[tokio::test]
