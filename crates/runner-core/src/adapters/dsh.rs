@@ -519,6 +519,7 @@ impl Rpc {
             verdict: None,
             usage: state.usage,
             links: Vec::new(),
+            commit_message: None,
         })
     }
 

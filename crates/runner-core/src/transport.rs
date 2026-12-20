@@ -562,6 +562,7 @@ mod tests {
                     verdict: None,
                     usage: Default::default(),
                     links: vec![],
+                    commit_message: None,
                 })
             })
         }
@@ -671,6 +672,7 @@ mod tests {
                     verdict: None,
                     usage: Default::default(),
                     links: vec![],
+                    commit_message: None,
                 })
             })
         }

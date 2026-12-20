@@ -53,6 +53,19 @@ fn default_timeout() -> u64 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GateAttempt {
+    pub attempt: u32,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    pub duration_ms: u64,
+    pub output_sha256: String,
+    pub output_tail: String,
+    pub timeout_seconds: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GateOutcome {
     pub criterion: String,
     pub status: String,
@@ -62,6 +75,10 @@ pub struct GateOutcome {
     pub output_sha256: String,
     pub output_tail: String,
     pub command: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attempts: Vec<GateAttempt>,
+    #[serde(default = "default_timeout")]
+    pub timeout_seconds: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,21 +169,25 @@ fn resolve_program(program: &str) -> Result<PathBuf, VerifyError> {
     Err(VerifyError::MissingExecutable(program.to_string()))
 }
 
-pub async fn run_gate(worktree: &Path, spec: &GateSpec) -> Result<GateOutcome, VerifyError> {
-    if spec.command.is_empty() {
-        return Err(VerifyError::EmptyCommand);
-    }
-    let cwd = match spec.cwd.as_deref() {
-        Some(relative) if !relative.is_empty() => resolve_inside(worktree, relative)
-            .map_err(|_| VerifyError::InvalidCwd(relative.to_string()))?,
-        _ => worktree.to_path_buf(),
-    };
-    let program = resolve_program(&spec.command[0])?;
-    let timeout_seconds = spec.timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
+fn is_e2e_gate(spec: &GateSpec) -> bool {
+    spec.criterion.to_ascii_lowercase().contains("e2e")
+        || spec
+            .command
+            .iter()
+            .any(|part| part.to_ascii_lowercase().contains("e2e"))
+}
+
+async fn run_gate_once(
+    program: &Path,
+    spec: &GateSpec,
+    cwd: &Path,
+    timeout_seconds: u64,
+    attempt: u32,
+) -> GateAttempt {
     let mut command = Command::new(program);
     command
         .args(&spec.command[1..])
-        .current_dir(&cwd)
+        .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -194,15 +215,77 @@ pub async fn run_gate(worktree: &Path, spec: &GateSpec) -> Result<GateOutcome, V
             format!("gate timed out after {timeout_seconds}s\n"),
         ),
     };
-    Ok(GateOutcome {
-        criterion: spec.criterion.clone(),
+    GateAttempt {
+        attempt,
         status: status.to_string(),
         exit_code,
         duration_ms,
         output_sha256: sha256_hex(full_output.as_bytes()),
         output_tail: tail(&full_output, OUTPUT_TAIL_BYTES),
+        timeout_seconds,
+    }
+}
+
+pub async fn run_gate(worktree: &Path, spec: &GateSpec) -> Result<GateOutcome, VerifyError> {
+    if spec.command.is_empty() {
+        return Err(VerifyError::EmptyCommand);
+    }
+    let cwd = match spec.cwd.as_deref() {
+        Some(relative) if !relative.is_empty() => resolve_inside(worktree, relative)
+            .map_err(|_| VerifyError::InvalidCwd(relative.to_string()))?,
+        _ => worktree.to_path_buf(),
+    };
+    let program = resolve_program(&spec.command[0])?;
+    let timeout_seconds = spec.timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
+    let retry_once = is_e2e_gate(spec);
+    let mut attempts = Vec::with_capacity(if retry_once { 2 } else { 1 });
+    loop {
+        let attempt_number = attempts.len() as u32 + 1;
+        let attempt = run_gate_once(&program, spec, &cwd, timeout_seconds, attempt_number).await;
+        let passed = attempt.status == "passed";
+        attempts.push(attempt);
+        if passed || !retry_once || attempts.len() >= 2 {
+            break;
+        }
+    }
+    let last = attempts
+        .last()
+        .cloned()
+        .expect("run_gate records at least one attempt");
+    let duration_ms = attempts.iter().map(|attempt| attempt.duration_ms).sum();
+    Ok(GateOutcome {
+        criterion: spec.criterion.clone(),
+        status: last.status,
+        exit_code: last.exit_code,
+        duration_ms,
+        output_sha256: last.output_sha256,
+        output_tail: last.output_tail,
         command: spec.command.clone(),
+        attempts,
+        timeout_seconds,
     })
+}
+
+/// Read the gate evidence the daemon recorded for a job. Older evidence files without the
+/// attempts or timeout fields decode with their defaults.
+pub fn recorded_gates(evidence_dir: &Path) -> Vec<GateOutcome> {
+    let Ok(entries) = std::fs::read_dir(evidence_dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("gate-") && name.ends_with(".json"))
+        })
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .filter_map(|body| serde_json::from_str::<GateOutcome>(&body).ok())
+        .collect()
 }
 
 pub async fn verify_claim(worktree: &Path, claim: &Claim) -> Result<ClaimVerdict, VerifyError> {

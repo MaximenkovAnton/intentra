@@ -152,6 +152,8 @@ pub struct JobResult {
     pub result: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -503,6 +505,25 @@ mod tests {
                 .iter()
                 .all(|workspace| !workspace.contains('/'))
         );
+    }
+
+    #[test]
+    fn job_result_commit_message_round_trips_and_older_payloads_stay_valid() {
+        let old: RunnerMessage = serde_json::from_str(fixture("job-result.json")).unwrap();
+        let old = serde_json::to_value(old).unwrap();
+        assert!(old.get("commitMessage").is_none(), "{old}");
+        let message = RunnerMessage::JobResult(JobResult {
+            job_id: "job-1".to_string(),
+            seq: Some(1),
+            status: JobResultStatus::Succeeded,
+            result: Some(json!({"summary": "ok"})),
+            error: None,
+            commit_message: Some("Add the structured message".to_string()),
+        });
+        let encoded = serde_json::to_value(&message).unwrap();
+        assert_eq!(encoded["commitMessage"], "Add the structured message");
+        let decoded: RunnerMessage = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, message);
     }
 
     #[test]
