@@ -160,6 +160,21 @@ describe('runner WS protocol', () => {
     expect(RunnerToCenterMessageSchema.safeParse(withoutSeq).success).toBe(true);
   });
 
+  it('accepts a job result with and without commitMessage', () => {
+    const withoutMessage = RunnerToCenterMessageSchema.parse(fixture('job-result.json'));
+    if (withoutMessage.type !== 'job.result') throw new Error('job-result.json must be a job.result');
+    expect(withoutMessage.commitMessage).toBeUndefined();
+    const withMessage = RunnerToCenterMessageSchema.parse({
+      type: 'job.result',
+      jobId: JOB_ID,
+      status: 'succeeded',
+      result: { summary: 'ok' },
+      commitMessage: 'Add structured commit message',
+    } satisfies Record<string, unknown>);
+    if (withMessage.type !== 'job.result') throw new Error('payload must parse as a job.result');
+    expect(withMessage.commitMessage).toBe('Add structured commit message');
+  });
+
   it('accepts the center answer with the escalation option and rejects an empty one', () => {
     const answer = {
       type: 'job.answer',

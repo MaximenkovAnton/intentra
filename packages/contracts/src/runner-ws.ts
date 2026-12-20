@@ -173,6 +173,7 @@ export const JobResultSchema = z.object({
   status: JobResultStatusSchema,
   result: z.record(z.string(), z.unknown()).optional(),
   error: z.string().optional(),
+  commitMessage: z.string().optional(),
 });
 export type JobResult = z.infer<typeof JobResultSchema>;
 
