@@ -562,6 +562,7 @@ mod tests {
             attempts: Vec::new(),
             timeout_seconds: 30,
             packages: Vec::new(),
+            produced_files: Vec::new(),
         };
         assert_eq!(cache.lookup("key").unwrap(), None);
         cache.store("key", &outcome).unwrap();

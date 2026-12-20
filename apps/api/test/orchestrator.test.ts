@@ -1836,7 +1836,11 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
           mock.send({ type: 'job.result', seq: 2, jobId, status: 'succeeded' });
         }
         const intentVerify = await offerFor(mock, 'verify');
-        expect(jobPayloadOf(await currentJob(intentVerify)).taskId).toBeUndefined();
+        const intentVerifyPayload = jobPayloadOf(await currentJob(intentVerify));
+        expect(intentVerifyPayload.taskId).toBeUndefined();
+        expect(intentVerifyPayload.planTasks).toEqual(
+          PLAN_TWO.tasks.map((task) => ({ id: task.id, paths: task.paths })),
+        );
         return { mock, jobId: intentVerify };
       };
 

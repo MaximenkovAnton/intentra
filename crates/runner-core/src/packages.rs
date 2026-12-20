@@ -355,5 +355,6 @@ pub fn aggregate_outcome(
         attempts: Vec::new(),
         timeout_seconds,
         packages,
+        produced_files: Vec::new(),
     }
 }

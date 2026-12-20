@@ -228,6 +228,7 @@ mod tests {
             repo_root,
             role: None,
             skills: catalogue(),
+            intent_verify: false,
         };
         (dir, tools)
     }
