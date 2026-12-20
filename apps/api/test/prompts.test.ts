@@ -9,8 +9,12 @@ import {
   reproducePrompt,
   researchPrompt,
   reviewPrompt,
+  taskReproducePrompt,
+  taskResearchPrompt,
+  testAuthoringPrompt,
   verifyPrompt,
 } from '../src/orchestrator/prompts.js';
+import { SEED_AGENTS } from '../src/agents/seed/agents.js';
 import {
   assembleFrontOfficePrompt,
   discussionPrompt,
@@ -333,7 +337,7 @@ describe('prompt templates', () => {
 
     const reproduce = reproducePrompt(CARD);
     expect(reproduce).toContain('You are the reproduce agent for Intentra.');
-    expect(reproduce).toContain('Commit at least one file: a repro note or a failing test.');
+    expect(reproduce).toContain('Change at least one file: a repro note or a failing test.');
     expect(reproduce).toContain('Do not implement the fix.');
 
     const review = documentReviewPrompt(
@@ -507,6 +511,72 @@ describe('prompt templates', () => {
     );
     expect(prompt).toContain('"workflow":"feature-delivery"');
     expect(prompt).toContain(TASK_WORKFLOWS.map((item) => item.id).join(', '));
+  });
+
+  it('tells the planner to own DoD files, avoid needless splits and recommend one reviewer for small docs and tests tasks', () => {
+    const prompt = planPrompt('# Spec', ['AC-1']);
+    expect(prompt).toContain('Each task owns its DoD tests');
+    expect(prompt).toContain(
+      'the DoD files its task verify checks must lie inside the task paths and not in a dependency task\'s paths',
+    );
+    expect(prompt).toContain('Do not split small dependent docs or tests work into a separate task');
+    expect(prompt).toContain('A separate docs, research or tests task is allowed only when it is independent');
+    expect(prompt).toContain('Recommend one reviewer for small docs, research and test-authoring tasks');
+    expect(prompt).toContain('the validator sets no hard reviewer cap');
+
+    const planner = SEED_AGENTS.find((agent) => agent.slug === 'planner');
+    if (planner === undefined) throw new Error('missing seed agent planner');
+    expect(planner.goal).toContain('Each task owns its DoD tests');
+    expect(planner.goal).toContain('Do not split small dependent docs or tests work into a separate task');
+    expect(planner.goal).toContain('Recommend one reviewer for small docs, research and test-authoring tasks');
+    expect(planner.goal).toContain('the validator sets no hard reviewer cap');
+  });
+
+  it('no stage prompt requires a git commit', () => {
+    const stagePrompts: readonly { readonly name: string; readonly prompt: string }[] = [
+      { name: 'planner', prompt: planPrompt('# Spec', ['AC-1']) },
+      { name: 'build', prompt: buildPrompt(TASK, '# Spec') },
+      { name: 'quick-fix build', prompt: buildPrompt(TASK, '# Spec', { variant: 'quick-fix' }) },
+      { name: 'review', prompt: reviewPrompt(TASK, '# Spec', []) },
+      { name: 'document review lens', prompt: reviewPrompt(TASK, '# Spec', [], { variant: 'document' }) },
+      { name: 'test review lens', prompt: reviewPrompt(TASK, '# Spec', [], { variant: 'test' }) },
+      { name: 'task reproduce', prompt: taskReproducePrompt(TASK, '# Spec') },
+      { name: 'test authoring', prompt: testAuthoringPrompt(TASK, '# Spec') },
+      { name: 'task research', prompt: taskResearchPrompt(TASK, '# Spec') },
+      { name: 'docs', prompt: docsPrompt(TASK, '# Spec') },
+      {
+        name: 'task verify',
+        prompt: verifyPrompt(['build'], [], { task: { id: TASK.id, title: TASK.title } }),
+      },
+      { name: 'intent verify', prompt: verifyPrompt(['build'], []) },
+      { name: 'research', prompt: researchPrompt(CARD, { followUp: 'spec' }) },
+      { name: 'reproduce', prompt: reproducePrompt(CARD) },
+      {
+        name: 'document review',
+        prompt: documentReviewPrompt(
+          CARD,
+          {
+            reportPath: 'docs/research/2026-12-04-prompt-commits.md',
+            summary: 'Stage prompts leave commits to the runner.',
+          },
+          [],
+        ),
+      },
+    ];
+
+    for (const { name, prompt } of stagePrompts) {
+      expect(prompt, name).toContain('Leave commits to the runner');
+      expect(prompt, name).toContain('requires no git commit');
+      for (const forbidden of [
+        'Return a commit',
+        'Commit at least one file',
+        'Write and commit',
+        'write the documentation this task names and commit it',
+      ]) {
+        expect(prompt, name).not.toContain(forbidden);
+      }
+      expect(prompt, name).not.toMatch(/\b(?:run|return|write|make|create)\s+`?git commit/i);
+    }
   });
 
   it('plan revises the previous plan with its findings', () => {

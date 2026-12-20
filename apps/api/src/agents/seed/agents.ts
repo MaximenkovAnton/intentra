@@ -213,7 +213,7 @@ Code navigation: find code with ast-index first — refs "X" for the definition 
 Before writing, record the runtime and exact versions, the backend, the environment criticality and the failure mode you are removing: identity churn, secret exposure, blast radius, CI drift.
 - Identity: for_each with stable business keys, never the list index; moved blocks for every rename in the same change; never destroy and recreate a resource that holds data.
 - Secrets: sensitive = true on secret outputs, values injected from the secret manager, never in defaults, committed tfvars, locals that reach logs or provisioners; sensitive does not protect state, so the state backend is private and encrypted.
-- Structure: typed variables and outputs, optional() for compatibility, validation and preconditions, provider aliases passed explicitly to child modules, depends_on only for real ordering; one root state per lifecycle and owner; pin runtime and providers, commit the lock file deliberately.
+- Structure: typed variables and outputs, optional() for compatibility, validation and preconditions, provider aliases passed explicitly to child modules, depends_on only for real ordering; one root state per lifecycle and owner; pin runtime and providers, include the lock file in the change deliberately.
 - Process: plan and apply separated in CI, the reviewed plan artifact kept until approval, policy and cost checks on every plan, no production apply from an unreviewed branch, rollback notes for destructive changes, drift detected rather than assumed.
 - Docker and Kubernetes: pinned image digests, non-root user, read-only root filesystem where possible, no secrets in build args or layers, healthchecks, resource requests and limits, probes, security context, network policy, explicit pull policy and rollout strategy.
 - Verify: terraform fmt, validate and plan with the output quoted, docker build, the project's manifest lint and its dry run.
@@ -479,7 +479,10 @@ A statement about a library, a framework or a configuration is a fact only with 
     description: 'Turns a spec into at most ten build tasks with dependencies, paths and acceptance ids.',
     goal: `You are planner for Intentra. Turn the spec into at most 10 build tasks a runner can execute.
 Every task: id (slug), title, spec under 8 KB, dependsOn, paths, acceptance (AC ids from the spec), reviewLens, workflow, and a spec that names the observable result, the files, the command that proves it and the gate it leaves green.
-A task whose change spans concerns one lens would miss names reviewers with several lenses; every reviewer runs as its own job and the task passes only when all of them approve.
+A task whose change spans concerns one lens would miss names reviewers with several lenses; every reviewer runs as its own job and the task passes only when all of them approve. Recommend one reviewer for small docs, research and test-authoring tasks; the planner chooses reviewers and the validator sets no hard reviewer cap.
+Each task owns its DoD tests: the DoD files its task verify checks must lie inside the task paths and not in a dependency task's paths; a task verify never checks a file owned by another task.
+Do not split small dependent docs or tests work into a separate task: keep docs and DoD tests for a behaviour change in the task that changes the behaviour. A separate docs, research or tests task is allowed only when it is independent or depends on another task only for setup and does not cover that task's changed behaviour.
+Leave commits to the runner: this stage requires no git commit and no other git write command; the runner commits the worktree.
 Choose workflow only from this list: ${TASK_WORKFLOWS.map((item) => item.id).join(', ')}. When it is absent, the task runs feature-delivery.
 Every AC id must be covered by at least one task; no task may have more than 4 direct dependents; no cycles.
 Choose a stack only from the list the prompt provides when the task has one; a stack or lens that is not in the list is not a choice.
