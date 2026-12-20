@@ -608,7 +608,9 @@ pub fn tool_definitions() -> Value {
                     "criterion": {"type": "string"},
                     "command": {"type": "array", "items": {"type": "string"}, "minItems": 1},
                     "cwd": {"type": "string"},
-                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400}
+                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+                    "inputPaths": {"type": "array", "items": {"type": "string"}},
+                    "env": {"type": "object", "additionalProperties": {"type": "string"}}
                 },
                 "required": ["criterion", "command"],
                 "additionalProperties": false
@@ -1008,6 +1010,15 @@ mod tests {
             skill_load["inputSchema"]["properties"]["slug"]["type"],
             "string"
         );
+        let gate_run = array
+            .iter()
+            .find(|definition| definition["name"] == "gate_run")
+            .expect("gate_run is declared");
+        let properties = &gate_run["inputSchema"]["properties"];
+        assert_eq!(properties["inputPaths"]["type"], "array");
+        assert_eq!(properties["inputPaths"]["items"]["type"], "string");
+        assert_eq!(properties["env"]["type"], "object");
+        assert_eq!(properties["env"]["additionalProperties"]["type"], "string");
     }
 
     #[test]
