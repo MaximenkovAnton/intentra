@@ -140,6 +140,206 @@ fn git_succeeds(cwd: &Path, args: &[&str]) -> Result<bool, GitError> {
     Ok(git(cwd, args)?.code == Some(0))
 }
 
+pub const COMMIT_TRAILER: &str = "Made-by: Intentra";
+
+const DEFAULT_COMMIT_DESCRIPTION: &str = "Update repository files";
+
+const STAGE_SUBJECTS: &[&str] = &[
+    "intake",
+    "spec",
+    "spec-critic",
+    "spec_critic",
+    "plan",
+    "build",
+    "review",
+    "verify",
+    "accept",
+    "discuss",
+    "research",
+    "reproduce",
+    "tests",
+    "test",
+    "docs",
+    "merge",
+    "base",
+    "tasklabel",
+    "task label",
+];
+
+fn legacy_prefix_rest(line: &str) -> Option<&str> {
+    let (prefix, rest) = line.split_once(':')?;
+    prefix
+        .trim()
+        .eq_ignore_ascii_case(concat!("intent", "ra"))
+        .then(|| rest.trim_start())
+}
+
+fn strip_legacy_commit_prefix(line: &str) -> &str {
+    legacy_prefix_rest(line).unwrap_or(line)
+}
+
+fn is_conflict_marker(line: &str) -> bool {
+    line.starts_with("<<<<<<<")
+        || line.starts_with("|||||||")
+        || line.starts_with("=======")
+        || line.starts_with(">>>>>>>")
+}
+
+fn clean_commit_lines(description: &str) -> Vec<String> {
+    let normalized = description.replace("\r\n", "\n").replace('\r', "\n");
+    let mut lines = Vec::new();
+    let mut skipping_conflict_comments = false;
+    for raw in normalized.lines() {
+        let line = strip_legacy_commit_prefix(raw.trim()).trim();
+        if line.contains("# Conflicts:") {
+            skipping_conflict_comments = true;
+            continue;
+        }
+        if skipping_conflict_comments {
+            if line.is_empty() {
+                skipping_conflict_comments = false;
+                continue;
+            }
+            if line.starts_with('#') {
+                continue;
+            }
+            skipping_conflict_comments = false;
+        }
+        if is_conflict_marker(line) || line.is_empty() {
+            continue;
+        }
+        lines.push(line.to_string());
+    }
+    lines
+}
+
+fn is_merge_label_subject(line: &str) -> bool {
+    let lower = line.trim().to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("merge ") {
+        let mut parts = rest.split_whitespace();
+        return parts.next().is_some() && parts.next().is_none();
+    }
+    false
+}
+
+fn is_usable_subject(line: &str) -> bool {
+    let line = line.trim();
+    let lower = line.trim_end_matches(':').trim().to_ascii_lowercase();
+    let stage_slug = !lower.contains(char::is_whitespace)
+        && lower.contains('-')
+        && lower.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        });
+    !(lower.is_empty()
+        || lower == concat!("intent", "ra")
+        || STAGE_SUBJECTS.contains(&lower.as_str())
+        || stage_slug
+        || is_merge_label_subject(line))
+}
+
+fn matches_label(description: &str, label: &str) -> bool {
+    let label = label.trim().to_ascii_lowercase();
+    if label.is_empty() {
+        return false;
+    }
+    clean_commit_lines(description)
+        .iter()
+        .any(|line| line.trim_end_matches(':').trim().to_ascii_lowercase() == label)
+}
+
+pub(crate) fn commit_subject_from(description: &str) -> Option<String> {
+    clean_commit_lines(description)
+        .into_iter()
+        .find(|line| is_usable_subject(line))
+}
+
+pub(crate) fn description_is_descriptive(description: &str) -> bool {
+    commit_subject_from(description).is_some()
+}
+
+/// Build the runner commit message from a task identifier and an English change description.
+/// The identifier prefix is omitted when it is missing or empty after trimming. Every message
+/// ends with the `Made-by: Intentra` trailer, strips the legacy runner prefix, and drops leftover
+/// conflict markers and `# Conflicts:` lines.
+pub fn commit_message(task_id: Option<&str>, description: &str) -> String {
+    let lines = clean_commit_lines(description);
+    let subject_index = lines.iter().position(|line| is_usable_subject(line));
+    let (subject, body): (&str, &[String]) = match subject_index {
+        Some(index) => (lines[index].as_str(), &lines[index + 1..]),
+        None => (DEFAULT_COMMIT_DESCRIPTION, &[]),
+    };
+    let task_id = task_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.lines().next().unwrap_or(value).trim())
+        .filter(|value| !value.is_empty());
+    let mut message = match task_id {
+        Some(task_id) => format!("{task_id}: {subject}"),
+        None => subject.to_string(),
+    };
+    if !body.is_empty() {
+        message.push_str("\n\n");
+        message.push_str(&body.join("\n"));
+    }
+    message.push_str("\n\n");
+    message.push_str(COMMIT_TRAILER);
+    message
+}
+
+fn describe_entries(entries: &[(String, String)]) -> String {
+    match entries {
+        [] => DEFAULT_COMMIT_DESCRIPTION.to_string(),
+        [(status, path)] => {
+            let verb = match status.as_str() {
+                "added" => "Add",
+                "deleted" => "Remove",
+                "renamed" => "Rename",
+                _ => "Update",
+            };
+            format!("{verb} {path}")
+        }
+        [(_, first), rest @ ..] => {
+            let more = rest.len();
+            if more == 1 {
+                format!("Update {first} and 1 more file")
+            } else {
+                format!("Update {first} and {more} more files")
+            }
+        }
+    }
+}
+
+pub fn describe_diff(summary: &DiffSummary) -> String {
+    let entries: Vec<(String, String)> = summary
+        .entries
+        .iter()
+        .map(|entry| (entry.status.clone(), entry.path.clone()))
+        .collect();
+    describe_entries(&entries)
+}
+
+fn name_status_entries(output: &str) -> Vec<(String, String)> {
+    let mut entries = Vec::new();
+    for line in output.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 2 {
+            continue;
+        }
+        let status = status_name(parts[0]).to_string();
+        let path = if parts.len() >= 3 { parts[2] } else { parts[1] }.to_string();
+        if is_intentra_path(&path) {
+            continue;
+        }
+        entries.push((status, path));
+    }
+    entries
+}
+
+fn describe_revision_diff(dir: &Path, from: &str, to: &str) -> Result<String, GitError> {
+    let output = git_ok(dir, &["diff", "--name-status", from, to, "--"])?;
+    Ok(describe_entries(&name_status_entries(&output)))
+}
+
 #[derive(Debug, Clone)]
 pub struct Repo {
     pub root: PathBuf,
@@ -196,6 +396,48 @@ impl Repo {
         Ok(git_ok(&self.root, &["rev-parse", "HEAD"])?
             .trim()
             .to_string())
+    }
+
+    /// A descriptive English summary of a commit: its subject when it is usable, otherwise a
+    /// description derived from the files the commit changes.
+    pub fn change_summary(&self, reference: &str) -> Result<String, GitError> {
+        let subject = git_ok(&self.root, &["log", "-1", "--format=%s", reference])?
+            .trim()
+            .to_string();
+        if description_is_descriptive(&subject) {
+            return Ok(subject);
+        }
+        self.change_diff_summary(reference)
+    }
+
+    /// A descriptive English summary of the changes in a commit against its parent, falling back
+    /// to the root commit diff when the commit has no parent.
+    pub fn change_diff_summary(&self, reference: &str) -> Result<String, GitError> {
+        let parent = git(
+            &self.root,
+            &["rev-parse", "--verify", "--quiet", &format!("{reference}^")],
+        )?;
+        if parent.code == Some(0) {
+            return describe_revision_diff(&self.root, parent.stdout.trim(), reference);
+        }
+        let files = git(
+            &self.root,
+            &[
+                "diff-tree",
+                "--root",
+                "--no-commit-id",
+                "--name-status",
+                "-r",
+                reference,
+            ],
+        )?;
+        if files.code == Some(0) {
+            let entries = name_status_entries(&files.stdout);
+            if !entries.is_empty() {
+                return Ok(describe_entries(&entries));
+            }
+        }
+        Ok("Import the base branch files".to_string())
     }
 
     pub fn branch_exists(&self, branch: &str) -> Result<bool, GitError> {
@@ -300,6 +542,8 @@ impl Repo {
         integration: &str,
         task_branch: &str,
         label: &str,
+        task_id: Option<&str>,
+        description: &str,
     ) -> Result<MergeAttempt, GitError> {
         let _guard = git_guard();
         if !validate_job_id(job_id) {
@@ -322,7 +566,13 @@ impl Repo {
         let path_text = path.to_string_lossy().to_string();
         git_ok(&self.root, &["worktree", "add", &path_text, integration])?;
         let before = git_ok(&path, &["rev-parse", "HEAD"])?.trim().to_string();
-        let message = format!("intentra: merge {}", label.trim());
+        let description =
+            if description_is_descriptive(description) && !matches_label(description, label) {
+                description.to_string()
+            } else {
+                describe_revision_diff(&path, &before, task_branch)?
+            };
+        let message = commit_message(task_id, &description);
         let merged = git(&path, &["merge", "--no-ff", "-m", &message, task_branch])?;
         if merged.code != Some(0) {
             let files = unmerged_files(&path)?;
@@ -356,9 +606,14 @@ impl Repo {
     /// Finish a conflicted merge after the resolver edited the conflicted files. The runner stages
     /// the resolved files and commits the merge; on any error the worktree is aborted and removed
     /// and neither branch moves.
-    pub fn finish_conflict(&self, conflict: &MergeConflict) -> Result<Option<String>, GitError> {
+    pub fn finish_conflict(
+        &self,
+        conflict: &MergeConflict,
+        task_id: Option<&str>,
+        description: &str,
+    ) -> Result<Option<String>, GitError> {
         let _guard = git_guard();
-        let result = self.finish_conflict_locked(conflict);
+        let result = self.finish_conflict_locked(conflict, task_id, description);
         if result.is_err() {
             let _ = git(&conflict.path, &["merge", "--abort"]);
             let _ = remove_worktree_path(&self.root, &conflict.path);
@@ -366,7 +621,12 @@ impl Repo {
         result
     }
 
-    fn finish_conflict_locked(&self, conflict: &MergeConflict) -> Result<Option<String>, GitError> {
+    fn finish_conflict_locked(
+        &self,
+        conflict: &MergeConflict,
+        task_id: Option<&str>,
+        description: &str,
+    ) -> Result<Option<String>, GitError> {
         let path = &conflict.path;
         let unmerged = unmerged_files(path)?;
         let mut changed: BTreeSet<String> = conflict.files.iter().cloned().collect();
@@ -404,7 +664,20 @@ impl Repo {
                     remaining.join(", ")
                 ))));
             }
-            let committed = git(path, &["commit", "-q", "--no-edit"])?;
+            let fallback = if conflict.files.is_empty() {
+                DEFAULT_COMMIT_DESCRIPTION.to_string()
+            } else {
+                format!("Resolve conflicts in {}", conflict.files.join(", "))
+            };
+            let description = if description_is_descriptive(description)
+                && !matches_label(description, &conflict.label)
+            {
+                description.to_string()
+            } else {
+                fallback
+            };
+            let message = commit_message(task_id, &description);
+            let committed = git(path, &["commit", "-q", "-m", &message])?;
             if committed.code != Some(0) {
                 return Err(conflict.failure(Some(&format!(
                     "git commit failed: {}",
@@ -457,8 +730,17 @@ impl Repo {
         integration: &str,
         task_branch: &str,
         label: &str,
+        task_id: Option<&str>,
+        description: &str,
     ) -> Result<Option<String>, GitError> {
-        match self.integrate_begin(job_id, integration, task_branch, label)? {
+        match self.integrate_begin(
+            job_id,
+            integration,
+            task_branch,
+            label,
+            task_id,
+            description,
+        )? {
             MergeAttempt::Merged { commit } => Ok(commit),
             MergeAttempt::Conflict(conflict) => {
                 let error = conflict.failure(None);
@@ -586,12 +868,24 @@ impl Worktree {
         Ok(!status_entries(&self.path)?.is_empty())
     }
 
-    pub fn commit_all(&self, task: &str) -> Result<Option<String>, GitError> {
+    pub fn commit_all(
+        &self,
+        task_id: Option<&str>,
+        description: &str,
+    ) -> Result<Option<String>, GitError> {
         if status_entries(&self.path)?.is_empty() {
             return Ok(None);
         }
         git_ok(&self.path, &["add", "-A"])?;
-        let message = format!("intentra: {}", task.lines().next().unwrap_or(task));
+        let description_owned;
+        let description = if description_is_descriptive(description) {
+            description
+        } else {
+            let diff = diff_summary_at(&self.path, Some(&self.base))?;
+            description_owned = describe_diff(&diff);
+            &description_owned
+        };
+        let message = commit_message(task_id, description);
         git_ok(&self.path, &["commit", "-q", "-m", &message])?;
         Ok(Some(
             git_ok(&self.path, &["rev-parse", "HEAD"])?
@@ -895,7 +1189,7 @@ mod tests {
         assert_eq!(summary.entries[0].path, "new.txt");
         assert_eq!(summary.entries[0].status, "added");
         assert_eq!(summary.entries[0].additions, 2);
-        let committed = worktree.commit_all("add thing").unwrap().unwrap();
+        let committed = worktree.commit_all(None, "add thing").unwrap().unwrap();
         assert_eq!(
             git_ok(&worktree.path, &["rev-parse", "HEAD"])
                 .unwrap()
@@ -1083,9 +1377,19 @@ mod tests {
         assert_eq!(first.branch, "intentra/intent-one-task--api");
         assert!(first.path.is_dir());
         std::fs::write(first.path.join("api.txt"), "api\n").unwrap();
-        let commit = first.commit_all("api-setup").unwrap().unwrap();
+        let commit = first
+            .commit_all(None, "Add the API setup file")
+            .unwrap()
+            .unwrap();
         let merge = repo
-            .integrate("job-1", integration, &first.branch, "api-setup")
+            .integrate(
+                "job-1",
+                integration,
+                &first.branch,
+                "api-setup",
+                None,
+                "Add the API setup file",
+            )
             .unwrap()
             .expect("the merge must produce a merge commit");
         repo.worktree_remove(&first).unwrap();
@@ -1130,9 +1434,19 @@ mod tests {
             )
             .unwrap();
         std::fs::write(first.path.join("api.txt"), "api\n").unwrap();
-        first.commit_all("api-setup").unwrap().unwrap();
-        repo.integrate("job-1", integration, &first.branch, "api-setup")
+        first
+            .commit_all(None, "Add the API setup file")
+            .unwrap()
             .unwrap();
+        repo.integrate(
+            "job-1",
+            integration,
+            &first.branch,
+            "api-setup",
+            None,
+            "Add the API setup file",
+        )
+        .unwrap();
         repo.worktree_remove(&first).unwrap();
 
         let retry = repo
@@ -1170,7 +1484,10 @@ mod tests {
             )
             .unwrap();
         std::fs::write(abandoned.path.join("draft.txt"), "draft\n").unwrap();
-        let draft_commit = abandoned.commit_all("draft").unwrap().unwrap();
+        let draft_commit = abandoned
+            .commit_all(None, "draft the abandoned change")
+            .unwrap()
+            .unwrap();
         repo.worktree_remove(&abandoned).unwrap();
 
         let fresh = repo
@@ -1222,7 +1539,10 @@ mod tests {
             )
             .unwrap();
         std::fs::write(build.path.join("api.txt"), "api\n").unwrap();
-        let build_commit = build.commit_all("build api").unwrap().unwrap();
+        let build_commit = build
+            .commit_all(None, "Add the API implementation")
+            .unwrap()
+            .unwrap();
         // A sibling task merges first. The build worktree stays behind as a stale worktree on the
         // branch, as it does when the build stage did not clean it up.
         let sibling = repo
@@ -1234,9 +1554,19 @@ mod tests {
             )
             .unwrap();
         std::fs::write(sibling.path.join("web.txt"), "web\n").unwrap();
-        sibling.commit_all("review web").unwrap().unwrap();
-        repo.integrate("job-review", integration, &sibling.branch, "review web")
+        sibling
+            .commit_all(None, "Add the web implementation")
+            .unwrap()
             .unwrap();
+        repo.integrate(
+            "job-review",
+            integration,
+            &sibling.branch,
+            "review-web",
+            None,
+            "Add the web implementation",
+        )
+        .unwrap();
         repo.worktree_remove(&sibling).unwrap();
 
         let resumed = repo
@@ -1316,17 +1646,36 @@ mod tests {
             .unwrap();
         std::fs::write(api.path.join("README.md"), "api\n").unwrap();
         std::fs::write(web.path.join("README.md"), "web\n").unwrap();
-        api.commit_all("api").unwrap().unwrap();
-        let web_commit = web.commit_all("web").unwrap().unwrap();
-        repo.integrate("job-1", integration, &api.branch, "api")
+        api.commit_all(None, "Update README.md for the API")
+            .unwrap()
             .unwrap();
+        let web_commit = web
+            .commit_all(None, "Update README.md for the web")
+            .unwrap()
+            .unwrap();
+        repo.integrate(
+            "job-1",
+            integration,
+            &api.branch,
+            "api",
+            None,
+            "Update README.md for the API",
+        )
+        .unwrap();
         let merged = git_ok(&repo.root, &["rev-parse", integration])
             .unwrap()
             .trim()
             .to_string();
 
         let error = repo
-            .integrate("job-2", integration, &web.branch, "web")
+            .integrate(
+                "job-2",
+                integration,
+                &web.branch,
+                "web",
+                None,
+                "Update README.md for the web",
+            )
             .unwrap_err();
         assert!(matches!(error, GitError::Command { .. }), "{error}");
         assert_eq!(
@@ -1414,13 +1763,31 @@ mod tests {
             .unwrap();
         std::fs::write(api.path.join("README.md"), "api\n").unwrap();
         std::fs::write(web.path.join("README.md"), "web\n").unwrap();
-        api.commit_all("api").unwrap().unwrap();
-        web.commit_all("web").unwrap().unwrap();
-        repo.integrate("job-1", integration, &api.branch, "api")
+        api.commit_all(None, "Update README.md for the API")
+            .unwrap()
             .unwrap();
+        web.commit_all(None, "Update README.md for the web")
+            .unwrap()
+            .unwrap();
+        repo.integrate(
+            "job-1",
+            integration,
+            &api.branch,
+            "api",
+            None,
+            "Update README.md for the API",
+        )
+        .unwrap();
 
         let attempt = repo
-            .integrate_begin("job-2", integration, &web.branch, "web")
+            .integrate_begin(
+                "job-2",
+                integration,
+                &web.branch,
+                "web",
+                Some("task-2"),
+                "Resolve the README conflict",
+            )
             .unwrap();
         let MergeAttempt::Conflict(conflict) = attempt else {
             panic!("the merge must report a conflict");
@@ -1436,7 +1803,11 @@ mod tests {
         std::fs::write(conflict.path.join("extra.txt"), "untracked\n").unwrap();
 
         let merge = repo
-            .finish_conflict(&conflict)
+            .finish_conflict(
+                &conflict,
+                Some("task-2"),
+                "Resolved the README conflict by keeping both sides",
+            )
             .unwrap()
             .expect("the resolved conflict must produce a merge commit");
         assert_eq!(
@@ -1449,6 +1820,15 @@ mod tests {
             git_ok(&repo.root, &["show", &format!("{integration}:README.md")]).unwrap(),
             "api\nweb\n"
         );
+        let message = git_ok(&repo.root, &["log", "-1", "--format=%B", &merge]).unwrap();
+        assert_eq!(
+            message.lines().next(),
+            Some("task-2: Resolved the README conflict by keeping both sides")
+        );
+        assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
+        assert!(!message.contains("# Conflicts:"), "{message}");
+        assert!(!message.contains("<<<<<<<"), "{message}");
+        assert!(!message.contains(">>>>>>>"), "{message}");
         assert!(
             git_ok(
                 &repo.root,
@@ -1489,22 +1869,43 @@ mod tests {
             .unwrap();
         std::fs::write(api.path.join("README.md"), "api\n").unwrap();
         std::fs::write(web.path.join("README.md"), "web\n").unwrap();
-        api.commit_all("api").unwrap().unwrap();
-        let web_commit = web.commit_all("web").unwrap().unwrap();
-        repo.integrate("job-1", integration, &api.branch, "api")
+        api.commit_all(None, "Update README.md for the API")
+            .unwrap()
             .unwrap();
+        let web_commit = web
+            .commit_all(None, "Update README.md for the web")
+            .unwrap()
+            .unwrap();
+        repo.integrate(
+            "job-1",
+            integration,
+            &api.branch,
+            "api",
+            None,
+            "Update README.md for the API",
+        )
+        .unwrap();
         let merged = git_ok(&repo.root, &["rev-parse", integration])
             .unwrap()
             .trim()
             .to_string();
 
         let attempt = repo
-            .integrate_begin("job-2", integration, &web.branch, "web")
+            .integrate_begin(
+                "job-2",
+                integration,
+                &web.branch,
+                "web",
+                Some("task-2"),
+                "Resolve the README conflict",
+            )
             .unwrap();
         let MergeAttempt::Conflict(conflict) = attempt else {
             panic!("the merge must report a conflict");
         };
-        let error = repo.finish_conflict(&conflict).unwrap_err();
+        let error = repo
+            .finish_conflict(&conflict, Some("task-2"), "Resolve the README conflict")
+            .unwrap_err();
         assert!(
             error.to_string().contains("conflict markers remain"),
             "{error}"
@@ -1545,11 +1946,23 @@ mod tests {
             )
             .unwrap();
         // A review writes nothing; the merge reports no commit and leaves the branch in place.
-        assert!(review.commit_all("review").unwrap().is_none());
         assert!(
-            repo.integrate("job-1", integration, &review.branch, "review")
+            review
+                .commit_all(None, "Review the task changes")
                 .unwrap()
                 .is_none()
+        );
+        assert!(
+            repo.integrate(
+                "job-1",
+                integration,
+                &review.branch,
+                "review",
+                None,
+                "Review the task changes"
+            )
+            .unwrap()
+            .is_none()
         );
         assert_eq!(
             git_ok(&repo.root, &["rev-parse", integration])
@@ -1557,6 +1970,178 @@ mod tests {
                 .trim(),
             head
         );
+    }
+
+    #[test]
+    fn commit_message_builds_the_subject_and_trailer() {
+        assert_eq!(
+            commit_message(Some("task-42"), "Add the login form"),
+            format!("task-42: Add the login form\n\n{COMMIT_TRAILER}")
+        );
+        assert_eq!(
+            commit_message(Some("  task-7  "), "Add the login form"),
+            format!("task-7: Add the login form\n\n{COMMIT_TRAILER}")
+        );
+        for task_id in [None, Some(""), Some("   "), Some("\t\n")] {
+            let message = commit_message(task_id, "Add the login form");
+            assert_eq!(message, format!("Add the login form\n\n{COMMIT_TRAILER}"));
+            assert!(!message.starts_with(':'), "{message}");
+            assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
+        }
+    }
+
+    #[test]
+    fn commit_message_rejects_legacy_and_stage_subjects() {
+        let legacy = format!(
+            "{} merge base\n\n# Conflicts:\n#\tREADME.md",
+            concat!("intent", "ra:")
+        );
+        let message = commit_message(Some("task-1"), &legacy);
+        assert_eq!(
+            message.lines().next(),
+            Some("task-1: Update repository files"),
+            "{message}"
+        );
+        assert!(!message.contains(concat!("intent", "ra:")), "{message}");
+        assert!(!message.contains("# Conflicts:"), "{message}");
+        assert!(!message.contains("merge base"), "{message}");
+        assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
+        // Every StageKindSchema value, its dashed variant and the legacy stage aliases are not
+        // usable subjects even after the task identifier prefix.
+        for forbidden in [
+            "intake",
+            "spec",
+            "spec_critic",
+            "spec-critic",
+            "plan",
+            "build",
+            "review",
+            "verify",
+            "accept",
+            "discuss",
+            "research",
+            "reproduce",
+            "tests",
+            "test",
+            "docs",
+            "merge",
+            "base",
+            "tasklabel",
+            "task label",
+            "web-source-set",
+        ] {
+            for task_id in [Some("task-1"), None] {
+                let message = commit_message(task_id, forbidden);
+                let expected = match task_id {
+                    Some(task_id) => format!("{task_id}: Update repository files"),
+                    None => "Update repository files".to_string(),
+                };
+                assert_eq!(
+                    message.lines().next(),
+                    Some(expected.as_str()),
+                    "{forbidden}: {message}"
+                );
+                assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
+            }
+        }
+        assert_eq!(
+            commit_message(
+                Some("task-1"),
+                &format!("{} verify", concat!("intent", "ra:"))
+            )
+            .lines()
+            .next(),
+            Some("task-1: Update repository files")
+        );
+    }
+
+    #[test]
+    fn commit_message_cleans_conflict_markers_and_conflict_sections() {
+        let summary = "Resolve README by keeping both sides\n\
+                       <<<<<<< HEAD\napi\n=======\nweb\n>>>>>>> task\n\
+                       # Conflicts:\n#\tREADME.md";
+        let message = commit_message(Some("task-9"), summary);
+        assert_eq!(
+            message.lines().next(),
+            Some("task-9: Resolve README by keeping both sides")
+        );
+        assert!(!message.contains("<<<<<<<"), "{message}");
+        assert!(!message.contains("======="), "{message}");
+        assert!(!message.contains(">>>>>>>"), "{message}");
+        assert!(!message.contains("# Conflicts:"), "{message}");
+        assert!(message.ends_with(COMMIT_TRAILER), "{message}");
+    }
+
+    #[test]
+    fn a_clean_merge_commit_uses_the_task_id_and_change_description() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let task = repo
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(task.path.join("api.txt"), "api\n").unwrap();
+        task.commit_all(Some("task-5"), "Add the API file")
+            .unwrap()
+            .unwrap();
+        let merge = repo
+            .integrate(
+                "job-1",
+                integration,
+                &task.branch,
+                "api",
+                Some("task-5"),
+                "Add the API file",
+            )
+            .unwrap()
+            .expect("the merge must produce a merge commit");
+        let message = git_ok(&repo.root, &["log", "-1", "--format=%B", &merge]).unwrap();
+        assert_eq!(message.lines().next(), Some("task-5: Add the API file"));
+        assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
+        assert!(!message.contains("merge api"), "{message}");
+        assert!(!message.contains(concat!("intent", "ra:")), "{message}");
+    }
+
+    #[test]
+    fn a_merge_without_a_usable_summary_describes_the_merged_diff() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = init_repo(dir.path());
+        let roots = vec![dir.path().to_path_buf()];
+        let repo = Repo::open(&repo.root, &roots).unwrap();
+        let integration = "intentra/intent-one-task";
+        repo.ensure_branch(integration).unwrap();
+        let task = repo
+            .worktree_add(
+                "job-1",
+                "intentra/intent-one-task--api",
+                integration,
+                WorktreeMode::Fresh,
+            )
+            .unwrap();
+        std::fs::write(task.path.join("api.txt"), "api\n").unwrap();
+        task.commit_all(None, "Add the API file").unwrap().unwrap();
+        let merge = repo
+            .integrate(
+                "job-1",
+                integration,
+                &task.branch,
+                "api",
+                Some("task-6"),
+                "api",
+            )
+            .unwrap()
+            .expect("the merge must produce a merge commit");
+        let message = git_ok(&repo.root, &["log", "-1", "--format=%B", &merge]).unwrap();
+        assert_eq!(message.lines().next(), Some("task-6: Add api.txt"));
+        assert_eq!(message.trim_end().lines().last(), Some(COMMIT_TRAILER));
     }
 
     #[test]
