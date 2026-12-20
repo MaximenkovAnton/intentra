@@ -701,6 +701,15 @@ fn git_guard_restore(dir: &Path, guard: &GitGuard) -> Result<(), GitError> {
 }
 
 impl Worktree {
+    /// Install the worktree's node_modules from the shared pnpm store with an offline locked
+    /// install. The store stays outside the worktree and outside committed paths.
+    pub async fn prepare_node_modules(
+        &self,
+        store: &crate::store::PnpmStore,
+    ) -> Result<(), crate::store::StoreError> {
+        store.prepare_worktree(&self.path).await
+    }
+
     pub fn head(&self) -> Result<String, GitError> {
         Ok(git_ok(&self.path, &["rev-parse", "HEAD"])?
             .trim()
