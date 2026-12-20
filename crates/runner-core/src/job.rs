@@ -3792,6 +3792,90 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Copy)]
+    enum GitMetadataTarget {
+        Index,
+        Hook,
+    }
+
+    struct GitMetadataAdapter {
+        target: GitMetadataTarget,
+    }
+
+    impl AgentAdapter for GitMetadataAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "gitmeta".to_string(),
+                label: "Git metadata test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                match self.target {
+                    GitMetadataTarget::Index => {
+                        let git_dir = PathBuf::from(
+                            git_output(&spec.cwd, &["rev-parse", "--absolute-git-dir"]).trim(),
+                        );
+                        std::fs::write(git_dir.join("index"), b"corrupted index\n")
+                            .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                    }
+                    GitMetadataTarget::Hook => {
+                        let raw =
+                            git_output(&spec.cwd, &["rev-parse", "--git-path", "hooks/pre-commit"]);
+                        let path = PathBuf::from(raw.trim());
+                        let hook = if path.is_absolute() {
+                            path
+                        } else {
+                            spec.cwd.join(path)
+                        };
+                        if let Some(parent) = hook.parent() {
+                            std::fs::create_dir_all(parent)
+                                .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                        }
+                        let marker = spec.cwd.join("hook-ran.txt");
+                        let script = format!(
+                            "#!/bin/sh\nprintf 'ran\\n' > '{}'\nexit 1\n",
+                            marker.display()
+                        );
+                        std::fs::write(&hook, script)
+                            .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
+                                .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                        }
+                    }
+                }
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("tried to write git metadata".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
     #[tokio::test]
     async fn commits_whitelisted_mechanical_verify_edits_and_fails_unrelated_edits_with_the_branch_tip_unchanged()
      {
@@ -4669,6 +4753,58 @@ exit 0"#,
                 .starts_with("gitdir:"),
             "the .git pointer was not restored"
         );
+    }
+
+    #[tokio::test]
+    async fn rejects_agent_writes_to_git_index_or_hooks_and_restores_git_metadata() {
+        for (job_id, target) in [
+            ("job-index", GitMetadataTarget::Index),
+            ("job-hook", GitMetadataTarget::Hook),
+        ] {
+            let (dir, jobs) = manager_with(Arc::new(GitMetadataAdapter { target }), 2).await;
+            let root = dir.path().canonicalize().unwrap();
+            let main_head = head_of(&root, "HEAD");
+            let offer = offer(
+                job_id,
+                "gitmeta",
+                json!({"projectKey": "p", "task": "demo"}),
+                &lease(),
+            );
+            let accepted = jobs.accept(&offer).unwrap();
+            let branch = accepted.work_branch.clone();
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "failed", "{result}");
+            assert!(result["result"].is_null(), "{result}");
+            assert!(
+                result["error"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains(".git"),
+                "{result}"
+            );
+            assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+            let worktree = root
+                .join(crate::git::INTENTRA_DIR)
+                .join("worktrees")
+                .join(job_id);
+            assert_eq!(
+                git_output(&worktree, &["status", "--porcelain"]).trim(),
+                "",
+                "the worktree index was not restored"
+            );
+            assert!(!worktree.join("hook-ran.txt").exists(), "the hook executed");
+            if matches!(target, GitMetadataTarget::Hook) {
+                let raw = git_output(&worktree, &["rev-parse", "--git-path", "hooks/pre-commit"]);
+                let path = PathBuf::from(raw.trim());
+                let hook = if path.is_absolute() {
+                    path
+                } else {
+                    worktree.join(path)
+                };
+                assert!(!hook.exists(), "the hook file was not removed");
+            }
+        }
     }
 
     fn catalogue() -> Vec<SkillMaterial> {

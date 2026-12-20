@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use crate::protocol::{DiffSummary, JobDiffEntry};
 use crate::util::{inside_roots, sha256_hex, strip_verbatim, tail, validate_job_id};
@@ -201,7 +201,7 @@ impl Repo {
     /// Fetch `origin/main` into this repository and return its commit. A missing remote, missing
     /// ref or fetch error is an error, never a silent fallback to the local base.
     pub fn fetch_origin_main(&self) -> Result<String, GitError> {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         let args = ["fetch", "--no-tags", "origin", "main"];
         let output = git(&self.root, &args)?;
         if output.code != Some(0) {
@@ -248,7 +248,7 @@ impl Repo {
         base: &str,
         mode: WorktreeMode,
     ) -> Result<Worktree, GitError> {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         if !validate_job_id(job_id) {
             return Err(GitError::InvalidJobId(job_id.to_string()));
         }
@@ -306,7 +306,7 @@ impl Repo {
 
     /// Create the intent branch from HEAD when the first job of an intent asks for it.
     pub fn ensure_branch(&self, branch: &str) -> Result<(), GitError> {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         if self.branch_exists(branch)? {
             return Ok(());
         }
@@ -326,7 +326,7 @@ impl Repo {
         task_branch: &str,
         label: &str,
     ) -> Result<MergeAttempt, GitError> {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         if !validate_job_id(job_id) {
             return Err(GitError::InvalidJobId(job_id.to_string()));
         }
@@ -382,7 +382,7 @@ impl Repo {
     /// the resolved files and commits the merge; on any error the worktree is aborted and removed
     /// and neither branch moves.
     pub fn finish_conflict(&self, conflict: &MergeConflict) -> Result<Option<String>, GitError> {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         let result = self.finish_conflict_locked(conflict);
         if result.is_err() {
             let _ = git(&conflict.path, &["merge", "--abort"]);
@@ -467,7 +467,7 @@ impl Repo {
 
     /// Abort an in-progress conflict and remove its temporary worktree without moving either branch.
     pub fn abort_conflict(&self, conflict: &MergeConflict) {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         let _ = git(&conflict.path, &["merge", "--abort"]);
         let _ = remove_worktree_path(&self.root, &conflict.path);
     }
@@ -494,7 +494,7 @@ impl Repo {
     }
 
     pub fn push_branch(&self, branch: &str) -> Result<Option<String>, GitError> {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         if !self.has_origin()? {
             return Ok(None);
         }
@@ -518,7 +518,7 @@ impl Repo {
     }
 
     pub fn worktree_remove(&self, worktree: &Worktree) -> Result<(), GitError> {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         remove_worktree_path(&self.root, &worktree.path)
     }
 }
@@ -599,26 +599,151 @@ fn remove_worktree_path(root: &Path, path: &Path) -> Result<(), GitError> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GitGuard {
+enum GitMetaEntry {
+    File(Vec<u8>),
+    Symlink(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GitScope {
+    root: PathBuf,
+    skip_top: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GitMetadata {
     head: String,
     branch_ref: Option<String>,
     branch_tip: Option<String>,
-    dot_git_file: Option<Vec<u8>>,
-    git_head_file: Option<Vec<u8>>,
+    dot_git: Option<GitMetaEntry>,
+    scopes: Vec<GitScope>,
+    entries: BTreeMap<PathBuf, GitMetaEntry>,
 }
 
-fn git_head_path(dir: &Path) -> PathBuf {
-    let path = git_ok(dir, &["rev-parse", "--git-path", "HEAD"])
-        .map(|text| PathBuf::from(text.trim()))
-        .unwrap_or_else(|_| dir.join(".git").join("HEAD"));
-    if path.is_absolute() {
-        path
-    } else {
-        dir.join(path)
+#[derive(Debug)]
+struct GitGuardState {
+    dir: PathBuf,
+    metadata: GitMetadata,
+    active: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct GitGuard {
+    state: Arc<Mutex<GitGuardState>>,
+}
+
+type GuardRegistry = Mutex<Vec<Weak<Mutex<GitGuardState>>>>;
+
+fn active_guards_registry() -> &'static GuardRegistry {
+    static REGISTRY: OnceLock<GuardRegistry> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn read_git_entry(path: &Path) -> Result<Option<GitMetaEntry>, GitError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            let target = std::fs::read_link(path).map_err(|source| GitError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
+            Ok(Some(GitMetaEntry::Symlink(target)))
+        }
+        Ok(metadata) if metadata.file_type().is_file() => {
+            let bytes = std::fs::read(path).map_err(|source| GitError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
+            Ok(Some(GitMetaEntry::File(bytes)))
+        }
+        Ok(_) => Ok(None),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(GitError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
     }
 }
 
-fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
+fn collect_git_entry(
+    path: &Path,
+    into: &mut BTreeMap<PathBuf, GitMetaEntry>,
+) -> Result<(), GitError> {
+    if let Some(entry) = read_git_entry(path)? {
+        into.insert(path.to_path_buf(), entry);
+    }
+    Ok(())
+}
+
+fn collect_git_dir(
+    dir: &Path,
+    top: bool,
+    skip_top: &[String],
+    into: &mut BTreeMap<PathBuf, GitMetaEntry>,
+) -> Result<(), GitError> {
+    let entries = std::fs::read_dir(dir).map_err(|source| GitError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source| GitError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let path = entry.path();
+        if top
+            && skip_top
+                .iter()
+                .any(|skip| path.file_name() == Some(skip.as_ref()))
+        {
+            continue;
+        }
+        let metadata = std::fs::symlink_metadata(&path).map_err(|source| GitError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if metadata.file_type().is_dir() {
+            collect_git_dir(&path, false, skip_top, into)?;
+        } else {
+            collect_git_entry(&path, into)?;
+        }
+    }
+    Ok(())
+}
+
+fn collect_git_metadata(
+    root: &Path,
+    skip_top: &[String],
+    into: &mut BTreeMap<PathBuf, GitMetaEntry>,
+) -> Result<(), GitError> {
+    let metadata = match std::fs::symlink_metadata(root) {
+        Ok(metadata) => metadata,
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            return Err(GitError::Io {
+                path: root.to_path_buf(),
+                source,
+            });
+        }
+    };
+    if metadata.file_type().is_dir() {
+        collect_git_dir(root, true, skip_top, into)
+    } else {
+        collect_git_entry(root, into)
+    }
+}
+
+fn resolve_git_dir(dir: &Path, flag: &str) -> Result<PathBuf, GitError> {
+    let raw = git_ok(dir, &["rev-parse", flag])?.trim().to_string();
+    let path = Path::new(&raw);
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        dir.join(path)
+    };
+    Ok(std::fs::canonicalize(&joined).unwrap_or(joined))
+}
+
+fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
     let head = git_ok(dir, &["rev-parse", "HEAD"])?.trim().to_string();
     let symbolic = git(dir, &["symbolic-ref", "-q", "--short", "HEAD"])?;
     let branch_ref = (symbolic.code == Some(0))
@@ -637,66 +762,252 @@ fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
         }
         None => None,
     };
-    let dot_git = dir.join(".git");
-    let dot_git_file = if dot_git.is_file() {
-        Some(std::fs::read(&dot_git).map_err(|source| GitError::Io {
-            path: dot_git,
-            source,
-        })?)
+    let dot_git = read_git_entry(&dir.join(".git"))?;
+    let git_dir = resolve_git_dir(dir, "--git-dir")?;
+    let common_dir = resolve_git_dir(dir, "--git-common-dir")?;
+    let common_skips = vec![
+        "objects".to_string(),
+        "worktrees".to_string(),
+        "modules".to_string(),
+        "lfs".to_string(),
+    ];
+    let mut scopes = vec![];
+    if git_dir == common_dir {
+        scopes.push(GitScope {
+            root: common_dir,
+            skip_top: common_skips,
+        });
     } else {
-        None
-    };
-    let git_head = git_head_path(dir);
-    let git_head_file = if git_head.is_file() {
-        Some(std::fs::read(&git_head).map_err(|source| GitError::Io {
-            path: git_head,
-            source,
-        })?)
-    } else {
-        None
-    };
-    Ok(GitGuard {
+        scopes.push(GitScope {
+            root: git_dir,
+            skip_top: Vec::new(),
+        });
+        scopes.push(GitScope {
+            root: common_dir,
+            skip_top: common_skips,
+        });
+    }
+    let mut entries = BTreeMap::new();
+    for scope in &scopes {
+        collect_git_metadata(&scope.root, &scope.skip_top, &mut entries)?;
+    }
+    Ok(GitMetadata {
         head,
         branch_ref,
         branch_tip,
-        dot_git_file,
-        git_head_file,
+        dot_git,
+        scopes,
+        entries,
     })
 }
 
+fn remove_git_path(path: &Path) -> Result<(), GitError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_dir() => {
+            std::fs::remove_dir_all(path).map_err(|source| GitError::Io {
+                path: path.to_path_buf(),
+                source,
+            })
+        }
+        Ok(_) => std::fs::remove_file(path).map_err(|source| GitError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(GitError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+fn write_git_entry(path: &Path, entry: &GitMetaEntry) -> Result<(), GitError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| GitError::Io {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
+    match entry {
+        GitMetaEntry::File(bytes) => std::fs::write(path, bytes).map_err(|source| GitError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+        GitMetaEntry::Symlink(target) => {
+            write_git_symlink(target, path).map_err(|source| GitError::Io {
+                path: path.to_path_buf(),
+                source,
+            })
+        }
+    }
+}
+
+#[cfg(unix)]
+fn write_git_symlink(target: &Path, path: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, path)
+}
+
+#[cfg(not(unix))]
+fn write_git_symlink(target: &Path, path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, target.to_string_lossy().as_bytes())
+}
+
+fn merge_trusted_git_changes(target: &mut GitMetadata, before: &GitMetadata, after: &GitMetadata) {
+    if before.head != after.head {
+        target.head = after.head.clone();
+    }
+    if before.branch_ref != after.branch_ref {
+        target.branch_ref = after.branch_ref.clone();
+    }
+    if before.branch_tip != after.branch_tip {
+        target.branch_tip = after.branch_tip.clone();
+    }
+    if before.dot_git != after.dot_git {
+        target.dot_git = after.dot_git.clone();
+    }
+    let mut keys: BTreeSet<&PathBuf> = before.entries.keys().collect();
+    keys.extend(after.entries.keys());
+    for key in keys {
+        if before.entries.get(key) == after.entries.get(key) {
+            continue;
+        }
+        match after.entries.get(key) {
+            Some(entry) => {
+                target.entries.insert(key.clone(), entry.clone());
+            }
+            None => {
+                target.entries.remove(key);
+            }
+        }
+    }
+}
+
+struct GitMutationLock {
+    _lock: MutexGuard<'static, ()>,
+    tracked: Vec<(Arc<Mutex<GitGuardState>>, PathBuf, GitMetadata)>,
+}
+
+impl Drop for GitMutationLock {
+    fn drop(&mut self) {
+        for (state, dir, before) in &self.tracked {
+            let Ok(after) = capture_git_metadata(dir) else {
+                continue;
+            };
+            let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
+            if !state.active {
+                continue;
+            }
+            merge_trusted_git_changes(&mut state.metadata, before, &after);
+        }
+    }
+}
+
+fn git_mutation() -> GitMutationLock {
+    let lock = git_guard();
+    let guards: Vec<Arc<Mutex<GitGuardState>>> = {
+        let mut registry = active_guards_registry()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        registry.retain(|weak| weak.strong_count() > 0);
+        registry.iter().filter_map(Weak::upgrade).collect()
+    };
+    let mut tracked = Vec::new();
+    for state in guards {
+        let (dir, active) = {
+            let state = state.lock().unwrap_or_else(|error| error.into_inner());
+            (state.dir.clone(), state.active)
+        };
+        if active && let Ok(metadata) = capture_git_metadata(&dir) {
+            tracked.push((state, dir, metadata));
+        }
+    }
+    GitMutationLock {
+        _lock: lock,
+        tracked,
+    }
+}
+
+fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
+    let _lock = git_guard();
+    let metadata = capture_git_metadata(dir)?;
+    let state = Arc::new(Mutex::new(GitGuardState {
+        dir: dir.to_path_buf(),
+        metadata,
+        active: true,
+    }));
+    {
+        let mut registry = active_guards_registry()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        registry.retain(|weak| weak.strong_count() > 0);
+        registry.push(Arc::downgrade(&state));
+    }
+    Ok(GitGuard { state })
+}
+
 fn git_guard_changed(dir: &Path, guard: &GitGuard) -> Result<bool, GitError> {
-    Ok(git_guard_capture(dir)? != *guard)
+    let _lock = git_guard();
+    let current = capture_git_metadata(dir)?;
+    let mut state = guard
+        .state
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let changed = current != state.metadata;
+    if !changed {
+        state.active = false;
+    }
+    Ok(changed)
 }
 
 fn git_guard_restore(dir: &Path, guard: &GitGuard) -> Result<(), GitError> {
-    if let Some(bytes) = &guard.dot_git_file {
+    let _lock = git_guard();
+    let mut state = guard
+        .state
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(entry) = &state.metadata.dot_git {
         let path = dir.join(".git");
-        if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-            std::fs::write(&path, bytes).map_err(|source| GitError::Io { path, source })?;
+        if read_git_entry(&path)? != Some(entry.clone()) {
+            remove_git_path(&path)?;
+            write_git_entry(&path, entry)?;
         }
     }
-    if let Some(bytes) = &guard.git_head_file {
-        let path = git_head_path(dir);
-        if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-            std::fs::write(&path, bytes).map_err(|source| GitError::Io { path, source })?;
+    let mut current_entries = BTreeMap::new();
+    for scope in &state.metadata.scopes {
+        collect_git_metadata(&scope.root, &scope.skip_top, &mut current_entries)?;
+    }
+    for path in current_entries.keys() {
+        if !state.metadata.entries.contains_key(path) {
+            remove_git_path(path)?;
+        }
+    }
+    for (path, entry) in &state.metadata.entries {
+        if current_entries.get(path) != Some(entry) {
+            remove_git_path(path)?;
+            write_git_entry(path, entry)?;
         }
     }
     let current = git(dir, &["rev-parse", "HEAD"])?;
-    if current.code != Some(0) || current.stdout.trim() != guard.head {
-        git_ok(dir, &["reset", "--mixed", &guard.head])?;
+    if current.code != Some(0) || current.stdout.trim() != state.metadata.head {
+        git_ok(dir, &["reset", "--mixed", &state.metadata.head])?;
     }
-    if let Some(branch) = &guard.branch_ref {
+    if let Some(branch) = &state.metadata.branch_ref {
         let current_tip = git(
             dir,
             &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
         )?;
-        if current_tip.code != Some(0) || current_tip.stdout.trim() != guard.head {
+        if current_tip.code != Some(0) || current_tip.stdout.trim() != state.metadata.head {
             git_ok(
                 dir,
-                &["update-ref", &format!("refs/heads/{branch}"), &guard.head],
+                &[
+                    "update-ref",
+                    &format!("refs/heads/{branch}"),
+                    &state.metadata.head,
+                ],
             )?;
         }
     }
+    state.active = false;
     Ok(())
 }
 
@@ -753,6 +1064,7 @@ impl Worktree {
     }
 
     pub fn commit_with_message(&self, message: &str) -> Result<Option<String>, GitError> {
+        let _guard = git_mutation();
         if status_entries(&self.path)?.is_empty() {
             return Ok(None);
         }
@@ -787,7 +1099,7 @@ impl Worktree {
     }
 
     pub fn push(&self) -> Result<Option<String>, GitError> {
-        let _guard = git_guard();
+        let _guard = git_mutation();
         if !self.has_origin()? {
             return Ok(None);
         }
@@ -932,6 +1244,7 @@ pub fn diff_summary_at(dir: &Path, base: Option<&str>) -> Result<DiffSummary, Gi
 }
 
 pub fn exclude_intentra(dir: &Path) -> Result<(), GitError> {
+    let _guard = git_mutation();
     let common = git_ok(dir, &["rev-parse", "--git-common-dir"])?;
     let exclude = dir.join(common.trim()).join("info").join("exclude");
     if let Some(parent) = exclude.parent() {
