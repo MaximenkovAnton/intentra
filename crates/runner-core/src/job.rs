@@ -4652,23 +4652,76 @@ exit 0
         assert_eq!(report_gates[0]["timeoutSeconds"], 30, "{result}");
     }
 
-    #[tokio::test]
     #[cfg(unix)]
-    async fn runs_independent_test_packages_in_parallel_with_overlapping_times_and_isolated_ports_and_databases()
-     {
-        const SCRIPT: &str = r#"#!/bin/sh
+    fn workspace_repo(names: &[&str]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("README.md"), "base\n").unwrap();
+        std::fs::write(root.join("pnpm-workspace.yaml"), "packages:\n  - apps/*\n").unwrap();
+        for name in names {
+            let package_dir = root.join("apps").join(name);
+            std::fs::create_dir_all(&package_dir).unwrap();
+            std::fs::write(
+                package_dir.join("package.json"),
+                json!({
+                    "name": name,
+                    "version": "0.1.0",
+                    "private": true,
+                    "scripts": {"test": "sh test.sh"},
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        crate::git::tests_support::run(&root, &["add", "."]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "workspace fixture"]);
+        (dir, root)
+    }
+
+    #[cfg(unix)]
+    fn make_fifo(path: &Path) {
+        let status = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo starts");
+        assert!(status.success(), "mkfifo failed for {}", path.display());
+    }
+
+    #[cfg(unix)]
+    fn barrier_fifos(root: &Path, tag: &str, names: &[&str]) -> (PathBuf, PathBuf) {
+        let ready = root.join(format!("ready-{tag}"));
+        let release = root.join(format!("release-{tag}"));
+        std::fs::create_dir_all(&ready).unwrap();
+        std::fs::create_dir_all(&release).unwrap();
+        for name in names {
+            make_fifo(&ready.join(format!("{name}.fifo")));
+            make_fifo(&release.join(format!("{name}.fifo")));
+        }
+        (ready, release)
+    }
+
+    #[cfg(unix)]
+    fn write_barrier_scripts(root: &Path) -> (PathBuf, PathBuf) {
+        let package_script = root.join("package.sh");
+        std::fs::write(
+            &package_script,
+            r#"#!/bin/sh
 name="$1"
-state="$2"
-log="$3"
+state="$PACKAGE_STATE"
+log="$PACKAGE_LOG"
+ready="$BARRIER_READY/$name.fifo"
+release="$BARRIER_RELEASE/$name.fifo"
 mkdir -p "$state"
-printf '%s|%s|%s|%s|%s|%s\n' "$name" "$PORT" "$TEST_PORT" "$DATABASE_URL" "$TEST_DATABASE_URL" "$TEST_DATABASE_DIR" >> "$log"
 if [ ! -d "$TEST_DATABASE_DIR" ]; then
   echo "missing isolated data directory" >&2
   exit 20
 fi
+printf '%s|%s|%s|%s|%s|%s\n' "$name" "$PORT" "$TEST_PORT" "$DATABASE_URL" "$TEST_DATABASE_URL" "$TEST_DATABASE_DIR" >> "$log"
 printf 'port=%s\ntest_port=%s\ndatabase_url=%s\ntest_database_url=%s\ndata_dir=%s\n' "$PORT" "$TEST_PORT" "$DATABASE_URL" "$TEST_DATABASE_URL" "$TEST_DATABASE_DIR" > "$state/$name.tmp"
 mv "$state/$name.tmp" "$state/$name.running"
-sleep 0.15
+printf '%s\n' "$name" > "$ready"
+IFS= read -r _line < "$release" || exit 24
 for other in "$state"/*.running; do
   [ "$other" = "$state/$name.running" ] && continue
   [ -e "$other" ] || continue
@@ -4679,80 +4732,187 @@ for other in "$state"/*.running; do
   other_dir=$(sed -n 's/^data_dir=//p' "$other")
   if [ "$PORT" = "$other_port" ] || [ "$PORT" = "$other_test_port" ] || [ "$TEST_PORT" = "$other_port" ] || [ "$TEST_PORT" = "$other_test_port" ]; then
     echo "shared port $PORT" >&2
-    rm -f "$state/$name.running"
     exit 21
   fi
   if [ "$DATABASE_URL" = "$other_db" ] || [ "$DATABASE_URL" = "$other_test_db" ] || [ "$TEST_DATABASE_URL" = "$other_db" ] || [ "$TEST_DATABASE_URL" = "$other_test_db" ]; then
     echo "shared database $DATABASE_URL" >&2
-    rm -f "$state/$name.running"
     exit 22
   fi
   if [ "$TEST_DATABASE_DIR" = "$other_dir" ]; then
     echo "shared data directory $TEST_DATABASE_DIR" >&2
-    rm -f "$state/$name.running"
     exit 23
   fi
 done
-if [ "$name" = "failing" ]; then
-  rm -f "$state/$name.running"
+if [ -n "${FAIL_PACKAGE:-}" ] && [ "$name" = "$FAIL_PACKAGE" ]; then
   echo "failing package" >&2
   exit 7
 fi
-sleep 0.2
-rm -f "$state/$name.running"
 echo "passed $name"
-exit 0"#;
+exit 0"#,
+        )
+        .unwrap();
+        let coordinator = root.join("coordinator.sh");
+        std::fs::write(
+            &coordinator,
+            r#"#!/bin/sh
+count="$1"
+shift
+i=0
+while [ "$i" -lt "$count" ]; do
+  fifo="$1"
+  shift
+  IFS= read -r _line < "$fifo" || exit 31
+  i=$((i + 1))
+done
+for fifo in "$@"; do
+  printf 'go\n' > "$fifo" || exit 32
+done"#,
+        )
+        .unwrap();
+        (package_script, coordinator)
+    }
 
-        let dir = tempfile::tempdir().unwrap();
-        crate::git::tests_support::init_repo(dir.path());
-        let root = dir.path().canonicalize().unwrap();
-        std::fs::write(root.join("README.md"), "base\n").unwrap();
-        crate::git::tests_support::run(&root, &["add", "."]);
-        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "fixture tree"]);
-
-        let scripts = tempfile::tempdir().unwrap();
-        let script = scripts.path().join("package.sh");
-        std::fs::write(&script, SCRIPT).unwrap();
-        let state = scripts.path().join("state");
-        std::fs::create_dir_all(&state).unwrap();
-        let log = scripts.path().join("packages.log");
-        let pnpm = write_fake_pnpm(
-            scripts.path(),
-            "echo 'the top-level test command must not run' >&2; exit 99",
+    #[cfg(unix)]
+    fn write_barrier_pnpm(root: &Path, package_script: &Path) -> PathBuf {
+        let body = format!(
+            r#"if [ "$1" != "--filter" ] || [ "$3" != "test" ]; then
+  echo "the top-level test command must not run: $*" >&2
+  exit 99
+fi
+pkg="$2"
+name="${{pkg##*/}}"
+exec sh "{}" "$name""#,
+            package_script.display()
         );
+        write_fake_pnpm(root, &body)
+    }
 
-        let package = |name: &str| {
-            json!({
-                "name": name,
-                "command": [
-                    "sh",
-                    script.display().to_string(),
-                    name,
-                    state.display().to_string(),
-                    log.display().to_string(),
-                ],
+    #[cfg(unix)]
+    async fn spawn_coordinator(
+        script: &Path,
+        names: &[&str],
+        ready: &Path,
+        release: &Path,
+    ) -> tokio::process::Child {
+        let mut command = tokio::process::Command::new("sh");
+        command.arg(script).arg(names.len().to_string());
+        for name in names {
+            command.arg(ready.join(format!("{name}.fifo")));
+        }
+        for name in names {
+            command.arg(release.join(format!("{name}.fifo")));
+        }
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        command.spawn().expect("barrier coordinator starts")
+    }
+
+    #[cfg(unix)]
+    async fn wait_coordinator(coordinator: &mut tokio::process::Child) {
+        let status = tokio::time::timeout(std::time::Duration::from_secs(5), coordinator.wait())
+            .await
+            .expect("the barrier coordinator did not exit; a package failed before signalling")
+            .expect("barrier coordinator wait");
+        assert!(status.success(), "the barrier coordinator failed: {status}");
+    }
+
+    #[cfg(unix)]
+    fn barrier_env(
+        state: &Path,
+        log: &Path,
+        ready: &Path,
+        release: &Path,
+        fail: Option<&str>,
+    ) -> Value {
+        let mut env = serde_json::Map::new();
+        env.insert(
+            "PACKAGE_STATE".to_string(),
+            json!(state.display().to_string()),
+        );
+        env.insert("PACKAGE_LOG".to_string(), json!(log.display().to_string()));
+        env.insert(
+            "BARRIER_READY".to_string(),
+            json!(ready.display().to_string()),
+        );
+        env.insert(
+            "BARRIER_RELEASE".to_string(),
+            json!(release.display().to_string()),
+        );
+        if let Some(fail) = fail {
+            env.insert("FAIL_PACKAGE".to_string(), json!(fail));
+        }
+        Value::Object(env)
+    }
+
+    #[cfg(unix)]
+    fn read_package_log(log: &Path) -> Vec<(String, String, String, String, String, String)> {
+        let body = std::fs::read_to_string(log).unwrap_or_default();
+        let mut rows: Vec<_> = body
+            .lines()
+            .map(|line| {
+                let fields: Vec<&str> = line.split('|').collect();
+                assert_eq!(fields.len(), 6, "{line}");
+                (
+                    fields[0].to_string(),
+                    fields[1].to_string(),
+                    fields[2].to_string(),
+                    fields[3].to_string(),
+                    fields[4].to_string(),
+                    fields[5].to_string(),
+                )
             })
-        };
+            .collect();
+        rows.sort();
+        rows
+    }
 
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn runs_independent_test_packages_in_parallel_with_overlapping_times_and_isolated_ports_and_databases()
+     {
+        // The intent verify gate carries only the workspace test command; the runner derives the
+        // package units from pnpm-workspace.yaml. The fake packages synchronise on file barriers:
+        // every package announces readiness and blocks until all packages have done the same, so
+        // they are provably alive together without relying on sleeps or scheduler timing.
+        let names = ["alpha", "beta", "gamma"];
+        let (_dir, root) = workspace_repo(&names);
+        let scripts = tempfile::tempdir().unwrap();
+        let (package_script, coordinator_script) = write_barrier_scripts(scripts.path());
+        let pnpm = write_barrier_pnpm(scripts.path(), &package_script);
+
+        let (ready, release) = barrier_fifos(scripts.path(), "pass", &names);
+        let state = scripts.path().join("state-pass");
+        std::fs::create_dir_all(&state).unwrap();
+        let log = scripts.path().join("packages-pass.log");
+        let mut coordinator =
+            spawn_coordinator(&coordinator_script, &names, &ready, &release).await;
         let passing_gates = json!([{
             "criterion": "tests",
             "args": ["-w", "test"],
-            "packages": [package("alpha"), package("beta"), package("gamma")],
+            "env": barrier_env(&state, &log, &ready, &release, None),
         }]);
-        let (first, outcomes) =
-            run_verify_gate_job(&root, &pnpm, &passing_gates, "job-packages-parallel").await;
+        let (first, outcomes) = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            run_verify_gate_job(&root, &pnpm, &passing_gates, "job-packages-parallel"),
+        )
+        .await
+        .expect("independent test packages deadlocked at the barrier");
+        wait_coordinator(&mut coordinator).await;
         assert_eq!(first["status"], "succeeded", "{first}");
         assert_eq!(outcomes.len(), 1, "{outcomes:?}");
         let outcome = &outcomes[0];
         assert_eq!(outcome["status"], "passed", "{outcome}");
         assert_eq!(outcome["exitCode"], 0, "{outcome}");
-        let names: Vec<&str> = outcome["packages"]
+        let package_names: Vec<&str> = outcome["packages"]
             .as_array()
             .expect("package outcomes")
             .iter()
             .map(|package| package["name"].as_str().unwrap_or_default())
             .collect();
-        assert_eq!(names, vec!["alpha", "beta", "gamma"], "{outcome}");
+        assert_eq!(package_names, names, "{outcome}");
 
         let report_gates = first["result"]["report"]["gates"]
             .as_array()
@@ -4815,36 +4975,44 @@ exit 0"#;
                 }
             }
         }
-        assert!(
-            overlapping_pairs >= 1,
-            "no independent packages overlapped in time: {report_packages:?}"
+        assert_eq!(
+            overlapping_pairs, 3,
+            "the barrier should make all independent packages overlap: {report_packages:?}"
         );
 
-        let log_body = std::fs::read_to_string(&log).unwrap();
-        let lines: Vec<&str> = log_body.lines().collect();
-        assert_eq!(lines.len(), 3, "{log_body}");
+        let rows = read_package_log(&log);
+        assert_eq!(rows.len(), 3, "{rows:?}");
         let mut logged_ports = HashSet::new();
         let mut logged_databases = HashSet::new();
         let mut logged_dirs = HashSet::new();
-        for line in &lines {
-            let fields: Vec<&str> = line.split('|').collect();
-            assert_eq!(fields.len(), 6, "{line}");
-            assert_eq!(fields[1], fields[2], "{line}");
-            assert_eq!(fields[3], fields[4], "{line}");
-            assert!(logged_ports.insert(fields[1].to_string()), "{log_body}");
-            assert!(logged_databases.insert(fields[3].to_string()), "{log_body}");
-            assert!(logged_dirs.insert(fields[5].to_string()), "{log_body}");
+        for (_, port, test_port, database, test_database, data_dir) in &rows {
+            assert_eq!(port, test_port);
+            assert_eq!(database, test_database);
+            assert!(logged_ports.insert(port.clone()), "{rows:?}");
+            assert!(logged_databases.insert(database.clone()), "{rows:?}");
+            assert!(logged_dirs.insert(data_dir.clone()), "{rows:?}");
         }
 
         // A failing package makes the combined gate fail with the same status and exit code as
-        // running that package alone; the package order stays in declaration order.
+        // running that package alone, through the production derived-package path in both cases.
+        let (fail_ready, fail_release) = barrier_fifos(scripts.path(), "fail", &names);
+        let fail_state = scripts.path().join("state-fail");
+        std::fs::create_dir_all(&fail_state).unwrap();
+        let fail_log = scripts.path().join("packages-fail.log");
+        let mut fail_coordinator =
+            spawn_coordinator(&coordinator_script, &names, &fail_ready, &fail_release).await;
         let failing_gates = json!([{
             "criterion": "tests",
             "args": ["-w", "test"],
-            "packages": [package("alpha"), package("failing"), package("gamma")],
+            "env": barrier_env(&fail_state, &fail_log, &fail_ready, &fail_release, Some("beta")),
         }]);
-        let (second, outcomes) =
-            run_verify_gate_job(&root, &pnpm, &failing_gates, "job-packages-failing").await;
+        let (second, outcomes) = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            run_verify_gate_job(&root, &pnpm, &failing_gates, "job-packages-failing"),
+        )
+        .await
+        .expect("failing independent test packages deadlocked at the barrier");
+        wait_coordinator(&mut fail_coordinator).await;
         assert_eq!(second["status"], "succeeded", "{second}");
         let combined = &outcomes[0];
         assert_eq!(combined["status"], "failed", "{combined}");
@@ -4855,22 +5023,131 @@ exit 0"#;
             .map(|package| package["status"].as_str().unwrap_or_default())
             .collect();
         assert_eq!(statuses, vec!["passed", "failed", "passed"], "{combined}");
-        let names: Vec<&str> = combined_packages
+        let combined_names: Vec<&str> = combined_packages
             .iter()
             .map(|package| package["name"].as_str().unwrap_or_default())
             .collect();
-        assert_eq!(names, vec!["alpha", "failing", "gamma"], "{combined}");
+        assert_eq!(combined_names, names, "{combined}");
 
+        let (_single_dir, single_root) = workspace_repo(&["beta"]);
+        let (single_ready, single_release) = barrier_fifos(scripts.path(), "single", &["beta"]);
+        let single_state = scripts.path().join("state-single");
+        std::fs::create_dir_all(&single_state).unwrap();
+        let single_log = scripts.path().join("packages-single.log");
+        let mut single_coordinator = spawn_coordinator(
+            &coordinator_script,
+            &["beta"],
+            &single_ready,
+            &single_release,
+        )
+        .await;
         let single_gates = json!([{
             "criterion": "tests",
             "args": ["-w", "test"],
-            "packages": [package("failing")],
+            "env": barrier_env(
+                &single_state,
+                &single_log,
+                &single_ready,
+                &single_release,
+                Some("beta"),
+            ),
         }]);
-        let (_third, outcomes) =
-            run_verify_gate_job(&root, &pnpm, &single_gates, "job-packages-single").await;
+        let (_third, outcomes) = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            run_verify_gate_job(&single_root, &pnpm, &single_gates, "job-packages-single"),
+        )
+        .await
+        .expect("the single package run deadlocked at the barrier");
+        wait_coordinator(&mut single_coordinator).await;
         let sequential = &outcomes[0];
         assert_eq!(sequential["status"], combined["status"], "{sequential}");
         assert_eq!(sequential["exitCode"], combined["exitCode"], "{sequential}");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn concurrent_intent_verify_gate_runs_do_not_share_ports_or_databases() {
+        let (_dir_a, root_a) = workspace_repo(&["alpha-one", "alpha-two"]);
+        let (_dir_b, root_b) = workspace_repo(&["beta-one", "beta-two"]);
+        let scripts = tempfile::tempdir().unwrap();
+        let (package_script, coordinator_script) = write_barrier_scripts(scripts.path());
+        let pnpm = write_barrier_pnpm(scripts.path(), &package_script);
+        let names = ["alpha-one", "alpha-two", "beta-one", "beta-two"];
+        let (ready, release) = barrier_fifos(scripts.path(), "concurrent", &names);
+        let state = scripts.path().join("state-concurrent");
+        std::fs::create_dir_all(&state).unwrap();
+        let log = scripts.path().join("packages-concurrent.log");
+        let mut coordinator =
+            spawn_coordinator(&coordinator_script, &names, &ready, &release).await;
+        let registry = Registry::new();
+        let tools = |job_id: &str, root: &Path| JobTools {
+            job_id: job_id.to_string(),
+            worktree: root.to_path_buf(),
+            repo_root: root.to_path_buf(),
+            evidence_dir: root.join(".intentra/evidence").join(job_id),
+            role: None,
+            skills: Vec::new(),
+            intent_verify: true,
+        };
+        let args = json!({
+            "criterion": "tests",
+            "command": [pnpm.display().to_string(), "-w", "test"],
+            "timeoutSeconds": 30,
+            "env": barrier_env(&state, &log, &ready, &release, None),
+        });
+        let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            let first_tools = tools("job-a", &root_a);
+            let second_tools = tools("job-b", &root_b);
+            tokio::join!(
+                crate::daemon::call_tool(&registry, &first_tools, "gate_run", &args),
+                crate::daemon::call_tool(&registry, &second_tools, "gate_run", &args)
+            )
+        })
+        .await
+        .expect("concurrent gate runs deadlocked at the barrier");
+        wait_coordinator(&mut coordinator).await;
+        let first = first.expect("first gate run");
+        let second = second.expect("second gate run");
+        assert_eq!(first["status"], "passed", "{first}");
+        assert_eq!(second["status"], "passed", "{second}");
+        let mut ports = HashSet::new();
+        let mut databases = HashSet::new();
+        let mut dirs = HashSet::new();
+        for outcome in [&first, &second] {
+            let packages = outcome["packages"].as_array().expect("package outcomes");
+            assert_eq!(packages.len(), 2, "{outcome}");
+            for package in packages {
+                assert!(
+                    ports.insert(package["port"].as_u64().expect("package port")),
+                    "concurrent runs shared a port: {first} / {second}"
+                );
+                assert!(
+                    databases.insert(
+                        package["database"]
+                            .as_str()
+                            .expect("package database")
+                            .to_string()
+                    ),
+                    "concurrent runs shared a database: {first} / {second}"
+                );
+                assert!(
+                    dirs.insert(
+                        package["dataDir"]
+                            .as_str()
+                            .expect("package data dir")
+                            .to_string()
+                    ),
+                    "concurrent runs shared a data directory: {first} / {second}"
+                );
+            }
+        }
+        assert_eq!(ports.len(), 4, "{first} / {second}");
+        let rows = read_package_log(&log);
+        assert_eq!(rows.len(), 4, "{rows:?}");
+        let logged_ports: HashSet<&str> = rows.iter().map(|row| row.1.as_str()).collect();
+        let logged_databases: HashSet<&str> = rows.iter().map(|row| row.3.as_str()).collect();
+        assert_eq!(logged_ports.len(), 4, "{rows:?}");
+        assert_eq!(logged_databases.len(), 4, "{rows:?}");
     }
 
     #[tokio::test]

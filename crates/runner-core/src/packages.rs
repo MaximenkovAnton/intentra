@@ -3,14 +3,26 @@ use std::ffi::OsString;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
-use crate::util::{now_iso, random_token, resolve_inside, sha256_hex, slug, tail};
+use crate::util::{random_token, resolve_inside, sha256_hex, slug, tail};
 use crate::verify::{GateOutcome, GateSpec, MAX_GATE_TIMEOUT_SECONDS, OUTPUT_TAIL_BYTES};
+
+const ISO_MICROS: &[time::format_description::FormatItem<'static>] = time::macros::format_description!(
+    "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:6]Z"
+);
+
+fn now_iso_precise() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(ISO_MICROS)
+        .unwrap_or_else(|_| "1970-01-01T00:00:00.000000Z".to_string())
+}
 
 /// Upper bound on test packages that run at the same time. Independent packages still finish
 /// concurrently up to this limit, while the port and database allocator space stays bounded.
@@ -30,6 +42,8 @@ pub enum PackageError {
     Command { package: String, reason: String },
     #[error("cannot allocate an isolated port: {0}")]
     Port(#[source] std::io::Error),
+    #[error("cannot allocate an isolated database name for test package {0}")]
+    Database(String),
     #[error("cannot create test package directory {path}: {source}")]
     CreateDir {
         path: PathBuf,
@@ -67,6 +81,48 @@ pub struct PackageOutcome {
     pub data_dir: String,
 }
 
+#[derive(Default)]
+struct Reservations {
+    ports: HashSet<u16>,
+    databases: HashSet<String>,
+}
+
+fn reservations() -> &'static Mutex<Reservations> {
+    static RESERVATIONS: OnceLock<Mutex<Reservations>> = OnceLock::new();
+    RESERVATIONS.get_or_init(|| Mutex::new(Reservations::default()))
+}
+
+struct PortReservation {
+    port: u16,
+}
+
+impl Drop for PortReservation {
+    fn drop(&mut self) {
+        let mut registry = reservations()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        registry.ports.remove(&self.port);
+    }
+}
+
+struct DatabaseReservation {
+    name: String,
+}
+
+impl Drop for DatabaseReservation {
+    fn drop(&mut self) {
+        let mut registry = reservations()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        registry.databases.remove(&self.name);
+    }
+}
+
+struct PackageReservation {
+    _ports: Vec<PortReservation>,
+    _database: DatabaseReservation,
+}
+
 struct PreparedPackage {
     name: String,
     command: Vec<String>,
@@ -76,6 +132,7 @@ struct PreparedPackage {
     port: u16,
     database_name: String,
     data_dir: PathBuf,
+    _reservation: PackageReservation,
 }
 
 struct CleanupDir {
@@ -105,19 +162,37 @@ fn validate_packages(packages: &[TestPackage]) -> Result<(), PackageError> {
     Ok(())
 }
 
-fn allocate_port(used: &mut HashSet<u16>) -> Result<u16, PackageError> {
+fn reserve_port() -> Result<PortReservation, PackageError> {
     for _ in 0..64 {
         let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(PackageError::Port)?;
         let port = listener.local_addr().map_err(PackageError::Port)?.port();
+        let mut registry = reservations()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let inserted = registry.ports.insert(port);
+        drop(registry);
         drop(listener);
-        if used.insert(port) {
-            return Ok(port);
+        if inserted {
+            return Ok(PortReservation { port });
         }
     }
     Err(PackageError::Port(std::io::Error::new(
         std::io::ErrorKind::AddrInUse,
         "could not find an unused loopback port",
     )))
+}
+
+fn reserve_database(package: &str) -> Result<DatabaseReservation, PackageError> {
+    for _ in 0..64 {
+        let candidate = database_name(package);
+        let mut registry = reservations()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if registry.databases.insert(candidate.clone()) {
+            return Ok(DatabaseReservation { name: candidate });
+        }
+    }
+    Err(PackageError::Database(package.to_string()))
 }
 
 fn safe_folder(name: &str) -> String {
@@ -147,7 +222,6 @@ fn prepare_packages(
     default_cwd: &Path,
     base_env: &BTreeMap<String, OsString>,
     root: &Path,
-    used_ports: &mut HashSet<u16>,
 ) -> Result<Vec<PreparedPackage>, PackageError> {
     let mut prepared = Vec::with_capacity(packages.len());
     for (index, package) in packages.iter().enumerate() {
@@ -166,9 +240,12 @@ fn prepare_packages(
                 reason: error.to_string(),
             }
         })?;
-        let port = allocate_port(used_ports)?;
-        let database_port = allocate_port(used_ports)?;
-        let database_name = database_name(&package.name);
+        let port_reservation = reserve_port()?;
+        let database_port_reservation = reserve_port()?;
+        let database_reservation = reserve_database(&package.name)?;
+        let port = port_reservation.port;
+        let database_port = database_port_reservation.port;
+        let database_name = database_reservation.name.clone();
         let data_dir = root.join(format!("{index}-{}", safe_folder(&package.name)));
         std::fs::create_dir_all(&data_dir).map_err(|source| PackageError::CreateDir {
             path: data_dir.clone(),
@@ -207,13 +284,26 @@ fn prepare_packages(
             port,
             database_name,
             data_dir,
+            _reservation: PackageReservation {
+                _ports: vec![port_reservation, database_port_reservation],
+                _database: database_reservation,
+            },
         });
     }
     Ok(prepared)
 }
 
+async fn read_pipe<R: tokio::io::AsyncRead + Unpin>(pipe: Option<R>) -> Vec<u8> {
+    let Some(mut pipe) = pipe else {
+        return Vec::new();
+    };
+    let mut bytes = Vec::new();
+    let _ = pipe.read_to_end(&mut bytes).await;
+    bytes
+}
+
 async fn run_package(package: PreparedPackage, timeout_seconds: u64) -> PackageOutcome {
-    let started_at = now_iso();
+    let started_at = now_iso_precise();
     let started = Instant::now();
     let mut command = Command::new(&package.program);
     command
@@ -227,34 +317,58 @@ async fn run_package(package: PreparedPackage, timeout_seconds: u64) -> PackageO
     for (key, value) in &package.env {
         command.env(key, value);
     }
-    let outcome =
-        tokio::time::timeout(Duration::from_secs(timeout_seconds), command.output()).await;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    let (status, exit_code, output) = match outcome {
-        Ok(Ok(output)) => {
-            let mut body = String::from_utf8_lossy(&output.stdout).to_string();
-            body.push_str(&String::from_utf8_lossy(&output.stderr));
-            if output.status.success() {
-                ("passed", Some(0), body)
-            } else {
-                ("failed", output.status.code(), body)
-            }
-        }
-        Ok(Err(error)) => (
-            "error",
+    let (status, exit_code, output) = match command.spawn() {
+        Err(error) => (
+            "error".to_string(),
             None,
             format!("cannot start test package: {error}\n"),
         ),
-        Err(_) => (
-            "timeout",
-            None,
-            format!("test package timed out after {timeout_seconds}s\n"),
-        ),
+        Ok(mut child) => {
+            let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
+            let stdout_task = tokio::spawn(read_pipe(stdout));
+            let stderr_task = tokio::spawn(read_pipe(stderr));
+            let waited =
+                tokio::time::timeout(Duration::from_secs(timeout_seconds), child.wait()).await;
+            match waited {
+                Ok(Ok(exit)) => {
+                    let mut bytes = stdout_task.await.unwrap_or_default();
+                    bytes.extend(stderr_task.await.unwrap_or_default());
+                    let body = String::from_utf8_lossy(&bytes).to_string();
+                    if exit.success() {
+                        ("passed".to_string(), exit.code(), body)
+                    } else {
+                        ("failed".to_string(), exit.code(), body)
+                    }
+                }
+                Ok(Err(error)) => {
+                    let _ = stdout_task.await;
+                    let _ = stderr_task.await;
+                    (
+                        "error".to_string(),
+                        None,
+                        format!("cannot run test package: {error}\n"),
+                    )
+                }
+                Err(_) => {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    let _ = stdout_task.await;
+                    let _ = stderr_task.await;
+                    (
+                        "timeout".to_string(),
+                        None,
+                        format!("test package timed out after {timeout_seconds}s\n"),
+                    )
+                }
+            }
+        }
     };
-    let finished_at = now_iso();
+    let duration_ms = started.elapsed().as_millis() as u64;
+    let finished_at = now_iso_precise();
     PackageOutcome {
         name: package.name,
-        status: status.to_string(),
+        status,
         exit_code,
         duration_ms,
         started_at,
@@ -289,15 +403,7 @@ pub async fn run_packages(
         source,
     })?;
     let _cleanup = CleanupDir { path: root.clone() };
-    let mut used_ports = HashSet::new();
-    let prepared = prepare_packages(
-        worktree,
-        packages,
-        default_cwd,
-        base_env,
-        &root,
-        &mut used_ports,
-    )?;
+    let prepared = prepare_packages(worktree, packages, default_cwd, base_env, &root)?;
     let limit = max_concurrency.max(1).min(prepared.len());
     let timeout_seconds = timeout_seconds.clamp(1, MAX_GATE_TIMEOUT_SECONDS);
     let mut outcomes: Vec<(usize, PackageOutcome)> =
@@ -311,6 +417,309 @@ pub async fn run_packages(
             .await;
     outcomes.sort_by_key(|(index, _)| *index);
     Ok(outcomes.into_iter().map(|(_, outcome)| outcome).collect())
+}
+
+fn executable_stem(program: &str) -> String {
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or(program)
+        .to_ascii_lowercase();
+    for suffix in [".cmd", ".exe", ".bat"] {
+        if let Some(stem) = name.strip_suffix(suffix) {
+            return stem.to_string();
+        }
+    }
+    name
+}
+
+fn is_pnpm_workspace_test(args: &[String]) -> bool {
+    let mut saw_test = false;
+    for arg in args {
+        if matches!(arg.as_str(), "--filter" | "-F" | "--dir" | "-C")
+            || arg.starts_with("--filter=")
+            || arg.starts_with("--dir=")
+        {
+            return false;
+        }
+        if arg == "test" {
+            saw_test = true;
+        }
+    }
+    saw_test
+}
+
+fn is_cargo_workspace_test(args: &[String]) -> bool {
+    let mut saw_test = false;
+    for arg in args {
+        if matches!(arg.as_str(), "-p" | "--package") || arg.starts_with("--package=") {
+            return false;
+        }
+        if arg == "test" {
+            saw_test = true;
+        }
+    }
+    saw_test
+}
+
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let mut p = 0usize;
+    let mut t = 0usize;
+    let mut star: Option<usize> = None;
+    let mut star_text = 0usize;
+    while t < text.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == text[t]) {
+            p += 1;
+            t += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some(p);
+            star_text = t;
+            p += 1;
+        } else if let Some(position) = star {
+            p = position + 1;
+            star_text += 1;
+            t = star_text;
+        } else {
+            return false;
+        }
+    }
+    while p < pattern.len() && pattern[p] == '*' {
+        p += 1;
+    }
+    p == pattern.len()
+}
+
+fn expand_workspace_pattern(worktree: &Path, pattern: &str) -> Vec<String> {
+    let segments: Vec<&str> = pattern
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect();
+    let mut current = vec![String::new()];
+    for segment in segments {
+        let mut next = Vec::new();
+        for base in current {
+            if segment.contains('*') || segment.contains('?') {
+                let directory = if base.is_empty() {
+                    worktree.to_path_buf()
+                } else {
+                    worktree.join(&base)
+                };
+                let Ok(entries) = std::fs::read_dir(&directory) else {
+                    continue;
+                };
+                let mut names: Vec<String> = entries
+                    .filter_map(|entry| entry.ok())
+                    .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+                    .filter_map(|entry| entry.file_name().into_string().ok())
+                    .filter(|name| !name.starts_with('.') && wildcard_match(segment, name))
+                    .collect();
+                names.sort();
+                for name in names {
+                    next.push(if base.is_empty() {
+                        name
+                    } else {
+                        format!("{base}/{name}")
+                    });
+                }
+            } else {
+                let candidate = if base.is_empty() {
+                    (*segment).to_string()
+                } else {
+                    format!("{base}/{segment}")
+                };
+                if worktree.join(&candidate).is_dir() {
+                    next.push(candidate);
+                }
+            }
+        }
+        current = next;
+        if current.is_empty() {
+            break;
+        }
+    }
+    current
+}
+
+fn expand_workspace_dirs(worktree: &Path, patterns: &[String]) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let mut seen = HashSet::new();
+    for pattern in patterns {
+        let normalized = pattern
+            .trim()
+            .trim_matches(['"', '\''])
+            .trim_start_matches("./")
+            .trim_end_matches('/');
+        if normalized.is_empty() || normalized.starts_with('!') {
+            continue;
+        }
+        for directory in expand_workspace_pattern(worktree, normalized) {
+            if seen.insert(directory.clone()) {
+                dirs.push(directory);
+            }
+        }
+    }
+    dirs
+}
+
+fn pnpm_workspace_patterns(worktree: &Path) -> Vec<String> {
+    let Ok(body) = std::fs::read_to_string(worktree.join("pnpm-workspace.yaml")) else {
+        return Vec::new();
+    };
+    let mut patterns = Vec::new();
+    let mut in_packages = false;
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 0 {
+            in_packages = trimmed == "packages:" || trimmed.starts_with("packages:");
+            continue;
+        }
+        if !in_packages {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix('-') {
+            let value = rest.trim().trim_matches(['"', '\'']);
+            if !value.is_empty() && !value.starts_with('!') {
+                patterns.push(value.to_string());
+            }
+        }
+    }
+    patterns
+}
+
+fn pnpm_workspace_packages(worktree: &Path, program: &str) -> Vec<TestPackage> {
+    let patterns = pnpm_workspace_patterns(worktree);
+    let dirs = expand_workspace_dirs(worktree, &patterns);
+    let mut packages = Vec::new();
+    let mut seen = HashSet::new();
+    for relative in dirs {
+        let manifest = worktree.join(&relative).join("package.json");
+        let Ok(body) = std::fs::read_to_string(manifest) else {
+            continue;
+        };
+        let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&body) else {
+            continue;
+        };
+        let has_test = manifest
+            .get("scripts")
+            .and_then(|scripts| scripts.get("test"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|script| !script.trim().is_empty());
+        if !has_test {
+            continue;
+        }
+        let name = manifest
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| relative.clone());
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        packages.push(TestPackage {
+            command: vec![
+                program.to_string(),
+                "--filter".to_string(),
+                name.clone(),
+                "test".to_string(),
+            ],
+            name,
+            cwd: None,
+            env: BTreeMap::new(),
+        });
+    }
+    packages
+}
+
+fn cargo_workspace_packages(worktree: &Path, program: &str) -> Vec<TestPackage> {
+    let Ok(body) = std::fs::read_to_string(worktree.join("Cargo.toml")) else {
+        return Vec::new();
+    };
+    let Ok(manifest) = body.parse::<toml::Value>() else {
+        return Vec::new();
+    };
+    let mut patterns: Vec<String> = manifest
+        .get("workspace")
+        .and_then(|workspace| workspace.get("members"))
+        .and_then(toml::Value::as_array)
+        .map(|members| {
+            members
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if manifest
+        .get("package")
+        .and_then(|package| package.get("name"))
+        .and_then(toml::Value::as_str)
+        .is_some()
+    {
+        patterns.push(".".to_string());
+    }
+    let dirs = expand_workspace_dirs(worktree, &patterns);
+    let mut packages = Vec::new();
+    let mut seen = HashSet::new();
+    for relative in dirs {
+        let manifest_path = if relative.is_empty() || relative == "." {
+            worktree.join("Cargo.toml")
+        } else {
+            worktree.join(&relative).join("Cargo.toml")
+        };
+        let Ok(body) = std::fs::read_to_string(manifest_path) else {
+            continue;
+        };
+        let Ok(manifest) = body.parse::<toml::Value>() else {
+            continue;
+        };
+        let Some(name) = manifest
+            .get("package")
+            .and_then(|package| package.get("name"))
+            .and_then(toml::Value::as_str)
+        else {
+            continue;
+        };
+        if !seen.insert(name.to_string()) {
+            continue;
+        }
+        packages.push(TestPackage {
+            name: name.to_string(),
+            command: vec![
+                program.to_string(),
+                "test".to_string(),
+                "-p".to_string(),
+                name.to_string(),
+            ],
+            cwd: None,
+            env: BTreeMap::new(),
+        });
+    }
+    packages
+}
+
+/// Derive independent package units for a full workspace test command. The intent verify passes
+/// the workspace test command with no package list; the runner expands it from the project
+/// manifests so parallel package execution does not depend on a caller-supplied field. Commands
+/// that already target one package, and workspaces with no testable packages, keep the top-level
+/// command.
+pub fn derive_test_packages(worktree: &Path, command: &[String]) -> Vec<TestPackage> {
+    let Some(program) = command.first() else {
+        return Vec::new();
+    };
+    let args = &command[1..];
+    match executable_stem(program).as_str() {
+        "pnpm" if is_pnpm_workspace_test(args) => pnpm_workspace_packages(worktree, program),
+        "cargo" if is_cargo_workspace_test(args) => cargo_workspace_packages(worktree, program),
+        _ => Vec::new(),
+    }
 }
 
 /// Fold package outcomes into one deterministic gate result. All packages must pass for the gate

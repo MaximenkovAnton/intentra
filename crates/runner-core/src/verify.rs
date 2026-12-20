@@ -298,6 +298,19 @@ pub async fn run_gate_with_cache_policy(
     if spec.command.is_empty() {
         return Err(VerifyError::EmptyCommand);
     }
+    // Full intent verify passes the workspace test command without a caller-supplied package list.
+    // Derive the independent package units from the workspace manifests so the production verify
+    // path runs them in parallel instead of running the single top-level command.
+    let derived_packages = if spec.packages.is_empty() && retry_e2e {
+        crate::packages::derive_test_packages(worktree, &spec.command)
+    } else {
+        Vec::new()
+    };
+    let derived_spec = (!derived_packages.is_empty()).then(|| GateSpec {
+        packages: derived_packages,
+        ..spec.clone()
+    });
+    let spec = derived_spec.as_ref().unwrap_or(spec);
     let cwd = match spec.cwd.as_deref() {
         Some(relative) if !relative.is_empty() => resolve_inside(worktree, relative)
             .map_err(|_| VerifyError::InvalidCwd(relative.to_string()))?,
