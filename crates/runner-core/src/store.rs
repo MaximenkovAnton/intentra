@@ -94,10 +94,6 @@ impl PnpmStore {
         self
     }
 
-    pub fn store_dir(&self) -> &Path {
-        &self.store_dir
-    }
-
     /// Populate the shared store from the repository lockfile with an online locked install.
     pub async fn populate(&self, repo_root: &Path) -> Result<(), StoreError> {
         self.validate_repo_location(repo_root)?;
@@ -206,12 +202,28 @@ impl PnpmStore {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
-            .env_remove("NPM_CONFIG_STORE_DIR")
-            .env_remove("PNPM_STORE_DIR")
-            .env("npm_config_store_dir", &self.store_dir);
+            .env_clear();
+        for key in [
+            "PATH",
+            "HOME",
+            "USERPROFILE",
+            "TMPDIR",
+            "TMP",
+            "TEMP",
+            "SystemRoot",
+            "ComSpec",
+            "PATHEXT",
+            "LANG",
+            "LC_ALL",
+        ] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
         if let Some(path) = &self.path_env {
             command.env("PATH", path);
         }
+        command.env("npm_config_store_dir", &self.store_dir);
         let outcome =
             tokio::time::timeout(Duration::from_secs(self.timeout_seconds), command.output()).await;
         let output = match outcome {

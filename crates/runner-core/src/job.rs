@@ -5805,6 +5805,93 @@ exit 0"#,
         );
     }
 
+    struct SecretEnvGuard {
+        previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    }
+
+    impl SecretEnvGuard {
+        fn set() -> Self {
+            let entries = [
+                ("INTENTRA_TOKEN", "runner-session-secret"),
+                ("INTENTRA_MODEL_API_KEY", "runner-model-secret"),
+                ("NPM_CONFIG_STORE_DIR", "/tmp/foreign-npm-store"),
+                ("PNPM_STORE_DIR", "/tmp/foreign-pnpm-store"),
+            ];
+            let mut previous = Vec::new();
+            for (key, value) in entries {
+                previous.push((key, std::env::var_os(key)));
+                // The test owns these keys for its duration and restores them on drop.
+                unsafe { std::env::set_var(key, value) };
+            }
+            Self { previous }
+        }
+    }
+
+    impl Drop for SecretEnvGuard {
+        fn drop(&mut self) {
+            for (key, value) in &self.previous {
+                unsafe {
+                    match value {
+                        Some(value) => std::env::set_var(key, value),
+                        None => std::env::remove_var(key),
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn worktree_pnpm_lifecycle_scripts_do_not_receive_runner_secrets() {
+        let _secrets = SecretEnvGuard::set();
+        let worktree = tempfile::tempdir().unwrap();
+        let shared = tempfile::tempdir().unwrap();
+        let store_path = shared.path().join("shared-pnpm-store");
+        std::fs::create_dir_all(&store_path).unwrap();
+        std::fs::write(
+            worktree.path().join("pnpm-lock.yaml"),
+            "lockfileVersion: '9.0'\nimporters: {}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            worktree.path().join("package.json"),
+            "{\"name\":\"env-check\",\"scripts\":{\"postinstall\":\"sh postinstall.sh\"}}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            worktree.path().join("postinstall.sh"),
+            "if [ -n \"${INTENTRA_TOKEN+x}\" ] || [ -n \"${INTENTRA_MODEL_API_KEY+x}\" ]; then\n  printf 'leaked %s %s\\n' \"${INTENTRA_TOKEN-}\" \"${INTENTRA_MODEL_API_KEY-}\" > secret-leak.txt\n  exit 7\nfi\nprintf '%s|%s\\n' \"${npm_config_store_dir-}\" \"${NPM_CONFIG_STORE_DIR-}\" > seen-store-env.txt\n",
+        )
+        .unwrap();
+        let fake_bin = tempfile::tempdir().unwrap();
+        write_fake_pnpm(
+            fake_bin.path(),
+            "mode=online\ncase \" $* \" in *\" --offline \"*) mode=offline ;; esac\nif [ \"$mode\" = offline ]; then\n  sh ./postinstall.sh || exit $?\n  mkdir -p node_modules/fake-pkg\n  printf 'installed\\n' > node_modules/fake-pkg/index.js\nfi\nexit 0",
+        );
+        let mut path_entries = vec![fake_bin.path().to_path_buf()];
+        if let Some(existing) = std::env::var_os("PATH") {
+            path_entries.extend(std::env::split_paths(&existing));
+        }
+        let path_env = std::env::join_paths(path_entries).unwrap();
+        let store = PnpmStore::new(&store_path).with_path_env(path_env);
+        store.prepare_worktree(worktree.path()).await.unwrap();
+        assert!(
+            !worktree.path().join("secret-leak.txt").exists(),
+            "the worktree pnpm lifecycle script inherited runner secrets"
+        );
+        assert!(
+            worktree
+                .path()
+                .join("node_modules/fake-pkg/index.js")
+                .is_file()
+        );
+        let seen = std::fs::read_to_string(worktree.path().join("seen-store-env.txt")).unwrap();
+        assert_eq!(
+            seen.trim(),
+            format!("{}|", store_path.display()),
+            "pnpm saw unexpected store environment: {seen}"
+        );
+    }
+
     struct CatalogueAdapter {
         registry: Arc<Registry>,
         spec: Mutex<Option<JobSpec>>,
