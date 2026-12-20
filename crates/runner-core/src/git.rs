@@ -804,16 +804,16 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
     let mut scopes = vec![];
     if git_dir == common_dir {
         scopes.push(GitScope {
-            root: common_dir,
+            root: common_dir.clone(),
             skip_top: common_skips,
         });
     } else {
         scopes.push(GitScope {
-            root: git_dir,
+            root: git_dir.clone(),
             skip_top: Vec::new(),
         });
         scopes.push(GitScope {
-            root: common_dir,
+            root: common_dir.clone(),
             skip_top: common_skips,
         });
     }
