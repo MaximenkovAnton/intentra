@@ -1,5 +1,6 @@
 pub mod adapter;
 pub mod adapters;
+pub mod cache;
 pub mod config;
 pub mod daemon;
 pub mod git;
