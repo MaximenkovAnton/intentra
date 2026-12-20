@@ -897,7 +897,8 @@ impl JobManager {
         if !task_verify {
             if intent_verify {
                 let changed = worktree.changed_paths()?;
-                let allowed = mechanical_allowed_paths(worktree, evidence_dir);
+                let attestations = self.mcp.registry.generated_attestations(&offer.job_id);
+                let allowed = mechanical_allowed_paths(worktree, &attestations);
                 let rejected: Vec<String> = changed
                     .iter()
                     .filter(|path| {
@@ -1670,16 +1671,17 @@ pub(crate) fn produced_generated_files(
         .collect()
 }
 
-fn mechanical_allowed_paths(worktree: &Worktree, evidence_dir: &Path) -> Vec<String> {
+fn mechanical_allowed_paths(
+    worktree: &Worktree,
+    attestations: &[crate::daemon::GeneratorAttestation],
+) -> Vec<String> {
     let mut allowed: Vec<String> = Vec::new();
-    for outcome in verify::recorded_gates(evidence_dir) {
-        if outcome.status != "passed" || !outcome.packages.is_empty() {
-            continue;
-        }
-        let Some(declared) = documented_generator_outputs(&worktree.path, &outcome.command) else {
+    for attestation in attestations {
+        let Some(declared) = documented_generator_outputs(&worktree.path, &attestation.command)
+        else {
             continue;
         };
-        for produced in outcome.produced_files {
+        for produced in &attestation.files {
             let path = normalize_relative(&produced.path);
             if path.is_empty()
                 || is_generator_doc(&path)
