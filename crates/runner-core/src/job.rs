@@ -3920,6 +3920,15 @@ mod tests {
         })
     }
 
+    fn worktree_common_git_dir(cwd: &Path) -> Result<PathBuf, AdapterError> {
+        let git_dir = worktree_git_dir(cwd)?;
+        git_dir
+            .parent()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .ok_or_else(|| AdapterError::new("gitmeta", "cannot resolve the common git dir"))
+    }
+
     struct GitIndexAdapter;
 
     impl AgentAdapter for GitIndexAdapter {
@@ -4035,6 +4044,8 @@ mod tests {
     enum GitMetadataTarget {
         Index,
         Hook,
+        IntentRef,
+        RemoteRef,
     }
 
     struct GitMetadataAdapter {
@@ -4096,6 +4107,22 @@ mod tests {
                             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
                                 .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
                         }
+                    }
+                    GitMetadataTarget::IntentRef => {
+                        let common_dir = worktree_common_git_dir(&spec.cwd)?;
+                        std::fs::write(
+                            common_dir.join("refs/heads/intentra/intent-other-task"),
+                            b"0000000000000000000000000000000000000000\n",
+                        )
+                        .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
+                    }
+                    GitMetadataTarget::RemoteRef => {
+                        let common_dir = worktree_common_git_dir(&spec.cwd)?;
+                        std::fs::write(
+                            common_dir.join("refs/remotes/origin/main"),
+                            b"0000000000000000000000000000000000000000\n",
+                        )
+                        .map_err(|error| AdapterError::new("gitmeta", error.to_string()))?;
                     }
                 }
                 Ok(AgentResult {
@@ -5647,6 +5674,90 @@ exit 0"#,
                     worktree.join(path)
                 };
                 assert!(!hook.exists(), "the hook file was not removed");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn preserves_runner_owned_metadata_and_rejects_agent_ref_writes() {
+        for (job_id, target) in [
+            ("job-ref-index", GitMetadataTarget::Index),
+            ("job-intent-ref", GitMetadataTarget::IntentRef),
+            ("job-remote-ref", GitMetadataTarget::RemoteRef),
+        ] {
+            let (dir, jobs) = manager_with(Arc::new(GitMetadataAdapter { target }), 2).await;
+            let root = dir.path().canonicalize().unwrap();
+            let main_head = head_of(&root, "HEAD");
+            let other = git_output(
+                &root,
+                &[
+                    "commit-tree",
+                    "HEAD^{tree}",
+                    "-p",
+                    &main_head,
+                    "-m",
+                    "other",
+                ],
+            )
+            .trim()
+            .to_string();
+            let intent_ref = "refs/heads/intentra/intent-other-task";
+            let remote_ref = "refs/remotes/origin/main";
+            git_output(&root, &["update-ref", intent_ref, &other]);
+            git_output(&root, &["update-ref", remote_ref, &other]);
+            let git_dir = root.join(".git");
+            let shared_files: [(&str, Vec<u8>); 4] = [
+                (
+                    "FETCH_HEAD",
+                    format!("{other}\t\tbranch 'main' of test\n").into_bytes(),
+                ),
+                ("ORIG_HEAD", format!("{other}\n").into_bytes()),
+                ("COMMIT_EDITMSG", b"runner message\n".to_vec()),
+                ("logs/runner-owned", b"runner log\n".to_vec()),
+            ];
+            for (relative, bytes) in &shared_files {
+                let path = git_dir.join(relative);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).unwrap();
+                }
+                std::fs::write(&path, bytes).unwrap();
+            }
+            let offer = offer(
+                job_id,
+                "gitmeta",
+                json!({"projectKey": "p", "task": "demo"}),
+                &lease(),
+            );
+            let accepted = jobs.accept(&offer).unwrap();
+            let branch = accepted.work_branch.clone();
+            let messages = run_accepted(&jobs, offer, accepted).await;
+            let result = job_result(&messages);
+            assert_eq!(result["status"], "failed", "{result}");
+            assert!(result["result"].is_null(), "{result}");
+            assert!(
+                result["error"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains(".git"),
+                "{result}"
+            );
+            assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+            assert_eq!(
+                head_of(&root, intent_ref),
+                other,
+                "another intent branch changed or was deleted"
+            );
+            assert_eq!(
+                head_of(&root, remote_ref),
+                other,
+                "the remote-tracking ref changed or was deleted"
+            );
+            for (relative, bytes) in &shared_files {
+                assert_eq!(
+                    &std::fs::read(git_dir.join(relative)).unwrap(),
+                    bytes,
+                    "{relative} was changed or deleted"
+                );
             }
         }
     }

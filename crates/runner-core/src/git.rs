@@ -635,6 +635,7 @@ fn set_file_mode(_path: &Path, _mode: u32) -> Result<(), GitError> {
 struct GitScope {
     root: PathBuf,
     skip_top: Vec<String>,
+    filter_runner_owned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -773,6 +774,36 @@ fn resolve_git_dir(dir: &Path, flag: &str) -> Result<PathBuf, GitError> {
     Ok(std::fs::canonicalize(&joined).unwrap_or(joined))
 }
 
+fn collect_scope_git_metadata(
+    scope: &GitScope,
+) -> Result<BTreeMap<PathBuf, GitMetaEntry>, GitError> {
+    let mut entries = BTreeMap::new();
+    collect_git_metadata(&scope.root, &scope.skip_top, &mut entries)?;
+    if scope.filter_runner_owned {
+        entries.retain(|path, _| {
+            let Ok(relative) = path.strip_prefix(&scope.root) else {
+                return true;
+            };
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            !(relative == "FETCH_HEAD"
+                || relative == "ORIG_HEAD"
+                || relative == "COMMIT_EDITMSG"
+                || relative.starts_with("logs/"))
+        });
+    }
+    Ok(entries)
+}
+
+fn collect_scoped_git_metadata(
+    scopes: &[GitScope],
+) -> Result<BTreeMap<PathBuf, GitMetaEntry>, GitError> {
+    let mut entries = BTreeMap::new();
+    for scope in scopes {
+        entries.extend(collect_scope_git_metadata(scope)?);
+    }
+    Ok(entries)
+}
+
 fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
     let head = git_ok(dir, &["rev-parse", "HEAD"])?.trim().to_string();
     let symbolic = git(dir, &["symbolic-ref", "-q", "--short", "HEAD"])?;
@@ -807,40 +838,24 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
         scopes.push(GitScope {
             root: common_dir.clone(),
             skip_top: common_skips,
+            filter_runner_owned: false,
         });
     } else {
         scopes.push(GitScope {
             root: git_dir.clone(),
             skip_top: Vec::new(),
+            filter_runner_owned: false,
         });
         scopes.push(GitScope {
             root: common_dir.clone(),
             skip_top: common_skips,
+            filter_runner_owned: true,
         });
     }
-    let mut entries = BTreeMap::new();
-    for scope in &scopes {
-        collect_git_metadata(&scope.root, &scope.skip_top, &mut entries)?;
-    }
-    // Other runner jobs legitimately create intent branches, push tracking refs and write
-    // FETCH_HEAD while this job runs. Those shared common-dir entries are runner-owned; the
-    // worktree's own branch tip is guarded separately by `branch_ref`/`branch_tip`, and every
-    // worktree-specific file plus shared hooks, config, packed-refs and unrelated refs stay in
-    // the snapshot.
-    if !shared_git_dir {
-        entries.retain(|path, _| {
-            let Ok(relative) = path.strip_prefix(&common_dir) else {
-                return true;
-            };
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            !(relative == "FETCH_HEAD"
-                || relative == "ORIG_HEAD"
-                || relative == "COMMIT_EDITMSG"
-                || relative.starts_with("logs/")
-                || relative.starts_with("refs/heads/intentra/")
-                || relative.starts_with("refs/remotes/"))
-        });
-    }
+    // Runner jobs write reflogs and FETCH_HEAD/ORIG_HEAD/COMMIT_EDITMSG in the shared common dir;
+    // those entries are filtered on both capture and restore. Intent branches, remote-tracking
+    // refs, hooks, config and packed-refs stay snapshotted and protected.
+    let entries = collect_scoped_git_metadata(&scopes)?;
     Ok(GitMetadata {
         head,
         branch_ref,
@@ -1026,10 +1041,7 @@ fn git_guard_restore(dir: &Path, guard: &GitGuard) -> Result<(), GitError> {
             write_git_entry(&path, entry)?;
         }
     }
-    let mut current_entries = BTreeMap::new();
-    for scope in &state.metadata.scopes {
-        collect_git_metadata(&scope.root, &scope.skip_top, &mut current_entries)?;
-    }
+    let current_entries = collect_scoped_git_metadata(&state.metadata.scopes)?;
     for path in current_entries.keys() {
         if !state.metadata.entries.contains_key(path) {
             remove_git_path(path)?;
