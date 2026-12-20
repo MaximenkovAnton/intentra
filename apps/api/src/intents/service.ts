@@ -648,8 +648,15 @@ export async function submitPlan(
   if (!spec) throw new HttpError('CONFLICT', 'A spec is required before a plan');
   const requirementRows = await deps.db.select().from(requirements).where(eq(requirements.specId, spec.id));
   const acIds = new Set(requirementRows.map((row) => row.acId));
+  const dodContext = await deps.db
+    .select({ acId: requirements.acId, testRef: dodRows.testRef })
+    .from(dodRows)
+    .innerJoin(requirements, eq(dodRows.requirementId, requirements.id))
+    .where(eq(requirements.specId, spec.id));
   const scope = await intentScopeProjects(deps.db, intent.id);
-  const draft = validatePlan(plan, acIds, scope, intent.workflowId ?? undefined);
+  const draft = validatePlan(plan, acIds, scope, intent.workflowId ?? undefined, {
+    dodRows: dodContext,
+  });
 
   await writeArtifact(deps.db, { intentId: intent.id, kind: PLAN_ARTIFACT, meta: { ...plan } });
   const round = await nextRound(deps.db, intent.id, PLAN_CRITIC_ROLE);
