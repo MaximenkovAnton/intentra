@@ -155,24 +155,27 @@ impl CliAdapter {
         };
         let output = outcome?;
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let (summary, status, findings, verdict) = if self.config.output_mode == OutputMode::Jsonl {
-            let final_json = self.final_json(spec, &stdout)?;
-            (
-                final_json
-                    .summary
-                    .or_else(|| Some(format!("cli finished with status {}", output.status))),
-                final_json.status,
-                final_json.findings,
-                final_json.verdict,
-            )
-        } else {
-            (
-                Some(tail(stdout.trim(), MAX_SUMMARY_BYTES)),
-                None,
-                None,
-                None,
-            )
-        };
+        let (summary, status, findings, verdict, commit_message) =
+            if self.config.output_mode == OutputMode::Jsonl {
+                let final_json = self.final_json(spec, &stdout)?;
+                (
+                    final_json
+                        .summary
+                        .or_else(|| Some(format!("cli finished with status {}", output.status))),
+                    final_json.status,
+                    final_json.findings,
+                    final_json.verdict,
+                    final_json.commit_message,
+                )
+            } else {
+                (
+                    Some(tail(stdout.trim(), MAX_SUMMARY_BYTES)),
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            };
         if !output.status.success() && status != Some(JobResultStatus::Failed) {
             return Ok(AgentResult {
                 status: JobResultStatus::Failed,
@@ -185,6 +188,7 @@ impl CliAdapter {
                 verdict,
                 usage: Usage::default(),
                 links: Vec::new(),
+                commit_message,
             });
         }
         let result_status = match status {
@@ -206,6 +210,7 @@ impl CliAdapter {
             verdict,
             usage: Usage::default(),
             links: Vec::new(),
+            commit_message,
         })
     }
 
@@ -314,12 +319,16 @@ struct Validated {
     status: Option<JobResultStatus>,
     findings: Option<Value>,
     verdict: Option<Value>,
+    commit_message: Option<String>,
 }
 
 fn parse_final_json(value: &Value) -> Result<Validated, String> {
     let object = value.as_object().ok_or("final JSON must be an object")?;
     for key in object.keys() {
-        if !matches!(key.as_str(), "summary" | "status" | "findings" | "verdict") {
+        if !matches!(
+            key.as_str(),
+            "summary" | "status" | "findings" | "verdict" | "commitMessage"
+        ) {
             return Err(format!("unknown final JSON field {key}"));
         }
     }
@@ -355,11 +364,17 @@ fn parse_final_json(value: &Value) -> Result<Validated, String> {
             Some(item.clone())
         }
     };
+    let commit_message = match object.get("commitMessage") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.clone()),
+        Some(_) => return Err("commitMessage must be a string".to_string()),
+    };
     Ok(Validated {
         summary,
         status,
         findings,
         verdict,
+        commit_message,
     })
 }
 

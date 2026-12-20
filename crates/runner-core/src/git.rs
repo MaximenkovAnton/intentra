@@ -198,6 +198,31 @@ impl Repo {
             .to_string())
     }
 
+    /// Fetch `origin/main` into this repository and return its commit. A missing remote, missing
+    /// ref or fetch error is an error, never a silent fallback to the local base.
+    pub fn fetch_origin_main(&self) -> Result<String, GitError> {
+        let _guard = git_guard();
+        let args = ["fetch", "--no-tags", "origin", "main"];
+        let output = git(&self.root, &args)?;
+        if output.code != Some(0) {
+            return Err(GitError::Command {
+                cwd: self.root.clone(),
+                args: args.join(" "),
+                message: tail(output.stderr.trim(), 512),
+            });
+        }
+        let commit_args = ["rev-parse", "--verify", "FETCH_HEAD^{commit}"];
+        let commit = git(&self.root, &commit_args)?;
+        if commit.code != Some(0) {
+            return Err(GitError::Command {
+                cwd: self.root.clone(),
+                args: commit_args.join(" "),
+                message: tail(commit.stderr.trim(), 512),
+            });
+        }
+        Ok(commit.stdout.trim().to_string())
+    }
+
     pub fn branch_exists(&self, branch: &str) -> Result<bool, GitError> {
         git_succeeds(
             &self.root,
@@ -573,6 +598,108 @@ fn remove_worktree_path(root: &Path, path: &Path) -> Result<(), GitError> {
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitGuard {
+    head: String,
+    branch_ref: Option<String>,
+    branch_tip: Option<String>,
+    dot_git_file: Option<Vec<u8>>,
+    git_head_file: Option<Vec<u8>>,
+}
+
+fn git_head_path(dir: &Path) -> PathBuf {
+    let path = git_ok(dir, &["rev-parse", "--git-path", "HEAD"])
+        .map(|text| PathBuf::from(text.trim()))
+        .unwrap_or_else(|_| dir.join(".git").join("HEAD"));
+    if path.is_absolute() {
+        path
+    } else {
+        dir.join(path)
+    }
+}
+
+fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
+    let head = git_ok(dir, &["rev-parse", "HEAD"])?.trim().to_string();
+    let symbolic = git(dir, &["symbolic-ref", "-q", "--short", "HEAD"])?;
+    let branch_ref = (symbolic.code == Some(0))
+        .then(|| symbolic.stdout.trim().to_string())
+        .filter(|branch| !branch.is_empty());
+    let branch_tip = match &branch_ref {
+        Some(branch) => {
+            let output = git(
+                dir,
+                &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+            );
+            match output {
+                Ok(output) if output.code == Some(0) => Some(output.stdout.trim().to_string()),
+                _ => None,
+            }
+        }
+        None => None,
+    };
+    let dot_git = dir.join(".git");
+    let dot_git_file = if dot_git.is_file() {
+        Some(std::fs::read(&dot_git).map_err(|source| GitError::Io {
+            path: dot_git,
+            source,
+        })?)
+    } else {
+        None
+    };
+    let git_head = git_head_path(dir);
+    let git_head_file = if git_head.is_file() {
+        Some(std::fs::read(&git_head).map_err(|source| GitError::Io {
+            path: git_head,
+            source,
+        })?)
+    } else {
+        None
+    };
+    Ok(GitGuard {
+        head,
+        branch_ref,
+        branch_tip,
+        dot_git_file,
+        git_head_file,
+    })
+}
+
+fn git_guard_changed(dir: &Path, guard: &GitGuard) -> Result<bool, GitError> {
+    Ok(git_guard_capture(dir)? != *guard)
+}
+
+fn git_guard_restore(dir: &Path, guard: &GitGuard) -> Result<(), GitError> {
+    if let Some(bytes) = &guard.dot_git_file {
+        let path = dir.join(".git");
+        if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+            std::fs::write(&path, bytes).map_err(|source| GitError::Io { path, source })?;
+        }
+    }
+    if let Some(bytes) = &guard.git_head_file {
+        let path = git_head_path(dir);
+        if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+            std::fs::write(&path, bytes).map_err(|source| GitError::Io { path, source })?;
+        }
+    }
+    let current = git(dir, &["rev-parse", "HEAD"])?;
+    if current.code != Some(0) || current.stdout.trim() != guard.head {
+        git_ok(dir, &["reset", "--mixed", &guard.head])?;
+    }
+    if let Some(branch) = &guard.branch_ref {
+        let current_tip = git(
+            dir,
+            &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+        )?;
+        if current_tip.code != Some(0) || current_tip.stdout.trim() != guard.head {
+            git_ok(
+                dir,
+                &["update-ref", &format!("refs/heads/{branch}"), &guard.head],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 impl Worktree {
     pub fn head(&self) -> Result<String, GitError> {
         Ok(git_ok(&self.path, &["rev-parse", "HEAD"])?
@@ -586,18 +713,64 @@ impl Worktree {
         Ok(!status_entries(&self.path)?.is_empty())
     }
 
-    pub fn commit_all(&self, task: &str) -> Result<Option<String>, GitError> {
+    /// Tracked and untracked paths changed in this worktree, excluding the runner's own metadata.
+    pub fn changed_paths(&self) -> Result<Vec<String>, GitError> {
+        let output = git_ok(
+            &self.path,
+            &[
+                "--no-optional-locks",
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+            ],
+        )?;
+        let mut paths = BTreeSet::new();
+        for line in output.lines() {
+            if line.trim().is_empty() || line.len() < 4 {
+                continue;
+            }
+            let rest = line[3..].trim();
+            let path = rest
+                .rsplit_once(" -> ")
+                .map(|(_, target)| target)
+                .unwrap_or(rest)
+                .trim_matches('"');
+            if path.is_empty() || is_intentra_path(path) {
+                continue;
+            }
+            paths.insert(path.to_string());
+        }
+        Ok(paths.into_iter().collect())
+    }
+
+    pub fn commit_with_message(&self, message: &str) -> Result<Option<String>, GitError> {
         if status_entries(&self.path)?.is_empty() {
             return Ok(None);
         }
         git_ok(&self.path, &["add", "-A"])?;
-        let message = format!("intentra: {}", task.lines().next().unwrap_or(task));
-        git_ok(&self.path, &["commit", "-q", "-m", &message])?;
+        git_ok(&self.path, &["commit", "-q", "-m", message])?;
         Ok(Some(
             git_ok(&self.path, &["rev-parse", "HEAD"])?
                 .trim()
                 .to_string(),
         ))
+    }
+
+    pub fn commit_all(&self, task: &str) -> Result<Option<String>, GitError> {
+        let message = format!("intentra: {}", task.lines().next().unwrap_or(task));
+        self.commit_with_message(&message)
+    }
+
+    pub fn git_guard(&self) -> Result<GitGuard, GitError> {
+        git_guard_capture(&self.path)
+    }
+
+    pub fn git_guard_changed(&self, guard: &GitGuard) -> Result<bool, GitError> {
+        git_guard_changed(&self.path, guard)
+    }
+
+    pub fn restore_git_guard(&self, guard: &GitGuard) -> Result<(), GitError> {
+        git_guard_restore(&self.path, guard)
     }
 
     fn has_origin(&self) -> Result<bool, GitError> {
@@ -623,6 +796,18 @@ impl Worktree {
     pub fn tree_hash(&self) -> Result<String, GitError> {
         tree_hash_at(&self.path)
     }
+}
+
+pub fn guard_git_dir(dir: &Path) -> Result<GitGuard, GitError> {
+    git_guard_capture(dir)
+}
+
+pub fn git_dir_changed(dir: &Path, guard: &GitGuard) -> Result<bool, GitError> {
+    git_guard_changed(dir, guard)
+}
+
+pub fn restore_git_dir(dir: &Path, guard: &GitGuard) -> Result<(), GitError> {
+    git_guard_restore(dir, guard)
 }
 
 pub fn tree_hash_at(dir: &Path) -> Result<String, GitError> {
