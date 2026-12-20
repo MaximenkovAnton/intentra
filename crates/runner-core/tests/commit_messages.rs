@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use intentra_runner_core::adapter::{
     AdapterCapabilities, AdapterError, AdapterFuture, AdapterRegistry, AgentAdapter, AgentResult,
-    DetectResult, JobSpec, Usage,
+    DetectResult, JobSpec,
 };
 use intentra_runner_core::adapters::host::RunnerHost;
 use intentra_runner_core::daemon::{McpServer, Registry};
 use intentra_runner_core::git::{MergeAttempt, Repo, WorktreeMode, commit_message};
 use intentra_runner_core::job::{AcceptedOffer, ExecutorConfig, JobManager};
-use intentra_runner_core::protocol::{AdapterInfo, JobOffer, JobResultStatus};
+use intentra_runner_core::protocol::{AdapterInfo, JobOffer};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -278,14 +278,12 @@ impl AgentAdapter for TestAdapter {
             } else {
                 summary
             };
-            Ok(AgentResult {
-                status: JobResultStatus::Succeeded,
-                summary,
-                findings: None,
-                verdict: None,
-                usage: Usage::default(),
-                links: Vec::new(),
-            })
+            let result = serde_json::from_value(json!({
+                "status": "succeeded",
+                "summary": summary,
+            }))
+            .expect("the test adapter result must deserialize");
+            Ok(result)
         })
     }
 
