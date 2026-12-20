@@ -7,6 +7,7 @@ pub mod git;
 pub mod index;
 pub mod job;
 pub mod mcp;
+pub mod packages;
 pub mod protocol;
 pub mod register;
 pub mod state;

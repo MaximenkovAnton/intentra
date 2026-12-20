@@ -601,7 +601,7 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "gate_run",
-            "description": "Run one project gate in the worktree; returns exit status and a 4KB output tail.",
+            "description": "Run one project gate in the worktree, or independent test packages concurrently with isolated ports and databases; returns exit status and a 4KB output tail.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -610,7 +610,21 @@ pub fn tool_definitions() -> Value {
                     "cwd": {"type": "string"},
                     "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
                     "inputPaths": {"type": "array", "items": {"type": "string"}},
-                    "env": {"type": "object", "additionalProperties": {"type": "string"}}
+                    "env": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "packages": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "command": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                                "cwd": {"type": "string"},
+                                "env": {"type": "object", "additionalProperties": {"type": "string"}}
+                            },
+                            "required": ["name", "command"],
+                            "additionalProperties": false
+                        }
+                    }
                 },
                 "required": ["criterion", "command"],
                 "additionalProperties": false

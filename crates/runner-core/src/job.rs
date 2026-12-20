@@ -1287,6 +1287,11 @@ fn enrich_report_with_gates(report: &mut crate::daemon::JobReport, evidence_dir:
         if let Ok(attempts) = serde_json::to_value(&outcome.attempts) {
             gate.insert("attempts".to_string(), attempts);
         }
+        if !outcome.packages.is_empty()
+            && let Ok(packages) = serde_json::to_value(&outcome.packages)
+        {
+            gate.insert("packages".to_string(), packages);
+        }
         gate.insert("timeoutSeconds".to_string(), json!(outcome.timeout_seconds));
     }
 }
@@ -3705,7 +3710,7 @@ mod tests {
                         "command": command,
                         "timeoutSeconds": 30,
                     });
-                    for field in ["inputPaths", "cwd", "env"] {
+                    for field in ["inputPaths", "cwd", "env", "packages"] {
                         if let Some(value) = gate.get(field) {
                             args[field] = value.clone();
                         }
@@ -3715,6 +3720,18 @@ mod tests {
                         .map_err(|error| AdapterError::new("gate-batch", error))?;
                     outcomes.push(outcome);
                 }
+                let gates: Vec<Value> = outcomes
+                    .iter()
+                    .map(|outcome| {
+                        json!({
+                            "criterion": outcome["criterion"],
+                            "status": if outcome["status"] == "passed" { "pass" } else { "fail" },
+                        })
+                    })
+                    .collect();
+                registry.update_report(&spec.id, |entry| {
+                    entry.report = Some(json!({"gates": gates, "claims": [], "dodRows": []}));
+                });
                 *self.outcomes.lock().unwrap() = outcomes;
                 Ok(AgentResult {
                     status: JobResultStatus::Succeeded,
@@ -4085,6 +4102,227 @@ exit 1"#,
                 "{label}: the timeout file changed on the intent branch"
             );
         }
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn runs_independent_test_packages_in_parallel_with_overlapping_times_and_isolated_ports_and_databases()
+     {
+        const SCRIPT: &str = r#"#!/bin/sh
+name="$1"
+state="$2"
+log="$3"
+mkdir -p "$state"
+printf '%s|%s|%s|%s|%s|%s\n' "$name" "$PORT" "$TEST_PORT" "$DATABASE_URL" "$TEST_DATABASE_URL" "$TEST_DATABASE_DIR" >> "$log"
+if [ ! -d "$TEST_DATABASE_DIR" ]; then
+  echo "missing isolated data directory" >&2
+  exit 20
+fi
+printf 'port=%s\ntest_port=%s\ndatabase_url=%s\ntest_database_url=%s\ndata_dir=%s\n' "$PORT" "$TEST_PORT" "$DATABASE_URL" "$TEST_DATABASE_URL" "$TEST_DATABASE_DIR" > "$state/$name.tmp"
+mv "$state/$name.tmp" "$state/$name.running"
+sleep 0.15
+for other in "$state"/*.running; do
+  [ "$other" = "$state/$name.running" ] && continue
+  [ -e "$other" ] || continue
+  other_port=$(sed -n 's/^port=//p' "$other")
+  other_test_port=$(sed -n 's/^test_port=//p' "$other")
+  other_db=$(sed -n 's/^database_url=//p' "$other")
+  other_test_db=$(sed -n 's/^test_database_url=//p' "$other")
+  other_dir=$(sed -n 's/^data_dir=//p' "$other")
+  if [ "$PORT" = "$other_port" ] || [ "$PORT" = "$other_test_port" ] || [ "$TEST_PORT" = "$other_port" ] || [ "$TEST_PORT" = "$other_test_port" ]; then
+    echo "shared port $PORT" >&2
+    rm -f "$state/$name.running"
+    exit 21
+  fi
+  if [ "$DATABASE_URL" = "$other_db" ] || [ "$DATABASE_URL" = "$other_test_db" ] || [ "$TEST_DATABASE_URL" = "$other_db" ] || [ "$TEST_DATABASE_URL" = "$other_test_db" ]; then
+    echo "shared database $DATABASE_URL" >&2
+    rm -f "$state/$name.running"
+    exit 22
+  fi
+  if [ "$TEST_DATABASE_DIR" = "$other_dir" ]; then
+    echo "shared data directory $TEST_DATABASE_DIR" >&2
+    rm -f "$state/$name.running"
+    exit 23
+  fi
+done
+if [ "$name" = "failing" ]; then
+  rm -f "$state/$name.running"
+  echo "failing package" >&2
+  exit 7
+fi
+sleep 0.2
+rm -f "$state/$name.running"
+echo "passed $name"
+exit 0"#;
+
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("README.md"), "base\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", "."]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "fixture tree"]);
+
+        let scripts = tempfile::tempdir().unwrap();
+        let script = scripts.path().join("package.sh");
+        std::fs::write(&script, SCRIPT).unwrap();
+        let state = scripts.path().join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let log = scripts.path().join("packages.log");
+        let pnpm = write_fake_pnpm(
+            scripts.path(),
+            "echo 'the top-level test command must not run' >&2; exit 99",
+        );
+
+        let package = |name: &str| {
+            json!({
+                "name": name,
+                "command": [
+                    "sh",
+                    script.display().to_string(),
+                    name,
+                    state.display().to_string(),
+                    log.display().to_string(),
+                ],
+            })
+        };
+
+        let passing_gates = json!([{
+            "criterion": "tests",
+            "args": ["-w", "test"],
+            "packages": [package("alpha"), package("beta"), package("gamma")],
+        }]);
+        let (first, outcomes) =
+            run_verify_gate_job(&root, &pnpm, &passing_gates, "job-packages-parallel").await;
+        assert_eq!(first["status"], "succeeded", "{first}");
+        assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+        let outcome = &outcomes[0];
+        assert_eq!(outcome["status"], "passed", "{outcome}");
+        assert_eq!(outcome["exitCode"], 0, "{outcome}");
+        let names: Vec<&str> = outcome["packages"]
+            .as_array()
+            .expect("package outcomes")
+            .iter()
+            .map(|package| package["name"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(names, vec!["alpha", "beta", "gamma"], "{outcome}");
+
+        let report_gates = first["result"]["report"]["gates"]
+            .as_array()
+            .expect("report gates");
+        let report_packages = report_gates[0]["packages"]
+            .as_array()
+            .expect("report package outcomes");
+        assert_eq!(report_packages.len(), 3, "{first}");
+        let mut overlapping_pairs = 0;
+        let mut all_ports = HashSet::new();
+        let mut all_databases = HashSet::new();
+        let mut all_dirs = HashSet::new();
+        let mut intervals = Vec::new();
+        for package in report_packages {
+            let started = package["startedAt"]
+                .as_str()
+                .and_then(util::parse_iso)
+                .expect("package start time");
+            let finished = package["finishedAt"]
+                .as_str()
+                .and_then(util::parse_iso)
+                .expect("package finish time");
+            assert!(started < finished, "{package}");
+            intervals.push((started, finished));
+            let port = package["port"].as_u64().expect("package port");
+            assert!(port > 0, "{package}");
+            assert!(
+                all_ports.insert(port),
+                "two packages shared port {port}: {report_packages:?}"
+            );
+            let database = package["database"].as_str().expect("package database");
+            assert!(
+                all_databases.insert(database.to_string()),
+                "two packages shared database {database}: {report_packages:?}"
+            );
+            let data_dir = package["dataDir"].as_str().expect("package data dir");
+            assert!(
+                all_dirs.insert(data_dir.to_string()),
+                "two packages shared data dir {data_dir}: {report_packages:?}"
+            );
+            assert!(
+                !std::path::Path::new(data_dir).exists(),
+                "the isolated data directory was not cleaned up: {data_dir}"
+            );
+        }
+        for left in 0..intervals.len() {
+            for right in (left + 1)..intervals.len() {
+                let (left_start, left_end) = intervals[left];
+                let (right_start, right_end) = intervals[right];
+                if left_start < right_end && right_start < left_end {
+                    overlapping_pairs += 1;
+                    assert_ne!(
+                        report_packages[left]["port"], report_packages[right]["port"],
+                        "overlapping packages shared a port: {report_packages:?}"
+                    );
+                    assert_ne!(
+                        report_packages[left]["database"], report_packages[right]["database"],
+                        "overlapping packages shared a database: {report_packages:?}"
+                    );
+                }
+            }
+        }
+        assert!(
+            overlapping_pairs >= 1,
+            "no independent packages overlapped in time: {report_packages:?}"
+        );
+
+        let log_body = std::fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = log_body.lines().collect();
+        assert_eq!(lines.len(), 3, "{log_body}");
+        let mut logged_ports = HashSet::new();
+        let mut logged_databases = HashSet::new();
+        let mut logged_dirs = HashSet::new();
+        for line in &lines {
+            let fields: Vec<&str> = line.split('|').collect();
+            assert_eq!(fields.len(), 6, "{line}");
+            assert_eq!(fields[1], fields[2], "{line}");
+            assert_eq!(fields[3], fields[4], "{line}");
+            assert!(logged_ports.insert(fields[1].to_string()), "{log_body}");
+            assert!(logged_databases.insert(fields[3].to_string()), "{log_body}");
+            assert!(logged_dirs.insert(fields[5].to_string()), "{log_body}");
+        }
+
+        // A failing package makes the combined gate fail with the same status and exit code as
+        // running that package alone; the package order stays in declaration order.
+        let failing_gates = json!([{
+            "criterion": "tests",
+            "args": ["-w", "test"],
+            "packages": [package("alpha"), package("failing"), package("gamma")],
+        }]);
+        let (second, outcomes) =
+            run_verify_gate_job(&root, &pnpm, &failing_gates, "job-packages-failing").await;
+        assert_eq!(second["status"], "succeeded", "{second}");
+        let combined = &outcomes[0];
+        assert_eq!(combined["status"], "failed", "{combined}");
+        assert_eq!(combined["exitCode"], 7, "{combined}");
+        let combined_packages = combined["packages"].as_array().expect("package outcomes");
+        let statuses: Vec<&str> = combined_packages
+            .iter()
+            .map(|package| package["status"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(statuses, vec!["passed", "failed", "passed"], "{combined}");
+        let names: Vec<&str> = combined_packages
+            .iter()
+            .map(|package| package["name"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(names, vec!["alpha", "failing", "gamma"], "{combined}");
+
+        let single_gates = json!([{
+            "criterion": "tests",
+            "args": ["-w", "test"],
+            "packages": [package("failing")],
+        }]);
+        let (_third, outcomes) =
+            run_verify_gate_job(&root, &pnpm, &single_gates, "job-packages-single").await;
+        let sequential = &outcomes[0];
+        assert_eq!(sequential["status"], combined["status"], "{sequential}");
+        assert_eq!(sequential["exitCode"], combined["exitCode"], "{sequential}");
     }
 
     #[tokio::test]
