@@ -1742,6 +1742,8 @@ fn collect_worktree_fingerprints(
             || relative
                 .split('/')
                 .any(|part| matches!(part, ".git" | ".intentra"))
+            || relative == "node_modules/.pnpm-task-run-state-v1"
+            || relative.starts_with("node_modules/.pnpm-task-run-state-v1/")
         {
             continue;
         }
@@ -5250,6 +5252,57 @@ exit 0"#,
             !tree_files(&root, &integration)
                 .contains("apps/web/e2e/visual/__screenshots__/linux/home.png"),
             "the hand-written snapshot reached the intent branch"
+        );
+    }
+
+    #[tokio::test]
+    async fn attests_a_generator_when_pnpm_writes_task_run_state_under_node_modules() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  mkdir -p node_modules/.pnpm-task-run-state-v1
+  printf 'state\n' > node_modules/.pnpm-task-run-state-v1/latest.json
+  mkdir -p packages/contracts
+  printf 'generated\n' > packages/contracts/openapi.json
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let tool = Arc::new(ToolAdapter::documented("openapi", &["openapi"], 30));
+        let adapter: Arc<dyn AgentAdapter> = tool.clone();
+        let (dir, jobs) = manager_with(adapter, 2).await;
+        tool.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        crate::git::tests_support::run(&root, &["add", ".gitignore"]);
+        crate::git::tests_support::run(&root, &["commit", "-q", "-m", "ignore node_modules"]);
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer(
+            "job-generator-task-state",
+            "tool",
+            json!({"planTasks": [{"id": "contracts", "paths": ["packages/contracts"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-generator-task-state",
+            json!({"gates": [{"criterion": "openapi", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:packages/contracts/openapi.json")
+                ]
+            ),
+            "generated\n",
+            "a legitimate generator run must be attested despite pnpm task-run state"
         );
     }
 
