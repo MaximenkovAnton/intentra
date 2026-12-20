@@ -5,6 +5,9 @@ use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+use std::cell::RefCell;
+
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
@@ -160,6 +163,38 @@ pub struct ClaimVerdict {
     pub detail: String,
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_SEARCH_PATH: RefCell<Option<OsString>> = const { RefCell::new(None) };
+}
+
+fn effective_search_path() -> Option<OsString> {
+    #[cfg(test)]
+    if let Some(path) = TEST_SEARCH_PATH.with(|slot| slot.borrow().clone()) {
+        return Some(path);
+    }
+    std::env::var_os("PATH")
+}
+
+#[cfg(test)]
+pub(crate) struct TestSearchPath {
+    previous: Option<OsString>,
+}
+
+#[cfg(test)]
+impl Drop for TestSearchPath {
+    fn drop(&mut self) {
+        TEST_SEARCH_PATH.with(|slot| *slot.borrow_mut() = self.previous.take());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_search_path(path: impl Into<OsString>) -> TestSearchPath {
+    let previous = TEST_SEARCH_PATH.with(|slot| slot.borrow().clone());
+    TEST_SEARCH_PATH.with(|slot| *slot.borrow_mut() = Some(path.into()));
+    TestSearchPath { previous }
+}
+
 fn gate_env(spec: &GateSpec) -> BTreeMap<String, OsString> {
     let mut env = BTreeMap::new();
     for key in [
@@ -175,7 +210,12 @@ fn gate_env(spec: &GateSpec) -> BTreeMap<String, OsString> {
         "LANG",
         "LC_ALL",
     ] {
-        if let Some(value) = std::env::var_os(key) {
+        let value = if key == "PATH" {
+            effective_search_path()
+        } else {
+            std::env::var_os(key)
+        };
+        if let Some(value) = value {
             env.insert(key.to_string(), value);
         }
     }
@@ -190,7 +230,7 @@ pub(crate) fn resolve_program(program: &str) -> Result<PathBuf, VerifyError> {
     if path.is_absolute() || program.contains('/') || program.contains('\\') {
         return Ok(path.to_path_buf());
     }
-    let search_path = std::env::var_os("PATH").unwrap_or_default();
+    let search_path = effective_search_path().unwrap_or_default();
     let extensions: Vec<String> = if cfg!(windows) {
         std::env::var("PATHEXT")
             .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
