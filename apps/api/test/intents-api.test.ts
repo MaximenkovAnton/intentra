@@ -60,7 +60,7 @@ const PLAN: Plan = {
       id: 'intents',
       title: 'Intents',
       spec: 'Implement the intent services.',
-      paths: ['apps/api/src/intents'],
+      paths: ['apps/api/src/intents', 'apps/api/test/intents-api.test.ts'],
       acceptance: ['AC-1', 'AC-2'],
       dependsOn: [],
       reviewLens: 'code-reviewer',
