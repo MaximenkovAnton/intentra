@@ -810,7 +810,7 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
         });
     } else {
         scopes.push(GitScope {
-            root: git_dir,
+            root: git_dir.clone(),
             skip_top: Vec::new(),
         });
         scopes.push(GitScope {
