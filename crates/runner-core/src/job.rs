@@ -3792,6 +3792,133 @@ mod tests {
         }
     }
 
+    fn worktree_git_dir(cwd: &Path) -> Result<PathBuf, AdapterError> {
+        let pointer = std::fs::read_to_string(cwd.join(".git"))
+            .map_err(|error| AdapterError::new("dotgit", error.to_string()))?;
+        let raw = pointer
+            .trim()
+            .strip_prefix("gitdir:")
+            .map(str::trim)
+            .ok_or_else(|| AdapterError::new("dotgit", "worktree .git has no gitdir"))?;
+        let git_dir = PathBuf::from(raw);
+        Ok(if git_dir.is_absolute() {
+            git_dir
+        } else {
+            cwd.join(git_dir)
+        })
+    }
+
+    struct GitIndexAdapter;
+
+    impl AgentAdapter for GitIndexAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "git-index".to_string(),
+                label: "Git index test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                std::fs::write(spec.cwd.join("staged.txt"), "staged\n")
+                    .map_err(|error| AdapterError::new("git-index", error.to_string()))?;
+                let output = std::process::Command::new("git")
+                    .args(["add", "staged.txt"])
+                    .current_dir(&spec.cwd)
+                    .output()
+                    .map_err(|error| AdapterError::new("git-index", error.to_string()))?;
+                if !output.status.success() {
+                    return Err(AdapterError::new(
+                        "git-index",
+                        String::from_utf8_lossy(&output.stderr).to_string(),
+                    ));
+                }
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("staged a file".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct GitHookAdapter;
+
+    impl AgentAdapter for GitHookAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "git-hook".to_string(),
+                label: "Git hook test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let git_dir = worktree_git_dir(&spec.cwd)?;
+                let common_dir = git_dir.parent().and_then(Path::parent).ok_or_else(|| {
+                    AdapterError::new("git-hook", "cannot resolve the common git dir")
+                })?;
+                let hooks = common_dir.join("hooks");
+                std::fs::create_dir_all(&hooks)
+                    .map_err(|error| AdapterError::new("git-hook", error.to_string()))?;
+                let hook = hooks.join("pre-commit");
+                std::fs::write(&hook, "#!/bin/sh\nprintf ran > hook-ran\n")
+                    .map_err(|error| AdapterError::new("git-hook", error.to_string()))?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
+                        .map_err(|error| AdapterError::new("git-hook", error.to_string()))?;
+                }
+                std::fs::write(spec.cwd.join("hook-write.txt"), "write\n")
+                    .map_err(|error| AdapterError::new("git-hook", error.to_string()))?;
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("installed a pre-commit hook".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
     #[tokio::test]
     async fn commits_whitelisted_mechanical_verify_edits_and_fails_unrelated_edits_with_the_branch_tip_unchanged()
      {
@@ -4639,15 +4766,15 @@ exit 0"#,
         let (dir, jobs) = manager_with(Arc::new(DotGitAdapter), 2).await;
         let root = dir.path().canonicalize().unwrap();
         let main_head = head_of(&root, "HEAD");
-        let offer = offer(
+        let dotgit_offer = offer(
             "job-dotgit",
             "dotgit",
             json!({"projectKey": "p", "task": "demo"}),
             &lease(),
         );
-        let accepted = jobs.accept(&offer).unwrap();
+        let accepted = jobs.accept(&dotgit_offer).unwrap();
         let branch = accepted.work_branch.clone();
-        let messages = run_accepted(&jobs, offer, accepted).await;
+        let messages = run_accepted(&jobs, dotgit_offer, accepted).await;
         let result = job_result(&messages);
         assert_eq!(result["status"], "failed", "{result}");
         assert!(result["result"].is_null(), "{result}");
@@ -4668,6 +4795,75 @@ exit 0"#,
                 .unwrap()
                 .starts_with("gitdir:"),
             "the .git pointer was not restored"
+        );
+
+        let (dir, jobs) = manager_with(Arc::new(GitIndexAdapter), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let main_head = head_of(&root, "HEAD");
+        let index_offer = offer(
+            "job-git-index",
+            "git-index",
+            json!({"projectKey": "p", "task": "demo"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&index_offer).unwrap();
+        let branch = accepted.work_branch.clone();
+        let messages = run_accepted(&jobs, index_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        assert!(
+            result["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(".git"),
+            "{result}"
+        );
+        assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-git-index");
+        assert_eq!(
+            git_output(&worktree, &["diff", "--cached", "--name-only"]),
+            "",
+            "the index was not restored"
+        );
+
+        let (dir, jobs) = manager_with(Arc::new(GitHookAdapter), 2).await;
+        let root = dir.path().canonicalize().unwrap();
+        let main_head = head_of(&root, "HEAD");
+        let hook_offer = offer(
+            "job-git-hook",
+            "git-hook",
+            json!({"projectKey": "p", "task": "demo"}),
+            &lease(),
+        );
+        let accepted = jobs.accept(&hook_offer).unwrap();
+        let branch = accepted.work_branch.clone();
+        let messages = run_accepted(&jobs, hook_offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "failed", "{result}");
+        assert!(result["result"].is_null(), "{result}");
+        assert!(
+            result["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(".git"),
+            "{result}"
+        );
+        assert_eq!(head_of(&root, &branch), main_head, "the branch moved");
+        let worktree = root
+            .join(crate::git::INTENTRA_DIR)
+            .join("worktrees")
+            .join("job-git-hook");
+        assert!(
+            !worktree.join("hook-ran").exists(),
+            "the hook executed during the rejected job"
+        );
+        assert!(
+            !root.join(".git").join("hooks").join("pre-commit").exists(),
+            "the hook file was not removed"
         );
     }
 

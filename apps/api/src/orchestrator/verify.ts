@@ -4,7 +4,6 @@ import {
   VerifyReportSchema,
   type DropIntentInput,
   type Plan,
-  type PlanTask,
   type ReworkIntentInput,
   type SpecBundle,
   type VerifyReport,
@@ -31,6 +30,7 @@ import { readPlan, transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
+import { normalizeAc, normalizePath, pathCoveredBy, resolveTaskDodFiles } from '../spec/plan-files.js';
 import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import { taskWorkflowStages } from '../workflows/catalog.js';
 import {
@@ -99,77 +99,6 @@ export interface RejectionRouting {
   readonly taskIds: readonly string[];
 }
 
-const normalizePath = (value: string): string =>
-  value.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+/g, '/').replace(/\/+$/, '');
-
-const normalizeAcId = (value: string): string => value.trim().toUpperCase();
-
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const pathCoveredBy = (file: string, scope: string): boolean => {
-  const target = normalizePath(file);
-  const owner = normalizePath(scope);
-  if (target === '' || owner === '') return false;
-  if (target === owner || owner.endsWith(`/${target}`)) return true;
-  if (!owner.includes('*') && !owner.includes('?')) return target.startsWith(`${owner}/`);
-  const pattern = owner
-    .split('**')
-    .map((part) =>
-      part
-        .split('*')
-        .map((segment) =>
-          segment
-            .split('?')
-            .map(escapeRegExp)
-            .join('[^/]'),
-        )
-        .join('[^/]*'),
-    )
-    .join('.*');
-  return new RegExp(`^${pattern}(?:/.*)?$`).test(target);
-};
-
-const extractMatches = (pattern: RegExp, text: string, into: Set<string>): void => {
-  const global = new RegExp(
-    pattern.source,
-    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
-  );
-  for (const match of text.matchAll(global)) {
-    const value = match[1];
-    if (value === undefined) continue;
-    const normalized = normalizePath(value);
-    if (normalized !== '') into.add(normalized);
-  }
-};
-
-const TEST_REF_PATTERN = /(?:^|[^A-Za-z0-9_./-])([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)::/g;
-const TEST_FILE_PATTERN =
-  /(?:^|[^A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:test|spec)\.[A-Za-z0-9]+)/g;
-const FILE_PATTERN =
-  /(?:^|[^A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+)/g;
-const DOD_LINE = /\b(?:definition of done|\bdod\b|proof(?:\s+command)?|test\s*refs?)\b/i;
-
-const extractTaskDodFiles = (task: PlanTask): readonly string[] => {
-  const files = new Set<string>();
-  extractMatches(TEST_REF_PATTERN, task.spec, files);
-  extractMatches(TEST_FILE_PATTERN, task.spec, files);
-  let inDod = false;
-  for (const line of task.spec.split('\n')) {
-    const heading = /^\s*#{1,6}\s+(.+)$/.exec(line);
-    if (heading) {
-      const title = (heading[1] ?? '').toLowerCase();
-      inDod = title.includes('definition of done') || /\bdod\b/.test(title);
-      if (inDod) extractMatches(FILE_PATTERN, line, files);
-      continue;
-    }
-    if (inDod || DOD_LINE.test(line)) {
-      extractMatches(FILE_PATTERN, line, files);
-      extractMatches(TEST_FILE_PATTERN, line, files);
-    }
-  }
-  return [...files];
-};
-
 export function verifyRejectionOf(result: Record<string, unknown> | undefined): VerifyRejection | null {
   if (result === undefined) return null;
   const parsed = VerifyRejectionEnvelopeSchema.safeParse(result);
@@ -197,14 +126,20 @@ export function resolveRejectionRouting(
     return { paths: paths.map((path) => ({ path, taskId: null })), taskIds: [] };
   }
   const tasksById = new Map(plan.tasks.map((task) => [task.id, task]));
-  const tasksByAc = new Map<string, Set<string>>();
-  for (const task of plan.tasks) {
-    for (const acId of task.acceptance) {
-      const normalized = normalizeAcId(acId);
-      const existing = tasksByAc.get(normalized) ?? new Set<string>();
-      existing.add(task.id);
-      tasksByAc.set(normalized, existing);
-    }
+  const acByRequirement = new Map(
+    (bundle?.requirements ?? []).map((requirement) => [requirement.id, requirement.acId]),
+  );
+  const specDodFiles = new Map<string, Set<string>>();
+  for (const row of bundle?.dodRows ?? []) {
+    if (row.testRef === null) continue;
+    const acId = acByRequirement.get(row.requirementId);
+    if (acId === undefined) continue;
+    const file = normalizePath(row.testRef.split('::')[0] ?? '');
+    if (file === '') continue;
+    const normalized = normalizeAc(acId);
+    const files = specDodFiles.get(normalized) ?? new Set<string>();
+    files.add(file);
+    specDodFiles.set(normalized, files);
   }
   const dodOwnersByFile = new Map<string, Set<string>>();
   const addDodOwner = (file: string, taskId: string): void => {
@@ -214,18 +149,9 @@ export function resolveRejectionRouting(
     existing.add(taskId);
     dodOwnersByFile.set(normalized, existing);
   };
+  const dodFilesByTask = resolveTaskDodFiles(plan.tasks, specDodFiles);
   for (const task of plan.tasks) {
-    for (const file of extractTaskDodFiles(task)) addDodOwner(file, task.id);
-  }
-  const acByRequirement = new Map(
-    (bundle?.requirements ?? []).map((requirement) => [requirement.id, requirement.acId]),
-  );
-  for (const row of bundle?.dodRows ?? []) {
-    if (row.testRef === null) continue;
-    const file = row.testRef.split('::')[0] ?? '';
-    const acId = acByRequirement.get(row.requirementId);
-    if (acId === undefined) continue;
-    for (const taskId of tasksByAc.get(normalizeAcId(acId)) ?? []) addDodOwner(file, taskId);
+    for (const file of dodFilesByTask.get(task.id) ?? []) addDodOwner(file, task.id);
   }
   const ownerOf = (path: string): string | null => {
     const normalized = normalizePath(path);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FindingInput, Plan, PlanTask } from '@intentra/contracts';
 import { critiqueSpec } from '../src/spec/critic.js';
+import { resolveRejectionRouting } from '../src/orchestrator/verify.js';
 import { validatePlan } from '../src/spec/plan.js';
 import { formatOnlyTestRefChecker, knownTestRefChecker } from '../src/spec/test-refs.js';
 import { workflowForTaskId } from '../src/workflows/catalog.js';
@@ -513,5 +514,22 @@ describe('plan DoD ownership and task granularity', () => {
     expect(
       validatePlan(accepted, new Set(['AC-3', 'AC-4', 'AC-5', 'AC-6']), [], undefined, { dodRows }),
     ).toEqual([]);
+  });
+
+  it('resolves rejection routing through the same DoD file mapping as plan validation', () => {
+    const plan = planOf(
+      task({
+        id: 'feature',
+        acceptance: ['AC-1'],
+        paths: ['apps/api/test', 'apps/api/test/foo.test.ts'],
+        spec: 'Definition of done: `foo.test.ts`',
+      }),
+      task({ id: 'other', acceptance: ['AC-2'], paths: ['apps/api/test'] }),
+    );
+    expect(validatePlan(plan, new Set(['AC-1', 'AC-2']))).toEqual([]);
+    expect(resolveRejectionRouting(plan, null, ['apps/api/test/foo.test.ts'])).toEqual({
+      paths: [{ path: 'apps/api/test/foo.test.ts', taskId: 'feature' }],
+      taskIds: ['feature'],
+    });
   });
 });
