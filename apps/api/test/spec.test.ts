@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { FindingInput, Plan, PlanTask } from '@intentra/contracts';
+import type { FindingInput, Plan, PlanTask, SpecBundle } from '@intentra/contracts';
+import { resolveRejectionRouting } from '../src/orchestrator/verify.js';
 import { critiqueSpec } from '../src/spec/critic.js';
 import { validatePlan } from '../src/spec/plan.js';
 import { formatOnlyTestRefChecker, knownTestRefChecker } from '../src/spec/test-refs.js';
@@ -431,6 +432,8 @@ describe('plan DoD ownership and task granularity', () => {
       { acId: 'AC-4', testRef: 'docs/setup.md::documents setup' },
       { acId: 'AC-5', testRef: 'docs/research/report.md::documents research' },
       { acId: 'AC-6', testRef: 'apps/api/test/extra.test.ts::proves extra tests' },
+      { acId: 'AC-7', testRef: null },
+      { acId: 'AC-8', testRef: 'apps/api/test/setup-smoke.test.ts::proves setup smoke' },
     ];
     const feature = task({
       id: 'feature',
@@ -484,6 +487,69 @@ describe('plan DoD ownership and task granularity', () => {
       ]),
     );
 
+    const sharedFeature = task({
+      id: 'feature',
+      acceptance: ['AC-1', 'AC-7'],
+      paths: ['apps/api/src/feature.ts', 'apps/api/test/feature.test.ts'],
+    });
+    const docsWithFeatureWorkflow = task({
+      id: 'docs-workflow',
+      workflow: 'feature-delivery',
+      title: 'Document the feature',
+      acceptance: ['AC-7'],
+      paths: ['docs/feature.md'],
+      dependsOn: ['feature'],
+    });
+    const docsWorkflowFindings = validatePlan(
+      planOf(sharedFeature, docsWithFeatureWorkflow),
+      new Set(['AC-1', 'AC-7']),
+      [],
+      undefined,
+      { dodRows },
+    );
+    expect(docsWorkflowFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'scope',
+          severity: 'blocking',
+          requirement: expect.stringContaining(
+            'Plan task "docs-workflow" depends on "feature" and covers its changed behaviour',
+          ),
+          evidence: 'dependency feature',
+          requiredChange: expect.stringContaining('Merge "docs-workflow" into "feature"'),
+        }),
+      ]),
+    );
+
+    const researchSplit = task({
+      id: 'research-split',
+      workflow: 'research',
+      title: 'Research the feature',
+      acceptance: ['AC-7'],
+      paths: ['docs/research/feature.md'],
+      dependsOn: ['feature'],
+    });
+    const researchFindings = validatePlan(
+      planOf(sharedFeature, researchSplit),
+      new Set(['AC-1', 'AC-7']),
+      [],
+      undefined,
+      { dodRows },
+    );
+    expect(researchFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          class: 'scope',
+          severity: 'blocking',
+          requirement: expect.stringContaining(
+            'Plan task "research-split" depends on "feature" and covers its changed behaviour',
+          ),
+          evidence: 'dependency feature',
+          requiredChange: expect.stringContaining('Merge "research-split" into "feature"'),
+        }),
+      ]),
+    );
+
     const setup = task({
       id: 'setup',
       acceptance: ['AC-3'],
@@ -495,6 +561,14 @@ describe('plan DoD ownership and task granularity', () => {
       title: 'Document setup',
       acceptance: ['AC-4'],
       paths: ['docs/setup.md'],
+      dependsOn: ['setup'],
+    });
+    const setupTests = task({
+      id: 'setup-tests',
+      workflow: 'test-authoring',
+      title: 'Add setup smoke tests',
+      acceptance: ['AC-8'],
+      paths: ['apps/api/test/setup-smoke.test.ts'],
       dependsOn: ['setup'],
     });
     const independentResearch = task({
@@ -509,9 +583,81 @@ describe('plan DoD ownership and task granularity', () => {
       acceptance: ['AC-6'],
       paths: ['apps/api/test/extra.test.ts'],
     });
-    const accepted = planOf(setup, setupDocs, independentResearch, independentTests);
+    const accepted = planOf(setup, setupDocs, setupTests, independentResearch, independentTests);
     expect(
-      validatePlan(accepted, new Set(['AC-3', 'AC-4', 'AC-5', 'AC-6']), [], undefined, { dodRows }),
+      validatePlan(accepted, new Set(['AC-3', 'AC-4', 'AC-5', 'AC-6', 'AC-8']), [], undefined, {
+        dodRows,
+      }),
     ).toEqual([]);
+  });
+
+  it('resolves rejection routing with the same DoD file mapping as plan validation', () => {
+    const plan = planOf(
+      task({
+        id: 'feature',
+        acceptance: ['AC-1'],
+        paths: ['apps/api/src/feature.ts', 'apps/api/test/feature.test.ts'],
+        spec: 'Proof: feature.test.ts::proves the feature',
+      }),
+      task({
+        id: 'shared-area',
+        title: 'Shared test area',
+        acceptance: ['AC-2'],
+        paths: ['apps/api/test'],
+      }),
+    );
+    expect(validatePlan(plan, new Set(['AC-1', 'AC-2']))).toEqual([]);
+    const specId = '00000000-0000-4000-8000-000000000001';
+    const requirementId = '00000000-0000-4000-8000-000000000002';
+    const bundle: SpecBundle = {
+      spec: {
+        id: specId,
+        intentId: '00000000-0000-4000-8000-000000000003',
+        version: 1,
+        bodyMd: '# Intent: feature',
+        status: 'approved',
+        sha256: 'a'.repeat(64),
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      requirements: [
+        {
+          id: requirementId,
+          specId,
+          acId: 'AC-1',
+          text: 'The feature works',
+          kind: 'functional',
+          status: 'open',
+          projectIds: [],
+          projectKeys: [],
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000004',
+          specId,
+          acId: 'AC-2',
+          text: 'The shared area stays green',
+          kind: 'functional',
+          status: 'open',
+          projectIds: [],
+          projectKeys: [],
+        },
+      ],
+      dodRows: [
+        {
+          id: '00000000-0000-4000-8000-000000000005',
+          requirementId,
+          testRef: null,
+          probe: 'pnpm --filter @intentra/api exec vitest run test/spec.test.ts',
+          status: 'pending',
+          projectIds: [],
+          projectKeys: [],
+        },
+      ],
+    };
+    expect(
+      resolveRejectionRouting(plan, bundle, ['apps/api/test/feature.test.ts']),
+    ).toEqual({
+      paths: [{ path: 'apps/api/test/feature.test.ts', taskId: 'feature' }],
+      taskIds: ['feature'],
+    });
   });
 });

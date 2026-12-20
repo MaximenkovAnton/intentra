@@ -1,6 +1,13 @@
 import { Buffer } from 'node:buffer';
 import type { FindingInput, Plan, PlanTask } from '@intentra/contracts';
 import { WorkflowNotFoundError, workflowForTaskId } from '../workflows/catalog.js';
+import {
+  normalizeAcId,
+  normalizePath,
+  pathCoveredBy,
+  taskDodFilesByTask,
+  type DodFileRow,
+} from './dod-files.js';
 
 export const PLAN_MAX_TASKS = 10;
 export const PLAN_TASK_SPEC_MAX_BYTES = 8 * 1024;
@@ -49,10 +56,7 @@ export interface PlanScopeProject {
   readonly key: string;
 }
 
-export interface PlanDodRow {
-  readonly acId: string;
-  readonly testRef: string | null;
-}
+export type PlanDodRow = DodFileRow;
 
 export interface PlanValidationContext {
   readonly dodRows?: readonly PlanDodRow[];
@@ -66,100 +70,9 @@ const SPECIAL_WORKFLOWS: Readonly<Record<string, SpecialTaskKind>> = {
   'test-authoring': 'tests',
 };
 
-const normalizePath = (value: string): string =>
-  value.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+/g, '/').replace(/\/+$/, '');
-
-const normalizeAc = (value: string): string => value.trim().toUpperCase();
-
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const pathCoveredBy = (file: string, scope: string): boolean => {
-  const target = normalizePath(file);
-  const owner = normalizePath(scope);
-  if (target === '' || owner === '') return false;
-  if (target === owner || owner.endsWith(`/${target}`)) return true;
-  if (!owner.includes('*') && !owner.includes('?')) return target.startsWith(`${owner}/`);
-  const pattern = owner
-    .split('**')
-    .map((part) =>
-      part
-        .split('*')
-        .map((segment) =>
-          segment
-            .split('?')
-            .map(escapeRegExp)
-            .join('[^/]'),
-        )
-        .join('[^/]*'),
-    )
-    .join('.*');
-  return new RegExp(`^${pattern}(?:/.*)?$`).test(target);
-};
-
-const extractMatches = (pattern: RegExp, text: string, into: Set<string>): void => {
-  const global = new RegExp(
-    pattern.source,
-    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
-  );
-  for (const match of text.matchAll(global)) {
-    const value = match[1];
-    if (value === undefined) continue;
-    const normalized = normalizePath(value);
-    if (normalized !== '') into.add(normalized);
-  }
-};
-
-const TEST_REF_PATTERN = /(?:^|[^A-Za-z0-9_./-])([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)::/g;
-const TEST_FILE_PATTERN =
-  /(?:^|[^A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:test|spec)\.[A-Za-z0-9]+)/g;
-const FILE_PATTERN =
-  /(?:^|[^A-Za-z0-9_./-])((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+)/g;
-const DOD_LINE = /\b(?:definition of done|\bdod\b|proof(?:\s+command)?|test\s*refs?)\b/i;
-
-const extractTaskDodFiles = (task: PlanTask): readonly string[] => {
-  const files = new Set<string>();
-  extractMatches(TEST_REF_PATTERN, task.spec, files);
-  extractMatches(TEST_FILE_PATTERN, task.spec, files);
-  let inDod = false;
-  for (const line of task.spec.split('\n')) {
-    const heading = /^\s*#{1,6}\s+(.+)$/.exec(line);
-    if (heading) {
-      const title = (heading[1] ?? '').toLowerCase();
-      inDod = title.includes('definition of done') || /\bdod\b/.test(title);
-      if (inDod) extractMatches(FILE_PATTERN, line, files);
-      continue;
-    }
-    if (inDod || DOD_LINE.test(line)) {
-      extractMatches(FILE_PATTERN, line, files);
-      extractMatches(TEST_FILE_PATTERN, line, files);
-    }
-  }
-  return [...files];
-};
-
-const resolveFilePath = (raw: string, known: readonly string[]): string => {
-  const file = normalizePath(raw);
-  if (file === '') return '';
-  if (known.includes(file)) return file;
-  const suffix = known.filter((candidate) => candidate.endsWith(`/${file}`));
-  if (suffix.length > 0) {
-    return [...suffix].sort((left, right) => left.length - right.length || left.localeCompare(right))[0] ?? file;
-  }
-  const segments = file.split('/');
-  const first = segments[0];
-  if (first !== undefined) {
-    for (const candidate of known) {
-      const candidateSegments = candidate.split('/');
-      if (candidateSegments.at(-1) !== first) continue;
-      const mapped = [...candidateSegments.slice(0, -1), ...segments].join('/');
-      if (known.some((item) => pathCoveredBy(mapped, item))) return mapped;
-    }
-  }
-  return file;
-};
-
 const specialTaskKind = (task: PlanTask): SpecialTaskKind | null => {
-  if (task.workflow !== undefined) return SPECIAL_WORKFLOWS[task.workflow] ?? null;
+  const workflowKind = task.workflow === undefined ? undefined : SPECIAL_WORKFLOWS[task.workflow];
+  if (workflowKind !== undefined) return workflowKind;
   const label = `${task.id} ${task.title}`.toLowerCase();
   if (/\b(?:docs?|documentation|readme|adr|guide|guides|changelog)\b/.test(label)) return 'docs';
   if (/\b(?:research|investigation)\b/.test(label)) return 'research';
@@ -198,8 +111,8 @@ const coversDependencyChange = (
   dependency: PlanTask,
   dodFiles: ReadonlyMap<string, ReadonlySet<string>>,
 ): boolean => {
-  const dependencyAc = new Set(dependency.acceptance.map(normalizeAc));
-  if (task.acceptance.some((acId) => dependencyAc.has(normalizeAc(acId)))) return true;
+  const dependencyAc = new Set(dependency.acceptance.map(normalizeAcId));
+  if (task.acceptance.some((acId) => dependencyAc.has(normalizeAcId(acId)))) return true;
   const taskFiles = dodFiles.get(task.id) ?? new Set<string>();
   const dependencyFiles = dodFiles.get(dependency.id) ?? new Set<string>();
   const dependencyPaths = dependency.paths.map(normalizePath).filter((path) => path !== '' && path !== '.');
@@ -386,40 +299,7 @@ export function validatePlan(
   }
 
   const uniqueTasks = [...byId.values()];
-  const specDodFiles = new Map<string, Set<string>>();
-  for (const row of context.dodRows ?? []) {
-    if (row.testRef === null) continue;
-    const file = normalizePath(row.testRef.split('::')[0] ?? '');
-    if (file === '') continue;
-    const acId = normalizeAc(row.acId);
-    const files = specDodFiles.get(acId) ?? new Set<string>();
-    files.add(file);
-    specDodFiles.set(acId, files);
-  }
-  const rawTaskFiles = new Map<string, readonly string[]>();
-  for (const task of uniqueTasks) rawTaskFiles.set(task.id, extractTaskDodFiles(task));
-  const knownPaths = new Set<string>();
-  for (const files of specDodFiles.values()) {
-    for (const file of files) knownPaths.add(file);
-  }
-  for (const task of uniqueTasks) {
-    for (const path of task.paths) {
-      const normalized = normalizePath(path);
-      if (normalized !== '' && !normalized.includes('*')) knownPaths.add(normalized);
-    }
-  }
-  const known = [...knownPaths];
-  const dodFilesByTask = new Map<string, ReadonlySet<string>>();
-  for (const task of uniqueTasks) {
-    const files = new Set<string>();
-    for (const acId of task.acceptance) {
-      for (const file of specDodFiles.get(normalizeAc(acId)) ?? []) {
-        files.add(resolveFilePath(file, known));
-      }
-    }
-    for (const file of rawTaskFiles.get(task.id) ?? []) files.add(resolveFilePath(file, known));
-    dodFilesByTask.set(task.id, files);
-  }
+  const dodFilesByTask = taskDodFilesByTask(uniqueTasks, context.dodRows ?? []);
   const dependencyIdsByTask = new Map<string, ReadonlySet<string>>();
   for (const task of uniqueTasks) {
     dependencyIdsByTask.set(task.id, dependencyIdsOf(task, byId));

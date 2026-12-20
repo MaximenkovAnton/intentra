@@ -34,7 +34,7 @@ const task = (id: string, acceptance: string[], dependsOn: string[] = []): Plan[
   id,
   title: `Task ${id}`,
   spec: 'Implement the task as specified.',
-  paths: ['apps/api/src'],
+  paths: ['apps/api/src', 'apps/api/test/intents-api.test.ts'],
   acceptance,
   dependsOn,
   reviewLens: 'code-reviewer',
