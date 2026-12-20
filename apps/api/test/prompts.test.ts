@@ -535,9 +535,11 @@ describe('prompt templates', () => {
   it('no stage prompt requires a git commit', () => {
     const planner = SEED_AGENTS.find((agent) => agent.slug === 'planner');
     if (planner === undefined) throw new Error('missing seed agent planner');
+    const seededPlanner = planner;
     const stagePrompts: readonly { readonly name: string; readonly prompt: string }[] = [
       { name: 'seed planner', prompt: planner.goal },
       { name: 'planner', prompt: planPrompt('# Spec', ['AC-1']) },
+      { name: 'seeded planner', prompt: seededPlanner.goal },
       { name: 'build', prompt: buildPrompt(TASK, '# Spec') },
       { name: 'quick-fix build', prompt: buildPrompt(TASK, '# Spec', { variant: 'quick-fix' }) },
       { name: 'review', prompt: reviewPrompt(TASK, '# Spec', []) },

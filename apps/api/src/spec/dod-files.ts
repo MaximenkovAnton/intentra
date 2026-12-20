@@ -8,7 +8,9 @@ export interface DodFileRow {
 export const normalizePath = (value: string): string =>
   value.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+/g, '/').replace(/\/+$/, '');
 
-export const normalizeAcId = (value: string): string => value.trim().toUpperCase();
+export const normalizeAc = (value: string): string => value.trim().toUpperCase();
+
+export const normalizeAcId = normalizeAc;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

@@ -30,7 +30,13 @@ import { readPlan, transitionIntent, type Actor } from '../intents/service.js';
 import { isTerminalStatus } from '../intents/state.js';
 import { notifyAcceptanceResolved } from '../notifications/service.js';
 import { recordAudit } from '../services/audit.js';
-import { normalizeAc, normalizePath, pathCoveredBy, resolveTaskDodFiles } from '../spec/plan-files.js';
+import {
+  normalizeAc,
+  normalizePath,
+  pathCoveredBy,
+  resolveFilePath,
+  resolveTaskDodFiles,
+} from '../spec/plan-files.js';
 import { intentWorkflowFor, reworkTarget } from '../workflows/navigation.js';
 import { taskWorkflowStages } from '../workflows/catalog.js';
 import {
@@ -142,9 +148,22 @@ export function resolveRejectionRouting(
     files.add(file);
     specDodFiles.set(normalized, files);
   }
+  const knownPaths = new Set<string>();
+  for (const row of bundle?.dodRows ?? []) {
+    if (row.testRef === null) continue;
+    const file = normalizePath(row.testRef.split('::')[0] ?? '');
+    if (file !== '') knownPaths.add(file);
+  }
+  for (const task of plan.tasks) {
+    for (const scope of task.paths) {
+      const normalized = normalizePath(scope);
+      if (normalized !== '' && !normalized.includes('*')) knownPaths.add(normalized);
+    }
+  }
+  const known = [...knownPaths];
   const dodOwnersByFile = new Map<string, Set<string>>();
   const addDodOwner = (file: string, taskId: string): void => {
-    const normalized = normalizePath(file);
+    const normalized = resolveFilePath(file, known);
     if (normalized === '' || !tasksById.has(taskId)) return;
     const existing = dodOwnersByFile.get(normalized) ?? new Set<string>();
     existing.add(taskId);
@@ -155,7 +174,7 @@ export function resolveRejectionRouting(
     for (const file of dodFilesByTask.get(task.id) ?? []) addDodOwner(file, task.id);
   }
   const ownerOf = (path: string): string | null => {
-    const normalized = normalizePath(path);
+    const normalized = resolveFilePath(path, known);
     if (normalized === '') return null;
     const pathOwners = new Set(
       plan.tasks
