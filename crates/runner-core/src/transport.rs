@@ -114,6 +114,20 @@ pub async fn run(
     }
 }
 
+pub(crate) fn hello_message(config: &ClientConfig) -> RunnerMessage {
+    RunnerMessage::Hello(Hello {
+        protocol_version: PROTOCOL_VERSION,
+        runner_version: config.runner_version.clone(),
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        adapters: config.adapters.clone(),
+        workspaces: config.workspaces.clone(),
+        max_concurrent_jobs: Some(config.max_concurrent_jobs),
+        parallel_jobs: Some(true),
+        cpu_cores: Some(telemetry::cpu_cores()),
+    })
+}
+
 async fn connect(config: &ClientConfig) -> Result<Socket, TransportError> {
     let token = config.token.lock().await.clone();
     let mut request = config.server_url.clone().into_client_request()?;
@@ -134,21 +148,7 @@ async fn session(
     let (mut sink, mut stream) = socket.split();
     let (outbox_tx, mut outbox_rx) = mpsc::channel::<RunnerMessage>(256);
     jobs.registry().set_outbox(outbox_tx.clone());
-    send(
-        &mut sink,
-        &RunnerMessage::Hello(Hello {
-            protocol_version: PROTOCOL_VERSION,
-            runner_version: config.runner_version.clone(),
-            os: std::env::consts::OS.to_string(),
-            arch: std::env::consts::ARCH.to_string(),
-            adapters: config.adapters.clone(),
-            workspaces: config.workspaces.clone(),
-            max_concurrent_jobs: Some(config.max_concurrent_jobs),
-            parallel_jobs: Some(true),
-            cpu_cores: Some(telemetry::cpu_cores()),
-        }),
-    )
-    .await?;
+    send(&mut sink, &hello_message(config)).await?;
     if let Some(hello) = &config.hello {
         let _ = hello.send(true);
     }

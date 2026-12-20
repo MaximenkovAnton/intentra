@@ -8,7 +8,7 @@ use crate::util::{expand_tilde, inside_roots, is_valid_ws_url};
 
 pub const DEFAULT_TOKEN_PATH: &str = "~/.intentra/token";
 pub const DEFAULT_LOG_LEVEL: &str = "info";
-pub const DEFAULT_MAX_CONCURRENT_JOBS: u32 = 1;
+pub const DEFAULT_MAX_CONCURRENT_JOBS: u32 = 3;
 pub const DEFAULT_UPDATE_CHECK_INTERVAL_MIN: u64 = 360;
 pub const MIN_UPDATE_CHECK_INTERVAL_MIN: u64 = 5;
 
@@ -261,8 +261,22 @@ mod tests {
         let config: Config = toml::from_str("server_url = \"wss://example.test/runner\"").unwrap();
         assert_eq!(config.token_path, DEFAULT_TOKEN_PATH);
         assert_eq!(config.log_level, "info");
-        assert_eq!(config.max_concurrent_jobs, 1);
+        assert_eq!(config.max_concurrent_jobs, 3);
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn defaults_max_concurrent_jobs_to_three_and_advertises_it_in_hello() {
+        let config: Config = toml::from_str("server_url = \"wss://example.test/runner\"").unwrap();
+        assert_eq!(DEFAULT_MAX_CONCURRENT_JOBS, 3);
+        assert_eq!(config.max_concurrent_jobs, 3);
+        let client =
+            crate::transport::ClientConfig::new(config.server_url.clone(), "token", vec![], vec![]);
+        assert_eq!(client.max_concurrent_jobs, config.max_concurrent_jobs);
+        let hello = crate::transport::hello_message(&client);
+        let wire = serde_json::to_value(&hello).unwrap();
+        assert_eq!(wire["type"], "hello");
+        assert_eq!(wire["maxConcurrentJobs"], 3);
     }
 
     #[test]
