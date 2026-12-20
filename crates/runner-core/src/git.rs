@@ -781,23 +781,29 @@ fn is_runner_owned_git_entry(relative: &str) -> bool {
         || relative.starts_with("logs/")
 }
 
+fn collect_scope_git_metadata(
+    scope: &GitScope,
+) -> Result<BTreeMap<PathBuf, GitMetaEntry>, GitError> {
+    let mut entries = BTreeMap::new();
+    collect_git_metadata(&scope.root, &scope.skip_top, &mut entries)?;
+    if scope.filter_runner_owned {
+        entries.retain(|path, _| {
+            let Ok(relative) = path.strip_prefix(&scope.root) else {
+                return true;
+            };
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            !is_runner_owned_git_entry(&relative)
+        });
+    }
+    Ok(entries)
+}
+
 fn collect_scoped_git_metadata(
     scopes: &[GitScope],
 ) -> Result<BTreeMap<PathBuf, GitMetaEntry>, GitError> {
     let mut entries = BTreeMap::new();
     for scope in scopes {
-        let mut scoped = BTreeMap::new();
-        collect_git_metadata(&scope.root, &scope.skip_top, &mut scoped)?;
-        if scope.filter_runner_owned {
-            scoped.retain(|path, _| {
-                let Ok(relative) = path.strip_prefix(&scope.root) else {
-                    return true;
-                };
-                let relative = relative.to_string_lossy().replace('\\', "/");
-                !is_runner_owned_git_entry(&relative)
-            });
-        }
-        entries.extend(scoped);
+        entries.extend(collect_scope_git_metadata(scope)?);
     }
     Ok(entries)
 }
@@ -852,9 +858,10 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
         ]
     };
     // Other runner jobs write FETCH_HEAD, ORIG_HEAD, COMMIT_EDITMSG and reflogs while this job
-    // runs; those shared common-dir entries stay out of the snapshot. Intent and remote-tracking
-    // refs remain guarded so an agent cannot write them, while runner mutations update active
-    // guards through `git_mutation`.
+    // runs; those shared common-dir entries stay out of the snapshot and are filtered on both
+    // capture and restore. Intent branches, remote-tracking refs, hooks, config and packed-refs
+    // stay snapshotted and protected, while runner mutations update active guards through
+    // `git_mutation`.
     let entries = collect_scoped_git_metadata(&scopes)?;
     Ok(GitMetadata {
         head,
