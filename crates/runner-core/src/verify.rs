@@ -474,7 +474,11 @@ pub async fn run_gate_with_cache_policy(
     };
     if let Some(precheck) = generator_precheck {
         let paths = generator_outputs.as_deref().unwrap_or(&[]);
-        let postcheck = crate::job::check_generator_baseline(worktree, paths);
+        let postcheck = if precheck.is_ok() && outcome.status == "passed" {
+            crate::job::advance_generator_baseline(worktree, paths)
+        } else {
+            crate::job::check_generator_baseline(worktree, paths)
+        };
         let failure = match (precheck, postcheck) {
             (Ok(()), Ok(())) => None,
             (Err(reason), _) | (_, Err(reason)) => Some(reason),
