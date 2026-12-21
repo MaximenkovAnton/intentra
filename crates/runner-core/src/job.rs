@@ -1732,32 +1732,13 @@ fn is_node_modules_path(relative: &str) -> bool {
     relative.split('/').any(|part| part == "node_modules")
 }
 
-/// Outputs that verify gates and test reporters write outside the generator's declared paths.
-/// They are gitignored build artifacts, not generator tooling or implementation inputs.
+/// Transient state and caches that package managers and bundlers write under node_modules.
+/// Ignored build and reporter outputs elsewhere are excluded by `worktree_input_paths`.
 fn is_generator_ephemeral_output(relative: &str) -> bool {
-    if is_node_modules_path(relative) {
-        return relative
+    is_node_modules_path(relative)
+        && relative
             .split('/')
-            .any(|part| matches!(part, ".pnpm-task-run-state-v1" | ".cache" | ".vite"));
-    }
-    relative.split('/').any(|part| {
-        matches!(
-            part,
-            "playwright-report"
-                | "test-results"
-                | "dist"
-                | "coverage"
-                | "target"
-                | ".pnpm-store"
-                | ".turbo"
-                | ".vite"
-                | ".next"
-                | ".nuxt"
-                | ".cache"
-                | ".parcel-cache"
-                | ".nyc_output"
-        )
-    })
+            .any(|part| matches!(part, ".pnpm-task-run-state-v1" | ".cache" | ".vite"))
 }
 
 fn has_input_descendant(inputs: &BTreeSet<String>, relative: &str) -> bool {
