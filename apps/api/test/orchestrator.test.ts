@@ -1859,8 +1859,6 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
             rejectedPaths,
             reason: 'intent verify changed files outside the mechanical whitelist',
           },
-          rejectedPaths,
-          summary: `intent verify rejected non-mechanical edits: ${rejectedPaths.join(', ')}`,
           report: { gates: [{ criterion: 'build', status: 'pass', durationMs: 5 }], claims: [], dodRows: [] },
         },
       });
@@ -1918,10 +1916,6 @@ describe.skipIf(!hasDatabase)('orchestrator', () => {
         status: 'failed',
         error: 'the intent verify changed files outside the mechanical whitelist',
         result: {
-          rejection: {
-            rejectedPaths: ['unowned/change.txt'],
-            reason: 'intent verify changed files outside the mechanical whitelist',
-          },
           rejectedPaths: ['unowned/change.txt'],
           summary: 'intent verify rejected non-mechanical edits: unowned/change.txt',
         },
