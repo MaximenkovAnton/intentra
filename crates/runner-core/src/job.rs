@@ -1728,9 +1728,50 @@ fn metadata_stamp(metadata: &std::fs::Metadata) -> String {
     }
 }
 
+fn is_node_modules_path(relative: &str) -> bool {
+    relative.split('/').any(|part| part == "node_modules")
+}
+
+/// Outputs that verify gates and test reporters write outside the generator's declared paths.
+/// They are gitignored build artifacts, not generator tooling or implementation inputs.
+fn is_generator_ephemeral_output(relative: &str) -> bool {
+    if is_node_modules_path(relative) {
+        return relative
+            .split('/')
+            .any(|part| matches!(part, ".pnpm-task-run-state-v1" | ".cache" | ".vite"));
+    }
+    relative.split('/').any(|part| {
+        matches!(
+            part,
+            "playwright-report"
+                | "test-results"
+                | "dist"
+                | "coverage"
+                | "target"
+                | ".pnpm-store"
+                | ".turbo"
+                | ".vite"
+                | ".next"
+                | ".nuxt"
+                | ".cache"
+                | ".parcel-cache"
+                | ".nyc_output"
+        )
+    })
+}
+
+fn has_input_descendant(inputs: &BTreeSet<String>, relative: &str) -> bool {
+    let prefix = format!("{relative}/");
+    inputs
+        .range(prefix.clone()..)
+        .next()
+        .is_some_and(|path| path.starts_with(&prefix))
+}
+
 fn collect_worktree_fingerprints(
     worktree: &Path,
     dir: &Path,
+    inputs: &BTreeSet<String>,
     into: &mut BTreeMap<String, String>,
 ) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
@@ -1742,13 +1783,21 @@ fn collect_worktree_fingerprints(
             || relative
                 .split('/')
                 .any(|part| matches!(part, ".git" | ".intentra"))
-            || relative == "node_modules/.pnpm-task-run-state-v1"
-            || relative.starts_with("node_modules/.pnpm-task-run-state-v1/")
+            || is_generator_ephemeral_output(&relative)
         {
             continue;
         }
         let metadata = std::fs::symlink_metadata(&path)?;
         let file_type = metadata.file_type();
+        if file_type.is_dir() {
+            if is_node_modules_path(&relative) || has_input_descendant(inputs, &relative) {
+                collect_worktree_fingerprints(worktree, &path, inputs, into)?;
+            }
+            continue;
+        }
+        if !is_node_modules_path(&relative) && !inputs.contains(&relative) {
+            continue;
+        }
         if file_type.is_symlink() {
             let target = std::fs::read_link(&path)?;
             into.insert(
@@ -1769,8 +1818,6 @@ fn collect_worktree_fingerprints(
                     metadata_stamp(&metadata)
                 ),
             );
-        } else if file_type.is_dir() {
-            collect_worktree_fingerprints(worktree, &path, into)?;
         } else {
             into.insert(relative, "special".to_string());
         }
@@ -1782,8 +1829,10 @@ fn collect_worktree_fingerprints(
 /// documented generator may only be attested when its implementation and tooling stay at this
 /// baseline for the whole command.
 pub(crate) fn capture_generator_baseline(worktree: &Path) -> Result<(), String> {
+    let inputs = crate::git::worktree_input_paths(worktree)
+        .map_err(|error| format!("cannot list the generator baseline inputs: {error}"))?;
     let mut baseline = BTreeMap::new();
-    collect_worktree_fingerprints(worktree, worktree, &mut baseline)
+    collect_worktree_fingerprints(worktree, worktree, &inputs, &mut baseline)
         .map_err(|error| format!("cannot snapshot the generator baseline: {error}"))?;
     let key = generator_worktree_key(worktree);
     GENERATOR_GUARDS
@@ -1847,8 +1896,10 @@ pub(crate) fn check_generator_baseline(worktree: &Path, declared: &[String]) -> 
         };
         baseline
     };
+    let inputs = crate::git::worktree_input_paths(worktree)
+        .map_err(|error| format!("cannot list the generator worktree inputs: {error}"))?;
     let mut current = BTreeMap::new();
-    collect_worktree_fingerprints(worktree, worktree, &mut current)
+    collect_worktree_fingerprints(worktree, worktree, &inputs, &mut current)
         .map_err(|error| format!("cannot inspect the generator worktree: {error}"))?;
     let mut changed = BTreeSet::new();
     for (path, fingerprint) in baseline.iter() {
@@ -5304,6 +5355,79 @@ exit 0"#,
             "generated\n",
             "a legitimate generator run must be attested despite pnpm task-run state"
         );
+    }
+
+    #[tokio::test]
+    async fn attests_a_visual_generator_with_gitignored_report_and_build_side_effects() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "--filter" ] && [ "$3" = "visual:update" ]; then
+  mkdir -p apps/web/e2e/visual/__screenshots__/linux
+  printf 'generated-png\n' > apps/web/e2e/visual/__screenshots__/linux/home.png
+  mkdir -p apps/web/playwright-report apps/web/test-results/chromium
+  printf '<html></html>\n' > apps/web/playwright-report/index.html
+  printf 'trace\n' > apps/web/test-results/chromium/trace.zip
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(GateWithEditsAdapter::documented(
+            "visual",
+            &["--filter", "@intentra/web", "visual:update"],
+            &[
+                ("dist/app.js", "built\n"),
+                ("coverage/lcov.info", "lcov\n"),
+                ("target/debug/artifact", "elf\n"),
+            ],
+            &[],
+        ));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join(".gitignore"),
+            "node_modules/\ndist/\ncoverage/\ntarget/\nplaywright-report/\ntest-results/\n",
+        )
+        .unwrap();
+        crate::git::tests_support::run(&root, &["add", ".gitignore"]);
+        crate::git::tests_support::run(
+            &root,
+            &["commit", "-q", "-m", "ignore generated artifacts"],
+        );
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer(
+            "job-visual-reports",
+            "gate-editor",
+            json!({"planTasks": [{"id": "web", "paths": ["apps/web"]}]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-visual-reports",
+            json!({"gates": [{"criterion": "visual", "status": "pass"}], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:apps/web/e2e/visual/__screenshots__/linux/home.png"),
+                ],
+            ),
+            "generated-png\n",
+            "the generator-produced snapshot must be committed and merged"
+        );
+        let tree = tree_files(&root, &integration);
+        assert!(!tree.contains("playwright-report"), "{tree}");
+        assert!(!tree.contains("test-results"), "{tree}");
+        assert!(!tree.contains("dist/"), "{tree}");
+        assert!(!tree.contains("coverage/"), "{tree}");
+        assert!(!tree.contains("target/"), "{tree}");
     }
 
     #[tokio::test]
