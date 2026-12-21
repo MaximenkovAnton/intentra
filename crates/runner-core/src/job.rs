@@ -1861,6 +1861,24 @@ pub(crate) fn take_generator_violation(worktree: &Path) -> Option<String> {
 /// runner-prepared baseline, including tracked generator scripts, package scripts, config and
 /// ignored tooling such as node_modules.
 pub(crate) fn check_generator_baseline(worktree: &Path, declared: &[String]) -> Result<(), String> {
+    check_generator_baseline_inner(worktree, declared, false)
+}
+
+/// Check a passing documented generator and, when the check passes, merge its declared output
+/// paths into the worktree baseline. A later documented generator in the same intent verify then
+/// accepts the earlier generator's attested outputs while unrelated tooling changes still fail.
+pub(crate) fn advance_generator_baseline(
+    worktree: &Path,
+    declared: &[String],
+) -> Result<(), String> {
+    check_generator_baseline_inner(worktree, declared, true)
+}
+
+fn check_generator_baseline_inner(
+    worktree: &Path,
+    declared: &[String],
+    advance: bool,
+) -> Result<(), String> {
     let key = generator_worktree_key(worktree);
     let baseline = {
         let guards = GENERATOR_GUARDS
@@ -1899,14 +1917,33 @@ pub(crate) fn check_generator_baseline(worktree: &Path, declared: &[String]) -> 
             changed.insert(path.clone());
         }
     }
-    if changed.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
+    if !changed.is_empty() {
+        return Err(format!(
             "generator tooling or files changed outside its declared outputs: {}",
             changed.into_iter().collect::<Vec<_>>().join(", ")
-        ))
+        ));
     }
+    if advance {
+        let mut guards = GENERATOR_GUARDS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(guard) = guards.get_mut(&key)
+            && let Some(baseline) = guard.baseline.as_mut()
+        {
+            let mut refreshed = baseline
+                .iter()
+                .filter(|(path, _)| !declared.iter().any(|pattern| path_matches(path, pattern)))
+                .map(|(path, fingerprint)| (path.clone(), fingerprint.clone()))
+                .collect::<BTreeMap<_, _>>();
+            for (path, fingerprint) in current {
+                if declared.iter().any(|pattern| path_matches(&path, pattern)) {
+                    refreshed.insert(path, fingerprint);
+                }
+            }
+            *baseline = Arc::new(refreshed);
+        }
+    }
+    Ok(())
 }
 
 fn mechanical_allowed_paths(
@@ -3925,6 +3962,106 @@ mod tests {
         }
     }
 
+    struct SequenceToolAdapter {
+        registry: std::sync::OnceLock<Arc<Registry>>,
+        gates: Vec<(String, Vec<String>)>,
+        outcomes: Mutex<Vec<Value>>,
+    }
+
+    impl SequenceToolAdapter {
+        fn documented(gates: &[(&str, &[&str])]) -> Self {
+            SequenceToolAdapter {
+                registry: std::sync::OnceLock::new(),
+                gates: gates
+                    .iter()
+                    .map(|(criterion, args)| {
+                        (
+                            criterion.to_string(),
+                            args.iter().map(|arg| arg.to_string()).collect(),
+                        )
+                    })
+                    .collect(),
+                outcomes: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn attach(&self, jobs: &Arc<JobManager>) {
+            let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
+        }
+
+        fn outcomes(&self) -> Vec<Value> {
+            self.outcomes.lock().unwrap().clone()
+        }
+    }
+
+    impl AgentAdapter for SequenceToolAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "sequence-tool".to_string(),
+                label: "Sequence tool gate test adapter".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let registry = self
+                    .registry
+                    .get()
+                    .ok_or_else(|| AdapterError::new("sequence-tool", "registry not attached"))?;
+                let tools = registry
+                    .tools(&spec.id)
+                    .ok_or_else(|| AdapterError::new("sequence-tool", "job tools are missing"))?;
+                let mut all_passed = true;
+                let mut outcomes = Vec::new();
+                for (criterion, args) in &self.gates {
+                    let mut command = vec!["pnpm".to_string()];
+                    command.extend(args.iter().cloned());
+                    let args = json!({
+                        "criterion": criterion,
+                        "command": command,
+                        "timeoutSeconds": 30,
+                    });
+                    let outcome = crate::daemon::call_tool(registry, &tools, "gate_run", &args)
+                        .await
+                        .map_err(|error| AdapterError::new("sequence-tool", error))?;
+                    if outcome["status"] != "passed" {
+                        all_passed = false;
+                    }
+                    outcomes.push(outcome);
+                }
+                *self.outcomes.lock().unwrap() = outcomes;
+                Ok(AgentResult {
+                    status: if all_passed {
+                        JobResultStatus::Succeeded
+                    } else {
+                        JobResultStatus::Failed
+                    },
+                    summary: Some("sequence gates finished".to_string()),
+                    findings: None,
+                    verdict: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
     struct GateWithEditsAdapter {
         registry: std::sync::OnceLock<Arc<Registry>>,
         program: String,
@@ -5335,6 +5472,81 @@ exit 0"#,
             ),
             "generated\n",
             "a legitimate generator run must be attested despite pnpm task-run state"
+        );
+    }
+
+    #[tokio::test]
+    async fn commits_outputs_of_two_documented_generators_in_one_intent_verify() {
+        let scripts = tempfile::tempdir().unwrap();
+        let _pnpm = write_fake_pnpm(
+            scripts.path(),
+            r#"if [ "$1" = "openapi" ]; then
+  mkdir -p packages/contracts
+  printf 'openapi-generated\n' > packages/contracts/openapi.json
+elif [ "$1" = "--filter" ] && [ "$3" = "api:types" ]; then
+  mkdir -p apps/web/src/api
+  printf 'types-generated\n' > apps/web/src/api/schema.d.ts
+fi
+exit 0"#,
+        );
+        let _path_guard = crate::verify::set_test_search_path(path_with(scripts.path()));
+        let adapter = Arc::new(SequenceToolAdapter::documented(&[
+            ("openapi", &["openapi"]),
+            ("api-types", &["--filter", "@intentra/web", "api:types"]),
+        ]));
+        let (dir, jobs) = manager_with(adapter.clone(), 2).await;
+        adapter.attach(&jobs);
+        let root = dir.path().canonicalize().unwrap();
+        let _remote = add_origin(&root);
+        let integration = ensure_integration(&root, false);
+        let offer = intent_verify_offer(
+            "job-two-generators",
+            "sequence-tool",
+            json!({"planTasks": [
+                {"id": "contracts", "paths": ["packages/contracts"]},
+                {"id": "web", "paths": ["apps/web"]}
+            ]}),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        submit_report(
+            &jobs,
+            "job-two-generators",
+            json!({"gates": [
+                {"criterion": "openapi", "status": "pass"},
+                {"criterion": "api-types", "status": "pass"}
+            ], "claims": [], "dodRows": []}),
+        );
+        let messages = run_accepted(&jobs, offer, accepted).await;
+        let result = job_result(&messages);
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(result["result"]["branch"], integration.as_str());
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:packages/contracts/openapi.json"),
+                ]
+            ),
+            "openapi-generated\n",
+            "the first documented generator output must be committed and merged"
+        );
+        assert_eq!(
+            git_output(
+                &root,
+                &[
+                    "show",
+                    &format!("{integration}:apps/web/src/api/schema.d.ts"),
+                ]
+            ),
+            "types-generated\n",
+            "the second documented generator output must be committed and merged"
+        );
+        let outcomes = adapter.outcomes();
+        assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+        assert!(
+            outcomes.iter().all(|outcome| outcome["status"] == "passed"),
+            "{outcomes:?}"
         );
     }
 
