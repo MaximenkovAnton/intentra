@@ -1215,6 +1215,46 @@ pub fn tree_hash_at(dir: &Path) -> Result<String, GitError> {
     ))
 }
 
+/// List every worktree path that is tracked or untracked and not ignored by git. This is the
+/// implementation and tooling input set a documented generator may rely on; ignored build and
+/// reporter outputs are excluded.
+pub fn worktree_input_paths(dir: &Path) -> Result<BTreeSet<String>, GitError> {
+    let args = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+    ];
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(GitError::Spawn)?;
+    if !output.status.success() {
+        return Err(GitError::Command {
+            cwd: dir.to_path_buf(),
+            args: args.join(" "),
+            message: tail(
+                String::from_utf8_lossy(&output.stderr).trim(),
+                MERGE_FAILURE_OUTPUT_BUDGET,
+            ),
+        });
+    }
+    let mut paths = BTreeSet::new();
+    for entry in output.stdout.split(|byte| *byte == 0) {
+        if entry.is_empty() {
+            continue;
+        }
+        let path = String::from_utf8_lossy(entry).replace('\\', "/");
+        paths.insert(path);
+    }
+    Ok(paths)
+}
+
 /// Read a file from the current HEAD commit without reading the mutable worktree copy.
 pub fn file_at_head(dir: &Path, relative: &str) -> Result<Option<String>, GitError> {
     let output = git(dir, &["show", &format!("HEAD:{relative}")])?;
