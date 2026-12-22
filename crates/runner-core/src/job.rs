@@ -2348,10 +2348,10 @@ mod tests {
                     summary: Some("mock agent completed".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -2389,10 +2389,10 @@ mod tests {
                         summary: Some("verify checked the branch".to_string()),
                         findings: None,
                         verdict: None,
+                        study: None,
                         usage: Usage::default(),
                         links: Vec::new(),
                         commit_message: None,
-                        study: None,
                     })
                 });
             }
@@ -4339,10 +4339,10 @@ mod tests {
                     summary: Some("tool gate finished".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -4440,10 +4440,10 @@ mod tests {
                     summary: Some("sequence gates finished".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -4581,10 +4581,10 @@ mod tests {
                     summary: Some("gate edits finished".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -4676,10 +4676,10 @@ mod tests {
                     summary: Some("tamper finished".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -4972,10 +4972,10 @@ mod tests {
                     summary: Some("gate attack finished".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -5083,10 +5083,10 @@ mod tests {
                     summary: Some("gate batch finished".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -5126,10 +5126,10 @@ mod tests {
                     summary: Some("tried to write .git".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -5205,10 +5205,10 @@ mod tests {
                     summary: Some("staged a file".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -5264,10 +5264,10 @@ mod tests {
                     summary: Some("installed a pre-commit hook".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
@@ -5381,10 +5381,10 @@ mod tests {
                     summary: Some("tried to write git metadata".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
                     commit_message: None,
-                    study: None,
                 })
             })
         }
