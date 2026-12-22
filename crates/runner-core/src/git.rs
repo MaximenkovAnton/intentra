@@ -398,31 +398,6 @@ impl Repo {
             .to_string())
     }
 
-    /// Fetch `origin/main` into this repository and return its commit. A missing remote, missing
-    /// ref or fetch error is an error, never a silent fallback to the local base.
-    pub fn fetch_origin_main(&self) -> Result<String, GitError> {
-        let _guard = git_mutation();
-        let args = ["fetch", "--no-tags", "origin", "main"];
-        let output = git(&self.root, &args)?;
-        if output.code != Some(0) {
-            return Err(GitError::Command {
-                cwd: self.root.clone(),
-                args: args.join(" "),
-                message: tail(output.stderr.trim(), 512),
-            });
-        }
-        let commit_args = ["rev-parse", "--verify", "FETCH_HEAD^{commit}"];
-        let commit = git(&self.root, &commit_args)?;
-        if commit.code != Some(0) {
-            return Err(GitError::Command {
-                cwd: self.root.clone(),
-                args: commit_args.join(" "),
-                message: tail(commit.stderr.trim(), 512),
-            });
-        }
-        Ok(commit.stdout.trim().to_string())
-    }
-
     /// A descriptive English summary of a commit: its subject when it is usable, otherwise a
     /// description derived from the files the commit changes.
     pub fn change_summary(&self, reference: &str) -> Result<String, GitError> {
@@ -793,6 +768,31 @@ impl Repo {
             .trim()
             .to_string();
         Ok(pr_link(&remote, branch))
+    }
+
+    /// Fetch `origin/main` into this repository and return its commit. A missing remote, missing
+    /// ref or fetch error is an error, never a silent fallback to the local base.
+    pub fn fetch_origin_main(&self) -> Result<String, GitError> {
+        let _guard = git_mutation();
+        let args = ["fetch", "--no-tags", "origin", "main"];
+        let output = git(&self.root, &args)?;
+        if output.code != Some(0) {
+            return Err(GitError::Command {
+                cwd: self.root.clone(),
+                args: args.join(" "),
+                message: tail(output.stderr.trim(), 512),
+            });
+        }
+        let commit_args = ["rev-parse", "--verify", "FETCH_HEAD^{commit}"];
+        let commit = git(&self.root, &commit_args)?;
+        if commit.code != Some(0) {
+            return Err(GitError::Command {
+                cwd: self.root.clone(),
+                args: commit_args.join(" "),
+                message: tail(commit.stderr.trim(), 512),
+            });
+        }
+        Ok(commit.stdout.trim().to_string())
     }
 
     fn has_origin(&self) -> Result<bool, GitError> {
@@ -1388,36 +1388,6 @@ impl Worktree {
         Ok(!status_entries(&self.path)?.is_empty())
     }
 
-    /// Tracked and untracked paths changed in this worktree, excluding the runner's own metadata.
-    pub fn changed_paths(&self) -> Result<Vec<String>, GitError> {
-        let output = git_ok(
-            &self.path,
-            &[
-                "--no-optional-locks",
-                "status",
-                "--porcelain",
-                "--untracked-files=all",
-            ],
-        )?;
-        let mut paths = BTreeSet::new();
-        for line in output.lines() {
-            if line.trim().is_empty() || line.len() < 4 {
-                continue;
-            }
-            let rest = line[3..].trim();
-            let path = rest
-                .rsplit_once(" -> ")
-                .map(|(_, target)| target)
-                .unwrap_or(rest)
-                .trim_matches('"');
-            if path.is_empty() || is_intentra_path(path) {
-                continue;
-            }
-            paths.insert(path.to_string());
-        }
-        Ok(paths.into_iter().collect())
-    }
-
     pub fn commit_all(
         &self,
         task_id: Option<&str>,
@@ -1455,6 +1425,36 @@ impl Worktree {
 
     pub fn restore_git_guard(&self, guard: &GitGuard) -> Result<(), GitError> {
         git_guard_restore(&self.path, guard)
+    }
+
+    /// Tracked and untracked paths changed in this worktree, excluding the runner's own metadata.
+    pub fn changed_paths(&self) -> Result<Vec<String>, GitError> {
+        let output = git_ok(
+            &self.path,
+            &[
+                "--no-optional-locks",
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+            ],
+        )?;
+        let mut paths = BTreeSet::new();
+        for line in output.lines() {
+            if line.trim().is_empty() || line.len() < 4 {
+                continue;
+            }
+            let rest = line[3..].trim();
+            let path = rest
+                .rsplit_once(" -> ")
+                .map(|(_, target)| target)
+                .unwrap_or(rest)
+                .trim_matches('"');
+            if path.is_empty() || is_intentra_path(path) {
+                continue;
+            }
+            paths.insert(path.to_string());
+        }
+        Ok(paths.into_iter().collect())
     }
 
     fn has_origin(&self) -> Result<bool, GitError> {
