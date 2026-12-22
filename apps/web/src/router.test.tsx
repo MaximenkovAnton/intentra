@@ -55,6 +55,21 @@ const contextFor = (role: "owner" | "editor" | "viewer") => ({
   ),
 })
 
+const studyOverview = {
+  run: {
+    intentId: null,
+    intentStatus: null,
+    state: "none",
+    stage: null,
+    reason: null,
+    updatedAt: null,
+  },
+  sources: { mode: "empty", paths: [] },
+  runnerOnline: false,
+  canRefresh: false,
+  refreshBlockedBy: ["no_runner", "no_source"],
+}
+
 const channelSettings: ChannelSettings = {
   channels: {
     push: { available: true, reason: null },
@@ -104,6 +119,8 @@ const appRoutes = (role: "owner" | "editor" | "viewer" = "owner") => ({
     jsonResponse({ items: [intentDetail.intent], nextCursor: null }),
   "GET /api/projects/alpha/runners": () =>
     jsonResponse({ items: [], nextCursor: null }),
+  "GET /api/projects/alpha/sources": () => jsonResponse({ mode: "empty", paths: [] }),
+  "GET /api/projects/alpha/study": () => jsonResponse(studyOverview),
   "GET /api/runners": () => jsonResponse({ items: [], nextCursor: null }),
   [`GET /api/intents/${intentId}`]: () => jsonResponse(intentDetail),
   [`GET /api/intents/${intentId}/spec`]: () => jsonResponse(specBundle),

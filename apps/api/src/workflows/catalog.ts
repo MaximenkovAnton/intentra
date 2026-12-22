@@ -86,6 +86,7 @@ export const INTENT_WORKFLOWS: readonly Workflow[] = [
     'accept',
   ]),
   workflow('research', 'Research', 'intent', ['intake', 'research', 'review', 'accept']),
+  workflow('study', 'Study', 'intent', ['research', 'review', 'accept']),
 ];
 
 export const TASK_WORKFLOWS: readonly Workflow[] = [

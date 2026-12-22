@@ -32,15 +32,15 @@ export type NotificationArrival = {
 }
 
 const INVALIDATION_PREFIXES: Record<SseEvent["type"], readonly (readonly string[])[]> = {
-  "intent.updated": [["intents"], ["today"], ["notifications"], ["work"]],
-  "stage.updated": [["intents"], ["today"], ["notifications"], ["work"]],
-  "job.updated": [["intents"], ["today"], ["notifications"], ["work"], ["workspaces", "queue"]],
+  "intent.updated": [["intents"], ["study"], ["today"], ["notifications"], ["work"]],
+  "stage.updated": [["intents"], ["study"], ["today"], ["notifications"], ["work"]],
+  "job.updated": [["intents"], ["study"], ["today"], ["notifications"], ["work"], ["workspaces", "queue"]],
   "question.batch_created": [["intents"], ["today"], ["work"]],
   "question.batch_answered": [["intents"], ["today"], ["notifications"], ["work"]],
   "finding.created": [["intents"], ["today"], ["work"]],
-  "runner.updated": [["runners"], ["projects", "runners"], ["today"], ["work"], ["workspaces", "queue"]],
+  "runner.updated": [["runners"], ["projects", "runners"], ["study"], ["today"], ["work"], ["workspaces", "queue"]],
   "queue.updated": [["runners"], ["projects", "runners"], ["work"], ["workspaces", "queue"]],
-  "memory.updated": [["memory"]],
+  "memory.updated": [["memory"], ["study"]],
   "notification.created": [["notifications"]],
   "notification.read": [["notifications"]],
 }

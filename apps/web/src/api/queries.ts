@@ -16,7 +16,7 @@ import type {
   UpdatePolicyInput,
   UpdateProjectInput,
 } from "./types"
-import type { ProjectAccess, ProjectRole } from "../auth/permissions"
+import type { ProjectRole } from "../auth/permissions"
 
 type WorkspaceUpdateInput = components["schemas"]["UpdateWorkspaceInput"]
 
@@ -24,6 +24,8 @@ export const queryKeys = {
   me: ["me"] as const,
   projects: ["projects"] as const,
   project: (key: string) => ["projects", "detail", key] as const,
+  projectSources: (key: string) => ["projects", "sources", key] as const,
+  study: (key: string) => ["study", key] as const,
   members: (key: string) => ["projects", "members", key] as const,
   workspaces: ["workspaces"] as const,
   workspace: (key: string) => ["workspaces", "detail", key] as const,
@@ -96,6 +98,59 @@ export const useProject = (key: string) =>
     queryFn: () => unwrapResponse(api.GET("/api/projects/{key}", { params: { path: { key } } })),
   })
 
+export const useProjectSources = (key: string) =>
+  useQuery({
+    queryKey: queryKeys.projectSources(key),
+    queryFn: () =>
+      unwrapResponse(
+        api.GET("/api/projects/{key}/sources", { params: { path: { key } } }),
+      ),
+    enabled: key.length > 0,
+  })
+
+export const useUpdateProjectSources = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ key, paths }: { key: string; paths: string[] | null }) =>
+      unwrapResponse(
+        api.PUT("/api/projects/{key}/sources", {
+          params: { path: { key } },
+          body: { paths },
+        }),
+      ),
+    onSuccess: (sources, variables) => {
+      queryClient.setQueryData(queryKeys.projectSources(variables.key), sources)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projectSources(variables.key) })
+      void queryClient.invalidateQueries({ queryKey: ["study"] })
+    },
+  })
+}
+
+export const useStudyOverview = (key: string) =>
+  useQuery({
+    queryKey: queryKeys.study(key),
+    networkMode: "always",
+    queryFn: () =>
+      unwrapResponse(api.GET("/api/projects/{key}/study", { params: { path: { key } } })),
+    enabled: key.length > 0,
+  })
+
+export const useRefreshStudy = (key: string) => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrapResponse(
+        api.POST("/api/projects/{key}/study/refresh", { params: { path: { key } } }),
+      ),
+    onSuccess: (result) => {
+      queryClient.setQueryData(queryKeys.study(key), result.overview)
+      void queryClient.invalidateQueries({ queryKey: ["study"] })
+      void queryClient.invalidateQueries({ queryKey: ["intents"] })
+      void queryClient.invalidateQueries({ queryKey: ["memory"] })
+    },
+  })
+}
+
 export const useMembers = (key: string, enabled = true) =>
   useQuery({
     queryKey: queryKeys.members(key),
@@ -103,13 +158,6 @@ export const useMembers = (key: string, enabled = true) =>
       unwrapResponse(api.GET("/api/projects/{key}/members", { params: { path: { key } } })),
     enabled: enabled && key.length > 0,
   })
-
-export const useMyProjectRole = (projectKey: string | undefined): ProjectAccess | null => {
-  const me = useMe()
-  const members = useMembers(projectKey ?? "", projectKey !== undefined)
-  if (me.data === undefined || members.data === undefined) return null
-  return members.data.items.find((member) => member.userId === me.data?.id)?.role ?? null
-}
 
 export const intentQueryOptions = (intentId: string) =>
   queryOptions({

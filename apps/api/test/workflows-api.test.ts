@@ -23,7 +23,7 @@ describe.skipIf(!hasDatabase)('workflows API', () => {
     await resetDatabase(harness.db);
   });
 
-  it('serves all eleven workflows to an authenticated user', async () => {
+  it('serves all twelve workflows to an authenticated user', async () => {
     const user = await seedUser(harness.db);
     const cookie = authCookie(await seedSession(harness.db, user.id));
     const response = await harness.app.inject({
@@ -33,13 +33,14 @@ describe.skipIf(!hasDatabase)('workflows API', () => {
     });
     expect(response.statusCode).toBe(200);
     const body = response.json<WorkflowList>();
-    expect(body.items).toHaveLength(11);
+    expect(body.items).toHaveLength(12);
     expect(body.items.filter((item) => item.scope === 'intent').map((item) => item.id)).toEqual([
       'delivery',
       'quick-fix',
       'bugfix',
       'project-setup',
       'research',
+      'study',
     ]);
     expect(body.items.filter((item) => item.scope === 'task').map((item) => item.id)).toEqual([
       'feature-delivery',
