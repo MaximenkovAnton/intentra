@@ -141,10 +141,6 @@ pub struct Usage {
     pub input_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
-    /// The structured commit message an adapter returns to the runner. It stays out of the
-    /// serialized usage shape; the runner consumes it when it commits the job worktree.
-    #[serde(skip)]
-    pub commit_message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +159,8 @@ pub struct AgentResult {
     pub usage: Usage,
     #[serde(default)]
     pub links: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_message: Option<String>,
 }
 
 /// The limits of the centre's `StudyResultSchema`. A study the runner reports must parse there,

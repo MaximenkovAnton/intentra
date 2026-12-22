@@ -10,12 +10,10 @@ import {
   researchPrompt,
   reviewPrompt,
   studyPrompt,
-  verifyPrompt,
-} from '../src/orchestrator/prompts.js';
-import {
   taskReproducePrompt,
   taskResearchPrompt,
   testAuthoringPrompt,
+  verifyPrompt,
 } from '../src/orchestrator/prompts.js';
 import { SEED_AGENTS } from '../src/agents/seed/agents.js';
 import {

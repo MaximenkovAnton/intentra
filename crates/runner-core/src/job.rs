@@ -597,7 +597,7 @@ impl JobManager {
                 .as_deref()
                 .unwrap_or(accepted.work_branch.as_str());
             if let Err(error) = self
-                .sync_origin_main(&offer, &accepted, integration, &base)
+                .sync_base(&offer, &accepted, integration, &base, "origin/main")
                 .await
             {
                 tracing::warn!(job = %offer.job_id, error = %error, "origin sync failed");
@@ -614,18 +614,38 @@ impl JobManager {
         } else if accepted.sync_base
             && let (Isolation::Task, Some(integration)) =
                 (accepted.isolation, accepted.integration_branch.as_deref())
-            && let Err(error) = self.sync_base(&offer, &accepted, integration).await
         {
-            tracing::warn!(job = %offer.job_id, error = %error, "base sync failed");
-            emit(RunnerMessage::JobResult(JobResult {
-                job_id: offer.job_id.clone(),
-                seq: None,
-                status: JobResultStatus::Failed,
-                result: None,
-                error: Some(error),
-                commit_message: None,
-            }));
-            return;
+            let base = match accepted.repo.head() {
+                Ok(base) => base,
+                Err(error) => {
+                    let error = format!("cannot resolve the base: {error}");
+                    tracing::warn!(job = %offer.job_id, error = %error, "base sync failed");
+                    emit(RunnerMessage::JobResult(JobResult {
+                        job_id: offer.job_id.clone(),
+                        seq: None,
+                        status: JobResultStatus::Failed,
+                        result: None,
+                        error: Some(error),
+                        commit_message: None,
+                    }));
+                    return;
+                }
+            };
+            if let Err(error) = self
+                .sync_base(&offer, &accepted, integration, &base, "base")
+                .await
+            {
+                tracing::warn!(job = %offer.job_id, error = %error, "base sync failed");
+                emit(RunnerMessage::JobResult(JobResult {
+                    job_id: offer.job_id.clone(),
+                    seq: None,
+                    status: JobResultStatus::Failed,
+                    result: None,
+                    error: Some(error),
+                    commit_message: None,
+                }));
+                return;
+            }
         }
         let pnpm_store = match self.prepare_pnpm_store(&accepted.repo.root).await {
             Ok(store) => store,
@@ -788,6 +808,7 @@ impl JobManager {
                         study: None,
                         usage: crate::adapter::Usage::default(),
                         links: Vec::new(),
+                        commit_message: None,
                     }),
                 )
             }
@@ -801,6 +822,7 @@ impl JobManager {
                     study: None,
                     usage: crate::adapter::Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 }),
             ),
             None => {
@@ -885,113 +907,83 @@ impl JobManager {
         let Some(agent) = result else {
             return Ok(FinishOutcome::default());
         };
+        // A task verify only judges the build's bytes: it must not create a commit and must leave
+        // the branch at the build's tip. An intent verify may commit only mechanical edits: files
+        // a documented generator produced during verify. The runner commits the worktree itself.
+        let task_verify = is_task_verify(&offer.payload);
         let intent_verify = is_intent_verify(&offer.payload);
-        let before_head = worktree.head()?;
-        let before_tree = worktree.tree_hash()?;
+        let task_verify_modified = task_verify && worktree.has_uncommitted_changes()?;
+        let mut report = self.mcp.registry.take_report(&offer.job_id);
+        if intent_verify {
+            enrich_report_with_gates(&mut report, evidence_dir);
+        }
         let generator_violation = if intent_verify {
             take_generator_violation(&worktree.path)
         } else {
             None
         };
-        let pre_diff = worktree.diff_summary(Some(&worktree.base))?;
-        let pre_description = agent_commit_description(
-            &agent,
-            &offer.stage,
-            &accepted.task,
-            &accepted.task_label,
-            &crate::git::describe_diff(&pre_diff),
-        );
-        let mut intent_verify_rejected = false;
-        let mut rejection: Option<Value> = None;
-        let mut rejection_summary: Option<String> = None;
-        if intent_verify {
-            let changed = worktree.changed_paths()?;
-            let attestations = self.mcp.registry.generated_attestations(&offer.job_id);
-            let allowed = mechanical_allowed_paths(worktree, &attestations);
-            let rejected: Vec<String> = changed
-                .iter()
-                .filter(|path| {
-                    let normalized = normalize_relative(path);
-                    is_generator_doc(&normalized)
-                        || !allowed.iter().any(|allowed| allowed == &normalized)
-                })
-                .cloned()
-                .collect();
-            if !rejected.is_empty() || generator_violation.is_some() {
-                intent_verify_rejected = true;
-                let owner = owning_task(&offer.payload, &rejected);
-                let mut payload = Map::new();
-                payload.insert("rejectedPaths".to_string(), json!(rejected));
-                let reason = if rejected.is_empty() {
-                    generator_violation.clone().unwrap_or_else(|| {
-                        "intent verify changed files outside the mechanical whitelist".to_string()
-                    })
-                } else {
-                    "intent verify changed files outside the mechanical whitelist".to_string()
-                };
-                payload.insert("reason".to_string(), json!(reason));
-                if let Some(owner) = &owner {
-                    payload.insert("taskId".to_string(), json!(owner));
-                    payload.insert("owningTaskId".to_string(), json!(owner));
-                }
-                rejection = Some(Value::Object(payload));
-                rejection_summary = Some(format!(
-                    "intent verify rejected non-mechanical edits: {}",
-                    rejected.join(", ")
-                ));
-            }
-        }
-        // The agent may commit its own work, so the branch tip, not the result of this call, is
-        // what the job produced. A task verify only judges the build's bytes: it must not create a
-        // commit and must leave the branch at the build's tip.
-        let task_verify = is_task_verify(&offer.payload);
-        let task_verify_modified = task_verify && worktree.has_uncommitted_changes()?;
         let diff = worktree.diff_summary(Some(&worktree.base))?;
-        let change_description = commit_description(
-            agent.summary.as_deref(),
+        let change_description = agent_commit_description(
+            &agent,
             &offer.stage,
             &accepted.task,
             &accepted.task_label,
             &crate::git::describe_diff(&diff),
         );
+        let commit_message =
+            crate::git::commit_message(accepted.task_id.as_deref(), &change_description);
+        let mut commit_message_out = None;
+        let mut intent_verify_rejected = false;
+        let mut rejection: Option<Value> = None;
+        let mut rejection_summary: Option<String> = None;
         if !task_verify {
-            worktree.commit_all(accepted.task_id.as_deref(), &change_description)?;
+            if intent_verify {
+                let changed = worktree.changed_paths()?;
+                let attestations = self.mcp.registry.generated_attestations(&offer.job_id);
+                let allowed = mechanical_allowed_paths(worktree, &attestations);
+                let rejected: Vec<String> = changed
+                    .iter()
+                    .filter(|path| {
+                        let normalized = normalize_relative(path);
+                        is_generator_doc(&normalized)
+                            || !allowed.iter().any(|allowed| allowed == &normalized)
+                    })
+                    .cloned()
+                    .collect();
+                if rejected.is_empty() && generator_violation.is_none() {
+                    worktree.commit_all(accepted.task_id.as_deref(), &change_description)?;
+                    commit_message_out = Some(commit_message.clone());
+                } else {
+                    intent_verify_rejected = true;
+                    let owner = owning_task(&offer.payload, &rejected);
+                    let mut payload = Map::new();
+                    payload.insert("rejectedPaths".to_string(), json!(rejected));
+                    let reason = if rejected.is_empty() {
+                        generator_violation.clone().unwrap_or_else(|| {
+                            "intent verify changed files outside the mechanical whitelist"
+                                .to_string()
+                        })
+                    } else {
+                        "intent verify changed files outside the mechanical whitelist".to_string()
+                    };
+                    payload.insert("reason".to_string(), json!(reason));
+                    if let Some(owner) = &owner {
+                        payload.insert("taskId".to_string(), json!(owner));
+                        payload.insert("owningTaskId".to_string(), json!(owner));
+                    }
+                    rejection = Some(Value::Object(payload));
+                    rejection_summary = Some(format!(
+                        "intent verify rejected non-mechanical edits: {}",
+                        rejected.join(", ")
+                    ));
+                }
+            } else {
+                worktree.commit_all(accepted.task_id.as_deref(), &change_description)?;
+                commit_message_out = Some(commit_message.clone());
+            }
         }
         let head = worktree.head()?;
         let tree_hash = worktree.tree_hash()?;
-        let report = self.mcp.registry.take_report(&offer.job_id);
-        let mut report = report;
-        if intent_verify {
-            enrich_report_with_gates(&mut report, evidence_dir);
-        }
-        let mut head = head;
-        let mut tree_hash = tree_hash;
-        let commit_message_out = if !task_verify && !intent_verify_rejected {
-            Some(crate::git::commit_message(
-                accepted.task_id.as_deref(),
-                &agent_commit_description(
-                    &agent,
-                    &offer.stage,
-                    &accepted.task,
-                    &accepted.task_label,
-                    &crate::git::describe_diff(&diff),
-                ),
-            ))
-        } else {
-            None
-        };
-        let _ = &pre_description;
-        if intent_verify_rejected {
-            worktree.reset_mixed(&before_head)?;
-            head = before_head;
-            tree_hash = before_tree;
-        } else if !task_verify && head != before_head {
-            let expected_message = commit_message_out.as_deref().unwrap_or_default();
-            if worktree.last_commit_message()?.trim_end() != expected_message.trim_end() {
-                worktree.amend_commit_message(expected_message)?;
-                head = worktree.head()?;
-            }
-        }
         let kind = offer.payload.get("kind").and_then(Value::as_str);
         let submitted = report.report.as_ref().filter(|value| value.is_object());
         let effective_status = if task_verify_modified || intent_verify_rejected {
@@ -1173,6 +1165,8 @@ impl JobManager {
         offer: &JobOffer,
         accepted: &AcceptedOffer,
         integration: &str,
+        base: &str,
+        label: &str,
     ) -> Result<(), String> {
         let lock = self.merge_lock(&accepted.repo.root, integration);
         let _guard = lock.lock().await;
@@ -1180,14 +1174,13 @@ impl JobManager {
             .repo
             .ensure_branch(integration)
             .map_err(|error| error.to_string())?;
-        let base = accepted.repo.head().map_err(|error| error.to_string())?;
         let base_summary = accepted
             .repo
-            .change_summary(&base)
+            .change_summary(base)
             .map_err(|error| format!("cannot describe the base change: {error}"))?;
         let base_diff = accepted
             .repo
-            .change_diff_summary(&base)
+            .change_diff_summary(base)
             .map_err(|error| format!("cannot describe the base diff: {error}"))?;
         let description = commit_description(
             Some(&base_summary),
@@ -1197,17 +1190,22 @@ impl JobManager {
             &base_diff,
         );
         let sync_id = base_sync_job_id(&offer.job_id);
+        let described = if label == "base" {
+            "the base".to_string()
+        } else {
+            label.to_string()
+        };
         match accepted
             .repo
             .integrate_begin(
                 &sync_id,
                 integration,
-                &base,
-                "base",
+                base,
+                label,
                 accepted.task_id.as_deref(),
                 &description,
             )
-            .map_err(|error| format!("cannot sync the base into {integration}: {error}"))?
+            .map_err(|error| format!("cannot sync {described} into {integration}: {error}"))?
         {
             MergeAttempt::Merged { commit } => {
                 if commit.is_some() {
@@ -1247,7 +1245,9 @@ impl JobManager {
                     Ok(()) => Ok(()),
                     Err(error) => {
                         accepted.repo.abort_conflict(&conflict);
-                        Err(format!("cannot sync the base into {integration}: {error}"))
+                        Err(format!(
+                            "cannot sync {described} into {integration}: {error}"
+                        ))
                     }
                 }
             }
@@ -1350,104 +1350,6 @@ impl JobManager {
             attempt += 1;
         }
     }
-
-    /// Bring the integration branch up to the primary checkout's base before a job is cut from it.
-    /// The base is merged into the integration branch by the same merge machinery a task merge
-    /// uses, so a conflict goes to the merge resolver. A base that integration already contains is
-    /// a no-op.
-    async fn sync_origin_main(
-        &self,
-        offer: &JobOffer,
-        accepted: &AcceptedOffer,
-        integration: &str,
-        base: &str,
-    ) -> Result<(), String> {
-        let label = "origin/main";
-        let lock = self.merge_lock(&accepted.repo.root, integration);
-        let _guard = lock.lock().await;
-        accepted
-            .repo
-            .ensure_branch(integration)
-            .map_err(|error| error.to_string())?;
-        let base_summary = accepted
-            .repo
-            .change_summary(base)
-            .map_err(|error| format!("cannot describe the base change: {error}"))?;
-        let base_diff = accepted
-            .repo
-            .change_diff_summary(base)
-            .map_err(|error| format!("cannot describe the base diff: {error}"))?;
-        let description = commit_description(
-            Some(&base_summary),
-            "base",
-            &accepted.task,
-            &accepted.task_label,
-            &base_diff,
-        );
-        let sync_id = base_sync_job_id(&offer.job_id);
-        let described = if label == "base" {
-            "the base".to_string()
-        } else {
-            label.to_string()
-        };
-        match accepted
-            .repo
-            .integrate_begin(
-                &sync_id,
-                integration,
-                base,
-                label,
-                accepted.task_id.as_deref(),
-                &description,
-            )
-            .map_err(|error| format!("cannot sync {described} into {integration}: {error}"))?
-        {
-            MergeAttempt::Merged { commit } => {
-                if commit.is_some() {
-                    accepted
-                        .repo
-                        .push_branch(integration)
-                        .map_err(|error| error.to_string())?;
-                }
-                Ok(())
-            }
-            MergeAttempt::Conflict(conflict) => {
-                let resolved = self
-                    .resolve_conflict(offer, accepted, &conflict)
-                    .await
-                    .map_err(|reason| conflict.failure(Some(&reason)).to_string())
-                    .and_then(|resolution| {
-                        let description = commit_description(
-                            resolution.summary.as_deref(),
-                            "merge",
-                            &accepted.task,
-                            &accepted.task_label,
-                            &conflict_commit_description(&conflict),
-                        );
-                        let commit = accepted
-                            .repo
-                            .finish_conflict(&conflict, accepted.task_id.as_deref(), &description)
-                            .map_err(|error| error.to_string())?;
-                        if commit.is_some() {
-                            accepted
-                                .repo
-                                .push_branch(integration)
-                                .map_err(|error| error.to_string())?;
-                        }
-                        Ok(())
-                    });
-                match resolved {
-                    Ok(()) => Ok(()),
-                    Err(error) => {
-                        accepted.repo.abort_conflict(&conflict);
-                        Err(format!(
-                            "cannot sync {described} into {integration}: {error}"
-                        ))
-                    }
-                }
-            }
-        }
-    }
 }
 
 fn agent_commit_description(
@@ -1458,7 +1360,6 @@ fn agent_commit_description(
     fallback: &str,
 ) -> String {
     if let Some(message) = agent
-        .usage
         .commit_message
         .as_deref()
         .map(str::trim)
@@ -2371,9 +2272,10 @@ mod tests {
                     summary: Some("resolved".to_string()),
                     findings: None,
                     verdict: None,
+                    study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
-                    study: None,
+                    commit_message: None,
                 })
             })
         }
@@ -2449,6 +2351,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -2489,6 +2392,7 @@ mod tests {
                         study: None,
                         usage: Usage::default(),
                         links: Vec::new(),
+                        commit_message: None,
                     })
                 });
             }
@@ -2501,25 +2405,30 @@ mod tests {
     }
 
     struct WritingAdapter {
-        commit_message: Option<String>,
         files: Vec<(String, String)>,
         summary: Option<String>,
+        commit_message: Option<String>,
     }
 
     impl WritingAdapter {
         fn new(files: &[(&str, &str)]) -> Self {
             WritingAdapter {
-                commit_message: None,
                 files: files
                     .iter()
                     .map(|(path, contents)| (path.to_string(), contents.to_string()))
                     .collect(),
                 summary: None,
+                commit_message: None,
             }
         }
 
-        fn with_summary(mut self, summary: &str) -> Self {
-            self.summary = Some(summary.to_string());
+        fn with_summary(mut self, summary: Option<&str>) -> Self {
+            self.summary = summary.map(str::to_string);
+            self
+        }
+
+        fn with_commit_message(mut self, message: &str) -> Self {
+            self.commit_message = Some(message.to_string());
             self
         }
     }
@@ -2563,11 +2472,9 @@ mod tests {
                     ),
                     findings: None,
                     verdict: None,
-                    usage: Usage {
-                        commit_message: self.commit_message.clone(),
-                        ..Usage::default()
-                    },
+                    usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: self.commit_message.clone(),
                     study: None,
                 })
             })
@@ -2626,6 +2533,7 @@ mod tests {
                     verdict: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                     study: None,
                 })
             })
@@ -3455,7 +3363,7 @@ mod tests {
             "api".to_string(),
         ] {
             let adapter: Arc<dyn AgentAdapter> =
-                Arc::new(WritingAdapter::new(&[("api.txt", "api\n")]).with_summary(&summary));
+                Arc::new(WritingAdapter::new(&[("api.txt", "api\n")]).with_summary(Some(&summary)));
             let (_dir, jobs) = manager_with(adapter, 2).await;
             let offer = offer(
                 "job-1",
@@ -3486,7 +3394,7 @@ mod tests {
     #[tokio::test]
     async fn a_clean_task_merge_uses_the_task_id_and_change_summary() {
         let adapter: Arc<dyn AgentAdapter> = Arc::new(
-            WritingAdapter::new(&[("api.txt", "api\n")]).with_summary("Add the API route"),
+            WritingAdapter::new(&[("api.txt", "api\n")]).with_summary(Some("Add the API route")),
         );
         let (_dir, jobs) = manager_with(adapter, 2).await;
         let offer = offer(
@@ -4434,6 +4342,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -4534,6 +4443,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -4674,6 +4584,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -4768,6 +4679,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -4785,9 +4697,11 @@ mod tests {
         WorktreeExecutable {
             hand_path: String,
         },
+        #[cfg(unix)]
         OutsideExecutable {
             executable: PathBuf,
         },
+        #[cfg(unix)]
         WorktreeSymlink {
             executable: PathBuf,
             link_path: String,
@@ -4827,6 +4741,7 @@ mod tests {
             }
         }
 
+        #[cfg(unix)]
         fn outside_executable(executable: &Path) -> Self {
             GateAttackAdapter {
                 registry: std::sync::OnceLock::new(),
@@ -4837,6 +4752,7 @@ mod tests {
             }
         }
 
+        #[cfg(unix)]
         fn worktree_symlink(executable: &Path, link_path: &str) -> Self {
             GateAttackAdapter {
                 registry: std::sync::OnceLock::new(),
@@ -4960,6 +4876,7 @@ mod tests {
                             "timeoutSeconds": 30,
                         })
                     }
+                    #[cfg(unix)]
                     GateAttack::OutsideExecutable { executable } => json!({
                         "criterion": "visual",
                         "command": [
@@ -4970,6 +4887,7 @@ mod tests {
                         ],
                         "timeoutSeconds": 30,
                     }),
+                    #[cfg(unix)]
                     GateAttack::WorktreeSymlink {
                         executable,
                         link_path,
@@ -4980,11 +4898,7 @@ mod tests {
                                 AdapterError::new("gate-attack", error.to_string())
                             })?;
                         }
-                        #[cfg(unix)]
                         std::os::unix::fs::symlink(executable, &link)
-                            .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
-                        #[cfg(not(unix))]
-                        std::fs::copy(executable, &link)
                             .map_err(|error| AdapterError::new("gate-attack", error.to_string()))?;
                         json!({
                             "criterion": "visual",
@@ -5063,6 +4977,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -5173,6 +5088,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -5215,6 +5131,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -5293,6 +5210,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -5351,6 +5269,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -5467,6 +5386,7 @@ mod tests {
                     study: None,
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -7459,7 +7379,7 @@ exit 0"#,
             &root,
             Arc::new(
                 WritingAdapter::new(&[("src/change.txt", "changed\n")])
-                    .with_summary("change src tree"),
+                    .with_summary(Some("change src tree")),
             ),
         )
         .await;
@@ -7668,24 +7588,24 @@ exit 0"#,
             "summary": "Legacy summary",
         }))
         .unwrap();
-        assert!(legacy.usage.commit_message.is_none());
+        assert!(legacy.commit_message.is_none());
 
         let cases: [(WritingAdapter, &str, &str); 3] = [
             (
                 WritingAdapter::new(&[("structured.txt", "one\n")])
-                    .with_summary("summary text")
+                    .with_summary(Some("summary text"))
                     .with_commit_message("Add the structured message"),
                 "Add the structured message\n\nMade-by: Intentra",
                 "Add the structured message\n\nMade-by: Intentra",
             ),
             (
                 WritingAdapter::new(&[("summary.txt", "two\n")])
-                    .with_summary("  Preserve the summary message  \n"),
+                    .with_summary(Some("  Preserve the summary message  \n")),
                 "Preserve the summary message\n\nMade-by: Intentra",
                 "Preserve the summary message\n\nMade-by: Intentra",
             ),
             (
-                WritingAdapter::new(&[("fallback.txt", "three\n")]).with_summary("   "),
+                WritingAdapter::new(&[("fallback.txt", "three\n")]).with_summary(Some("   ")),
                 "demo\n\nMade-by: Intentra",
                 "demo\n\nMade-by: Intentra",
             ),
@@ -8270,6 +8190,7 @@ exit 0"#,
                     study: Some(study_result()),
                     usage: Usage::default(),
                     links: Vec::new(),
+                    commit_message: None,
                 })
             })
         }
@@ -8296,104 +8217,6 @@ exit 0"#,
         let result = job_result(&messages);
         assert_eq!(result["status"], "succeeded", "{result}");
         assert_eq!(result["result"]["study"], study_result());
-    }
-
-    struct CatalogueAdapter {
-        registry: Arc<Registry>,
-        spec: Mutex<Option<JobSpec>>,
-        skills: Mutex<Option<Vec<SkillMaterial>>>,
-    }
-
-    impl AgentAdapter for CatalogueAdapter {
-        fn info(&self) -> AdapterInfo {
-            AdapterInfo {
-                id: "catalogue".to_string(),
-                label: "Catalogue".to_string(),
-            }
-        }
-
-        fn capabilities(&self) -> AdapterCapabilities {
-            AdapterCapabilities::default()
-        }
-
-        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
-            Box::pin(async { DetectResult::available("test") })
-        }
-
-        fn run<'a>(
-            &'a self,
-            spec: JobSpec,
-        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
-            Box::pin(async move {
-                let captured = self.registry.tools(&spec.id).map(|tools| tools.skills);
-                *self.skills.lock().unwrap() = captured;
-                *self.spec.lock().unwrap() = Some(spec);
-                Ok(AgentResult {
-                    status: JobResultStatus::Succeeded,
-                    summary: Some("catalogue captured".to_string()),
-                    findings: None,
-                    verdict: None,
-                    study: None,
-                    usage: Usage::default(),
-                    links: Vec::new(),
-                })
-            })
-        }
-
-        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
-            Box::pin(async {})
-        }
-    }
-
-    #[tokio::test]
-    async fn run_job_registers_the_skill_catalogue() {
-        let dir = tempfile::tempdir().unwrap();
-        crate::git::tests_support::init_repo(dir.path());
-        let root = dir.path().canonicalize().unwrap();
-        let registry = Registry::new();
-        let host = RunnerHost::new(Arc::clone(&registry));
-        let mcp = Arc::new(McpServer::bind(Arc::clone(&registry)).await.unwrap());
-        let adapter = Arc::new(CatalogueAdapter {
-            registry: Arc::clone(&registry),
-            spec: Mutex::new(None),
-            skills: Mutex::new(None),
-        });
-        let adapter_for_jobs: Arc<dyn AgentAdapter> = adapter.clone();
-        let config = ExecutorConfig {
-            roots: vec![root.clone()],
-            workspaces: BTreeMap::from([("p".to_string(), root)]),
-            max_concurrent_jobs: 2,
-        };
-        let jobs = JobManager::new(
-            config,
-            AdapterRegistry::new(vec![adapter_for_jobs]),
-            mcp,
-            host,
-        );
-        let offer = offer(
-            "job-1",
-            "catalogue",
-            payload_with_skills(skills_json()),
-            &lease(),
-        );
-        let accepted = jobs.accept(&offer).unwrap();
-        assert_eq!(accepted.skills, catalogue());
-        let (sender, _receiver) = tokio::sync::mpsc::channel(64);
-        jobs.mcp.registry.set_outbox(sender);
-        let (_cancel_tx, cancel_rx) = watch::channel(false);
-        jobs.run_job(offer, accepted, cancel_rx).await;
-        assert_eq!(adapter.skills.lock().unwrap().clone(), Some(catalogue()));
-        let spec = adapter.spec.lock().unwrap().clone().expect("adapter ran");
-        assert!(!spec.prompt.contains("BODY-SENTINEL"));
-        let encoded = serde_json::to_value(&spec).unwrap().to_string();
-        assert!(!encoded.contains("BODY-SENTINEL"), "{encoded}");
-        assert!(!encoded.contains("TEST-SENTINEL"), "{encoded}");
-    }
-    impl WritingAdapter {
-        fn with_commit_message(mut self, message: &str) -> Self {
-            self.commit_message = Some(message.to_string());
-            self
-        }
     }
 
     #[tokio::test]
@@ -8439,7 +8262,7 @@ exit 0"#,
                     "lockfileVersion: '9.0'\nimporters: {}\nmissing-package: 1.0.0\n",
                 ),
             ])
-            .with_summary("build with a lockfile change"),
+            .with_summary(Some("build with a lockfile change")),
         );
         let jobs = JobManager::with_pnpm_store(
             ExecutorConfig {
@@ -8678,5 +8501,98 @@ exit 0"#,
             format!("{}|", store_path.display()),
             "pnpm saw unexpected store environment: {seen}"
         );
+    }
+
+    struct CatalogueAdapter {
+        registry: Arc<Registry>,
+        spec: Mutex<Option<JobSpec>>,
+        skills: Mutex<Option<Vec<SkillMaterial>>>,
+    }
+
+    impl AgentAdapter for CatalogueAdapter {
+        fn info(&self) -> AdapterInfo {
+            AdapterInfo {
+                id: "catalogue".to_string(),
+                label: "Catalogue".to_string(),
+            }
+        }
+
+        fn capabilities(&self) -> AdapterCapabilities {
+            AdapterCapabilities::default()
+        }
+
+        fn detect<'a>(&'a self) -> AdapterFuture<'a, DetectResult> {
+            Box::pin(async { DetectResult::available("test") })
+        }
+
+        fn run<'a>(
+            &'a self,
+            spec: JobSpec,
+        ) -> AdapterFuture<'a, Result<AgentResult, AdapterError>> {
+            Box::pin(async move {
+                let captured = self.registry.tools(&spec.id).map(|tools| tools.skills);
+                *self.skills.lock().unwrap() = captured;
+                *self.spec.lock().unwrap() = Some(spec);
+                Ok(AgentResult {
+                    status: JobResultStatus::Succeeded,
+                    summary: Some("catalogue captured".to_string()),
+                    findings: None,
+                    verdict: None,
+                    study: None,
+                    usage: Usage::default(),
+                    links: Vec::new(),
+                    commit_message: None,
+                })
+            })
+        }
+
+        fn cancel<'a>(&'a self, _job_id: &'a str) -> AdapterFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn run_job_registers_the_skill_catalogue() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::tests_support::init_repo(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        let registry = Registry::new();
+        let host = RunnerHost::new(Arc::clone(&registry));
+        let mcp = Arc::new(McpServer::bind(Arc::clone(&registry)).await.unwrap());
+        let adapter = Arc::new(CatalogueAdapter {
+            registry: Arc::clone(&registry),
+            spec: Mutex::new(None),
+            skills: Mutex::new(None),
+        });
+        let adapter_for_jobs: Arc<dyn AgentAdapter> = adapter.clone();
+        let config = ExecutorConfig {
+            roots: vec![root.clone()],
+            workspaces: BTreeMap::from([("p".to_string(), root)]),
+            max_concurrent_jobs: 2,
+        };
+        let jobs = JobManager::new(
+            config,
+            AdapterRegistry::new(vec![adapter_for_jobs]),
+            mcp,
+            host,
+        );
+        let offer = offer(
+            "job-1",
+            "catalogue",
+            payload_with_skills(skills_json()),
+            &lease(),
+        );
+        let accepted = jobs.accept(&offer).unwrap();
+        assert_eq!(accepted.skills, catalogue());
+        let (sender, _receiver) = tokio::sync::mpsc::channel(64);
+        jobs.mcp.registry.set_outbox(sender);
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        jobs.run_job(offer, accepted, cancel_rx).await;
+        assert_eq!(adapter.skills.lock().unwrap().clone(), Some(catalogue()));
+        let spec = adapter.spec.lock().unwrap().clone().expect("adapter ran");
+        assert!(!spec.prompt.contains("BODY-SENTINEL"));
+        let encoded = serde_json::to_value(&spec).unwrap().to_string();
+        assert!(!encoded.contains("BODY-SENTINEL"), "{encoded}");
+        assert!(!encoded.contains("TEST-SENTINEL"), "{encoded}");
     }
 }

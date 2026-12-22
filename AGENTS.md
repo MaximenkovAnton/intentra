@@ -143,15 +143,6 @@ board-task stage agent.
 The rule applies to new commits only, with no history rewrite. Enforcement uses these agent
 instructions and runner code only; no git hook or CI check enforces the rule.
 
-## Git and publication
-
-- `origin` is the canonical GitHub remote; the runner pushes the intent integration branch
-  `intentra/<intent>-task` there after every stage merge.
-- Feature branches (`feat/*`, `fix/*`) push freely. `main` never takes a direct push: open a pull
-  request and merge it as a human. Job branches (`intentra/*--*`) and `*--bt-*` worktree branches
-  stay local. Enable the push guard once per clone with `./scripts/install-git-hooks.sh`; the full
-  policy is in [`docs/operations/publishing.md`](docs/operations/publishing.md).
-
 ## Conventions — workflow verification
 
 - Plan ownership: each task owns its DoD files. The DoD files its task verify checks must lie
@@ -195,3 +186,12 @@ instructions and runner code only; no git hook or CI check enforces the rule.
   centre in hello. With the default 20% workspace reservation the centre keeps two batch slots
   and one interactive reserve slot, so two independent task verify jobs of one build pass run at
   once while a dependent task verify waits for its dependency.
+
+## Git and publication
+
+- `origin` is the canonical GitHub remote; the runner pushes the intent integration branch
+  `intentra/<intent>-task` there after every stage merge.
+- Feature branches (`feat/*`, `fix/*`) push freely. `main` never takes a direct push: open a pull
+  request and merge it as a human. Job branches (`intentra/*--*`) and `*--bt-*` worktree branches
+  stay local. Enable the push guard once per clone with `./scripts/install-git-hooks.sh`; the full
+  policy is in [`docs/operations/publishing.md`](docs/operations/publishing.md).

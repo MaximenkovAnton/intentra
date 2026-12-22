@@ -156,7 +156,7 @@ impl CliAdapter {
         };
         let output = outcome?;
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let (summary, status, findings, verdict, study) =
+        let (summary, status, findings, verdict, commit_message, study) =
             if self.config.output_mode == OutputMode::Jsonl {
                 let final_json = self.final_json(spec, &stdout)?;
                 (
@@ -166,6 +166,7 @@ impl CliAdapter {
                     final_json.status,
                     final_json.findings,
                     final_json.verdict,
+                    final_json.commit_message,
                     final_json.study,
                 )
             } else {
@@ -175,10 +176,11 @@ impl CliAdapter {
                     None,
                     None,
                     None,
+                    None,
                 )
             };
         if !output.status.success() && status != Some(JobResultStatus::Failed) {
-            let mut result = AgentResult {
+            return Ok(AgentResult {
                 status: JobResultStatus::Failed,
                 summary: Some(format!(
                     "cli exited with {}; {}",
@@ -190,13 +192,8 @@ impl CliAdapter {
                 study,
                 usage: Usage::default(),
                 links: Vec::new(),
-            };
-            result.usage.commit_message = if self.config.output_mode == OutputMode::Jsonl {
-                self.final_json(spec, &stdout)?.commit_message
-            } else {
-                None
-            };
-            return Ok(result);
+                commit_message,
+            });
         }
         let result_status = match status {
             Some(JobResultStatus::Failed) => JobResultStatus::Failed,
@@ -210,7 +207,7 @@ impl CliAdapter {
                 at: now_iso(),
             },
         );
-        let mut result = AgentResult {
+        Ok(AgentResult {
             status: result_status,
             summary: Some(summary.unwrap_or_default()),
             findings,
@@ -218,13 +215,8 @@ impl CliAdapter {
             study,
             usage: Usage::default(),
             links: Vec::new(),
-        };
-        result.usage.commit_message = if self.config.output_mode == OutputMode::Jsonl {
-            self.final_json(spec, &stdout)?.commit_message
-        } else {
-            None
-        };
-        Ok(result)
+            commit_message,
+        })
     }
 
     fn final_json(&self, spec: &JobSpec, stdout: &str) -> Result<Validated, AdapterError> {
@@ -333,37 +325,20 @@ fn resolve_binary(binary: &Path) -> Option<PathBuf> {
 }
 
 struct Validated {
-    commit_message: Option<String>,
     summary: Option<String>,
     status: Option<JobResultStatus>,
     findings: Option<Value>,
     verdict: Option<Value>,
+    commit_message: Option<String>,
     study: Option<Value>,
 }
 
 fn parse_final_json(value: &Value) -> Result<Validated, String> {
-    let mut owned_object;
-    let (object, commit_message) = match value.as_object() {
-        None => return Err("final JSON must be an object".to_string()),
-        Some(object) => {
-            let commit_message = match object.get("commitMessage") {
-                None | Some(Value::Null) => None,
-                Some(Value::String(text)) => Some(text.clone()),
-                Some(_) => return Err("commitMessage must be a string".to_string()),
-            };
-            if object.contains_key("commitMessage") {
-                owned_object = object.clone();
-                owned_object.remove("commitMessage");
-                (&owned_object, commit_message)
-            } else {
-                (object, commit_message)
-            }
-        }
-    };
+    let object = value.as_object().ok_or("final JSON must be an object")?;
     for key in object.keys() {
         if !matches!(
             key.as_str(),
-            "summary" | "status" | "findings" | "verdict" | "study"
+            "summary" | "status" | "findings" | "verdict" | "commitMessage" | "study"
         ) {
             return Err(format!("unknown final JSON field {key}"));
         }
@@ -400,6 +375,11 @@ fn parse_final_json(value: &Value) -> Result<Validated, String> {
             Some(item.clone())
         }
     };
+    let commit_message = match object.get("commitMessage") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.clone()),
+        Some(_) => return Err("commitMessage must be a string".to_string()),
+    };
     let study = match object.get("study") {
         None | Some(Value::Null) => None,
         Some(item) => {
@@ -408,11 +388,11 @@ fn parse_final_json(value: &Value) -> Result<Validated, String> {
         }
     };
     Ok(Validated {
-        commit_message,
         summary,
         status,
         findings,
         verdict,
+        commit_message,
         study,
     })
 }

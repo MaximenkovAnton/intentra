@@ -563,6 +563,7 @@ mod tests {
                     study: None,
                     usage: Default::default(),
                     links: vec![],
+                    commit_message: None,
                 })
             })
         }
@@ -673,6 +674,7 @@ mod tests {
                     study: None,
                     usage: Default::default(),
                     links: vec![],
+                    commit_message: None,
                 })
             })
         }
