@@ -8694,6 +8694,425 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{key}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolved project source set */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Whole repository, selected paths or an empty set */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            mode: "whole" | "paths" | "empty";
+                            paths: string[];
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        /** Replace the project source set; null restores the whole repository */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        paths: string[] | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Resolved source set after the update */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            mode: "whole" | "paths" | "empty";
+                            paths: string[];
+                        };
+                    };
+                };
+                /** @description Validation failed */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{key}/study": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest study run state, source set and refresh blockers */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Latest study overview */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            run: {
+                                /** Format: uuid */
+                                intentId: string | null;
+                                /** @enum {string|null} */
+                                intentStatus: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped" | null;
+                                /** @enum {string} */
+                                state: "none" | "waiting_runner" | "researching" | "reviewing" | "awaiting_acceptance" | "accepted" | "rejected" | "failed";
+                                stage: {
+                                    /** @enum {string} */
+                                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                                    /** @enum {string} */
+                                    status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                                } | null;
+                                reason: string | null;
+                                /** Format: date-time */
+                                updatedAt: string | null;
+                            };
+                            sources: {
+                                /** @enum {string} */
+                                mode: "whole" | "paths" | "empty";
+                                paths: string[];
+                            };
+                            runnerOnline: boolean;
+                            canRefresh: boolean;
+                            refreshBlockedBy: ("no_runner" | "no_source" | "study_running")[];
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{key}/study/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a new study run over the saved source set */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description New study intent and its run overview */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            intent: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                projectId: string;
+                                title: string;
+                                statement: string;
+                                /** @enum {string} */
+                                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                                /** @enum {string} */
+                                priority: "low" | "normal" | "high" | "urgent";
+                                workflowId: string | null;
+                                /** Format: uuid */
+                                createdBy: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                                /** Format: date-time */
+                                acceptedAt: string | null;
+                            };
+                            overview: {
+                                run: {
+                                    /** Format: uuid */
+                                    intentId: string | null;
+                                    /** @enum {string|null} */
+                                    intentStatus: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped" | null;
+                                    /** @enum {string} */
+                                    state: "none" | "waiting_runner" | "researching" | "reviewing" | "awaiting_acceptance" | "accepted" | "rejected" | "failed";
+                                    stage: {
+                                        /** @enum {string} */
+                                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                                        /** @enum {string} */
+                                        status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                                    } | null;
+                                    reason: string | null;
+                                    /** Format: date-time */
+                                    updatedAt: string | null;
+                                };
+                                sources: {
+                                    /** @enum {string} */
+                                    mode: "whole" | "paths" | "empty";
+                                    paths: string[];
+                                };
+                                runnerOnline: boolean;
+                                canRefresh: boolean;
+                                refreshBlockedBy: ("no_runner" | "no_source" | "study_running")[];
+                            };
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+                /** @description Source set is empty or a study run is active */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "AUTH_REQUIRED" | "FORBIDDEN" | "VALIDATION" | "CONFLICT" | "NOT_FOUND" | "LIMIT" | "RUNNER_OFFLINE" | "ESCALATION_EXPIRED" | "UPSTREAM_FAILED" | "RELEASE_DISABLED" | "INTERNAL";
+                            message: string;
+                            details?: unknown;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{key}/memory/search": {
         parameters: {
             query?: never;
@@ -11603,6 +12022,14 @@ export interface components {
             description?: string | null;
             repoUrl?: string | null;
             defaultBranch?: string;
+        };
+        ProjectSources: {
+            /** @enum {string} */
+            mode: "whole" | "paths" | "empty";
+            paths: string[];
+        };
+        UpdateProjectSourcesInput: {
+            paths: string[] | null;
         };
         Member: {
             /** Format: uuid */
@@ -14806,6 +15233,146 @@ export interface components {
             body?: string;
             /** Format: uri */
             sourceUrl?: string | null;
+        };
+        /** @enum {string} */
+        ProjectSourceMode: "whole" | "paths" | "empty";
+        SourcePath: string;
+        StudyClaimDraft: {
+            key: string;
+            statement: string;
+            probe: {
+                /** @enum {string} */
+                type: "test" | "command" | "grep" | "file-exists";
+                spec: string;
+            };
+            expected: string;
+            codeRef: {
+                path: string;
+                symbol?: string;
+                blobSha: string;
+            };
+        };
+        StudyResult: {
+            summary: string;
+            claims: {
+                key: string;
+                statement: string;
+                probe: {
+                    /** @enum {string} */
+                    type: "test" | "command" | "grep" | "file-exists";
+                    spec: string;
+                };
+                expected: string;
+                codeRef: {
+                    path: string;
+                    symbol?: string;
+                    blobSha: string;
+                };
+            }[];
+            missingPaths: string[];
+            reason?: string;
+        };
+        /** @enum {string} */
+        StudyRunState: "none" | "waiting_runner" | "researching" | "reviewing" | "awaiting_acceptance" | "accepted" | "rejected" | "failed";
+        StudyRunStage: {
+            /** @enum {string} */
+            kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+            /** @enum {string} */
+            status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+        };
+        StudyRun: {
+            /** Format: uuid */
+            intentId: string | null;
+            /** @enum {string|null} */
+            intentStatus: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped" | null;
+            /** @enum {string} */
+            state: "none" | "waiting_runner" | "researching" | "reviewing" | "awaiting_acceptance" | "accepted" | "rejected" | "failed";
+            stage: {
+                /** @enum {string} */
+                kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                /** @enum {string} */
+                status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+            } | null;
+            reason: string | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        /** @enum {string} */
+        StudyRefreshBlocker: "no_runner" | "no_source" | "study_running";
+        StudyOverview: {
+            run: {
+                /** Format: uuid */
+                intentId: string | null;
+                /** @enum {string|null} */
+                intentStatus: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped" | null;
+                /** @enum {string} */
+                state: "none" | "waiting_runner" | "researching" | "reviewing" | "awaiting_acceptance" | "accepted" | "rejected" | "failed";
+                stage: {
+                    /** @enum {string} */
+                    kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                    /** @enum {string} */
+                    status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                } | null;
+                reason: string | null;
+                /** Format: date-time */
+                updatedAt: string | null;
+            };
+            sources: {
+                /** @enum {string} */
+                mode: "whole" | "paths" | "empty";
+                paths: string[];
+            };
+            runnerOnline: boolean;
+            canRefresh: boolean;
+            refreshBlockedBy: ("no_runner" | "no_source" | "study_running")[];
+        };
+        StudyRefreshResult: {
+            intent: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                projectId: string;
+                title: string;
+                statement: string;
+                /** @enum {string} */
+                status: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped";
+                /** @enum {string} */
+                priority: "low" | "normal" | "high" | "urgent";
+                workflowId: string | null;
+                /** Format: uuid */
+                createdBy: string;
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                acceptedAt: string | null;
+            };
+            overview: {
+                run: {
+                    /** Format: uuid */
+                    intentId: string | null;
+                    /** @enum {string|null} */
+                    intentStatus: "draft" | "clarifying" | "specified" | "critiqued" | "planned" | "building" | "verifying" | "awaiting_acceptance" | "accepted" | "rejected" | "cancelled" | "dropped" | null;
+                    /** @enum {string} */
+                    state: "none" | "waiting_runner" | "researching" | "reviewing" | "awaiting_acceptance" | "accepted" | "rejected" | "failed";
+                    stage: {
+                        /** @enum {string} */
+                        kind: "intake" | "spec" | "spec_critic" | "plan" | "build" | "review" | "verify" | "accept" | "discuss" | "research" | "reproduce" | "tests" | "docs";
+                        /** @enum {string} */
+                        status: "pending" | "running" | "succeeded" | "failed" | "blocked" | "cancelled";
+                    } | null;
+                    reason: string | null;
+                    /** Format: date-time */
+                    updatedAt: string | null;
+                };
+                sources: {
+                    /** @enum {string} */
+                    mode: "whole" | "paths" | "empty";
+                    paths: string[];
+                };
+                runnerOnline: boolean;
+                canRefresh: boolean;
+                refreshBlockedBy: ("no_runner" | "no_source" | "study_running")[];
+            };
         };
     };
     responses: never;

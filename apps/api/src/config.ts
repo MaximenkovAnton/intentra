@@ -6,6 +6,7 @@ const EnvSchema = z.object({
   HOST: z.string().min(1).default('0.0.0.0'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(8080),
   PUBLIC_URL: z.string().url().default('http://localhost:5173'),
+  INTERNAL_API_URL: z.string().url().optional(),
   DATABASE_URL: z.string().min(1),
   SESSION_SECRET: z.string().min(32).optional(),
   AUTH_MODE: z.enum(['oidc', 'dev']).optional(),
@@ -94,6 +95,7 @@ export interface AppConfig {
   readonly host: string;
   readonly port: number;
   readonly publicUrl: string;
+  readonly internalApiUrl: string;
   readonly databaseUrl: string;
   readonly sessionSecret: string;
   readonly authMode: 'oidc' | 'dev';
@@ -260,6 +262,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
       host: value.HOST,
       port: value.PORT,
       publicUrl: value.PUBLIC_URL,
+      internalApiUrl: value.INTERNAL_API_URL ?? `http://127.0.0.1:${value.PORT}`,
       databaseUrl: value.DATABASE_URL,
       sessionSecret: value.SESSION_SECRET ?? DEV_SESSION_SECRET,
       authMode,
@@ -287,6 +290,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     host: value.HOST,
     port: value.PORT,
     publicUrl: value.PUBLIC_URL,
+    internalApiUrl: value.INTERNAL_API_URL ?? `http://127.0.0.1:${value.PORT}`,
     databaseUrl: value.DATABASE_URL,
     sessionSecret: value.SESSION_SECRET,
     authMode,

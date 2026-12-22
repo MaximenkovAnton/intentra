@@ -2,7 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { JobPayload } from '@intentra/contracts';
 import type { Database } from '../db/client.js';
 import { renderAgentSection } from '../agents/prompt.js';
-import { resolveAgent, type ResolveAgentInput } from '../agents/resolve.js';
+import { resolveAgent, type AgentLookup, type ResolveAgentInput } from '../agents/resolve.js';
 
 export interface AgentContextDeps {
   readonly db: Database;
@@ -18,20 +18,27 @@ export interface JobAgentContext {
 
 export const EMPTY_AGENT_CONTEXT: JobAgentContext = { agentSection: '', payload: {} };
 
+export async function resolveAgentContext(
+  db: AgentLookup,
+  input: ResolveAgentInput,
+): Promise<JobAgentContext> {
+  const resolved = await resolveAgent(db, input);
+  if (resolved.agent === null) return EMPTY_AGENT_CONTEXT;
+  return {
+    agentSection: renderAgentSection(resolved.agent, resolved.skills),
+    payload: {
+      agent: { slug: resolved.agent.slug, title: resolved.agent.title },
+      ...(resolved.skills.length === 0 ? {} : { skills: resolved.skills }),
+    },
+  };
+}
+
 export async function resolveJobAgent(
   deps: AgentContextDeps,
   input: ResolveAgentInput,
 ): Promise<JobAgentContext> {
   try {
-    const resolved = await resolveAgent(deps.db, input);
-    if (resolved.agent === null) return EMPTY_AGENT_CONTEXT;
-    return {
-      agentSection: renderAgentSection(resolved.agent, resolved.skills),
-      payload: {
-        agent: { slug: resolved.agent.slug, title: resolved.agent.title },
-        ...(resolved.skills.length === 0 ? {} : { skills: resolved.skills }),
-      },
-    };
+    return await resolveAgentContext(deps.db, input);
   } catch (error: unknown) {
     deps.logger.warn(
       { err: error, stage: input.stage, stack: input.stack, lens: input.lens },

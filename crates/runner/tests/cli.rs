@@ -541,9 +541,9 @@ async fn mcp_over_stdio_answers_list_and_call() {
         ),
         (
             json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
-            vec!["repo_search", "skills_list", "skill_load"],
+            vec!["repo_search", "skills_list", "skill_load", "submit_study"],
             vec![],
-            Some(14),
+            Some(15),
         ),
         (
             json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "repo_search", "arguments": {"query": "find"}}}),
@@ -566,6 +566,54 @@ async fn mcp_over_stdio_answers_list_and_call() {
         (
             json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "skill_load", "arguments": {"slug": "no-such-skill"}}}),
             vec!["\"isError\":true", "unknown skill no-such-skill"],
+            vec![],
+            None,
+        ),
+        (
+            json!({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "submit_study",
+                    "arguments": {
+                        "summary": "Read lib.ts.",
+                        "claims": [{
+                            "key": "find-me",
+                            "statement": "lib.ts exports find_me.",
+                            "probe": {"type": "grep", "spec": "find_me"},
+                            "expected": "find_me is exported",
+                            "codeRef": {"path": "lib.ts", "blobSha": "0123456789abcdef"}
+                        }],
+                        "missingPaths": []
+                    }
+                }
+            }),
+            vec!["\"accepted\": \"study\""],
+            vec![],
+            None,
+        ),
+        (
+            json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": {
+                    "name": "submit_study",
+                    "arguments": {
+                        "summary": "Read lib.ts.",
+                        "claims": [{
+                            "key": "find-me",
+                            "statement": "lib.ts exports find_me.",
+                            "probe": {"type": "grep", "spec": "find_me"},
+                            "expected": "find_me is exported",
+                            "codeRef": {"path": "missing.ts", "blobSha": "0123456789abcdef"}
+                        }],
+                        "missingPaths": []
+                    }
+                }
+            }),
+            vec!["\"isError\":true", "missing file"],
             vec![],
             None,
         ),
