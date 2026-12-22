@@ -23,6 +23,7 @@ export * from './job.js';
 export * from './agent.js';
 export * from './verify.js';
 export * from './memory.js';
+export * from './study.js';
 export * from './events.js';
 export * from './notifications.js';
 export * from './channels.js';

@@ -220,4 +220,20 @@ pub const EXCLUDED: &[(&str, &str)] = &[
         "GET /api/workspaces/{key}/memory/search",
         "the workspace memory view is a web composition; the CLI reads project memory",
     ),
+    (
+        "GET /api/projects/{key}/sources",
+        "the project study state and source set are web memory surfaces; the CLI memory commands are read-only",
+    ),
+    (
+        "PUT /api/projects/{key}/sources",
+        "the project study state and source set are web memory surfaces; the CLI memory commands are read-only",
+    ),
+    (
+        "GET /api/projects/{key}/study",
+        "the project study state and source set are web memory surfaces; the CLI memory commands are read-only",
+    ),
+    (
+        "POST /api/projects/{key}/study/refresh",
+        "the project study state and source set are web memory surfaces; the CLI memory commands are read-only",
+    ),
 ];

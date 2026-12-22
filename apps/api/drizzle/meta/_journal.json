@@ -162,6 +162,13 @@
       "when": 1797424370753,
       "tag": "0022_density_and_agent_role",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797424371753,
+      "tag": "0023_source_paths",
+      "breakpoints": true
     }
   ]
 }

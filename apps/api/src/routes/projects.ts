@@ -20,7 +20,10 @@ import { HttpError, isPgUniqueViolation } from '../errors.js';
 import { toProjectDto } from '../dto.js';
 import { afterCreatedAt, createdAtText, decodeCursor, encodeCursor, pageOf } from '../pagination.js';
 import { projectMembers, projects, workspaces } from '../db/schema.js';
+import { publishJob, publishStage } from '../orchestrator/jobs.js';
 import { recordAudit } from '../services/audit.js';
+import { createStudyIntent } from '../study/seed.js';
+import { resolveProjectSources } from '../study/sources.js';
 import {
   missingProjectHealth,
   projectHealthFromCounts,
@@ -143,8 +146,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
       const body = request.body;
       const workspace = await resolveCreateWorkspace(deps.db, user, body.workspaceKey);
       try {
-        const project = await deps.db.transaction(async (tx) => {
-          const [created] = await tx
+        const created = await deps.db.transaction(async (tx) => {
+          const [project] = await tx
             .insert(projects)
             .values({
               key: body.key,
@@ -156,17 +159,31 @@ export function registerProjectRoutes(app: FastifyInstance, deps: AppDeps, guard
               workspaceId: workspace.id,
             })
             .returning();
-          if (!created) throw new HttpError('INTERNAL', 'Project insert returned no row');
-          return created;
+          if (!project) throw new HttpError('INTERNAL', 'Project insert returned no row');
+          const study = await createStudyIntent(tx, {
+            project,
+            actor: { kind: 'user', id: user.id },
+            sources: resolveProjectSources(project),
+            existingClaims: [],
+            now: project.createdAt,
+          });
+          return { project, study };
         });
         await recordAudit(deps.db, {
           actorKind: 'user',
           actorId: user.id,
           action: 'project.create',
-          target: project.key,
+          target: created.project.key,
         });
+        deps.events.publish({
+          type: 'intent.updated',
+          projectId: created.project.id,
+          data: { id: created.study.intent.id, status: created.study.intent.status },
+        });
+        publishStage(deps, created.study.intent, created.study.stage);
+        if (created.study.job !== null) publishJob(deps, created.study.intent, created.study.job);
         reply.status(201);
-        return projectDto(project);
+        return projectDto(created.project);
       } catch (error: unknown) {
         if (isPgUniqueViolation(error)) throw new HttpError('CONFLICT', 'Project key already exists');
         throw error;
