@@ -178,19 +178,19 @@ fn effective_search_path() -> Option<OsString> {
     std::env::var_os("PATH")
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) struct TestSearchPath {
     previous: Option<OsString>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl Drop for TestSearchPath {
     fn drop(&mut self) {
         TEST_SEARCH_PATH.with(|slot| *slot.borrow_mut() = self.previous.take());
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn set_test_search_path(path: impl Into<OsString>) -> TestSearchPath {
     let previous = TEST_SEARCH_PATH.with(|slot| slot.borrow().clone());
     TEST_SEARCH_PATH.with(|slot| *slot.borrow_mut() = Some(path.into()));

@@ -2211,6 +2211,7 @@ mod tests {
         manager_with(Arc::new(MockAdapter::default()), max_concurrent_jobs).await
     }
 
+    #[cfg(unix)]
     async fn manager_on(root: &Path, adapter: Arc<dyn AgentAdapter>) -> Arc<JobManager> {
         let root = root.to_path_buf();
         let registry = Registry::new();
@@ -4100,6 +4101,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn write_fake_pnpm(dir: &Path, body: &str) -> PathBuf {
         let path = dir.join("pnpm");
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -4111,6 +4113,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     fn path_with(dir: &Path) -> std::ffi::OsString {
         let mut entries = vec![dir.to_path_buf()];
         if let Some(existing) = std::env::var_os("PATH") {
@@ -4119,18 +4122,21 @@ mod tests {
         std::env::join_paths(entries).unwrap()
     }
 
+    #[cfg(unix)]
     fn marker_runs(markers: &Path, gate: &str) -> usize {
         std::fs::read_to_string(markers.join(format!("{gate}.marker")))
             .map(|body| body.lines().count())
             .unwrap_or(0)
     }
 
+    #[cfg(unix)]
     fn marker_lines(markers: &Path, gate: &str) -> Vec<String> {
         std::fs::read_to_string(markers.join(format!("{gate}.marker")))
             .map(|body| body.lines().map(str::to_string).collect())
             .unwrap_or_default()
     }
 
+    #[cfg(unix)]
     async fn run_verify_gate_job(
         root: &Path,
         pnpm: &Path,
@@ -4164,6 +4170,7 @@ mod tests {
         remote
     }
 
+    #[cfg(unix)]
     fn ensure_origin_main(root: &Path) {
         let has_origin = std::process::Command::new("git")
             .args(["remote", "get-url", "origin"])
@@ -4242,6 +4249,7 @@ mod tests {
         offer
     }
 
+    #[cfg(unix)]
     struct ToolAdapter {
         registry: std::sync::OnceLock<Arc<Registry>>,
         program: String,
@@ -4251,6 +4259,7 @@ mod tests {
         outcome: Mutex<Option<Value>>,
     }
 
+    #[cfg(unix)]
     impl ToolAdapter {
         fn new(pnpm: &Path, criterion: &str, args: &[&str], timeout_seconds: u64) -> Self {
             Self::with_program(
@@ -4290,6 +4299,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl AgentAdapter for ToolAdapter {
         fn info(&self) -> AdapterInfo {
             AdapterInfo {
@@ -4352,12 +4362,14 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     struct SequenceToolAdapter {
         registry: std::sync::OnceLock<Arc<Registry>>,
         gates: Vec<(String, Vec<String>)>,
         outcomes: Mutex<Vec<Value>>,
     }
 
+    #[cfg(unix)]
     impl SequenceToolAdapter {
         fn documented(gates: &[(&str, &[&str])]) -> Self {
             SequenceToolAdapter {
@@ -4384,6 +4396,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl AgentAdapter for SequenceToolAdapter {
         fn info(&self) -> AdapterInfo {
             AdapterInfo {
@@ -4453,6 +4466,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     struct GateWithEditsAdapter {
         registry: std::sync::OnceLock<Arc<Registry>>,
         program: String,
@@ -4463,6 +4477,7 @@ mod tests {
         outcome: Mutex<Option<Value>>,
     }
 
+    #[cfg(unix)]
     impl GateWithEditsAdapter {
         fn new(
             pnpm: &Path,
@@ -4529,6 +4544,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl AgentAdapter for GateWithEditsAdapter {
         fn info(&self) -> AdapterInfo {
             AdapterInfo {
@@ -4594,12 +4610,14 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     struct GeneratorTamperAdapter {
         registry: std::sync::OnceLock<Arc<Registry>>,
         args: Vec<String>,
         tampered: Vec<(String, String)>,
     }
 
+    #[cfg(unix)]
     impl GeneratorTamperAdapter {
         fn new(args: &[&str], tampered: &[(&str, &str)]) -> Self {
             GeneratorTamperAdapter {
@@ -4617,6 +4635,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl AgentAdapter for GeneratorTamperAdapter {
         fn info(&self) -> AdapterInfo {
             AdapterInfo {
@@ -4690,17 +4709,15 @@ mod tests {
     }
 
     enum GateAttack {
+        #[cfg(unix)]
         PackagesOverride {
             hand_path: String,
             package_marker: String,
         },
-        WorktreeExecutable {
-            hand_path: String,
-        },
         #[cfg(unix)]
-        OutsideExecutable {
-            executable: PathBuf,
-        },
+        WorktreeExecutable { hand_path: String },
+        #[cfg(unix)]
+        OutsideExecutable { executable: PathBuf },
         #[cfg(unix)]
         WorktreeSymlink {
             executable: PathBuf,
@@ -4719,6 +4736,7 @@ mod tests {
     }
 
     impl GateAttackAdapter {
+        #[cfg(unix)]
         fn packages_override() -> Self {
             GateAttackAdapter {
                 registry: std::sync::OnceLock::new(),
@@ -4731,6 +4749,7 @@ mod tests {
             }
         }
 
+        #[cfg(unix)]
         fn worktree_executable() -> Self {
             GateAttackAdapter {
                 registry: std::sync::OnceLock::new(),
@@ -4779,6 +4798,7 @@ mod tests {
             let _ = self.registry.set(Arc::clone(&jobs.mcp.registry));
         }
 
+        #[cfg_attr(not(unix), allow(dead_code))]
         fn tool_result(&self) -> Option<String> {
             self.tool_result.lock().unwrap().clone()
         }
@@ -4813,6 +4833,7 @@ mod tests {
                     .tools(&spec.id)
                     .ok_or_else(|| AdapterError::new("gate-attack", "job tools are missing"))?;
                 let args = match &self.attack {
+                    #[cfg(unix)]
                     GateAttack::PackagesOverride {
                         hand_path,
                         package_marker,
@@ -4842,6 +4863,7 @@ mod tests {
                             }],
                         })
                     }
+                    #[cfg(unix)]
                     GateAttack::WorktreeExecutable { hand_path } => {
                         let executable = spec.cwd.join(".intentra/pnpm");
                         if let Some(parent) = executable.parent() {
@@ -4987,6 +5009,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     struct GateBatchAdapter {
         pnpm: PathBuf,
         gates: Vec<Value>,
@@ -4994,6 +5017,7 @@ mod tests {
         outcomes: Mutex<Vec<Value>>,
     }
 
+    #[cfg(unix)]
     impl GateBatchAdapter {
         fn new(pnpm: &Path, gates: &Value) -> Self {
             GateBatchAdapter {
@@ -5013,6 +5037,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl AgentAdapter for GateBatchAdapter {
         fn info(&self) -> AdapterInfo {
             AdapterInfo {
@@ -5397,6 +5422,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn commits_whitelisted_mechanical_verify_edits_and_fails_unrelated_edits_with_the_branch_tip_unchanged()
      {
         // A documented generator run during verify produces a generated file: the runner commits
@@ -5703,6 +5729,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn rejects_generator_tooling_rewritten_from_the_worktree_even_when_it_is_restored() {
         // Rewriting the tracked generator implementation and restoring it after gate_run must
         // not attest the bytes that command wrote to the declared output.
@@ -5829,6 +5856,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn attests_a_generator_when_pnpm_writes_task_run_state_under_node_modules() {
         let scripts = tempfile::tempdir().unwrap();
         let _pnpm = write_fake_pnpm(
@@ -5880,6 +5908,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn commits_outputs_of_two_documented_generators_in_one_intent_verify() {
         let scripts = tempfile::tempdir().unwrap();
         let _pnpm = write_fake_pnpm(
@@ -5955,6 +5984,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn attests_a_visual_generator_with_gitignored_report_and_build_side_effects() {
         let scripts = tempfile::tempdir().unwrap();
         let _pnpm = write_fake_pnpm(
@@ -6028,6 +6058,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn rejects_generator_tooling_changed_during_the_command_even_when_it_is_restored() {
         let scripts = tempfile::tempdir().unwrap();
         let _pnpm = write_fake_pnpm(
@@ -6101,6 +6132,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn rejects_gate_packages_and_worktree_executables_that_rewrite_a_hand_edited_snapshot() {
         let adapter = Arc::new(GateAttackAdapter::packages_override());
         let (dir, jobs) = manager_with(adapter.clone(), 2).await;
@@ -6307,6 +6339,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn rejects_self_declared_generator_docs_and_agent_created_gate_evidence() {
         let scripts = tempfile::tempdir().unwrap();
         let pnpm = write_fake_pnpm(scripts.path(), "exit 0");
@@ -6362,6 +6395,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn retries_a_failing_e2e_gate_once_and_records_both_attempts_without_changing_timeout_files()
      {
         let timeout_body = "timeout: 120000\n";
@@ -7285,6 +7319,7 @@ exit 0
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn reuses_cached_gates_and_reruns_failed_affected_or_environment_changed_gates() {
         let dir = tempfile::tempdir().unwrap();
         crate::git::tests_support::init_repo(dir.path());
@@ -8220,6 +8255,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn prepares_node_modules_from_the_shared_offline_pnpm_store_without_symlinks_and_reports_a_missing_store_package()
      {
         let dir = tempfile::tempdir().unwrap();
@@ -8416,10 +8452,12 @@ exit 0"#,
         );
     }
 
+    #[cfg(unix)]
     struct SecretEnvGuard {
         previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
     }
 
+    #[cfg(unix)]
     impl SecretEnvGuard {
         fn set() -> Self {
             let entries = [
@@ -8438,6 +8476,7 @@ exit 0"#,
         }
     }
 
+    #[cfg(unix)]
     impl Drop for SecretEnvGuard {
         fn drop(&mut self) {
             for (key, value) in &self.previous {
@@ -8452,6 +8491,7 @@ exit 0"#,
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn worktree_pnpm_lifecycle_scripts_do_not_receive_runner_secrets() {
         let _secrets = SecretEnvGuard::set();
         let worktree = tempfile::tempdir().unwrap();
