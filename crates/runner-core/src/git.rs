@@ -15,7 +15,7 @@ pub const INTENTRA_DIR: &str = ".intentra";
 // the lock is never held across an await point.
 static GIT_LOCK: Mutex<()> = Mutex::new(());
 
-fn git_guard() -> MutexGuard<'static, ()> {
+fn git_lock() -> MutexGuard<'static, ()> {
     GIT_LOCK.lock().unwrap_or_else(|error| error.into_inner())
 }
 
@@ -465,7 +465,7 @@ impl Repo {
         base: &str,
         mode: WorktreeMode,
     ) -> Result<Worktree, GitError> {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         if !validate_job_id(job_id) {
             return Err(GitError::InvalidJobId(job_id.to_string()));
         }
@@ -523,7 +523,7 @@ impl Repo {
 
     /// Create the intent branch from HEAD when the first job of an intent asks for it.
     pub fn ensure_branch(&self, branch: &str) -> Result<(), GitError> {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         if self.branch_exists(branch)? {
             return Ok(());
         }
@@ -545,7 +545,7 @@ impl Repo {
         task_id: Option<&str>,
         description: &str,
     ) -> Result<MergeAttempt, GitError> {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         if !validate_job_id(job_id) {
             return Err(GitError::InvalidJobId(job_id.to_string()));
         }
@@ -612,7 +612,7 @@ impl Repo {
         task_id: Option<&str>,
         description: &str,
     ) -> Result<Option<String>, GitError> {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         let result = self.finish_conflict_locked(conflict, task_id, description);
         if result.is_err() {
             let _ = git(&conflict.path, &["merge", "--abort"]);
@@ -715,7 +715,7 @@ impl Repo {
 
     /// Abort an in-progress conflict and remove its temporary worktree without moving either branch.
     pub fn abort_conflict(&self, conflict: &MergeConflict) {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         let _ = git(&conflict.path, &["merge", "--abort"]);
         let _ = remove_worktree_path(&self.root, &conflict.path);
     }
@@ -751,7 +751,7 @@ impl Repo {
     }
 
     pub fn push_branch(&self, branch: &str) -> Result<Option<String>, GitError> {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         if !self.has_origin()? {
             return Ok(None);
         }
@@ -773,7 +773,7 @@ impl Repo {
     /// Fetch `origin/main` into this repository and return its commit. A missing remote, missing
     /// ref or fetch error is an error, never a silent fallback to the local base.
     pub fn fetch_origin_main(&self) -> Result<String, GitError> {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         let args = ["fetch", "--no-tags", "origin", "main"];
         let output = git(&self.root, &args)?;
         if output.code != Some(0) {
@@ -800,7 +800,7 @@ impl Repo {
     }
 
     pub fn worktree_remove(&self, worktree: &Worktree) -> Result<(), GitError> {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         remove_worktree_path(&self.root, &worktree.path)
     }
 }
@@ -1143,7 +1143,7 @@ fn capture_git_metadata(dir: &Path) -> Result<GitMetadata, GitError> {
     // runs; those shared common-dir entries stay out of the snapshot and are filtered on both
     // capture and restore. Intent branches, remote-tracking refs, hooks, config and packed-refs
     // stay snapshotted and protected, while runner mutations update active guards through
-    // `git_mutation`.
+    // `git_guard`.
     let entries = collect_scoped_git_metadata(&scopes)?;
     Ok(GitMetadata {
         head,
@@ -1260,8 +1260,8 @@ impl Drop for GitMutationLock {
     }
 }
 
-fn git_mutation() -> GitMutationLock {
-    let lock = git_guard();
+fn git_guard() -> GitMutationLock {
+    let lock = git_lock();
     let guards: Vec<Arc<Mutex<GitGuardState>>> = {
         let mut registry = active_guards_registry()
             .lock()
@@ -1286,7 +1286,7 @@ fn git_mutation() -> GitMutationLock {
 }
 
 fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
-    let _lock = git_guard();
+    let _lock = git_lock();
     let metadata = capture_git_metadata(dir)?;
     let state = Arc::new(Mutex::new(GitGuardState {
         dir: dir.to_path_buf(),
@@ -1304,7 +1304,7 @@ fn git_guard_capture(dir: &Path) -> Result<GitGuard, GitError> {
 }
 
 fn git_guard_changed(dir: &Path, guard: &GitGuard) -> Result<bool, GitError> {
-    let _lock = git_guard();
+    let _lock = git_lock();
     let current = capture_git_metadata(dir)?;
     let mut state = guard
         .state
@@ -1318,7 +1318,7 @@ fn git_guard_changed(dir: &Path, guard: &GitGuard) -> Result<bool, GitError> {
 }
 
 fn git_guard_restore(dir: &Path, guard: &GitGuard) -> Result<(), GitError> {
-    let _lock = git_guard();
+    let _lock = git_lock();
     let mut state = guard
         .state
         .lock()
@@ -1393,7 +1393,6 @@ impl Worktree {
         task_id: Option<&str>,
         description: &str,
     ) -> Result<Option<String>, GitError> {
-        let _guard = git_mutation();
         if status_entries(&self.path)?.is_empty() {
             return Ok(None);
         }
@@ -1413,6 +1412,26 @@ impl Worktree {
                 .trim()
                 .to_string(),
         ))
+    }
+
+    pub fn reset_mixed(&self, reference: &str) -> Result<(), GitError> {
+        let _guard = git_guard();
+        git_ok(&self.path, &["reset", "--mixed", reference])?;
+        Ok(())
+    }
+
+    pub fn last_commit_message(&self) -> Result<String, GitError> {
+        let _guard = git_guard();
+        git_ok(&self.path, &["log", "-1", "--format=%B"])
+    }
+
+    pub fn amend_commit_message(&self, message: &str) -> Result<(), GitError> {
+        let _guard = git_guard();
+        git_ok(
+            &self.path,
+            &["commit", "--amend", "-q", "--message", message],
+        )?;
+        Ok(())
     }
 
     pub fn git_guard(&self) -> Result<GitGuard, GitError> {
@@ -1462,7 +1481,7 @@ impl Worktree {
     }
 
     pub fn push(&self) -> Result<Option<String>, GitError> {
-        let _guard = git_mutation();
+        let _guard = git_guard();
         if !self.has_origin()? {
             return Ok(None);
         }
@@ -1657,7 +1676,7 @@ pub fn diff_summary_at(dir: &Path, base: Option<&str>) -> Result<DiffSummary, Gi
 }
 
 pub fn exclude_intentra(dir: &Path) -> Result<(), GitError> {
-    let _guard = git_mutation();
+    let _guard = git_guard();
     let common = git_ok(dir, &["rev-parse", "--git-common-dir"])?;
     let exclude = dir.join(common.trim()).join("info").join("exclude");
     if let Some(parent) = exclude.parent() {

@@ -520,7 +520,6 @@ impl Rpc {
             study: None,
             usage: state.usage,
             links: Vec::new(),
-            commit_message: None,
         })
     }
 

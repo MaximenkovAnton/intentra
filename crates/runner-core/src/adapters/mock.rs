@@ -158,9 +158,9 @@ impl AgentAdapter for MockAdapter {
                 usage: Usage {
                     input_tokens: Some(1),
                     output_tokens: Some(1),
+                    ..Usage::default()
                 },
                 links: Vec::new(),
-                commit_message: None,
             })
         })
     }
